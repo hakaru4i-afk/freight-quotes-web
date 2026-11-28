@@ -51,11 +51,13 @@ test("annulled/hidden requests do not offer late rate preparation in carrier vie
 test("owner offer review: completed selection disables stale controls for every carrier in that round",()=>{
  const app=readFileSync("test/app.js","utf8");
  assert.match(app,/selection:F\.selections\?\.find\(v=>v\.round_id===C\.round_id\)/);
- assert.match(app,/\(c&&!h\)\?r\("button"/);
+ assert.match(app,/const canChoose=ready===true&&!!c&&!h&&!blocked/);
+ assert.match(app,/if\(!canChoose\|\|\(kind==="confirm"&&!P\)\)return/);
+ assert.match(app,/h\?r\("span"[\s\S]*?blocked\?r\("span"[\s\S]*?!ready\?r\("span"[\s\S]*?c\?o\("div"/);
  assert.match(app,/Не выбран · отбор завершён/);
  assert.match(app,/closedRounds:F\.selections\?\.map\(v=>v\.round_id\)/);
  assert.match(app,/!closed\.includes\(w\.round_id\)/);
- assert.match(app,/!F\.selections\?\.some\(v=>v\.round_id===C\.round_id\)&&o\("div"/);
+ assert.match(app,/!F\.selections\?\.some\(v=>v\.round_id===C\.round_id\)&&!F\.preselections\?\.some\(v=>v\.round_id===C\.round_id&&v\.auctionActive\)&&o\("div"/);
  assert.match(app,/Не выбран · архив/);
  assert.ok(!app.includes("Новый выбор заменит предыдущий вариант.") || app.includes("Отбор завершён"));
  assert.equal(info.ownerOfferReviewFix.productionChanged,false);
