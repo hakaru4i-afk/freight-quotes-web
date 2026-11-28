@@ -411,6 +411,11 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
           a.step === 15 &&
           a.acceptedImprovement === 20 &&
           a.duplicateOfferProtected === true &&
+          a.preliminaryWinnerChanged === true &&
+          a.originalBidsPreserved === true &&
+          a.executionBlockedDuringAuction === true &&
+          a.ownerTimingVerified === true &&
+          a.uniqueSourceAward === true &&
           a.final === true &&
           a.winningAmount === 1480 &&
           p.status === 'PASS' &&
