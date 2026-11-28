@@ -134,7 +134,10 @@ try{for(const actor of (process.env.QA_BROWSER_ACTORS||'owner,carrierA,carrierB,
     await fields.locator('input[name="incoterm_place"]').fill('Brest warehouse · synthetic QA');
     await fields.locator('input[name="supplier_order_number"]').fill('QA-PI-'+order);
     assert.equal(await fields.locator('input[name="incoterm_place"]').inputValue(),'Brest warehouse · synthetic QA');
-   await fields.locator('input[type="date"]').fill(map50?'2026-11-01':'2026-12-05');await fields.locator('input[type="datetime-local"]').fill('2026-12-15T12:00');
+   await fields.locator('input[type="date"]').fill(map50?'2026-11-01':'2026-12-05');
+   // Synthetic fixtures use a short real intake window, never a changed server clock.
+   const intakeDeadline=new Date(Date.now()+6*60000+3*3600000).toISOString().slice(0,16);
+   await fields.locator('input[type="datetime-local"]').fill(intakeDeadline);
    const files=panel.locator('input[type="file"]');rec.fileInputs=await files.count();
    const uploaded=page.waitForResponse(r=>r.url().includes('/api/documents')&&r.request().method()==='POST',{timeout:60000});
    await files.last().setInputFiles({name:'qa-browser.txt',mimeType:'text/plain',buffer:Buffer.from('Synthetic browser upload\n')});
@@ -290,6 +293,17 @@ try{for(const actor of (process.env.QA_BROWSER_ACTORS||'owner,carrierA,carrierB,
   }
   if(process.env.QA_BROWSER_SELECT==='true'&&actor==='owner'){
    const previous=JSON.parse(await readFile(evidenceDir+'/browser-results-owner.json','utf8'));const order=previous.roles[0].createdOrder;assert.ok(order);rec.createdOrder=order;
+   const sourceRound=previous.roles[0].publication.round;
+   const until=Date.now()+7*60000;
+   for(;;){
+    const status=await directQaFetch('/api/requests?order='+encodeURIComponent(order),{headers:{Origin:origin,Authorization:'Bearer '+sessions.owner}});
+    assert.equal(status.status,200);const payload=await status.json();
+    assert.equal(payload.request.round_id,sourceRound);assert.equal(payload.request.lifecycle_state,'active');
+    if(payload.closed===true)break;
+    assert.ok(Date.now()<until&&Date.parse(payload.request.deadline+'+03:00')<=until,'Synthetic intake deadline did not close in the expected window');
+    await page.waitForTimeout(3000);
+   }
+   await page.reload({waitUntil:'domcontentloaded'});
    await page.locator('.cabinet-sidebar nav a[href="#answers"]').first().evaluate(el=>el.click());
    const answers=page.locator('.cabinet-panel[data-section="answers"]');await answers.waitFor({state:'visible'});
    const approval=answers.locator('tbody tr').filter({hasText:order}).getByRole('button',{name:'Согласовать участие',exact:true});
@@ -302,11 +316,19 @@ try{for(const actor of (process.env.QA_BROWSER_ACTORS||'owner,carrierA,carrierB,
    await page.locator('.cabinet-sidebar nav a[href="#offers"]').first().evaluate(el=>el.click());
    const offers=page.locator('.cabinet-panel[data-section="offers"]');await offers.waitFor({state:'visible'});
    const rows=offers.locator('tbody tr').filter({hasText:order});await rows.first().waitFor({timeout:60000});assert.equal(await rows.count(),2,'Owner must compare both actual carrier bids');
-   await rows.first().getByRole('button',{name:'Выбрать этот вариант',exact:true}).click();
-   const dialog=page.getByRole('dialog',{name:'Выбор варианта ставки'});await dialog.locator('textarea').fill('Synthetic QA comparison: confirmed route, price and delivery terms.');
-   const saved=page.waitForResponse(r=>r.url().includes('/api/offer-selection')&&r.request().method()==='POST',{timeout:60000});await dialog.getByRole('button',{name:'Подтвердить выбор варианта',exact:true}).click();const selected=await saved;assert.equal(selected.status(),200);const command=selected.request().postDataJSON();
+   await rows.first().getByRole('button',{name:'Выбрать предварительно',exact:true}).click();
+   const preliminaryDialog=page.getByRole('dialog',{name:'Предварительный выбор'});await preliminaryDialog.locator('textarea').fill('Synthetic QA comparison: confirmed route, price and delivery terms.');
+   const preliminarySaved=page.waitForResponse(r=>r.url().includes('/api/offer-selection')&&r.request().method()==='POST',{timeout:60000});await preliminaryDialog.getByRole('button',{name:'Предварительный выбор',exact:true}).click();
+   const preliminary=await preliminarySaved;assert.equal(preliminary.status(),200);const preCommand=preliminary.request().postDataJSON(),preResult=await preliminary.json();assert.equal(preCommand.action,'preliminary');assert.equal(preResult.preliminary,true);assert.ok(preResult.preliminaryId);
+   const preRead=await directQaFetch('/api/offer-analysis',{headers:{Origin:origin,Authorization:'Bearer '+sessions.owner}});assert.equal(preRead.status,200);const preData=await preRead.json();
+   assert.equal(preData.selections.filter(x=>x.round_id===sourceRound).length,0,'Preselection must not assign execution');
+   const storedPre=preData.preselections.find(x=>x.round_id===sourceRound);assert.equal(storedPre.id,preResult.preliminaryId);assert.equal(storedPre.bidId,preCommand.bidId);
+   await rows.getByRole('button',{name:'Подтвердить без тендера',exact:true}).click({timeout:60000});
+   const dialog=page.getByRole('dialog',{name:'Окончательно подтвердить победителя'});
+   const saved=page.waitForResponse(r=>r.url().includes('/api/offer-selection')&&r.request().method()==='POST',{timeout:60000});await dialog.getByRole('button',{name:'Окончательно подтвердить победителя',exact:true}).click();const selected=await saved;assert.equal(selected.status(),200);const command=selected.request().postDataJSON();
+   assert.equal(command.action,'confirm');assert.equal(command.preliminaryId,preResult.preliminaryId);assert.equal(command.bidId,preCommand.bidId);
    const readback=await fetch(base+'/api/offer-analysis?forceFunctionRegion=eu-central-1',{headers:{Origin:'https://hakaru4i-afk.github.io',Authorization:'Bearer '+sessions.owner}});assert.equal(readback.status,200);const data=await readback.json();const selections=data.selections.filter(x=>x.round_id===command.expected.round_id);assert.equal(selections.length,1);assert.equal(selections[0].bidId,command.bidId);assert.equal(selections[0].reason,command.reason);
-   const winnerActor=['carrierA','carrierB'].find(id=>selections[0].bid.submitted_email===qaRun+'-'+id.toLowerCase());assert.ok(winnerActor);rec.selection={http:200,comparedBids:2,approvalActions,winnerActor,bidId:command.bidId,notificationId:selections[0].notificationId,round:selections[0].round_id,uniqueWinnerReadback:true};
+   const winnerActor=['carrierA','carrierB'].find(id=>selections[0].bid.submitted_email===qaRun+'-'+id.toLowerCase());assert.ok(winnerActor);rec.selection={http:200,comparedBids:2,approvalActions,winnerActor,bidId:command.bidId,notificationId:selections[0].notificationId,round:selections[0].round_id,uniqueWinnerReadback:true,preselectionReadback:true,noAwardBeforeConfirmation:true,realIntakeClosed:true};
   }
   if(process.env.QA_BROWSER_MANUAL_REVIEW==='true'&&actor==='owner'){
    const order=JSON.parse(await readFile((process.env.QA_SCENARIO_STATE_DIR||'/tmp/freight-'+qaRun+'-private')+'/manual-ui-state.json','utf8')).order;
