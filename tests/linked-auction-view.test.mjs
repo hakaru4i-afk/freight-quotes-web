@@ -1,0 +1,4 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+for(const path of ['app.js','test/app.js'])test(path+' shows only server-authorized open auction data',()=>{const source=readFileSync(new URL('../'+path,import.meta.url),'utf8');const start=source.indexOf('i.publicAuction&&o("section"');const end=source.indexOf('o("div",{className:"tender-facts"',start);assert.ok(start>0&&end>start);const panel=source.slice(start,end);for(const field of ['companies','minimum','currency','winner','leader','history'])assert.ok(panel.includes('i.publicAuction.'+field),field);for(const field of ['entry.company','entry.amount','entry.currency','entry.created'])assert.ok(panel.includes(field));assert.doesNotMatch(panel,/entry\.(login|terms|request_id|participant_id)/);assert.equal(source.split('data-open-auction').length,2);});
