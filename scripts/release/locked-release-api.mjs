@@ -149,10 +149,10 @@ export function deployBody(work, slug) {
 async function publishApi(source, work, resultPath, lock, releaseVersion, token) {
   requireCheck(token, 'SUPABASE_RELEASE_CREDENTIAL_UNAVAILABLE');
   const slug = prepareApi(source, work, lock, releaseVersion);
+  verifyEmployeeRoleCatalog(readFileSync(join(work, 'supabase', 'functions', slug, 'index.ts'), 'utf8'));
   const linkedAwardMigration = await migrateProductionLinkedAwardSchema(source, lock, token);
   const schemaVersion = await readSchemaVersion(token);
   const linkedAwardSchema = await assertProductionLinkedAwardSchema(source, token);
-  verifyEmployeeRoleCatalog(readFileSync(join(work, 'supabase', 'functions', slug, 'index.ts'), 'utf8'));
   const management = 'https://api.supabase.com/v1/projects/' + project + '/functions/';
   const headers = {Authorization: 'Bearer ' + token};
   const signal = () => AbortSignal.timeout(12000);
