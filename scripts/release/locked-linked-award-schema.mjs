@@ -39,7 +39,7 @@ export async function assertProductionLinkedAwardSchema(source,token,fetcher=fet
  return {required:true,...requireReadySchema(await readCatalog(token,fetcher))};
 }
 
-const reviewedBackend='0f51207ffb0cc81b57d4cf5df16732ccf711160e';
+const reviewedBackend='911bea7866b738e3515139dd9cde11b352c97849';
 const reviewedBlob='554a1841c130234a36b0dfce8e3eb3b3d7ae7d01';
 const ready=row=>row?.linked_column===true&&row.expected_indexes===3&&row.expected_triggers===5&&row.linked_fk===true;
 const old=row=>row?.linked_column===false&&row.expected_indexes===0&&row.expected_triggers===2&&row.linked_fk===false;

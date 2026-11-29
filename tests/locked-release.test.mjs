@@ -670,7 +670,7 @@ test('linked-award migration accepts only the protected Owner release and verifi
   assert.equal(calls.length,1);
   await assert.rejects(migrateProductionLinkedAwardSchema(dir,lock,'fixture',env,mock({...old,expected_triggers:3})),/PARTIAL_SCHEMA_MANUAL_REVIEW_REQUIRED/);
   await assert.rejects(migrateProductionLinkedAwardSchema(dir,lock,'fixture',env,mock(old)),/PAIR_NOT_REVIEWED/);
-  const reviewed={...lock,backendSha:'0f51207ffb0cc81b57d4cf5df16732ccf711160e'};
+  const reviewed={...lock,backendSha:'911bea7866b738e3515139dd9cde11b352c97849'};
   assert.throws(()=>reviewedMigrationSql(dir,reviewed),/SOURCE_MISMATCH/);
   assert.equal(calls.length,3,'no write request for a ready, partial or unreviewed schema');
  }finally{rmSync(dir,{recursive:true,force:true});}
