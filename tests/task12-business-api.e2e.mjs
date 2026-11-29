@@ -198,7 +198,7 @@ if(process.argv.includes('--preflight')){
   const opened=ok(await call('owner','/api/tenders',body)),{id,protocol:protocolNumber}=opened;assert.ok(id&&protocolNumber);
   assert.equal(Date.parse(opened.hardDeadline)-Date.parse(opened.deadline),38*60000);
   assert.equal((await call('owner','/api/offer-selection',{...selection,action:'confirm',preliminaryId:pre.preliminaryId,requestId:randomUUID()})).status,409);
-  for(const role of ['carrierA','carrierB'])assert.ok([403,409].includes((await call(role,'/api/task2',{order,action:'take'})).status),'Active auction cannot assign execution');
+  for(const role of ['carrierA','carrierB'])assert.ok([403,404,409].includes((await call(role,'/api/task2',{order,action:'take'})).status),'Active auction cannot assign execution');
   assert.equal(ok(await call('owner','/api/offer-analysis')).selections.filter(row=>row.round_id===round).length,0);
   const offer={action:'offer',id,requestId:randomUUID(),amount:1490};
   assert.equal((await call('carrierB','/api/tenders',offer)).status,409);

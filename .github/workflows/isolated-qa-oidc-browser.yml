@@ -15,7 +15,8 @@ jobs:
     environment: isolated-qa
     # The isolated credentials broker requires a GitHub-hosted OIDC identity.
     runs-on: ubuntu-24.04 # Playwright 1.56.1 supports Ubuntu 24.04; avoid rolling image incompatibility
-    timeout-minutes: 50
+    # Allow remaining evidence and cleanup steps to complete; credential broker lease is unchanged.
+    timeout-minutes: 65
     env:
       QA_SESSIONS_FILE: /tmp/freight-ci-qa/sessions.json
       QA_BROWSER_PUBLISHED: 'true'
