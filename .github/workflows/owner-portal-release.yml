@@ -264,6 +264,10 @@ jobs:
         env:
           RELEASE_VERSION: ${{ needs.verify.outputs.version }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          RELEASE_PUBLISH: ${{ inputs.publish }}
+          RELEASE_APPROVAL: ${{ inputs.approval }}
+          RELEASE_EVIDENCE: ${{ needs.verify.outputs.evidence }}
+          RELEASE_BACKUP: ${{ needs.backup.outputs.receipt }}
         run: |
           umask 077
           node scripts/release/locked-release-api.mjs publish candidate-backend "$RUNNER_TEMP/api" "$RUNNER_TEMP/api-proof.json"

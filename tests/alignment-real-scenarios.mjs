@@ -64,7 +64,15 @@ export async function alignmentScenarios({page,actor,base,sessions,rec,report,cr
  rec.cooperation={id:item.id,attachments:1,sha256:digest(bytes),statusEvents:4,retriesUnchanged:true};
  await page.reload();await page.locator('#ow-cooperation-screen').waitFor();await page.locator('[data-partner-search]').fill(company);await page.locator('[data-inquiry-id="'+item.id+'"]').waitFor({timeout:45000});assert.equal(await page.locator('[data-inquiry-id]').count(),1);
  await page.locator('[data-ow-register="process"]').click();const svg=page.locator('#ow-process-editor svg');await svg.waitFor();const first=svg.locator('[data-editor-node]').first();await first.waitFor();
- const clickBlock=async id=>{await svg.locator('[data-editor-node="'+id+'"]').click();await page.locator('[name="editor-title"]').waitFor({state:"visible"});};
+ const clickBlock=async id=>{
+  // The graph uses a multi-lane SVG. Fit the full graph before testing an actual pointer selection.
+  await page.getByRole('button',{name:'Показать всю схему',exact:true}).click();
+  const target=svg.locator('[data-editor-node="'+id+'"]');
+  await target.waitFor({state:'visible'});
+  await target.click();
+  await page.waitForFunction(expected=>document.querySelector('#ow-process-editor svg')?.dataset.selectedNode===expected,id);
+  await page.locator('[name="editor-title"]').waitFor({state:"visible"});
+ };
  const initial=await(await api('/api/process-models')).json();const approvedHash=initial.approvedHash;if(checkpoint.firstDraft){const historical=(await(await api('/api/process-models?id='+checkpoint.firstDraft)).json()).revision;if(historical.model.version!==initial.approvedModel.version){checkpoint.legacyEditorProof={modelVersion:historical.model.version,firstDraft:checkpoint.firstDraft,secondDraft:checkpoint.secondDraft,rollbackDraft:checkpoint.rollbackDraft};delete checkpoint.firstDraft;delete checkpoint.secondDraft;delete checkpoint.rollbackDraft;delete checkpoint.conditionNode;await writeFile(privateState,JSON.stringify(checkpoint),{mode:0o600});rec.editorScenarioUpdatedForApprovedModel=initial.approvedModel.version;}}const id=await first.getAttribute('data-editor-node');
  const persist=async fields=>{checkpoint={...JSON.parse(await readFile(privateState,'utf8')),...fields};await writeFile(privateState,JSON.stringify(checkpoint),{mode:0o600});};
  const openRevision=async revision=>{const button=page.locator('#ow-process-editor [data-revision-id="'+revision+'"]').getByRole('button',{name:'Открыть версию',exact:true});await button.waitFor({state:'visible',timeout:60000});const[response]=await Promise.all([page.waitForResponse(r=>r.url().includes('/api/process-models')&&new URL(r.url()).searchParams.get('id')===revision,{timeout:60000}),button.click()]);assert.equal(response.status(),200);await page.locator('#ow-process-editor[data-loaded-revision="'+revision+'"][aria-busy="false"]').waitFor({state:'visible',timeout:30000});};

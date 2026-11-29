@@ -136,7 +136,7 @@ try{for(const actor of (process.env.QA_BROWSER_ACTORS||'owner,carrierA,carrierB,
     assert.equal(await fields.locator('input[name="incoterm_place"]').inputValue(),'Brest warehouse · synthetic QA');
    await fields.locator('input[type="date"]').fill(map50?'2026-11-01':'2026-12-05');
    // Synthetic fixtures use a short real intake window, never a changed server clock.
-   const intakeDeadline=new Date(Date.now()+6*60000+3*3600000).toISOString().slice(0,16);
+   const intakeDeadline=new Date(Date.now()+3*60000+3*3600000).toISOString().slice(0,16);
    await fields.locator('input[type="datetime-local"]').fill(intakeDeadline);
    const files=panel.locator('input[type="file"]');rec.fileInputs=await files.count();
    const uploaded=page.waitForResponse(r=>r.url().includes('/api/documents')&&r.request().method()==='POST',{timeout:60000});

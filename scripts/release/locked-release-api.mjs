@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {project, readLock, readCurrentSite, requireCheck, sha64, targetFunction} from './locked-release.mjs';
+import {assertProductionLinkedAwardSchema,migrateProductionLinkedAwardSchema} from './locked-linked-award-schema.mjs';
 
 const host = 'https://' + project + '.supabase.co/functions/v1/';
 
@@ -147,9 +148,11 @@ export function deployBody(work, slug) {
 
 async function publishApi(source, work, resultPath, lock, releaseVersion, token) {
   requireCheck(token, 'SUPABASE_RELEASE_CREDENTIAL_UNAVAILABLE');
-  const schemaVersion = await readSchemaVersion(token);
   const slug = prepareApi(source, work, lock, releaseVersion);
   verifyEmployeeRoleCatalog(readFileSync(join(work, 'supabase', 'functions', slug, 'index.ts'), 'utf8'));
+  const linkedAwardMigration = await migrateProductionLinkedAwardSchema(source, lock, token);
+  const schemaVersion = await readSchemaVersion(token);
+  const linkedAwardSchema = await assertProductionLinkedAwardSchema(source, token);
   const management = 'https://api.supabase.com/v1/projects/' + project + '/functions/';
   const headers = {Authorization: 'Bearer ' + token};
   const signal = () => AbortSignal.timeout(12000);
@@ -186,6 +189,8 @@ async function publishApi(source, work, resultPath, lock, releaseVersion, token)
         'PRODUCTION_API_CHANGED_DURING_READBACK');
       requireCheck(await readSchemaVersion(token) === schemaVersion, 'PRODUCTION_SCHEMA_CHANGED_DURING_DEPLOY');
       proof.schemaVersion = schemaVersion;
+      proof.linkedAwardSchema = linkedAwardSchema;
+      proof.linkedAwardMigration = linkedAwardMigration;
       await verifyLiveAuthContinuity(management,headers,readFileSync(join(work,'supabase','functions',slug,'index.ts'),'utf8'));
       writeFileSync(resultPath, JSON.stringify(proof) + '\n', {mode: 0o600});
       console.log('Verified the published API identity and private-route access control.');

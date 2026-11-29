@@ -151,15 +151,37 @@ if(process.argv.includes('--preflight')){
    throw error;
   }
  }
- await check(modeCheck,async()=>{
-  const shipments=[];for(const item of[{tag:'SEA',mode:'Море',origin:'Китай, Нинбо',destination:'Россия, Владивосток',location:'Китай, Нинбо, порт Ningbo Zhoushan Port'},{tag:'AIR',mode:'Авиа',origin:'Китай, Пекин',destination:'Германия, Франкфурт-на-Майне',location:'Германия, Франкфурт-на-Майне, аэропорт Frankfurt Airport'},{tag:'MULTI',mode:'Мультимодальная',origin:'Китай, Нинбо',destination:'Беларусь, Минск',location:'Россия, Забайкальск, станция Забайкальск'}]){
-   const order=makeOrder(item.tag),lg={...logistics,origin:item.origin,destination:item.destination};const deadline=new Date(Date.now()+3*60000+3*3600000).toISOString().slice(0,16);const {round}=await create(order,lg,deadline);const quote={...variant(1500),mode:item.mode};ok(await call('carrierA','/api/quote',{order,carrier:'Synthetic mode carrier',contact:'Synthetic QA contact',variants:[quote]}));ok(await call('carrierB','/api/quote',{order,carrier:'Synthetic comparison carrier',contact:'Synthetic QA contact',variants:[{...variant(1800),mode:item.mode}]}));let bid=ok(await call('owner','/api/data')).bids.find(x=>x.order_code===order&&x.request_id===quote.requestId);assert.ok(bid);ok(await call('owner','/api/review',{id:bid.id,decision:'accepted'}));bid=ok(await call('owner','/api/data')).bids.find(x=>x.id===bid.id);const notice=ok(await call('carrierA','/api/carrier')).notifications.find(x=>x.order_code===order);await confirmSelection(order,round,{id:notice.id,bidId:bid.id,requestId:randomUUID(),revision:0,reason:'',expected:bid});ok(await call('carrierA','/api/task2',{order,action:'take'}));ok(await call('carrierA','/api/task2',{order,action:'actual_departure',date:'2026-11-02T06:00:00+03:00'}));const point={order,action:'save',fields:{location:item.location,location_date:'2026-11-13T06:00:00+03:00',location_comment:'Synthetic mode-specific tracking observation'}};ok(await call('carrierA','/api/task2',point));const d=ok(await call('carrierA','/api/task2?order='+order));ok(await call('carrierA','/api/task2',point));const after=ok(await call('carrierA','/api/task2?order='+order));assert.deepEqual(after.points.map(x=>x.id),d.points.map(x=>x.id));assert.equal(d.shipment.mode,item.mode);assert.equal(d.points.length,1);assert.ok(d.state.actual_departure);assert.equal((await call('carrierB','/api/task2?order='+order)).status,403);assert.equal((await call('supplier','/api/task2?order='+order)).status,403);assert.equal((await call('ved','/api/task2?order='+order)).status,200);shipments.push({order,mode:item.mode,tag:item.tag,pointIds:d.points.map(x=>x.id),geocodeStatus:d.points[0].geocode?.status||'unverified'});
-  }report.modeShipments=shipments;return{shipments,unchangedReplay:true,roleDenials:true};
- });
- await check(tenderCheck,async()=>{
+ // Prepare four distinct synthetic rounds concurrently. Their genuine intake clocks run together;
+ // all original review, authorization, idempotency, and deadline assertions below remain mandatory.
+ const modeItems=[{tag:'SEA',mode:'Море',origin:'Китай, Нинбо',destination:'Россия, Владивосток',location:'Китай, Нинбо, порт Ningbo Zhoushan Port'},{tag:'AIR',mode:'Авиа',origin:'Китай, Пекин',destination:'Германия, Франкфурт-на-Майне',location:'Германия, Франкфурт-на-Майне, аэропорт Frankfurt Airport'},{tag:'MULTI',mode:'Мультимодальная',origin:'Китай, Нинбо',destination:'Беларусь, Минск',location:'Россия, Забайкальск, станция Забайкальск'}];
+ const modePreparation=Promise.allSettled(modeItems.map(async item=>{
+  const order=makeOrder(item.tag),lg={...logistics,origin:item.origin,destination:item.destination};
+  const deadline=new Date(Date.now()+3*60000+3*3600000).toISOString().slice(0,16);
+  const {round}=await create(order,lg,deadline);
+  const quote={...variant(1500),mode:item.mode};
+  await Promise.all([
+   call('carrierA','/api/quote',{order,carrier:'Synthetic mode carrier',contact:'Synthetic QA contact',variants:[quote]}).then(ok),
+   call('carrierB','/api/quote',{order,carrier:'Synthetic comparison carrier',contact:'Synthetic QA contact',variants:[{...variant(1800),mode:item.mode}]}).then(ok)
+  ]);
+  return {item,order,round,quote};
+ }));
+ const tenderPreparation=Promise.allSettled([(async()=>{
   const order=makeOrder('TENDER'),deadline=new Date(Date.now()+3*60000+3*3600000).toISOString().slice(0,16),{round}=await create(order,logistics,deadline);
   const a=variant(1500),b=variant(1600);
   for(const [role,quote] of [['carrierA',a],['carrierB',b]])ok(await call(role,'/api/quote',{order,carrier:'Synthetic '+role,contact:'Synthetic QA contact',variants:[quote]}));
+  return {order,round,a,b};
+ })()]);
+ await check(modeCheck,async()=>{
+  const shipments=[];
+  for(const prepared of await modePreparation){
+   if(prepared.status==='rejected')throw prepared.reason;
+   const {item,order,round,quote}=prepared.value;let bid=ok(await call('owner','/api/data')).bids.find(x=>x.order_code===order&&x.request_id===quote.requestId);assert.ok(bid);ok(await call('owner','/api/review',{id:bid.id,decision:'accepted'}));bid=ok(await call('owner','/api/data')).bids.find(x=>x.id===bid.id);const notice=ok(await call('carrierA','/api/carrier')).notifications.find(x=>x.order_code===order);await confirmSelection(order,round,{id:notice.id,bidId:bid.id,requestId:randomUUID(),revision:0,reason:'',expected:bid});ok(await call('carrierA','/api/task2',{order,action:'take'}));ok(await call('carrierA','/api/task2',{order,action:'actual_departure',date:'2026-11-02T06:00:00+03:00'}));const point={order,action:'save',fields:{location:item.location,location_date:'2026-11-13T06:00:00+03:00',location_comment:'Synthetic mode-specific tracking observation'}};ok(await call('carrierA','/api/task2',point));const d=ok(await call('carrierA','/api/task2?order='+order));ok(await call('carrierA','/api/task2',point));const after=ok(await call('carrierA','/api/task2?order='+order));assert.deepEqual(after.points.map(x=>x.id),d.points.map(x=>x.id));assert.equal(d.shipment.mode,item.mode);assert.equal(d.points.length,1);assert.ok(d.state.actual_departure);assert.equal((await call('carrierB','/api/task2?order='+order)).status,403);assert.equal((await call('supplier','/api/task2?order='+order)).status,403);assert.equal((await call('ved','/api/task2?order='+order)).status,200);shipments.push({order,mode:item.mode,tag:item.tag,pointIds:d.points.map(x=>x.id),geocodeStatus:d.points[0].geocode?.status||'unverified'});
+  }report.modeShipments=shipments;return{shipments,unchangedReplay:true,roleDenials:true};
+ });
+ await check(tenderCheck,async()=>{
+  const [prepared]=await tenderPreparation;
+  if(prepared.status==='rejected')throw prepared.reason;
+  const {order,round,a,b}=prepared.value;
   const initial=ok(await call('owner','/api/data')).bids.filter(row=>row.round_id===round);assert.equal(initial.length,2);
   for(const bid of initial)ok(await call('owner','/api/review',{id:bid.id,decision:'accepted'}));
   const bids=ok(await call('owner','/api/data')).bids.filter(row=>row.round_id===round),first=bids.find(row=>row.submitted_email===actors.carrierA.login),second=bids.find(row=>row.submitted_email===actors.carrierB.login);
