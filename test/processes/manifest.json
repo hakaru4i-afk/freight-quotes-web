@@ -1,6 +1,6 @@
 {
   "version": "20261128-logic-14",
-  "modelSha256": "5e9b91f2d5437c786079f55da462cad2553055915575a54738ea928b17ec41d8",
+  "modelSha256": "51b5243cc6e29def6838bfc3ad5b71900983e811b12c5e98e5c198007c4e187f",
   "modelSnapshot": {
     "version": "20261128-logic-14",
     "date": "2026-11-28",
@@ -697,7 +697,7 @@
       "test/index.html": "79349bd65b7f02bbd18b96d9b36b89996b4be8deaab378ed60c5c949daf77d7b",
       "test/offer-scoring.mjs": "6e4955df1bc4463a3049bf691bf09469a248f39424408581a417d6fed8f07654",
       "test/process-model-graph.mjs": "a61242f1b7e5e3a97dda7fc2417909b427dfd6980712287eaa0970815248bc48",
-      "test/process-model-diff.mjs": "3e87a10ef2775d9b07cdbd448f881f157af84c628ab613d7e0988bb65a0bef83",
+      "test/process-model-diff.mjs": "4e22a7fc3835322f2bb2b64eb35140aee7278876e6dcd0b6eda6caec5fc1cb9f",
       "test/task2-panel.js": "25e82d4fab49724799383f0f57fd17144be988b397044a554b9131b6e7837c61",
       "test/global-view/route-model.mjs": "5c5093297575baa63f9362453c7fb596e2ec59ce95a78dba44441a08882e5ebc",
       "test/global-view/distance.mjs": "5afbc5bce74f0145f7cbbdbf92cd451c34392e2ffaad998cdf53c3ddde3f7297",
