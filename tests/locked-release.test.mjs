@@ -10,7 +10,7 @@ import {compileE2e} from '../scripts/release/locked-e2e-evidence.mjs';
 import {verifyScoringBytes,verifyScoringPair,verifyServedScoring} from '../scripts/release/locked-offer-scoring.mjs';
 import {verifyDownloadedPackage,qaPackageFilename,verifyServedAssets} from '../scripts/release/locked-qa-runtime.mjs';
 import {readSchemaVersion, verifyApiEvidence, verifyProductionPackage, verifyAuthContinuity} from '../scripts/release/locked-release-api.mjs';
-import {requireReadySchema,assertProductionLinkedAwardSchema,migrationPath} from '../scripts/release/locked-linked-award-schema.mjs';
+import {requireReadySchema,assertProductionLinkedAwardSchema,migrationPath,validateMigrationContext,migrateProductionLinkedAwardSchema,reviewedMigrationSql} from '../scripts/release/locked-linked-award-schema.mjs';
 import {assertPreservesEntrypoints, bindPages, publicationRecord, validateApiProof} from '../scripts/release/locked-release-pages.mjs';
 
 const lock = {frontendSha: 'a'.repeat(40), backendSha: 'b'.repeat(40)};
@@ -633,5 +633,45 @@ test('linked-award production schema gate fails closed for absent, partial or in
   };
   assert.deepEqual(await assertProductionLinkedAwardSchema(dir,'fixture',read),{required:true,linkedColumn:true,indexes:3,triggers:5,foreignKey:true});
   await assert.rejects(assertProductionLinkedAwardSchema(dir,'fixture',async()=>new Response(null,{status:403})),/SCHEMA_READBACK_HTTP_403/);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+
+test('linked-award migration accepts only the protected Owner release and verified-job receipt context', async () => {
+ const env={
+  GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'hakaru4i-afk/freight-quotes-web',GITHUB_REF:'refs/heads/main',
+  GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_WORKFLOW_REF:'hakaru4i-afk/freight-quotes-web/.github/workflows/owner-portal-release.yml@refs/heads/main',
+  GITHUB_JOB:'deploy-pages',GITHUB_ACTOR:'hakaru4i-afk',GITHUB_TRIGGERING_ACTOR:'hakaru4i-afk',
+  GITHUB_RUN_ID:'1234567890',RELEASE_PUBLISH:'true',RELEASE_APPROVAL:approval(lock),
+  RELEASE_BACKUP:JSON.stringify({runId:'1234567891',attempt:'1',ciphertextSha256:'c'.repeat(64)}),
+  RELEASE_EVIDENCE:JSON.stringify(Object.fromEntries(['frontend','backend','e2e'].map((k,i)=>[k,{runId:String(1234567892+i),attempt:'1',workflowSha:'d'.repeat(40)}])))
+ };
+ assert.deepEqual(validateMigrationContext(lock,env),{backupRunId:'1234567891',e2eRunId:'1234567894'});
+ for(const key of Object.keys(env)){
+  const invalid={...env};delete invalid[key];
+  assert.throws(()=>validateMigrationContext(lock,invalid),/LINKED_AWARD_PROTECTED_RELEASE_REQUIRED/,key);
+ }
+ const dir=mkdtempSync(join(tmpdir(),'linked-award-migration-'));
+ try{
+  mkdirSync(join(dir,'src','transport-application'),{recursive:true});
+  writeFileSync(join(dir,'src','transport-application','existing-round-auction.mjs'),'export function linkedAwardSchemaReady(){}');
+  mkdirSync(join(dir,'staging','linked-auction-award'),{recursive:true});
+  writeFileSync(join(dir,migrationPath),'-- deliberately unreviewed fixture');
+  const ready={linked_column:true,expected_indexes:3,expected_triggers:5,linked_fk:true};
+  const old={linked_column:false,expected_indexes:0,expected_triggers:2,linked_fk:false};
+  const calls=[];
+  const mock=row=>async(url,options)=>{
+   calls.push(url);assert.match(url,/\/database\/query\/read-only$/);
+   assert.equal(options.method,'POST');return Response.json([row]);
+  };
+  await assert.rejects(migrateProductionLinkedAwardSchema(dir,lock,'fixture',{},mock(ready)),/PROTECTED_RELEASE_REQUIRED/);
+  assert.equal(calls.length,0);
+  assert.deepEqual(await migrateProductionLinkedAwardSchema(dir,lock,'fixture',env,mock(ready)),{required:true,applied:false,linkedColumn:true,indexes:3,triggers:5,foreignKey:true});
+  assert.equal(calls.length,1);
+  await assert.rejects(migrateProductionLinkedAwardSchema(dir,lock,'fixture',env,mock({...old,expected_triggers:3})),/PARTIAL_SCHEMA_MANUAL_REVIEW_REQUIRED/);
+  await assert.rejects(migrateProductionLinkedAwardSchema(dir,lock,'fixture',env,mock(old)),/PAIR_NOT_REVIEWED/);
+  const reviewed={...lock,backendSha:'0f51207ffb0cc81b57d4cf5df16732ccf711160e'};
+  assert.throws(()=>reviewedMigrationSql(dir,reviewed),/SOURCE_MISMATCH/);
+  assert.equal(calls.length,3,'no write request for a ready, partial or unreviewed schema');
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
