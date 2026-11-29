@@ -110,7 +110,7 @@ if(market&&cancelMarket)await check('closed-and-cancelled-tenders-revoke-excepti
  const before=await readMarket(cancelMarket);assert.equal(before.tender.status,'active');
  const round=before.events.find(e=>e.type==='created')?.detail?.source_round_id;assert.ok(round);
  const dataBefore=await call('owner','/api/data');assert.equal(dataBefore.status,200);
- const original=dataBefore.data.bids.filter(b=>b.round_id===round);assert.equal(original.length,2);assert.ok(original.every(b=>b.round_result!=='winner'));assert.equal(original.filter(b=>b.round_result==='preliminary').length,1);
+ const original=dataBefore.data.bids.filter(b=>b.round_id===round);assert.equal(original.length,2);const analysisBefore=await call('owner','/api/offer-analysis');assert.equal(analysisBefore.status,200);assert.equal(analysisBefore.data.selections.filter(x=>x.round_id===round).length,0);const preBefore=analysisBefore.data.preselections.filter(x=>x.round_id===round);assert.equal(preBefore.length,1);assert.equal(preBefore[0].auctionActive,true);
  const noReason=await call('owner','/api/tenders',{action:'cancel',id:cancelMarket.id,reason:''});assert.equal(noReason.status,400);assert.equal(noReason.data.error,'AUCTION_CANCEL_REASON_REQUIRED');
  assert.equal((await readMarket(cancelMarket)).tender.status,'active');
  const cancelled=await call('owner','/api/tenders',{action:'cancel',id:cancelMarket.id,reason:'Synthetic security cancellation check'});assert.equal(cancelled.status,200);
@@ -118,7 +118,8 @@ if(market&&cancelMarket)await check('closed-and-cancelled-tenders-revoke-excepti
  assert.ok(full.events.some(e=>e.type==='cancelled'&&e.detail.source_round_id===round&&e.detail.reason==='Synthetic security cancellation check'));
  assert.deepEqual(full.offers.map(o=>o.id).sort(),before.offers.map(o=>o.id).sort());
  const dataAfter=await call('owner','/api/data');assert.equal(dataAfter.status,200);
- const remaining=dataAfter.data.bids.filter(b=>b.round_id===round);assert.deepEqual(remaining.map(b=>[b.id,b.amount,b.round_result]).sort(),original.map(b=>[b.id,b.amount,b.round_result]).sort());
+ const remaining=dataAfter.data.bids.filter(b=>b.round_id===round);assert.deepEqual(remaining.map(b=>[b.id,b.amount,b.decision]).sort(),original.map(b=>[b.id,b.amount,b.decision]).sort());
+ const analysisAfter=await call('owner','/api/offer-analysis');assert.equal(analysisAfter.status,200);assert.equal(analysisAfter.data.selections.filter(x=>x.round_id===round).length,0);const preAfter=analysisAfter.data.preselections.filter(x=>x.round_id===round);assert.deepEqual(preAfter,preBefore.map(x=>({...x,auctionActive:false})));
  for(const actor of ['carrierA','carrierB']){
   const r=await call(actor,'/api/tenders?id='+cancelMarket.id);assert.equal(r.status,200);assertAuctionPrivacy(full,actor,r.data.item);
   assert.deepEqual(r.data.item.competition,[]);assert.equal(r.data.item.best,null);assert.equal(r.data.item.competitionVisible,false);
