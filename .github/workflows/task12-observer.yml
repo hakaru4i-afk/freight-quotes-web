@@ -1,8 +1,7 @@
 name: Task 1 + Task 2 / Staging QA observer
 on:
+  # Legacy deep QA remains available on demand; the protected release has its own acceptance workflow.
   workflow_dispatch:
-  schedule:
-    - cron: '15 3 * * 0'
 permissions:
   contents: read
 concurrency:
@@ -223,7 +222,7 @@ jobs:
           fi
   production-release-gate:
     name: "Release decision: 37 authenticated E2E + security + restore (fail closed)"
-    if: always()
+    if: ${{ always() && !cancelled() }}
     needs: [all-robots, authenticated-qa-preflight, real-business-journey]
     runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
     timeout-minutes: 12
