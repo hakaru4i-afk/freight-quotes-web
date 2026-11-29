@@ -10,6 +10,7 @@ import {compileE2e} from '../scripts/release/locked-e2e-evidence.mjs';
 import {verifyScoringBytes,verifyScoringPair,verifyServedScoring} from '../scripts/release/locked-offer-scoring.mjs';
 import {verifyDownloadedPackage,qaPackageFilename,verifyServedAssets} from '../scripts/release/locked-qa-runtime.mjs';
 import {readSchemaVersion, verifyApiEvidence, verifyProductionPackage, verifyAuthContinuity} from '../scripts/release/locked-release-api.mjs';
+import {requireReadySchema,assertProductionLinkedAwardSchema,migrationPath} from '../scripts/release/locked-linked-award-schema.mjs';
 import {assertPreservesEntrypoints, bindPages, publicationRecord, validateApiProof} from '../scripts/release/locked-release-pages.mjs';
 
 const lock = {frontendSha: 'a'.repeat(40), backendSha: 'b'.repeat(40)};
@@ -605,4 +606,32 @@ test('existing protected staging, E2E and production gates enforce scoring parit
  assert.ok(staging.indexOf('locked-offer-scoring.mjs candidate-web candidate-backend')<staging.indexOf('locked-staging.mjs prepare-api'));
  assert.ok(production.indexOf('locked-offer-scoring.mjs candidate-web candidate-backend')<production.indexOf('locked-release-api.mjs publish'));
  assert.match(e2e,/await verifyServedScoring\(frontend,backend,lock\)/);
+});
+
+
+test('linked-award production schema gate fails closed for absent, partial or invalid catalog evidence', async () => {
+ const ready={linked_column:true,expected_indexes:3,expected_triggers:5,linked_fk:true};
+ assert.deepEqual(requireReadySchema([ready]),{linkedColumn:true,indexes:3,triggers:5,foreignKey:true});
+ for(const partial of [{...ready,linked_column:false},{...ready,expected_indexes:2},{...ready,expected_triggers:4},{...ready,linked_fk:false},null]){
+  assert.throws(()=>requireReadySchema(partial?[partial]:[]),/PRODUCTION_LINKED_AWARD_SCHEMA_NOT_READY/);
+ }
+ const dir=mkdtempSync(join(tmpdir(),'linked-award-schema-'));
+ try{
+  let calls=0;
+  assert.deepEqual(await assertProductionLinkedAwardSchema(dir,'fixture',async()=>{calls++;throw Error('unexpected network');}),{required:false});
+  assert.equal(calls,0);
+  mkdirSync(join(dir,'src','transport-application'),{recursive:true});
+  writeFileSync(join(dir,'src','transport-application','existing-round-auction.mjs'),'export function linkedAwardSchemaReady(){}');
+  await assert.rejects(assertProductionLinkedAwardSchema(dir,'fixture'),/MIGRATION_SOURCE_MISSING/);
+  mkdirSync(join(dir,'staging','linked-auction-award'),{recursive:true});
+  writeFileSync(join(dir,migrationPath),'-- test fixture');
+  const read=async(url,options)=>{
+   assert.match(url,/\/database\/query\/read-only$/);
+   assert.equal(options.method,'POST');
+   assert.match(JSON.parse(options.body).query.trim(),/^SELECT/);
+   return Response.json([ready]);
+  };
+  assert.deepEqual(await assertProductionLinkedAwardSchema(dir,'fixture',read),{required:true,linkedColumn:true,indexes:3,triggers:5,foreignKey:true});
+  await assert.rejects(assertProductionLinkedAwardSchema(dir,'fixture',async()=>new Response(null,{status:403})),/SCHEMA_READBACK_HTTP_403/);
+ }finally{rmSync(dir,{recursive:true,force:true});}
 });
