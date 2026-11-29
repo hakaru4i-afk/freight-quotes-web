@@ -21,8 +21,8 @@ async function retainedExclusive(key,actor){
  assert.ok(found,'Retained isolated exclusive tender required: '+actor);
  return {id:found.tender.id,order:found.tender.order_code};
 }
-async function linkedMarket(){
- const order='QA_ONLY_SG_LINKED_'+state.nonce;
+async function linkedMarket(kind,amountB){
+ const order='QA_ONLY_SG_LINKED_'+state.nonce+'_'+kind+'_'+(process.env.GITHUB_RUN_ATTEMPT||'1');
  const list=await call('owner','/api/tenders');assert.equal(list.status,200);
  const existing=list.data.items.find(x=>x.tender.order_code===order);
  if(existing)return {id:existing.tender.id,order};
@@ -33,7 +33,7 @@ async function linkedMarket(){
  const logistics={sender_contact:'Synthetic QA sender',origin:'Brest, Belarus',destination:'Minsk, Belarus',cargo:'Synthetic QA pallets',volume:'12.5',weight:'1250',ready_date:'2099-12-01',incoterm:'EXW',incoterm_place:'Brest warehouse',dangerous_goods:'no'};
  const {round}=ok(await call('owner','/api/requests',{order,summary:'Synthetic isolated QA security auction',deadline,bitrixTask:'910001',logistics}),'create source request');
  assert.ok(round);
- for(const [actor,amount] of [['carrierA',1000],['carrierB',900]]){
+ for(const [actor,amount] of [['carrierA',1000],['carrierB',amountB]]){
   const quote={mode:'Авто',currency:'USD',amount,pickup:'2099-12-05',days:21,insurance:'Включено',includes:'Transport and documents',extras:'No extras',validUntil:'2099-12-20',incotermPlace:'Brest warehouse',dangerousGoods:'no',note:'PRIVATE_TERMS_'+actor+'_'+state.nonce,requestId:randomUUID()};
   ok(await call(actor,'/api/quote',{order,carrier:'Synthetic '+actor,contact:'Synthetic QA contact',consent:true,variants:[quote]}),'submit source bid');
  }
@@ -53,18 +53,83 @@ async function linkedMarket(){
  const full=ok(await call('owner','/api/tenders?id='+opened.id),'read linked auction').item;
  assert.equal(full.participants.length,2);assert.equal(full.offers.length,2);
  assert.ok(full.events.some(e=>e.type==='created'&&e.detail?.source_round_id===round));
- state.linkedMarket={id:opened.id,order};await checkpoint();return state.linkedMarket;
+ return {id:opened.id,order,round};
 }
 async function supplier(actor){const key='supply_'+actor;if(!state[key]){state[key]={requestId:randomUUID(),order:'QA_ONLY_SG_SUPPLY_'+actor.toUpperCase()+'_'+state.nonce};await checkpoint();}const record=state[key];if(!record.id){const form=new FormData();for(const[k,v]of Object.entries({action:'create',order:record.order,supplier:actors[actor].login,requestId:record.requestId,kind:'proforma'}))form.set(k,v);form.set('file',new Blob([Buffer.from('SYNTHETIC QA signed proforma '+actor+' '+state.nonce+'\n')],{type:'text/plain'}),'qa-signed-proforma.txt');const r=await call('owner','/api/supplier-orders',form);assert.equal(r.status,200);record.id=r.data.id;await checkpoint();}return record;}
 const health=await call(null,'/health');assert.equal(health.status,200);assert.equal(health.data.qaRun,'rc20261110');assert.equal(health.data.projectRef,'ibclzdkxiozbzmniiygv');for(const a of ['owner','carrierA','carrierB','supplier','supplierB','ved','logistic'])assert.ok(sessions[a]&&actors[a]);
-let exclusiveA,exclusiveB,supplyA,supplyB,market;
-await check('fixtures-real-owner-assignments',async()=>{exclusiveA=await retainedExclusive('exclusiveA','carrierA');exclusiveB=await retainedExclusive('exclusiveB','carrierB');supplyA=await supplier('supplier');supplyB=await supplier('supplierB');market=await linkedMarket();});
+let exclusiveA,exclusiveB,supplyA,supplyB,market,cancelMarket;
+await check('fixtures-real-owner-assignments',async()=>{exclusiveA=await retainedExclusive('exclusiveA','carrierA');exclusiveB=await retainedExclusive('exclusiveB','carrierB');supplyA=await supplier('supplier');supplyB=await supplier('supplierB');market=await linkedMarket('CLOSE_TIE_V2',1000);cancelMarket=await linkedMarket('CANCEL_V2',900);});
 if(exclusiveA&&exclusiveB)for(const[actor,mine,foreign]of [['carrierA',exclusiveA,exclusiveB],['carrierB',exclusiveB,exclusiveA]])await check(actor+'-cross-id-list-export-notifications',async()=>{assert.equal((await call(actor,'/api/tenders?id='+mine.id)).status,200);for(const path of ['/api/tenders?id='+foreign.id,'/api/tenders?protocol='+foreign.id,'/api/requests?order='+foreign.order,'/api/documents?order='+foreign.order,'/api/bids?id='+foreign.id])denied(await call(actor,path));for(const path of ['/api/tenders','/api/tenders?search='+foreign.order+'&export=csv','/api/carrier','/api/chats']){const r=await call(actor,path);assert.equal(r.status,200);assertPrivate(r.data,[foreign.id,foreign.order]);}denied(await call(actor,'/api/tenders',{action:'offer',id:foreign.id,requestId:randomUUID(),amount:100,days:5,terms:'Must not be inserted'}));});
 if(supplyA&&supplyB)for(const[actor,mine,foreign]of [['supplier',supplyA,supplyB],['supplierB',supplyB,supplyA]])await check(actor+'-cross-supplier-order-files-chat-export',async()=>{const own=await call(actor,'/api/supplier-orders?id='+mine.id);assert.equal(own.status,200);assert.ok(own.data.files.length);const ownFile=await call(actor,'/api/supplier-files?id='+own.data.files[0].id);assert.equal(ownFile.status,200);assert.equal(digest(ownFile.bytes),digest(Buffer.from('SYNTHETIC QA signed proforma '+actor+' '+state.nonce+'\n')));const other=await call('owner','/api/supplier-orders?id='+foreign.id);assert.equal(other.status,200);for(const path of ['/api/supplier-orders?id='+foreign.id,'/api/supplier-orders?id='+foreign.id+'&chat=1','/api/supplier-files?id='+other.data.files[0].id])denied(await call(actor,path));const exported=await call(actor,'/api/reports?order='+foreign.order);if(exported.status===200){assertPrivate(exported.data,[foreign.id,foreign.order,other.data.files[0].id]);assert.equal(exported.data.users.length,0);assert.ok(exported.data.rows.every(row=>row.person===actors[actor].login));}else denied(exported);for(const path of ['/api/supplier-orders','/api/supplier-orders?search='+foreign.order+'&export=csv']){const r=await call(actor,path);assert.equal(r.status,200);assertPrivate(r.data,[foreign.id,foreign.order,other.data.files[0].id]);assert.equal(r.data.users.length,0);assert.equal(r.data.notifications.length,0);}denied(await call(actor,'/api/supplier-orders',{action:'chat_send',id:foreign.id,body:'Must not be sent',requestId:randomUUID()}));});
-if(market)await check('active-tender-minimal-anonymous-exception',async()=>{let full=await call('owner','/api/tenders?id='+market.id);assert.equal(full.status,200);if(full.data.item.tender.status!=='active'){assert.ok(state.activeVerifiedFor===market.id,'A fresh active fixture or retained active proof is required');report.retainedActiveProof=true;return;}assert.equal(full.data.item.offers.length,2,'Linked auction must seed both accepted source bids');
-const raw=full.data.item;assert.equal(raw.participants.length,2);assert.equal(raw.offers.length,2);for(const actor of ['carrierA','carrierB']){const me=raw.participants.find(x=>x.login===actors[actor].login),foreign=raw.participants.find(x=>x.id!==me.id),foreignOffer=raw.offers.find(x=>x.participant_id===foreign.id),r=await call(actor,'/api/tenders?id='+market.id+'&export=csv');assert.equal(r.status,200);assertPrivate(r.data,[foreign.id,foreign.name,foreign.login,foreignOffer.id,foreignOffer.terms]);const d=r.data.item;assert.equal(d.participants.length,1);assert.ok(d.offers.every(x=>x.participant_id===me.id));assert.equal(d.competitionVisible,true);assert.equal(d.competition.length,1);assert.deepEqual(Object.keys(d.competition[0]).sort(),['amount','currency','rank','step']);denied(await call(actor,'/api/tenders?protocol='+market.id));}state.activeVerifiedFor=market.id;await checkpoint();});
-if(market&&state.activeVerifiedFor===market.id)await check('closed-and-cancelled-tenders-revoke-exception',async()=>{let full=await call('owner','/api/tenders?id='+market.id);if(full.data.item.tender.status==='active')assert.equal((await call('owner','/api/tenders',{action:'close',id:market.id,reason:'Synthetic security closure check'})).status,200);for(const status of ['closed','cancelled']){if(status==='cancelled'){full=await call('owner','/api/tenders?id='+market.id);if(full.data.item.tender.status==='closed')assert.equal((await call('owner','/api/tenders',{action:'cancel',id:market.id,reason:'Synthetic security cancellation check'})).status,200);}full=await call('owner','/api/tenders?id='+market.id);for(const actor of ['carrierA','carrierB']){const foreign=full.data.item.participants.find(x=>x.login!==actors[actor].login),foreignOffer=full.data.item.offers.find(x=>x.participant_id===foreign.id),r=await call(actor,'/api/tenders?id='+market.id);assert.equal(r.status,200);assertPrivate(r.data,[foreign.id,foreign.name,foreign.login,foreignOffer.id,foreignOffer.terms]);assert.deepEqual(r.data.item.competition,[]);assert.equal(r.data.item.best,null);assert.equal(r.data.item.competitionVisible,false);}}});
-await check('finalized-tender-retains-only-own-source-records',async()=>{const all=await call('owner','/api/tenders');assert.equal(all.status,200);const item=all.data.items.find(x=>x.tender.status==='finalized'&&['carrierA','carrierB'].every(a=>x.participants.some(p=>p.login===actors[a].login)));assert.ok(item,'Existing finalized real tender fixture required');for(const actor of ['carrierA','carrierB']){const other=item.participants.find(p=>p.login!==actors[actor].login),offer=item.offers.find(o=>o.participant_id===other.id),r=await call(actor,'/api/tenders?id='+item.tender.id);assert.equal(r.status,200);assertPrivate(r.data,[other.id,other.name,other.login,offer.id,...item.offers.some(o=>o.participant_id!==other.id&&o.terms===offer.terms)?[]:[offer.terms]]);assert.deepEqual(r.data.item.competition,[]);assert.equal(r.data.item.best,null);}});
+// Linked auctions deliberately expose company names and accepted prices, never the
+// underlying foreign participant, offer, contact or commercial-source records.
+function assertAuctionPrivacy(full,actor,item){
+ const foreign=full.participants.find(p=>p.login!==actors[actor].login);
+ const own=full.participants.find(p=>p.login===actors[actor].login);
+ assert.ok(foreign&&own);
+ const foreignOffers=full.offers.filter(o=>o.participant_id===foreign.id);
+ const markers=[foreign.id,foreign.login,...foreignOffers.flatMap(o=>[o.id,...full.offers.some(x=>x.participant_id===own.id&&x.terms===o.terms)?[]:[o.terms]])];
+ const {publicAuction,...privateView}=item;
+ assertPrivate(privateView,[...markers,foreign.name]);
+ assert.equal(item.participants.length,1);
+ assert.equal(item.participants[0].id,own.id);
+ assert.ok(item.offers.every(o=>o.participant_id===own.id));
+ const linked=full.events.some(e=>e.type==='created'&&e.detail?.source_round_id);
+ if(linked&&full.tender.status!=='cancelled'){
+  assert.ok(publicAuction,'Expected named linked-auction public history');
+  assert.deepEqual(Object.keys(publicAuction).sort(),['companies','currency','history','leader','minimum','step','winner']);
+  assert.deepEqual([...publicAuction.companies].sort(),full.participants.map(p=>p.name).sort());
+  const expected=full.offers.filter(o=>(o.decision??'accepted')==='accepted'&&![0,'0',false].includes(o.currently_eligible)&&Number.isFinite(Number(o.amount))&&Number(o.amount)>0).sort((a,b)=>a.seq-b.seq).map(o=>({company:full.participants.find(p=>p.id===o.participant_id).name,amount:Number(o.amount),currency:full.tender.currency,created:o.created,kind:o.kind==='initial'?'initial':'bid'}));
+  assert.deepEqual(publicAuction.history,expected);
+  assert.equal(publicAuction.winner,full.tender.status==='finalized'?full.participants.find(p=>p.id===full.tender.winner)?.name??null:null);
+  assertPrivate(publicAuction,markers);
+ }else assert.equal(publicAuction,undefined);
+}
+async function readMarket(fixture){
+ const r=await call('owner','/api/tenders?id='+fixture.id);assert.equal(r.status,200);return r.data.item;
+}
+if(market&&cancelMarket)await check('active-tender-minimal-anonymous-exception',async()=>{
+ for(const fixture of [market,cancelMarket]){
+  const full=await readMarket(fixture);assert.equal(full.tender.status,'active','A fresh active fixture is required');assert.equal(full.participants.length,2);assert.equal(full.offers.length,2);
+  for(const actor of ['carrierA','carrierB']){
+   const r=await call(actor,'/api/tenders?id='+fixture.id+'&export=csv');assert.equal(r.status,200);const d=r.data.item;
+   assertAuctionPrivacy(full,actor,d);assert.equal(d.competitionVisible,true);assert.equal(d.competition.length,1);assert.deepEqual(Object.keys(d.competition[0]).sort(),['amount','currency','rank','step']);
+   denied(await call(actor,'/api/tenders?protocol='+fixture.id));
+  }
+ }
+});
+if(market&&cancelMarket)await check('closed-and-cancelled-tenders-revoke-exception',async()=>{
+ // A tied minimum has no automatic award and remains closed. Cancellation is a separate non-tied auction.
+ let full=await readMarket(market);assert.equal(full.tender.status,'active');
+ const close=await call('owner','/api/tenders',{action:'close',id:market.id,reason:'Synthetic security closure check'});assert.equal(close.status,200);
+ full=await readMarket(market);assert.equal(full.tender.status,'closed');assert.ok(!full.tender.winner);
+ for(const actor of ['carrierA','carrierB']){
+  const r=await call(actor,'/api/tenders?id='+market.id);assert.equal(r.status,200);assertAuctionPrivacy(full,actor,r.data.item);
+  assert.deepEqual(r.data.item.competition,[]);assert.equal(r.data.item.best,null);assert.equal(r.data.item.competitionVisible,false);
+ }
+ const before=await readMarket(cancelMarket);assert.equal(before.tender.status,'active');
+ const round=before.events.find(e=>e.type==='created')?.detail?.source_round_id;assert.ok(round);
+ const dataBefore=await call('owner','/api/data');assert.equal(dataBefore.status,200);
+ const original=dataBefore.data.bids.filter(b=>b.round_id===round);assert.equal(original.length,2);assert.ok(original.every(b=>b.round_result!=='winner'));assert.equal(original.filter(b=>b.round_result==='preliminary').length,1);
+ const noReason=await call('owner','/api/tenders',{action:'cancel',id:cancelMarket.id,reason:''});assert.equal(noReason.status,400);assert.equal(noReason.data.error,'AUCTION_CANCEL_REASON_REQUIRED');
+ assert.equal((await readMarket(cancelMarket)).tender.status,'active');
+ const cancelled=await call('owner','/api/tenders',{action:'cancel',id:cancelMarket.id,reason:'Synthetic security cancellation check'});assert.equal(cancelled.status,200);
+ full=await readMarket(cancelMarket);assert.equal(full.tender.status,'cancelled');assert.ok(!full.tender.winner);
+ assert.ok(full.events.some(e=>e.type==='cancelled'&&e.detail.source_round_id===round&&e.detail.reason==='Synthetic security cancellation check'));
+ assert.deepEqual(full.offers.map(o=>o.id).sort(),before.offers.map(o=>o.id).sort());
+ const dataAfter=await call('owner','/api/data');assert.equal(dataAfter.status,200);
+ const remaining=dataAfter.data.bids.filter(b=>b.round_id===round);assert.deepEqual(remaining.map(b=>[b.id,b.amount,b.round_result]).sort(),original.map(b=>[b.id,b.amount,b.round_result]).sort());
+ for(const actor of ['carrierA','carrierB']){
+  const r=await call(actor,'/api/tenders?id='+cancelMarket.id);assert.equal(r.status,200);assertAuctionPrivacy(full,actor,r.data.item);
+  assert.deepEqual(r.data.item.competition,[]);assert.equal(r.data.item.best,null);assert.equal(r.data.item.competitionVisible,false);
+ }
+});
+await check('finalized-tender-retains-only-own-source-records',async()=>{
+ const all=await call('owner','/api/tenders');assert.equal(all.status,200);
+ const item=all.data.items.find(x=>x.tender.status==='finalized'&&['carrierA','carrierB'].every(a=>x.participants.some(p=>p.login===actors[a].login)));assert.ok(item,'Existing finalized real tender fixture required');
+ const full=await readMarket({id:item.tender.id});
+ for(const actor of ['carrierA','carrierB']){const r=await call(actor,'/api/tenders?id='+item.tender.id);assert.equal(r.status,200);assertAuctionPrivacy(full,actor,r.data.item);assert.deepEqual(r.data.item.competition,[]);assert.equal(r.data.item.best,null);}
+});
 await check('addressed-logistic-no-ved-authority-or-unrelated-shipment',async()=>{
  const access=await call('logistic','/api/access');assert.equal(access.status,200);assert.equal(access.data.access.addressedOnly,true);assert.ok(!access.data.access.permissions.includes('execution.review'));const list=await call('logistic','/api/task2');assert.equal(list.status,200);assert.equal(list.data.addressedOnly,true);
  for(const own of list.data.items){const detail=await call('logistic','/api/task2?order='+encodeURIComponent(own.order_code));assert.equal(detail.status,200);assert.equal(detail.data.addressedOnly,true);assert.ok(!('amount' in detail.data.shipment));assert.ok(!('carrier_login' in detail.data.shipment));assert.deepEqual(detail.data.messages,[]);assert.ok(detail.data.tasks.every(t=>t.task_type==='ved_request_logistic'&&t.assigned_login===actors.logistic.login));}
