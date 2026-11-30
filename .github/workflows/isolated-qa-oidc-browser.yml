@@ -191,7 +191,7 @@ jobs:
         continue-on-error: true
         env:
           QA_BROWSER_MATRIX: 'true'
-        run: node tests/task12-isolated-browser.e2e.mjs
+        run: node scripts/release/retry-cabinet-matrix.mjs
       - name: MAP50 published Owner two carriers winner and two weekly reports
         id: map50
         continue-on-error: true
