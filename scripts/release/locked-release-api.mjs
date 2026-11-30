@@ -68,11 +68,52 @@ export function verifyAuthContinuity(live, candidate) {
       /(^|\n)var DEPLOYMENT_ENV = "production";/.test(code)&&
       code.includes('Deno.env.get("SUPABASE_DB_URL")'),'AUTH_CONTINUITY_DATABASE_TARGET_MISMATCH');
   }
-  for(const [name,start,end] of [
+  const sections=[
     ['LOGIN','const route_auth =','const route_bids ='],
     ['HASH_AND_SESSION','async function passwordHash2(','async function lookupSiteUser2('],
     ['SESSION_ROUTE','const route_session =','const route_shipments =']
-  ]) requireCheck(section(live,start,end)===section(candidate,start,end),'AUTH_CONTINUITY_CHANGED_'+name);
+  ];
+  const before=sections.map(([,start,end])=>section(live,start,end));
+  const after=sections.map(([,start,end])=>section(candidate,start,end));
+  if(before.every((s,i)=>s===after[i]))return;
+  // Package #94: reviewed exact SH-01.30.82 -> SH-01.30.83 native audit-only delta.
+  // The existing password algorithm, login decisions, session SQL mutations,
+  // account lookup, cookie and HTTP response must still match byte for byte.
+  // Only this complete reviewed delta is accepted, not arbitrary audit calls,
+  // partial edits, or a different password/session implementation.
+  const reviewed=[
+    [
+      [
+        "          if(Number(failed?.failed_login_count)===3)await recordNative('auth','failed_three_times',{subject:login});\n",
+        ""
+      ]
+    ],
+    [
+      [
+        "      const expired=await env.DB.prepare(\"DELETE FROM sessions WHERE user_id=? AND expires<=?\").bind(userId, now).run();\n      const active=await env.DB.prepare(\"SELECT COUNT(*) AS n FROM sessions WHERE user_id=?\").bind(userId).first();\n",
+        "      await env.DB.prepare(\"DELETE FROM sessions WHERE user_id=? AND expires<=?\").bind(userId, now).run();\n"
+      ],
+      [
+        "      const pruned=await env.DB.prepare(\"DELETE FROM sessions WHERE user_id=? AND hash<>? AND hash NOT IN (SELECT hash FROM sessions WHERE user_id=? AND hash<>? ORDER BY expires DESC,hash DESC LIMIT 1)\").bind(userId, hash, userId, hash).run();\n      if(Number(expired.meta.changes)>0)await recordNative('auth','expired_sessions_cleaned',{userId});\n      if(Number(active?.n)>0)await recordNative('auth','parallel_session_started',{userId});\n      if(Number(pruned.meta.changes)>0)await recordNative('auth','session_limit_pruned',{userId});\n",
+        "      await env.DB.prepare(\"DELETE FROM sessions WHERE user_id=? AND hash<>? AND hash NOT IN (SELECT hash FROM sessions WHERE user_id=? AND hash<>? ORDER BY expires DESC,hash DESC LIMIT 1)\").bind(userId, hash, userId, hash).run();\n"
+      ]
+    ],
+    [
+      [
+        "      if(!user&&/^[a-f0-9]{64}$/.test(token)){\n        await auditWithSavepoint(db,async tx=>{\n          const expired=await tx.unsafe(\"SELECT a.login FROM sessions s JOIN accounts a ON a.user_id=s.user_id WHERE s.hash=$1 AND s.expires<=$2 AND a.enabled=1\",[await digest(token),new Date().toISOString()]);\n          if(expired[0])await recordNative('auth','session_expired',{subject:expired[0].login,dedupe:true});\n        });\n      }\n",
+        ""
+      ]
+    ]
+  ];
+  const normalized=after.map((s,i)=>{
+    for(const [added,original] of reviewed[i]){
+      if(s.split(added).length!==2)return null;
+      s=s.replace(added,original);
+    }
+    return s;
+  });
+  for(let i=0;i<sections.length;i++)
+    requireCheck(before[i]===normalized[i],'AUTH_CONTINUITY_CHANGED_'+sections[i][0]);
 }
 async function verifyLiveAuthContinuity(management, headers, candidate) {
   const receipt=await readCurrentSite();
