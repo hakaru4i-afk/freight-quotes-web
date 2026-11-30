@@ -28,7 +28,20 @@ export async function map50Scenario({page,actor,base,sessions,rec,report,evidenc
  }
  d=(await detail(actor)).data;assert.equal(d.points.length,2);assert.ok(d.points.every(p=>p.geocode.status==='resolved'&&Number.isFinite(p.geocode.lat)&&Number.isFinite(p.geocode.lon)));assert.ok(d.plannedGeocodes.owner.every(p=>p.status==='resolved'));assert.ok(d.plannedGeocodes.offer.every(p=>p.status==='resolved'));assert.ok(d.plannedGeocodes.offer.some(p=>p.precision==='facility'));assert.ok(d.plannedGeocodes.offer.some(p=>p.original_text===(actor==='carrierA'?'Китай, Шанхай':'Китай, Нинбо')));assert.ok(!d.plannedGeocodes.offer.some(p=>p.original_text===(actor==='carrierA'?'Китай, Нинбо':'Китай, Шанхай')));
 
- for(const[who,body,expected]of [[actor,{action:'location',location:'',date:d.points[1].observed_at},400],['owner',{action:'location',location:'Беларусь, Брест',date:d.points[1].observed_at},403],['ved',{action:'location',location:'Беларусь, Брест',date:d.points[1].observed_at},403],[actor,{action:'geocode_retry',pointId:d.points[1].geocode.geoPointId,queryText:'China, Shenzhen',confirmed:false,reason:'Synthetic missing confirmation'},400]]){const r=await api(who,'/api/task2',{order,...body});assert.equal(r.status,expected);}
+ for(const[who,body,expected]of [[actor,{action:'location',location:'',date:d.points[1].observed_at},400],['ved',{action:'location',location:'Беларусь, Брест',date:d.points[1].observed_at},403],[actor,{action:'geocode_retry',pointId:d.points[1].geocode.geoPointId,queryText:'China, Shenzhen',confirmed:false,reason:'Synthetic missing confirmation'},400]]){const r=await api(who,'/api/task2',{order,...body});assert.equal(r.status,expected);}
+ // Owner may administer tracking, but replaying an existing point must not change its identity or create a duplicate.
+ const beforeOwnerReplay=(await detail(actor)).data.points;
+ const ownerReplay=await api('owner','/api/task2',{action:'location',order,location:beforeOwnerReplay[1].location_text,date:beforeOwnerReplay[1].observed_at});
+ assert.equal(ownerReplay.status,200,'Owner must be allowed to replay an existing tracking point');
+ assert.equal(ownerReplay.data.already,true);
+ assert.equal(ownerReplay.data.pointId,beforeOwnerReplay[1].id);
+ const afterOwnerReplay=(await detail(actor)).data.points;
+ assert.deepEqual(afterOwnerReplay,beforeOwnerReplay,'Owner replay must preserve the complete tracking history');
+ for(const who of [actor==='carrierA'?'carrierB':'carrierA','supplier','supplierB']) {
+  const denied=await api(who,'/api/task2',{action:'location',order,location:beforeOwnerReplay[1].location_text,date:beforeOwnerReplay[1].observed_at});
+  assert.ok([403,404].includes(denied.status),'Unrelated role cannot mutate tracking: '+who);
+ }
+ assert.deepEqual((await detail(actor)).data.points,beforeOwnerReplay,'Denied actions must preserve history');
  const own=d.points[1].geocode.geoPointId,ownerPoint=d.plannedGeocodes.owner[0].id;
  for(const[who,body,expected]of [[actor,{pointId:ownerPoint},403],['ved',{pointId:own},403],[actor,{pointId:randomUUID()},403],[actor,{pointId:own,lat:0,lon:0},400]]){const r=await api(who,'/api/task2',{action:'geocode_retry',order,...body});assert.equal(r.status,expected);}
  for(const who of[actor==='carrierA'?'carrierB':'carrierA','supplier','supplierB',null])assert.ok([401,403,404].includes((await detail(who)).status));
