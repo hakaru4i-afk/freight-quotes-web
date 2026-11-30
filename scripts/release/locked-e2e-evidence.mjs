@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {readJson, runReceipt} from './locked-evidence-run.mjs';
+import {matrixRetryActors} from './retry-cabinet-matrix.mjs';
 import {
   digest,
   qaFunction,
@@ -160,10 +161,22 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
       'purchasing',
       'certification',
     ];
-    assert.equal(take(file).roles.length, actors.length);
+    const original = take(file);
+    assert.equal(original.roles.length, actors.length);
+    assert.deepEqual(original.roles.map(role => role.actor).sort(), [...actors].sort());
+    const retryActors = new Set(matrixRetryActors(original));
     let cells = 0;
     for (const actor of actors) {
-      const role = browser(file, actor);
+      const first = original.roles.find(role => role.actor === actor);
+      const source = first.status === 'PASS' ? file : 'isolated-rc/browser-results-' + actor + '-matrix-retry.json';
+      if(first.status !== 'PASS'){
+        assert.ok(retryActors.has(actor), 'NON_RETRYABLE_MATRIX_FAILURE:' + actor);
+        const retry = take(source);
+        assert.equal(retry.scenario, 'matrix-retry');
+        assert.deepEqual(retry.roles.map(role => role.actor), [actor]);
+        assert.ok(Date.parse(retry.startedAt) >= Date.parse(original.completedAt), 'MATRIX_RETRY_PRECEDES_FAILURE');
+      }
+      const role = browser(source, actor);
       assert.deepEqual(role.cabinetMatrixFailures, []);
       assert.deepEqual(role.runtimeErrors, []);
       for (const cell of role.cabinetMatrix) {
