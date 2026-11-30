@@ -64,7 +64,7 @@
   if(data.proposal)html+=readonly('Предложение перевозчика',data.proposal.plan||data.proposal.method)+readonly('Срок исполнения',data.proposal.deadline);
   const hidden='<input type="hidden" name="claimRevision" value="'+Number(c.revision)+'">'+(data.proposal?'<input type="hidden" name="proposalRevision" value="'+Number(data.proposal.revision)+'">':'');
   const actions=rows=>'<label class="t2-field"><span>Действие</span><select name="action">'+rows.map(([value,title])=>'<option value="'+value+'">'+title+'</option>').join('')+'</select></label>';
-  const proof=(required=false,own=false,onlyId=null)=>'<label class="t2-field"><span>Подтверждающий файл из документов перевозки</span><select name="proofId" '+(required?'required':'')+'><option value="">Выберите файл</option>'+(d.docs||[]).filter(f=>(!onlyId||f.id===onlyId)&&(!own||f.actor===d.shipment?.carrier_login&&Date.parse(f.created)>=Date.parse(data.review?.at||0))).map(f=>'<option value="'+esc(f.id)+'">'+esc(f.name)+'</option>').join('')+'</select></label>';
+  const proof=(required=false,own=false,onlyId=null)=>'<label class="t2-field"><span>Подтверждающий файл из документов перевозки</span><select name="proofId" '+(required?'required':'')+'><option value="">Выберите файл</option>'+(d.docs||[]).filter(f=>(!onlyId||f.id===onlyId)&&(!own||f.actor===(d.role==="owner"?state.login:d.shipment?.carrier_login)&&Date.parse(f.created)>=Date.parse(data.review?.at||0))).map(f=>'<option value="'+esc(f.id)+'">'+esc(f.name)+'</option>').join('')+'</select></label>';
   const note=field('note','Комментарий к решению','textarea','','required minlength="20" maxlength="4000"');
   if(x.status!=='completed'){
    if(staff&&c.state==='draft')html+=data.source==='task2_notice'?form('claim_send',hidden+proof(true),'Направить претензию перевозчику'):'<p>Прежний формальный акт сохраняется в исходном процессе.</p>';
@@ -139,7 +139,7 @@
    html+='<div class="t2-picker"><label>Перевозка <select id="t2-select">'+visibleItems.map(i=>'<option value="'+esc(i.order_code)+'" '+(state.selected===i.order_code?"selected":"")+'>'+
     esc((stagingReg(i.registration_no)||"TEST-TR —")+" · "+i.order_code+" · "+workflowLabel(i))+'</option>').join("")+'</select></label></div>';
    if(!d){root.innerHTML=html+'<p>Открываем данные заявки…</p>';return;}
-   const o=d.shipment,x=d.state||{},carrier=d.role==="carrier",staff=!carrier,started=!!d.state;
+   const o=d.shipment,x=d.state||{},carrier=["owner","carrier"].includes(d.role),staff=d.role!=="carrier",started=!!d.state;
    if(state.role==="ved" && (!started || x.status==="awaiting_take")){
      root.innerHTML=heading+'<div class="t2-empty"><h3>Нет активных перевозок</h3><p>Перевозка появится после подтверждённого принятия победителем.</p></div>';
      return;
@@ -173,10 +173,11 @@
      readonly("Выбранный перевозчик",o.carrier_login)+
      readonly("Статус исполнения",x.status==="completed"?"Завершено":!started?"Ожидает принятия":"В работе")+'</div>';
    if(!started){
-     html+='<div class="t2-empty"><h3>Ожидается принятие перевозки</h3><p>Выбранный перевозчик должен сначала нажать «Взять в работу» в разделе «Мои заявки».</p>'+(carrier?'<a class="t2-btn" href="#carrier-orders">Перейти в «Мои заявки»</a>':'Ожидается действие победившего перевозчика.')+'</div>';
+     html+='<div class="t2-empty"><h3>Ожидается принятие перевозки</h3><p>Выбранный перевозчик должен сначала нажать «Взять в работу» в разделе «Мои заявки».</p>'+(d.role==="owner"?'<button class="t2-btn" type="button" data-t2-action="take">Взять перевозку в работу как Владелец</button>':carrier?'<a class="t2-btn" href="#carrier-orders">Перейти в «Мои заявки»</a>':'Ожидается действие победившего перевозчика.')+'</div>';
    }else{
      html+='<div class="t2-process-banner"><div><strong>Перевозка принята в работу.</strong><span>Доступны этапы, трекинг, документы, сообщения и закрытие перевозки.</span></div></div>';
      if(state.role==="owner"&&!d.tasks?.some(t=>t.task_type==="pto_review"))html+='<details><summary>Проверка ВЭД при недоступном километраже</summary><p>Только при документированной невозможности расчёта. Дата и пользователь записываются сервером. Проверка ВЭД остаётся обязательной.</p><form data-t2-form="manual_pto_review"><label>Причина<textarea name="reason" required minlength="20" maxlength="1500"></textarea></label><label>Основание: документ или ссылка на подтверждение<textarea name="evidence" required minlength="10" maxlength="1500"></textarea></label><button class="t2-btn" type="submit">Запустить единственную проверку ВЭД</button></form></details>';
+     if(d.role==="owner")html+='<p class="t2-muted">Административный режим: действия перевозчика и ВЭД выполняются с вашим именем в журнале. Данные и обязательные этапы проверяются сервером.</p>';
      const savedTab=state.tab;
      html+=tabs.filter(([key])=>key!=="completion"||!["ved","logistic"].includes(state.role)).map(([key,title])=>{
        state.tab=key;
@@ -254,13 +255,13 @@
        if(active&&key==="ved"){
          if(carrier)controls+=action("Запросить документ у ВЭД",request("request_docs","Направить запрос ВЭД"));
          if(["ved","logistic"].includes(state.role))controls+=action("Загрузить документ",upload(key,items.filter(t=>["missing_documents","transport_documents"].includes(t.task_type)&&!["completed","cancelled"].includes(t.status))));
-         if(["ved","logistic"].includes(state.role)&&(state.logistics||[]).length)
+         if(["owner","ved","logistic"].includes(state.role)&&(state.logistics||[]).length)
            controls+=action("Запросить документ у логиста",request("ved_logistic_docs","Направить логисту",
              '<label class="t2-field"><span>Исполнитель</span><select name="assignedLogin" required><option value="">Выберите логиста</option>'+
              state.logistics.map(u=>'<option value="'+esc(u.login)+'">'+esc(u.name||u.login)+'</option>').join("")+'</select></label>'));
        }
        if(active&&key==="carrier"){
-         if(["ved","logistic"].includes(state.role))controls+=action("Запросить документ у перевозчика",request("request_carrier_docs","Направить перевозчику"));
+         if(["owner","ved","logistic"].includes(state.role))controls+=action("Запросить документ у перевозчика",request("request_carrier_docs","Направить перевозчику"));
          if(carrier)controls+=action("Загрузить документ",upload(key,items.filter(t=>!["completed","cancelled"].includes(t.status))));
        }
        const list=entries.length?entries.slice(0,2).map(row).join("")+(entries.length>2?'<details class="t2-doc-more"><summary>Показать ещё '+(entries.length-2)+' документ(ов)</summary><div class="t2-stack">'+entries.slice(2).map(row).join("")+'</div></details>':""):'<p class="t2-muted t2-doc-empty">Пока нет документов</p>';
@@ -449,7 +450,7 @@
    state.role=list.addressedOnly?'logistic':list.role==='logistic'?'ved':list.role;
    const cabinet=document.querySelector('.cabinet-app');if(cabinet&&list.addressedOnly&&cabinet.dataset.addressedLogistic!=='true'){cabinet.dataset.addressedLogistic='true';window.dispatchEvent(new Event('lw-addressed-logistic-ready'));}
    state.addressedOnly=!!list.addressedOnly;state.login=String(list.viewer||"").toLowerCase();
-   if(["ved","logistic"].includes(state.role)&&!state.addressedOnly){
+   if(["owner","ved","logistic"].includes(state.role)&&!state.addressedOnly){
      try{
        const recipientInfo=await get("?logistic_recipients=1");
        if(request!==listRequest)return;
