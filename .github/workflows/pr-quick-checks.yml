@@ -122,6 +122,8 @@ jobs:
       - name: Legacy consolidated offline Owner lifecycle and process history
         if: github.event_name == 'pull_request' && github.head_ref == 'integration/issue94-legacy'
         run: node --test --test-concurrency=2 tests/owner-all-registers-lifecycle.test.mjs tests/owner-answer-filters.test.mjs tests/owner-chatgpt-handoff.test.mjs tests/owner-register-publication.test.mjs tests/owner-workflow-lifecycle.test.mjs tests/process-model-diff.test.mjs tests/qa019-owner-registers-readable.test.mjs
+      - name: Verify Owner administrative execution access (#178)
+        run: node --test tests/owner-administrative-transport.test.mjs
       - name: Verify transport dashboard mode classification
         run: node --test tests/lw2-transport-classification.test.mjs
       - name: Verify role report charts, date handling and localization
