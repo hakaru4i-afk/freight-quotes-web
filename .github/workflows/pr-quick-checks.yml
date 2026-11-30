@@ -187,7 +187,7 @@ jobs:
           else
             echo "transport=false" >> "$GITHUB_OUTPUT"
           fi
-          if grep -Eq '^test/process-editor-20261111\.mjs$|^tests/process-editor-loading\.test\.mjs$' /tmp/fixture-diff.txt; then
+          if grep -Eq '^test/process-editor-20261111\.mjs$|^tests/process-editor-loading\.test\.mjs$|^tests/owner-registers-browser\.test\.mjs$' /tmp/fixture-diff.txt; then
             echo "process_editor=true" >> "$GITHUB_OUTPUT"
           else
             echo "process_editor=false" >> "$GITHUB_OUTPUT"
@@ -213,7 +213,7 @@ jobs:
         run: node --test tests/lw2-dashboard-browser.test.mjs
       - name: Verify process editor remount in Chromium
         if: steps.changed.outputs.process_editor == 'true'
-        run: node --test tests/process-editor-loading.test.mjs
+        run: node --test tests/process-editor-loading.test.mjs tests/owner-registers-browser.test.mjs
       - name: Consolidated legacy candidate staff and shared chat browser fixtures
         if: github.head_ref == 'integration/issue94-legacy' && (steps.changed.outputs.run == 'true' || steps.changed.outputs.transport == 'true')
         run: node --test --test-concurrency=2 tests/owner-team-users-browser.test.mjs tests/emergency-chat-preservation-browser.test.mjs tests/chat-unread-contrast.test.mjs
