@@ -163,8 +163,40 @@ test("original plan baseline is preserved and does not consume a reschedule row"
 test('final settlement UI: Carrier sends numeric revision and original currency; Owner controls stay absent',async t=>{
  const{page,posts,state}=await fixture(t,{role:'carrier'});Object.assign(state,{warehouse_at:'2026-11-14T00:00:00Z',actual_departure:'2026-11-01T00:00:00Z',pto_at:'2026-11-12T00:00:00Z',pto_checked_at:'2026-11-11T00:00:00Z',customs_at:'2026-11-13T00:00:00Z'});await page.locator('[data-t2-refresh]').click();const form=page.locator('[data-t2-form="final_cost_submit"]');await form.waitFor();assert.equal(await page.locator('[data-t2-form="final_cost_confirm"]').count(),0);assert.equal(await form.locator('[name="currency"]').isEditable(),false);await form.locator('[name="amount"]').fill('7950.50');await form.getByRole('button',{name:'Отправить итоговую сумму владельцу',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.t2-final-cost')?.textContent.includes('7950.50 USD'));const command=posts.find(x=>x.action==='final_cost_submit');assert.equal(command.expectedRevision,0);assert.equal(command.amount,'7950.50');assert.equal(command.currency,'USD');assert.equal(command.confirmedBy,undefined);assert.match(await page.locator('.t2-final-cost').innerText(),/Ожидает подтверждения/);await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+4));
 });
-test('final settlement UI: Owner approves the displayed exact amount without a Carrier editor',async t=>{
- const{page,posts,state}=await fixture(t,{role:'owner'});Object.assign(state,{warehouse_at:'2026-11-14T00:00:00Z',final_cost_amount:'7950.50',final_cost_currency:'USD',final_cost_revision:1,final_cost_submitted_at:'2026-11-14T01:00:00Z',final_cost_submitted_by:'carrier-qa'});await page.locator('[data-t2-refresh]').click();const form=page.locator('[data-t2-form="final_cost_confirm"]');await form.waitFor();assert.equal(await page.locator('[data-t2-form="final_cost_submit"]').count(),0);assert.match(await page.locator('.t2-final-cost').innerText(),/7950.50 USD/);await form.getByRole('button',{name:'Подтвердить итоговую сумму',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.t2-final-cost')?.textContent.includes('Подтверждено'));const command=posts.find(x=>x.action==='final_cost_confirm');assert.equal(command.expectedRevision,1);assert.equal(command.amount,'7950.50');assert.equal(command.currency,'USD');assert.equal(command.confirmedAt,undefined);
+test('final settlement UI: Owner can edit and approve the displayed exact amount',async t=>{
+ const{page,posts,state}=await fixture(t,{role:'owner'});Object.assign(state,{warehouse_at:'2026-11-14T00:00:00Z',final_cost_amount:'7950.50',final_cost_currency:'USD',final_cost_revision:1,final_cost_submitted_at:'2026-11-14T01:00:00Z',final_cost_submitted_by:'carrier-qa'});await page.locator('[data-t2-refresh]').click();const form=page.locator('[data-t2-form="final_cost_confirm"]');await form.waitFor();const editor=page.locator('[data-t2-form="final_cost_submit"]');assert.equal(await editor.count(),1);assert.equal(await editor.locator('[name="amount"]').isEditable(),true);assert.equal(await editor.locator('[name="currency"]').isEditable(),false);assert.match(await page.locator('.t2-final-cost').innerText(),/7950.50 USD/);await form.getByRole('button',{name:'Подтвердить итоговую сумму',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.t2-final-cost')?.textContent.includes('Подтверждено'));const command=posts.find(x=>x.action==='final_cost_confirm');assert.equal(command.expectedRevision,1);assert.equal(command.amount,'7950.50');assert.equal(command.currency,'USD');assert.equal(command.confirmedAt,undefined);
+});
+
+test('final settlement UI: Owner changes amount, invalidates prior confirmation and confirms new revision',async t=>{
+ const{page,posts,state}=await fixture(t,{role:'owner'});
+ Object.assign(state,{warehouse_at:'2026-11-14T00:00:00Z',final_cost_amount:'7950.50',final_cost_currency:'USD',final_cost_revision:1,final_cost_submitted_at:'2026-11-14T01:00:00Z',final_cost_submitted_by:'carrier-qa',final_cost_confirmed_at:'2026-11-15T00:00:00Z',final_cost_confirmed_by:'owner'});
+ await page.locator('[data-t2-refresh]').click();
+ const editor=page.locator('[data-t2-form="final_cost_submit"]');
+ await editor.waitFor();
+ assert.equal(await editor.locator('[name="currency"]').isEditable(),false);
+ await editor.locator('[name="amount"]').fill('8125.75');
+ await editor.locator('button[type="submit"]').click();
+ const confirm=page.locator('[data-t2-form="final_cost_confirm"]');
+ await confirm.waitFor();
+ assert.equal(state.final_cost_revision,2);
+ assert.equal(state.final_cost_confirmed_at,null);
+ const submit=posts.find(x=>x.action==='final_cost_submit');
+ assert.ok(submit);
+ assert.equal(submit.amount,'8125.75');
+ assert.equal(submit.currency,'USD');
+ assert.equal(submit.expectedRevision,1);
+ assert.equal(submit.actor,undefined);
+ assert.equal(submit.confirmedBy,undefined);
+ assert.match(await page.locator('.t2-final-cost').innerText(),/8125.75 USD/);
+ await confirm.getByRole('button',{name:'Подтвердить итоговую сумму',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('.t2-final-cost')?.textContent.includes('Подтверждено'));
+ const command=posts.find(x=>x.action==='final_cost_confirm');
+ assert.ok(command);
+ assert.equal(command.expectedRevision,2);
+ assert.equal(command.amount,'8125.75');
+ assert.equal(command.currency,'USD');
+ assert.equal(command.confirmedAt,undefined);
+ assert.equal(command.actor,undefined);
 });
 
 test('claim UI sends revision-bound decisions and preserves readable proposal details',async t=>{
