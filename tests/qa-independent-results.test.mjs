@@ -9,4 +9,4 @@ for(const state of ['failure','skipped','cancelled',''])test('independent accept
 
 test('a continued performance failure still blocks the whole release',()=>{assert.ok(checks.includes('api_performance'));const r=run({...good,QA_RESULT_API_PERFORMANCE:'failure'});assert.equal(r.status,1);assert.match(r.stdout,/QA_ACCEPTANCE_BLOCKED/);});
 
-test('a failed or missing mandatory site audit still blocks release',()=>{for(const state of ['failure','skipped','cancelled','']){const r=run({...good,QA_RESULT_SITE_AUDIT:state});assert.equal(r.status,1);assert.match(r.stdout,/QA_ACCEPTANCE_BLOCKED/);}});
+test('every non-success mandatory site audit outcome blocks release',()=>{for(const state of ['failure','skipped','cancelled','']){const r=run({...good,QA_RESULT_SITE_AUDIT:state});assert.equal(r.status,1);assert.match(r.stdout,/QA_ACCEPTANCE_BLOCKED/);}});
