@@ -172,8 +172,11 @@ test('fixture policy preflight precedes Chromium and dependent checks cannot use
   const workflow = readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
   const preflight = workflow.indexOf('node tests/task12-business-api.e2e.mjs --preflight');
   assert.ok(preflight > workflow.indexOf('node tests/task12-ci-auth.mjs') && preflight < workflow.indexOf('npx playwright install'));
-  assert.match(workflow,/id: mode_matrix\n\s+if: steps\.business_api\.outputs\.mode_ready == 'true'/);
-  assert.match(workflow,/id: tender_pdf\n\s+if: steps\.business_api\.outputs\.tender_ready == 'true'/);
+  assert.match(workflow,/id: mode_matrix\n\s+if: env\.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && \(steps\.business_api\.outputs\.mode_ready == 'true'\)/);
+  assert.match(workflow,/id: tender_pdf\n\s+if: env\.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && \(steps\.business_api\.outputs\.tender_ready == 'true'\)/);
+  assert.match(workflow,/name: Diagnose only the previous failed performance measurement\n\s+if: env\.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''/);
+  assert.match(workflow,/name: Verify the same live runtime and compile 37 browser and API receipts\n\s+if: env\.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''/);
+  assert.match(workflow,/name: Require every independent acceptance result before declaring success\n\s+if: env\.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && \(always\(\) && env\.LOCKED_QA_DIR != ''\)/);
 });
 
 
