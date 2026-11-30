@@ -10,7 +10,7 @@ let state={nonce:Date.now()};try{state=JSON.parse(await readFile(dir+'/security-
 const checkpoint=()=>writeFile(dir+'/security-state.json',JSON.stringify(state),{mode:0o600});await checkpoint();
 const digest=b=>createHash('sha256').update(b).digest('hex');
 async function call(actor,path,body){const response=await fetch(base+path+(path.includes('?')?'&':'?')+'forceFunctionRegion=eu-central-1',{method:body?'POST':'GET',headers:{Origin:'https://hakaru4i-afk.github.io',...(actor?{Authorization:'Bearer '+sessions[actor]}:{}),...(body&&!(body instanceof FormData)?{'Content-Type':'application/json'}:{})},body:body instanceof FormData?body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(45000)});const bytes=Buffer.from(await response.arrayBuffer());let data;try{data=JSON.parse(bytes);}catch{}report.calls.push({actor:actor||'anonymous',path:path.split('?')[0],method:body?'POST':'GET',status:response.status});return{status:response.status,data,bytes};}
-async function check(id,fn){try{await fn();report.checks.push({id,result:'PASS'});console.log('SECURITY_PASS',id);}catch(e){let error=String(e.message).slice(0,1800);for(const token of Object.values(sessions))error=error.replaceAll(token,'[REDACTED]');report.checks.push({id,result:'FAIL',error});console.log('SECURITY_FAIL',id,JSON.stringify({error,lastCall:report.calls.at(-1)}));}}
+async function check(id,fn){console.log('SECURITY_START',id);try{await fn();report.checks.push({id,result:'PASS'});console.log('SECURITY_PASS',id);}catch(e){let error=String(e.message).slice(0,1800);for(const token of Object.values(sessions))error=error.replaceAll(token,'[REDACTED]');report.checks.push({id,result:'FAIL',error});console.log('SECURITY_FAIL',id,JSON.stringify({error,lastCall:report.calls.at(-1)}));}}
 const denied=r=>{assert.ok([401,403,404].includes(r.status),'Expected denial, actual HTTP '+r.status);assert.ok(r.bytes.length<1200,'Denial must contain no business data');};
 const assertPrivate=(item,foreign)=>{const text=JSON.stringify(item);for(const marker of foreign.filter(Boolean))assert.ok(!text.includes(marker),'Foreign source field exposed');};
 // Legacy single-participant tenders are retained read-only. New auctions must originate from a request with two accepted bids.
@@ -22,7 +22,13 @@ async function retainedExclusive(key,actor){
  return {id:found.tender.id,order:found.tender.order_code};
 }
 async function linkedMarket(kind,amountB){
- const order='QA_ONLY_SG_LINKED_'+state.nonce+'_'+kind+'_'+(process.env.GITHUB_RUN_ATTEMPT||'1');
+ const protectedRun=process.env.GITHUB_WORKFLOW_REF==='hakaru4i-afk/freight-quotes-web/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main';
+ const runId=process.env.GITHUB_RUN_ID||'';
+ if(protectedRun)assert.match(runId,/^\d{1,18}$/);
+ const orderKey='marketOrder_'+kind;
+ if(protectedRun&&!state[orderKey]){state[orderKey]='QA-CI-'+runId+'-SECURITY-'+randomUUID().slice(0,8);await checkpoint();}
+ const order=protectedRun?state[orderKey]:'QA_ONLY_SG_LINKED_'+state.nonce+'_'+kind+'_'+(process.env.GITHUB_RUN_ATTEMPT||'1');
+ console.log('SECURITY_FIXTURE_START',kind);
  const list=await call('owner','/api/tenders');assert.equal(list.status,200);
  const existing=list.data.items.find(x=>x.tender.order_code===order);
  if(existing)return {id:existing.tender.id,order};
@@ -44,8 +50,21 @@ async function linkedMarket(kind,amountB){
  const bid=bids.find(b=>b.submitted_email===actors.carrierA.login);
  const notice=ok(await call('carrierA','/api/carrier'),'read notification').notifications.find(n=>n.round_id===round);
  assert.ok(bid&&notice);
- const limit=Date.now()+4*60000;
- for(;;){const source=ok(await call('owner','/api/requests?order='+encodeURIComponent(order)),'read deadline');assert.equal(source.request.round_id,round);if(source.closed===true)break;assert.ok(Date.now()<limit,'Privacy fixture intake did not close');await new Promise(resolve=>setTimeout(resolve,3000));}
+ console.log('SECURITY_FIXTURE_BIDS_ACCEPTED',kind);
+ if(protectedRun){
+  // Existing broker restricts this to the current isolated run's own synthetic order.
+  const identityUrl=new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+  assert.equal(identityUrl.protocol,'https:');identityUrl.searchParams.set('audience','freight-isolated-qa-credentials');
+  const identityResponse=await fetch(identityUrl,{headers:{Authorization:'Bearer '+process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN},signal:AbortSignal.timeout(30000)});
+  assert.equal(identityResponse.status,200);const identity=(await identityResponse.json()).value;assert.ok(identity);
+  const expire=await fetch('https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-qa-credential-broker',{method:'POST',headers:{Authorization:'Bearer '+identity,'Content-Type':'application/json'},body:JSON.stringify({action:'expire_fixture_deadline',actor:'owner',order}),redirect:'error',signal:AbortSignal.timeout(45000)});
+  assert.equal(expire.status,200,'Security fixture deadline broker rejected request');assert.equal((await expire.json()).fixtureExpired,true);
+  const source=ok(await call('owner','/api/requests?order='+encodeURIComponent(order)),'read expired deadline');assert.equal(source.request.round_id,round);assert.equal(source.closed,true,'Synthetic intake must actually be closed');
+ }else{
+  const limit=Date.now()+4*60000;
+  for(;;){const source=ok(await call('owner','/api/requests?order='+encodeURIComponent(order)),'read deadline');assert.equal(source.request.round_id,round);if(source.closed===true)break;assert.ok(Date.now()<limit,'Privacy fixture intake did not close');await new Promise(resolve=>setTimeout(resolve,3000));}
+ }
+ console.log('SECURITY_FIXTURE_INTAKE_CLOSED',kind);
  const pre=ok(await call('owner','/api/offer-selection',{action:'preliminary',id:notice.id,bidId:bid.id,requestId:randomUUID(),revision:0,reason:'Synthetic QA security preliminary selection',expected:bid}),'preliminary selection');
  assert.equal(pre.preliminary,true);
  const opened=ok(await call('owner','/api/tenders',{action:'create',order,sourceRound:round,currency:'USD',timing:{durationMinutes:47,idleMinutes:0}}),'open linked auction');
