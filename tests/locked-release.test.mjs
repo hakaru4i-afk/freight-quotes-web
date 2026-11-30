@@ -685,3 +685,11 @@ test('package 94 permits only the exact complete reviewed native auth audit delt
  }
  assert.throws(()=>verifyAuthContinuity(live,candidate.replace("          if(Number(failed?.failed_login_count)===3)await recordNative('auth','failed_three_times',{subject:login});\n",'')),/AUTH_CONTINUITY_CHANGED_/);
 });
+
+test('SH84 fixture repair authorizes only the pinned Owner browser test',async()=>{
+ const {expectedFixtureRepair,verifyFixtureRepair,ownerEditorFrontend}=await import('../scripts/release/locked-browser-fixtures.mjs');
+ const proof=expectedFixtureRepair(ownerEditorFrontend);
+ assert.deepEqual(proof,{revision:'24f7cd8a91fe25d6bfefac84edff0e651994d777',files:{'tests/owner-registers-browser.test.mjs':'93fcd204a3ec024f1bea3d9fab336a41abc47aee'}});
+ assert.doesNotThrow(()=>verifyFixtureRepair(ownerEditorFrontend,proof));
+ assert.throws(()=>verifyFixtureRepair(ownerEditorFrontend,{...proof,files:{...proof.files,'test/app.js':'a'.repeat(40)}}),/FIXTURE_REPAIR_RECEIPT_MISMATCH/);
+});

@@ -11,37 +11,44 @@ export const fixtures=Object.freeze({
  'tests/task12-role-robots.test.mjs':['dbe049cdada0e24ee031d926ae2128104e14b65f','931557323206b690a8fc5a0f5defd1b905fec8cf']
 });
 const check=(ok,message)=>{if(!ok)throw Error(message);};
+// The second reviewed repair changes a fixture import only. Runtime assets stay immutable.
+export const ownerEditorFrontend='2fcce4ad8257e60aa873592a61302c33a16467d8';
+const ownerEditorRevision='24f7cd8a91fe25d6bfefac84edff0e651994d777';
+const ownerEditorFixtures=Object.freeze({
+ 'tests/owner-registers-browser.test.mjs':['220c9de3f89f2b5505ed678634dd48dc47c072b5','93fcd204a3ec024f1bea3d9fab336a41abc47aee']
+});
+const repairFor=sha=>sha===repairedFrontend?{revision:fixtureRevision,files:fixtures}:sha===ownerEditorFrontend?{revision:ownerEditorRevision,files:ownerEditorFixtures}:null;
 export function expectedFixtureRepair(frontendSha){
- return frontendSha===repairedFrontend?{revision:fixtureRevision,files:Object.fromEntries(Object.entries(fixtures).map(([p,b])=>[p,b[1]]))}:null;
+ const repair=repairFor(frontendSha);return repair?{revision:repair.revision,files:Object.fromEntries(Object.entries(repair.files).map(([p,b])=>[p,b[1]]))}:null;
 }
 export function verifyFixtureRepair(frontendSha,proof){
  const expected=expectedFixtureRepair(frontendSha);
  if(!expected){check(proof===undefined||proof===null,'UNEXPECTED_FIXTURE_REPAIR');return;}
  check(proof&&Object.keys(proof).sort().join(',')==='files,revision'&&proof.revision===expected.revision&&
-  Object.keys(proof.files||{}).sort().join(',')===Object.keys(fixtures).sort().join(',')&&
+  Object.keys(proof.files||{}).sort().join(',')===Object.keys(expected.files).sort().join(',')&&
   Object.entries(expected.files).every(([p,sha])=>proof.files[p]===sha),'FIXTURE_REPAIR_RECEIPT_MISMATCH');
 }
 export function fixtureRepair(mode,candidate,frontendSha,trusted='.'){
  const git=(dir,...args)=>execFileSync('git',['-C',dir,...args],{encoding:'utf8'}).trim();
  check(['apply','verify'].includes(mode),'INVALID_FIXTURE_REPAIR_MODE');
  check(git(candidate,'rev-parse','HEAD')===frontendSha,'FIXTURE_REPAIR_SOURCE_MISMATCH');
- const expected=expectedFixtureRepair(frontendSha);
+ const expected=expectedFixtureRepair(frontendSha), repair=repairFor(frontendSha);
  const changed=()=>git(candidate,'diff','--name-only','HEAD','--').split('\n').filter(Boolean).sort();
  if(!expected){check(changed().length===0,'REGRESSION_SOURCE_MODIFIED');return null;}
  if(mode==='apply'){
   check(changed().length===0,'FIXTURE_REPAIR_DIRTY_SOURCE');
-  git(trusted,'merge-base','--is-ancestor',fixtureRevision,'HEAD');
-  for(const [path,[oldSha,newSha]] of Object.entries(fixtures)){
+  git(trusted,'merge-base','--is-ancestor',repair.revision,'HEAD');
+  for(const [path,[oldSha,newSha]] of Object.entries(repair.files)){
    const target=resolve(candidate,path);
    check(lstatSync(target).isFile()&&!lstatSync(target).isSymbolicLink(),'INVALID_FIXTURE_PATH');
    check(git(candidate,'rev-parse','HEAD:'+path)===oldSha,'ORIGINAL_FIXTURE_MISMATCH');
-   check(git(trusted,'rev-parse',fixtureRevision+':'+path)===newSha,'REVIEWED_FIXTURE_MISMATCH');
-   const bytes=execFileSync('git',['-C',trusted,'show',fixtureRevision+':'+path]);
+   check(git(trusted,'rev-parse',repair.revision+':'+path)===newSha,'REVIEWED_FIXTURE_MISMATCH');
+   const bytes=execFileSync('git',['-C',trusted,'show',repair.revision+':'+path]);
    writeFileSync(target,bytes);
   }
  }
- check(changed().join(',')===Object.keys(fixtures).sort().join(','),'UNAPPROVED_REGRESSION_SOURCE_CHANGE');
- for(const [path,[,sha]] of Object.entries(fixtures))
+ check(changed().join(',')===Object.keys(repair.files).sort().join(','),'UNAPPROVED_REGRESSION_SOURCE_CHANGE');
+ for(const [path,[,sha]] of Object.entries(repair.files))
   check(git(candidate,'hash-object',path)===sha,'FIXTURE_REPAIR_HASH_MISMATCH');
  return expected;
 }
