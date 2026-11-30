@@ -266,3 +266,17 @@ body:has(.cycle-landing){background:#f3f2ed;color:#252636}body:has(.cycle-landin
  .carrier-portal .overview-card .workload-rows>a{flex-wrap:wrap}
  .carrier-portal .overview-card .workload-rows time{width:100%;text-align:left;padding-left:20px}
 }
+
+/* Issue #94: mobile Owner tender view. Keep full cards, actions and scrollable tables accessible. */
+@media(max-width:760px){
+ .staff-portal[data-cabinet-role="owner"] .cabinet-panel[data-section="tender-hub"],
+ .staff-portal[data-cabinet-role="owner"] .cabinet-panel[data-section="tender-hub"] :is(.tender-hub,.tender-list,.tender-card,.tender-facts,.bar,.grid,.field,details){
+  min-width:0;max-width:100%;box-sizing:border-box;
+ }
+ .staff-portal[data-cabinet-role="owner"] .tender-list{grid-template-columns:minmax(0,1fr)}
+ .staff-portal[data-cabinet-role="owner"] .tender-card .tender-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .staff-portal[data-cabinet-role="owner"] .tender-hub :is(.bar,.tender-facts,.grid)>*{min-width:0;max-width:100%;overflow-wrap:anywhere}
+ .staff-portal[data-cabinet-role="owner"] .tender-hub :is(h3,p,b,summary,.badge,.btn,button){overflow-wrap:anywhere;white-space:normal;max-width:100%}
+ .staff-portal[data-cabinet-role="owner"] .tender-hub :is(.tablewrap,.table-scroll){min-width:0;max-width:100%;overflow-x:auto;box-sizing:border-box}
+ .staff-portal[data-cabinet-role="owner"] .tender-hub details p{min-width:0;max-width:100%}
+}
