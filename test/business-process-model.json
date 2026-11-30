@@ -617,7 +617,7 @@
     ]
   ],
   "reviewedSourceSignatures": {
-    "test/style.css": "b3e8d8466463a9d2b3db42da4b136c507e4c7a28a07bc4c07e01ec0a684e87f4",
+    "test/style.css": "0c53b849d5f7856b504a3322ec7e51e7c3e4e46fc883ebf2f468b0dc53f69a4d",
     "test/task2.css": "acac9a54b070dab22b59c8452bf7f494bc3216eea3abd39f001cc65f70a572ba",
     "test/task2-process-split-20261107.css": "6a56af4c7fa8def2c568a50ec339d4cd8ec0594594a7ea7298f5eb89d43739d0",
     "test/action-layout-hotfix.css": "86974b0594d3dca6530309cdda6c86771078961d1a272066ff5675d75560db11",
@@ -693,8 +693,8 @@
     "test/offer-score-methodology-20261117.js": "f9c6988fabd6b11f75094e565f9b1b5c029e4e4afa69c61e52f83eac4db3bb48",
     "test/index.html": "79349bd65b7f02bbd18b96d9b36b89996b4be8deaab378ed60c5c949daf77d7b",
     "test/offer-scoring.mjs": "6e4955df1bc4463a3049bf691bf09469a248f39424408581a417d6fed8f07654",
-    "test/process-model-graph.mjs": "a61242f1b7e5e3a97dda7fc2417909b427dfd6980712287eaa0970815248bc48",
-    "test/process-model-diff.mjs": "4e22a7fc3835322f2bb2b64eb35140aee7278876e6dcd0b6eda6caec5fc1cb9f",
+    "test/process-model-graph.mjs": "be1ccfe508afbdd452e0f21757d2a170a533cb0e80e58b62246b82203b592e35",
+    "test/process-model-diff.mjs": "293721b103336738b0da88d4fb01def7d0766f38589702a52c250fb64afd6621",
     "test/task2-panel.js": "25e82d4fab49724799383f0f57fd17144be988b397044a554b9131b6e7837c61",
     "test/global-view/route-model.mjs": "5c5093297575baa63f9362453c7fb596e2ec59ce95a78dba44441a08882e5ebc",
     "test/global-view/distance.mjs": "5afbc5bce74f0145f7cbbdbf92cd451c34392e2ffaad998cdf53c3ddde3f7297",

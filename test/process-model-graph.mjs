@@ -1,5 +1,8 @@
 // Shared graph semantics for the approved viewer and draft editor.
+const legacyTenderEdges=[{from:0,to:1,label:'Перед выбором'},{from:1,to:3,label:'Активных черновиков нет'},{from:1,to:2,label:'Выбор заблокирован'},{from:2,to:1,label:'После завершения / снятия'},{from:3,to:4,label:'Один победитель'},{from:4,to:5,label:'Если тендер завершён'}];
 export function processEdges(p){
+ // Historical six-stage P03 revisions keep their original topology in both export and diff.
+ if(p.id==='P03'&&p.nodes.length===6)return legacyTenderEdges.map(edge=>({...edge}));
  if(p.id==='OVERVIEW')return p.edges;
  const back={P01:[3,0,'Неполный комплект → исправление'],P02:[3,2,'Неверные поля → исправление'],P04:[1,1,'Повтор: уже принято'],P05:[1,0,'Недоступен расчёт: повтор, без вымысла'],P07:[5,2,'Возврат владельцем: changes_requested'],P09:[1,0,'Условия не выполнены: исправить'],P10:[3,0,'Повтор cron: без второго штрафа']}[p.id];
  if(p.id==='P08')return [1,2,3].map(i=>({from:0,to:i,label:'Только своя роль / логин'}));
