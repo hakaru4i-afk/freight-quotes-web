@@ -24,7 +24,13 @@ test("Owner menu DOM integration: five distinct screens, error handling and real
      '<section id="portal-feedback-root"></section></main></div>';
     document.getElementById("root").append(fixture);
    });
-   await page.addScriptTag({type:'module',url:new URL('process-editor-20261111.mjs',url).href});
+   // Import the exact existing module URL, including its cache key. Loading the same
+   // module under a second URL creates two observers competing for the same editor.
+   await page.evaluate(async()=>{
+    const script=document.querySelector('script[type="module"][src*="process-editor-20261111.mjs"]');
+    if(!script)throw Error('Published editor module is missing');
+    await import(script.src);
+   });
    const nav=page.locator('.cabinet-app[data-cabinet-role="owner"] [data-ow-register]');
    await page.waitForFunction(()=>document.querySelectorAll('.cabinet-app[data-cabinet-role="owner"] a[data-ow-register]').length===6,{timeout:16000});
    assert.equal(await nav.count(),6,'Three engineering registers plus acceptance, processes and cooperation');
