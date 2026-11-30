@@ -54,12 +54,20 @@ test("carrier requests VED file and uploads a response into carrier card",()=>{
  assert.match(carrier,/value="req-carrier"/);
  assert.doesNotMatch(html,/data-t2-form="request_carrier_docs"/);
 });
-test("completed shipment is read only; Owner cannot create carrier requests",()=>{
- for(const role of ["owner","ved","carrier"]){
-  const html=makeRenderer(role)({...detail,state:{status:"completed"}},role==="carrier",role!=="carrier");
+test("completed shipment is read only for every role; Owner can administer active document requests",()=>{
+ for(const role of ["owner","ved","logistic","carrier"]){
+  const html=makeRenderer(role)({...detail,state:{status:"completed"}},["owner","carrier"].includes(role),role!=="carrier");
   assert.doesNotMatch(html,/data-t2-form="upload"/);
   assert.doesNotMatch(html,/data-t2-form="request_carrier_docs"/);
+  assert.doesNotMatch(html,/data-t2-form="request_docs"/);
  }
- assert.doesNotMatch(makeRenderer("owner")(detail,false,true),/data-t2-form="request_carrier_docs"/);
- assert.equal((makeRenderer("owner")(detail,false,true).match(/data-t2-form="upload"/g)||[]).length,1);
+ const owner=makeRenderer("owner")(detail,true,true);
+ const ownerCard=owner.split('data-doc-source="owner"')[1].split('data-doc-source="ved"')[0];
+ const ved=owner.split('data-doc-source="ved"')[1].split('data-doc-source="carrier"')[0];
+ const carrier=owner.split('data-doc-source="carrier"')[1];
+ assert.match(ownerCard,/data-t2-form="upload"/);
+ assert.match(ved,/data-t2-form="request_docs"/);
+ assert.match(carrier,/data-t2-form="request_carrier_docs"/);
+ assert.match(carrier,/data-t2-form="upload"/);
+ assert.equal((owner.match(/data-t2-form="upload"/g)||[]).length,2);
 });
