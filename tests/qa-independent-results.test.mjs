@@ -10,3 +10,21 @@ for(const state of ['failure','skipped','cancelled',''])test('independent accept
 test('a continued performance failure still blocks the whole release',()=>{assert.ok(checks.includes('api_performance'));const r=run({...good,QA_RESULT_API_PERFORMANCE:'failure'});assert.equal(r.status,1);assert.match(r.stdout,/QA_ACCEPTANCE_BLOCKED/);});
 
 test('every non-success mandatory site audit outcome blocks release',()=>{for(const state of ['failure','skipped','cancelled','']){const r=run({...good,QA_RESULT_SITE_AUDIT:state});assert.equal(r.status,1);assert.match(r.stdout,/QA_ACCEPTANCE_BLOCKED/);}});
+
+test('remaining-only diagnostics skip prior lifecycle and never issue release receipts',()=>{
+ const block=name=>blocks.find(b=>b.startsWith('name: '+name));
+ const skipped=['Read all role cabinets','Full published railway','Verify parallel shipment','Owner creates an isolated request','Carrier A imports CSV','Carrier submits a real isolated bid','Owner compares both offers','Winning carrier accepts','Winning carrier tracks','VED assigns documents','Addressed Logistic uploads','Verify VED draft persistence','Verify addressed Logistic file isolation','Verify actual audit records','Verify the same live runtime and compile'];
+ for(const name of skipped){assert.ok(block(name)?.includes("env.REMAINING_ONLY != 'true'"),name);}
+ assert.ok(gate.includes("env.REMAINING_ONLY != 'true'"));
+ const releaseArtifact=blocks.find(b=>b.includes('name: locked-release-evidence-attempt-'));
+ assert.ok(releaseArtifact?.includes("env.REMAINING_ONLY != 'true'"));
+ for(const id of ['security','owner_alignment','private_denials','cabinet_matrix','map50','business_api','mode_matrix','previous_ui_compatibility','tender_pdf']){
+  const b=blocks.find(b=>b.includes('        id: '+id+'\n'));
+  assert.ok(b&&!b.includes("env.REMAINING_ONLY != 'true'"),id);
+ }
+ const result=block('Report remaining diagnostics');
+ assert.ok(result?.includes("env.REMAINING_ONLY == 'true'"));
+ assert.ok(result.includes("releaseApproval:false"));
+ assert.ok(result.includes('BLOCKED_REQUIRES_SAME_RUN_LIFECYCLE_EVIDENCE'));
+ assert.ok(result.includes("Object.values(checks).some(v=>v!=='success')"));
+});
