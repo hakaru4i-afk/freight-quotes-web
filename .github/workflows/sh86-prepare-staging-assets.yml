@@ -2,7 +2,7 @@ name: SH86 regenerate staging asset provenance (candidate only)
 on:
   push:
     branches: [integration/sh86-20261201]
-    paths: [.github/workflows/sh86-prepare-staging-assets.yml]
+    paths: [.github/workflows/sh86-prepare-staging-assets.yml, tests/issue47-legacy-csv-integrity.test.mjs]
 permissions:
   contents: write
 concurrency:
