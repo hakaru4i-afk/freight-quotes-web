@@ -143,46 +143,70 @@ jobs:
         if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true'
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends poppler-utils
       - name: Read all role cabinets from actual published assets
+        id: cabinet_read
+        continue-on-error: true
         if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
-        run: node tests/task12-isolated-browser.e2e.mjs
+        run: |
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_CABINET_READ=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_CABINET_READ=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/task12-isolated-browser.e2e.mjs
       - name: Full published railway and VED review lifecycle for 14 November
+        id: nov14
+        continue-on-error: true
         if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
           QA_MAP_ORDER: QA-NOV14-${{ github.run_id }}-${{ github.run_attempt }}
           QA_NOV14_INCLUDE_ORDINARY: 'true'
-        run: node tests/nov14-published-chain.e2e.mjs
+        run: |
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_NOV14=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_NOV14=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/nov14-published-chain.e2e.mjs
       - name: Verify parallel shipment, VED document and chat reads after the full lifecycle
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.nov14.outcome == 'success'
         id: api_performance
         continue-on-error: true
-        run: node tests/issue99-real-performance.mjs
+        run: |
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_API_PERFORMANCE=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_API_PERFORMANCE=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/issue99-real-performance.mjs
       - name: Owner creates an isolated request through published UI
+        id: request_create
+        continue-on-error: true
         if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
           QA_BROWSER_ACTORS: owner
           QA_BROWSER_CREATE: 'true'
-        run: node tests/task12-isolated-browser.e2e.mjs
+        run: |
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_REQUEST_CREATE=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_REQUEST_CREATE=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/task12-isolated-browser.e2e.mjs
       - name: Carrier A imports CSV and submits a real isolated bid
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
+        id: bid_csv
+        continue-on-error: true
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.request_create.outcome == 'success'
         env:
           QA_BROWSER_ACTORS: carrierA
           QA_BROWSER_BID: 'true'
           QA_BROWSER_IMPORT: csv
-        run: node tests/task12-isolated-browser.e2e.mjs
+        run: |
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_BID_CSV=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_BID_CSV=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/task12-isolated-browser.e2e.mjs
       - name: Carrier submits a real isolated bid through published UI
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
+        id: bid_xlsx
+        continue-on-error: true
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.request_create.outcome == 'success'
         env:
           QA_BROWSER_ACTORS: carrierB
           QA_BROWSER_BID: 'true'
           QA_BROWSER_IMPORT: xlsx
-        run: node tests/task12-isolated-browser.e2e.mjs
+        run: |
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_BID_XLSX=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_BID_XLSX=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/task12-isolated-browser.e2e.mjs
       - name: Owner compares both offers and chooses one winner
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.bid_csv.outcome == 'success' && steps.bid_xlsx.outcome == 'success'
         id: selection
+        continue-on-error: true
         env:
           QA_BROWSER_ACTORS: owner
           QA_BROWSER_SELECT: 'true'
         run: |
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_SELECTION=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_SELECTION=failure" >> "$GITHUB_ENV"; fi' EXIT
           node tests/task12-isolated-browser.e2e.mjs
           node --input-type=module <<'JS'
           import {readFileSync,appendFileSync} from 'node:fs';
@@ -191,46 +215,72 @@ jobs:
           appendFileSync(process.env.GITHUB_OUTPUT,'winner_actor='+winner+'\n');
           JS
       - name: Winning carrier accepts; loser and premature VED access are denied
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
+        id: carrier_accept
+        continue-on-error: true
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.selection.outcome == 'success'
         env:
           QA_BROWSER_ACTORS: ${{ steps.selection.outputs.winner_actor }}
           QA_BROWSER_ACCEPT: 'true'
-        run: node tests/task12-isolated-browser.e2e.mjs
+        run: |
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_CARRIER_ACCEPT=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_CARRIER_ACCEPT=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/task12-isolated-browser.e2e.mjs
       - name: Winning carrier tracks dates, four changes and containers without duplicate history
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
+        id: carrier_track
+        continue-on-error: true
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.carrier_accept.outcome == 'success'
         env:
           QA_BROWSER_ACTORS: ${{ steps.selection.outputs.winner_actor }}
           QA_BROWSER_TRACK: 'true'
-        run: node tests/task12-isolated-browser.e2e.mjs
+        run: |
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_CARRIER_TRACK=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_CARRIER_TRACK=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/task12-isolated-browser.e2e.mjs
       - name: VED assigns documents and sends a real shared message with attachment
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
+        id: ved_work
+        continue-on-error: true
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.carrier_track.outcome == 'success'
         env:
           QA_BROWSER_ACTORS: ved
           QA_BROWSER_VED_WORK: 'true'
-        run: node tests/task12-isolated-browser.e2e.mjs
+        run: |
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_VED_WORK=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_VED_WORK=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/task12-isolated-browser.e2e.mjs
       - name: Addressed Logistic uploads documents and confirms the handoff
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
+        id: logistic_document
+        continue-on-error: true
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.ved_work.outcome == 'success'
         env:
           QA_BROWSER_ACTORS: logistic
           QA_BROWSER_LOGISTIC_DOCUMENT: 'true'
-        run: node tests/task12-isolated-browser.e2e.mjs
+        run: |
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_LOGISTIC_DOCUMENT=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_LOGISTIC_DOCUMENT=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/task12-isolated-browser.e2e.mjs
       - name: Verify VED draft persistence, reload and no repeated submissions
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
+        id: ved_verify
+        continue-on-error: true
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.logistic_document.outcome == 'success'
         env:
           QA_BROWSER_ACTORS: ved
           QA_BROWSER_VED_VERIFY: 'true'
-        run: node tests/task12-isolated-browser.e2e.mjs
+        run: |
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_VED_VERIFY=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_VED_VERIFY=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/task12-isolated-browser.e2e.mjs
       - name: Verify addressed Logistic file isolation and duplicate submission protection
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
+        id: logistic_security
+        continue-on-error: true
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.ved_verify.outcome == 'success'
         env:
           QA_BROWSER_ACTORS: logistic
           QA_BROWSER_LOGISTIC_SECURITY: 'true'
-        run: node tests/task12-isolated-browser.e2e.mjs
+        run: |
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_LOGISTIC_SECURITY=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_LOGISTIC_SECURITY=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/task12-isolated-browser.e2e.mjs
       - name: Run real Carrier A B and Supplier A B privacy gate
         if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true'
         id: security
         continue-on-error: true
-        run: node tests/security-gate-real.e2e.mjs
+        run: |
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_SECURITY=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_SECURITY=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/security-gate-real.e2e.mjs
       - name: Verify private registers, proposals and draft editor as Owner
         if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         id: owner_alignment
@@ -238,7 +288,9 @@ jobs:
         env:
           QA_BROWSER_ACTORS: owner
           QA_BROWSER_ALIGNMENT: 'true'
-        run: node tests/task12-isolated-browser.e2e.mjs
+        run: |
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_OWNER_ALIGNMENT=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_OWNER_ALIGNMENT=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/task12-isolated-browser.e2e.mjs
       - name: Verify all other roles cannot read private engineering archives
         if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         id: private_denials
@@ -246,24 +298,32 @@ jobs:
         env:
           QA_BROWSER_ACTORS: carrierA,carrierB,ved,logistic,supplier,supplierB,designer,content,purchasing,certification
           QA_BROWSER_ALIGNMENT: 'true'
-        run: node tests/task12-isolated-browser.e2e.mjs
+        run: |
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_PRIVATE_DENIALS=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_PRIVATE_DENIALS=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/task12-isolated-browser.e2e.mjs
       - name: Verify eleven cabinets in RU EN ZH on desktop and mobile
         if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         id: cabinet_matrix
         continue-on-error: true
         env:
           QA_BROWSER_MATRIX: 'true'
-        run: node scripts/release/retry-cabinet-matrix.mjs
+        run: |
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_CABINET_MATRIX=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_CABINET_MATRIX=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node scripts/release/retry-cabinet-matrix.mjs
       - name: MAP50 published Owner two carriers winner and two weekly reports
         if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         id: map50
         continue-on-error: true
-        run: node tests/map50-published-chain.e2e.mjs
+        run: |
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_MAP50=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_MAP50=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/map50-published-chain.e2e.mjs
       - name: Verify additional required fields, variants, late preparation, tender and session policy
         if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         id: business_api
         continue-on-error: true
-        run: node tests/task12-business-api.e2e.mjs
+        run: |
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_BUSINESS_API=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_BUSINESS_API=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/task12-business-api.e2e.mjs
       - name: Verify sea air and multimodal tracking through published Carrier UI
         id: mode_matrix
         if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (steps.business_api.outputs.mode_ready == 'true') && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
@@ -272,12 +332,16 @@ jobs:
           QA_BROWSER_ACTORS: carrierA
           QA_BROWSER_MODE_MATRIX: 'true'
           QA_MAP50: 'true'
-        run: node tests/task12-isolated-browser.e2e.mjs
+        run: |
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_MODE_MATRIX=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_MODE_MATRIX=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/task12-isolated-browser.e2e.mjs
       - name: Verify previous production UI against candidate API using read-only QA sessions
         if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         id: previous_ui_compatibility
         continue-on-error: true
-        run: node tests/production-previous-ui-compatibility.e2e.mjs
+        run: |
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_PREVIOUS_UI_COMPATIBILITY=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_PREVIOUS_UI_COMPATIBILITY=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/production-previous-ui-compatibility.e2e.mjs
       - name: Verify final tender protocol PDF through published Owner UI
         id: tender_pdf
         if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (steps.business_api.outputs.tender_ready == 'true') && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
@@ -285,15 +349,33 @@ jobs:
         env:
           QA_BROWSER_ACTORS: owner
           QA_BROWSER_TENDER: 'true'
-        run: node tests/task12-isolated-browser.e2e.mjs
+        run: |
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_TENDER_PDF=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_TENDER_PDF=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/task12-isolated-browser.e2e.mjs
       - name: Verify actual audit records for every QA cabinet and business operations
         if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         id: site_audit
-        run: node tests/site-audit-real.e2e.mjs
-      - name: Require every independent acceptance result before declaring success
+        continue-on-error: true
+        run: |
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_SITE_AUDIT=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_SITE_AUDIT=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/site-audit-real.e2e.mjs
+      - name: Report QA outcomes without failing on skipped dependencies
         if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (always() && env.LOCKED_QA_DIR != '') && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
+        continue-on-error: true
         env:
-          QA_RESULT_SITE_AUDIT: ${{ steps.site_audit.outcome }}
+          QA_RESULT_CABINET_READ: ${{ steps.cabinet_read.outcome }}
+          QA_RESULT_NOV14: ${{ steps.nov14.outcome }}
+          QA_RESULT_API_PERFORMANCE: ${{ steps.api_performance.outcome }}
+          QA_RESULT_REQUEST_CREATE: ${{ steps.request_create.outcome }}
+          QA_RESULT_BID_CSV: ${{ steps.bid_csv.outcome }}
+          QA_RESULT_BID_XLSX: ${{ steps.bid_xlsx.outcome }}
+          QA_RESULT_SELECTION: ${{ steps.selection.outcome }}
+          QA_RESULT_CARRIER_ACCEPT: ${{ steps.carrier_accept.outcome }}
+          QA_RESULT_CARRIER_TRACK: ${{ steps.carrier_track.outcome }}
+          QA_RESULT_VED_WORK: ${{ steps.ved_work.outcome }}
+          QA_RESULT_LOGISTIC_DOCUMENT: ${{ steps.logistic_document.outcome }}
+          QA_RESULT_VED_VERIFY: ${{ steps.ved_verify.outcome }}
+          QA_RESULT_LOGISTIC_SECURITY: ${{ steps.logistic_security.outcome }}
           QA_RESULT_SECURITY: ${{ steps.security.outcome }}
           QA_RESULT_OWNER_ALIGNMENT: ${{ steps.owner_alignment.outcome }}
           QA_RESULT_PRIVATE_DENIALS: ${{ steps.private_denials.outcome }}
@@ -303,10 +385,45 @@ jobs:
           QA_RESULT_MODE_MATRIX: ${{ steps.mode_matrix.outcome }}
           QA_RESULT_PREVIOUS_UI_COMPATIBILITY: ${{ steps.previous_ui_compatibility.outcome }}
           QA_RESULT_TENDER_PDF: ${{ steps.tender_pdf.outcome }}
-          QA_RESULT_API_PERFORMANCE: ${{ steps.api_performance.outcome }}
+          QA_RESULT_SITE_AUDIT: ${{ steps.site_audit.outcome }}
         run: |
           node --input-type=module <<'JS'
-          const failed=Object.entries(process.env).filter(([k,v])=>k.startsWith('QA_RESULT_')&&v!=='success').map(([k,v])=>({check:k,outcome:v}));
+          const checks=Object.fromEntries(Object.entries(process.env).filter(([k])=>k.startsWith('QA_RESULT_')));
+          const failed=Object.entries(checks).filter(([,v])=>v==='failure');
+          console.log('QA_TEST_OUTCOMES',JSON.stringify(checks));
+          if(failed.length){console.log('QA_DIAGNOSTIC_FAILURES',JSON.stringify(failed));process.exit(1);}
+          console.log('QA_DIAGNOSTIC_NO_FAILURES');
+          JS
+      - name: Require every independent acceptance result before declaring success
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (always() && env.LOCKED_QA_DIR != '') && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
+        env:
+          QA_RESULT_CABINET_READ: ${{ steps.cabinet_read.outcome }}
+          QA_RESULT_NOV14: ${{ steps.nov14.outcome }}
+          QA_RESULT_API_PERFORMANCE: ${{ steps.api_performance.outcome }}
+          QA_RESULT_REQUEST_CREATE: ${{ steps.request_create.outcome }}
+          QA_RESULT_BID_CSV: ${{ steps.bid_csv.outcome }}
+          QA_RESULT_BID_XLSX: ${{ steps.bid_xlsx.outcome }}
+          QA_RESULT_SELECTION: ${{ steps.selection.outcome }}
+          QA_RESULT_CARRIER_ACCEPT: ${{ steps.carrier_accept.outcome }}
+          QA_RESULT_CARRIER_TRACK: ${{ steps.carrier_track.outcome }}
+          QA_RESULT_VED_WORK: ${{ steps.ved_work.outcome }}
+          QA_RESULT_LOGISTIC_DOCUMENT: ${{ steps.logistic_document.outcome }}
+          QA_RESULT_VED_VERIFY: ${{ steps.ved_verify.outcome }}
+          QA_RESULT_LOGISTIC_SECURITY: ${{ steps.logistic_security.outcome }}
+          QA_RESULT_SECURITY: ${{ steps.security.outcome }}
+          QA_RESULT_OWNER_ALIGNMENT: ${{ steps.owner_alignment.outcome }}
+          QA_RESULT_PRIVATE_DENIALS: ${{ steps.private_denials.outcome }}
+          QA_RESULT_CABINET_MATRIX: ${{ steps.cabinet_matrix.outcome }}
+          QA_RESULT_MAP50: ${{ steps.map50.outcome }}
+          QA_RESULT_BUSINESS_API: ${{ steps.business_api.outcome }}
+          QA_RESULT_MODE_MATRIX: ${{ steps.mode_matrix.outcome }}
+          QA_RESULT_PREVIOUS_UI_COMPATIBILITY: ${{ steps.previous_ui_compatibility.outcome }}
+          QA_RESULT_TENDER_PDF: ${{ steps.tender_pdf.outcome }}
+          QA_RESULT_SITE_AUDIT: ${{ steps.site_audit.outcome }}
+        run: |
+          node --input-type=module <<'JS'
+          const required=["QA_RESULT_CABINET_READ","QA_RESULT_NOV14","QA_RESULT_API_PERFORMANCE","QA_RESULT_REQUEST_CREATE","QA_RESULT_BID_CSV","QA_RESULT_BID_XLSX","QA_RESULT_SELECTION","QA_RESULT_CARRIER_ACCEPT","QA_RESULT_CARRIER_TRACK","QA_RESULT_VED_WORK","QA_RESULT_LOGISTIC_DOCUMENT","QA_RESULT_VED_VERIFY","QA_RESULT_LOGISTIC_SECURITY","QA_RESULT_SECURITY","QA_RESULT_OWNER_ALIGNMENT","QA_RESULT_PRIVATE_DENIALS","QA_RESULT_CABINET_MATRIX","QA_RESULT_MAP50","QA_RESULT_BUSINESS_API","QA_RESULT_MODE_MATRIX","QA_RESULT_PREVIOUS_UI_COMPATIBILITY","QA_RESULT_TENDER_PDF","QA_RESULT_SITE_AUDIT"];
+          const failed=required.filter(k=>process.env[k]!=='success').map(k=>({check:k,outcome:process.env[k]||'missing'}));
           if(failed.length){console.log('QA_ACCEPTANCE_BLOCKED',JSON.stringify(failed));process.exit(1);}
           console.log('QA_INDEPENDENT_ACCEPTANCE_ALL_PASS');
           JS

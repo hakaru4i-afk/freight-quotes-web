@@ -1,9 +1,9 @@
 import test from'node:test';import assert from'node:assert/strict';import{readFileSync}from'node:fs';import{spawnSync}from'node:child_process';
-const workflow=readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8'),blocks=workflow.split(/^      - /m),checks=blocks.filter(b=>b.includes('        continue-on-error: true')).map(b=>b.match(/^        id: (\w+)$/m)?.[1]);
+const workflow=readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8'),blocks=workflow.split(/^      - /m),checks=blocks.filter(b=>b.includes('        continue-on-error: true')&&/^        id: /m.test(b)).map(b=>b.match(/^        id: (\w+)$/m)?.[1]);
 const gate=blocks.find(b=>b.startsWith('name: Require every independent acceptance result'));const source=gate?.match(/<<'JS'\n([\s\S]*?)\n          JS/)?.[1];
 const run=values=>spawnSync(process.execPath,['--input-type=module','-e',source],{encoding:'utf8',env:Object.fromEntries(Object.entries({...process.env,...values}).filter(([k])=>!k.startsWith('QA_RESULT_')||Object.hasOwn(values,k)))});
-test('every continued acceptance step is included in the final mandatory gate',()=>{assert.equal(checks.length,10);assert.equal(new Set(checks).size,10);assert.ok(source);assert.ok(gate.includes("if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (always() && env.LOCKED_QA_DIR != '')"));assert.ok(gate.includes('QA_RESULT_SITE_AUDIT: ${{ steps.site_audit.outcome }}'));for(const id of checks)assert.ok(gate.includes('QA_RESULT_'+id.toUpperCase()+': ${{ steps.'+id+'.outcome }}'));});
-const good=Object.fromEntries([...checks,'site_audit'].map(id=>['QA_RESULT_'+id.toUpperCase(),'success']));
+test('every continued acceptance step is included in the final mandatory gate',()=>{assert.equal(checks.length,23);assert.equal(new Set(checks).size,23);assert.ok(source);assert.ok(gate.includes("if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (always() && env.LOCKED_QA_DIR != '')"));assert.ok(gate.includes('QA_RESULT_SITE_AUDIT: ${{ steps.site_audit.outcome }}'));for(const id of checks)assert.ok(gate.includes('QA_RESULT_'+id.toUpperCase()+': ${{ steps.'+id+'.outcome }}'));});
+const good=Object.fromEntries(checks.map(id=>['QA_RESULT_'+id.toUpperCase(),'success']));
 test('independent acceptance succeeds only when all declared outcomes succeeded',()=>assert.equal(run(good).status,0));
 for(const state of ['failure','skipped','cancelled',''])test('independent acceptance rejects '+(state||'empty outcome'),()=>{const r=run({...good,QA_RESULT_OWNER_ALIGNMENT:state});assert.equal(r.status,1);assert.match(r.stdout,/QA_ACCEPTANCE_BLOCKED/);});
 
@@ -63,3 +63,8 @@ test('cleanup-only verifies actual revocation without running business scenarios
 });
 
 test('security positive fixtures cannot pass by backdating, skipping an auction, or allowing blocked own data',()=>{const script=readFileSync('tests/security-gate-real.e2e.mjs','utf8');assert.doesNotMatch(script,/expire_fixture_deadline/);assert.ok(script.includes("assert.equal(policy.tenderEligible,true"));assert.ok(script.includes("participantCount,2"));assert.ok(script.includes("market=await finishMarket();cancelMarket=await finishCancel();"));assert.ok(script.includes("assert.equal((await call(actor,'/api/tenders?id='+mine.id)).status,200)"));});
+
+const diagnostic=blocks.find(b=>b.startsWith('name: Report QA outcomes without failing on skipped dependencies'));
+const diagnosticSource=diagnostic?.match(/<<'JS'\n([\s\S]*?)\n          JS/)?.[1];
+test('diagnostic reports skipped without failing and reports a real failure',()=>{assert.ok(diagnosticSource);const execute=values=>spawnSync(process.execPath,['--input-type=module','-e',diagnosticSource],{encoding:'utf8',env:values});assert.equal(execute({...good,QA_RESULT_NOV14:'skipped'}).status,0);assert.equal(execute({...good,QA_RESULT_NOV14:'failure'}).status,1);});
+test('NOV14 failure remains a mandatory release blocker and independent tests continue',()=>{assert.equal(run({...good,QA_RESULT_NOV14:'failure'}).status,1);assert.equal(run({...good,QA_RESULT_NOV14:'skipped'}).status,1);const missing={...good};delete missing.QA_RESULT_NOV14;assert.equal(run(missing).status,1);for(const id of checks){const step=blocks.find(b=>b.includes('        id: '+id+'\n'));assert.ok(step.includes('QA_RESULT_'+id.toUpperCase()+'=success'),id);assert.ok(step.includes('QA_RESULT_'+id.toUpperCase()+'=failure'),id);}});
