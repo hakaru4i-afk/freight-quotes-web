@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {appendFile,readFile,writeFile,mkdir} from 'node:fs/promises';
 import {randomUUID,createHash} from 'node:crypto';
-import {assertQaSession,fixtureSummary,latePenaltyCorrection,securityFixturePenaltyCorrection,modeCheck,sessionPolicyCheck,tenderCheck} from './helpers/isolated-qa-acceptance.mjs';
+import {assertQaSession,fixtureSummary,latePenaltyCorrection,securityFixturePenaltyCorrection,businessDependencyReady,modeCheck,sessionPolicyCheck,tenderCheck} from './helpers/isolated-qa-acceptance.mjs';
 const base='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-api-qa-rc20261110';
 const root='/tmp/freight-ci-qa',sessions=JSON.parse(await readFile(root+'/sessions.json','utf8')),actors=JSON.parse(await readFile(root+'/actors.json','utf8'));
 assert.equal(process.env.GITHUB_REPOSITORY,'hakaru4i-afk/freight-quotes-web');assert.equal(process.env.GITHUB_REF,'refs/heads/main');assert.match(process.env.GITHUB_RUN_ID||'',/^\d+$/);
@@ -306,7 +306,8 @@ if(process.argv.includes('--preflight')){
  await mkdir('reports/isolated-rc',{recursive:true});
  await writeFile('reports/isolated-rc/business-api-real.json',JSON.stringify(report,null,2)+'\n');
  if(process.env.GITHUB_OUTPUT){
-  const ready=id=>report.checks.some(check=>check.id===id&&check.status==='PASS');
-  await appendFile(process.env.GITHUB_OUTPUT,`mode_ready=${ready(modeCheck)}\ntender_ready=${ready(tenderCheck)}\n`);
+  const modeReady=businessDependencyReady(report,modeCheck),tenderReady=businessDependencyReady(report,tenderCheck);
+  console.log('QA_DEPENDENT_FIXTURE_READINESS',JSON.stringify({MODE_MATRIX:modeReady,TENDER_PDF:tenderReady,failed:report.checks.filter(check=>check.status!=='PASS').map(check=>check.id),aborted:report.aborted?.type??null}));
+  await appendFile(process.env.GITHUB_OUTPUT,`mode_ready=${modeReady}\ntender_ready=${tenderReady}\n`);
  }
 }

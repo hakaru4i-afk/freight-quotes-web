@@ -230,3 +230,9 @@ export function requireChatSendAuditEvidence(report, context) {
 
 // Only the observed read-only session resource-limit response is eligible for one retry.
 export const previousUiSessionRetryable=(method,path,status)=>method==='GET'&&path==='/api/session'&&status===546;
+
+// A dependent browser scenario needs a unique real successful business fixture.
+export function businessDependencyReady(report,checkId){
+  const checks=report.checks.filter(check=>check.id===checkId);
+  return checks.length===1&&checks[0].status==='PASS'&&!!checks[0].evidence;
+}
