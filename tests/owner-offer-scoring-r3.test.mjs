@@ -22,19 +22,22 @@ test('Different currencies, rounds, transport and weights are never ranked toget
   for(const s of Object.values(result)){
    assert.equal(s.comparable,false);
    assert.equal(s.uniqueBest,false);
-   assert.ok(s.score<=79);
+   assert.equal(s.score,Object.values(s.breakdown).reduce((a,b)=>a+b,0));
+   assert.equal(s.provisional,true);
    assert.equal(s.tags.length,0);
   }
  }
 });
-test('Missing extras cap the whole comparison and do not invent a winner',()=>{
+test('Missing extras keep the mathematical score and do not invent a winner',()=>{
  const result=scoreOffers([make('A',{extras:''}),make('B',{amount:6000})],{},at);
- assert.equal(result.A.score,79);
- assert.equal(result.B.score,79);
+ assert.equal(result.A.score,90);
+ assert.equal(result.B.score,96);
  assert.equal(result.A.uniqueBest,false);
  assert.equal(result.B.uniqueBest,false);
- assert.match(result.A.category,/^(?:сомнительная|Уточнить доплаты по ставке)$/);
- assert.ok(result.A.tags.some(x=>/доплат/i.test(x)));
+ assert.equal(result.A.category,'Предварительная оценка');
+ assert.match(result.A.statusExplanation,/Доплаты по этой ставке не подтверждены/);
+ assert.ok(!result.A.tags.some(x=>/доплат/i.test(x)));
+ assert.ok(!result.A.notes.some(x=>/доплат|Дополнительные расходы/i.test(x)));
 });
 test('Blocked, late unapproved, and expired bids are excluded',()=>{
  const bids=[
@@ -89,4 +92,21 @@ test('Production and test use the integrated Owner React offer cards, no duplica
     assert.match(src,/Открыть расшифровку 7 критериев/);
     assert.match(src,/Равные оценки не означают двух победителей/);
   }
+});
+
+test('80 and 90 points remain exact, with a single surcharge warning',()=>{
+ const offers=[make('A',{extras:'',amount:5000}),make('B',{extras:'',amount:8000})];
+ const r=scoreOffers(offers,{},at);
+ assert.equal(r.A.score,90);assert.equal(r.B.score,81);
+ const q=scoreOffers([make('A',{extras:''}),make('B',{extras:'',amount:8500})],{},at);
+ assert.equal(q.B.score,80);
+ for(const a of [...Object.values(r),...Object.values(q)]){
+  assert.equal(a.score,Object.values(a.breakdown).reduce((n,v)=>n+v,0));
+  assert.equal(a.provisional,true);assert.equal(a.uniqueBest,false);
+  assert.equal([a.category,a.statusExplanation,a.priceBasis,...a.tags,...a.notes].filter(x=>/доплат/i.test(x)).length,1);
+ }
+ assert.ok(r.A.tags.includes('Самая низкая заявленная цена'));
+ const tie=scoreOffers([make('A',{extras:''}),make('B',{extras:''})],{},at);
+ assert.ok(tie.A.tags.includes('Равная предварительная оценка'));
+ assert.equal(tie.A.isBalancedLeader,false);
 });
