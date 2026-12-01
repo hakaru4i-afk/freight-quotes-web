@@ -227,3 +227,6 @@ export function requireChatSendAuditEvidence(report, context) {
     ['ved','/api/chats','POST',200,'send'],'CHAT_SEND_HTTP_EVIDENCE_MISMATCH');
   return chat.sendRequestId;
 }
+
+// Only the observed read-only session resource-limit response is eligible for one retry.
+export const previousUiSessionRetryable=(method,path,status)=>method==='GET'&&path==='/api/session'&&status===546;

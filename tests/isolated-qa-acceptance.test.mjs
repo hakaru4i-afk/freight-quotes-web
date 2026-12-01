@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createStagingPair,stagingIdentityAssets,stagingPairBytes} from '../scripts/release/locked-qa-runtime.mjs';
 import test from 'node:test';
-import {fixtureSummary,latePenaltyCorrection,securityFixturePenaltyCorrection,modeCheck,previousUiApiPath,previousUiSuppression,requireBusinessFixture,tenderCheck,browserRuntimeReceipt,isolatedHealthRequest,verifyBrowserHealth} from './helpers/isolated-qa-acceptance.mjs';
+import {fixtureSummary,latePenaltyCorrection,securityFixturePenaltyCorrection,modeCheck,previousUiApiPath,previousUiSuppression,previousUiSessionRetryable,requireBusinessFixture,tenderCheck,browserRuntimeReceipt,isolatedHealthRequest,verifyBrowserHealth} from './helpers/isolated-qa-acceptance.mjs';
 import {assertQaSession,expectAuditRequest,requireCertificationAuditEvidence,sessionPolicyCheck,verifyAuditRecord,requireChatSendAuditEvidence} from './helpers/isolated-qa-acceptance.mjs';
 
 const runId = '45648242961';
@@ -260,3 +260,5 @@ test('reviewed SECURITY recovery is event-specific and cannot correct unrelated 
  assert.throws(()=>securityFixturePenaltyCorrection({...scope,ledger:{...scope.ledger,events:[{...event,id:fixture.ledger.events[0].id}]}}),/UNREVIEWED_SECURITY_PENALTY/);
  assert.throws(()=>securityFixturePenaltyCorrection({...scope,notification:{...notification,recipient:'rc20261110-carrierb'}}),/QA_NOTIFICATION_PROVENANCE_MISMATCH/);
 });
+
+test('previous UI retries only the observed idempotent session resource limit',()=>{assert.equal(previousUiSessionRetryable('GET','/api/session',546),true);for(const [method,path,status] of [['POST','/api/session',546],['GET','/api/data',546],['GET','/api/session',409],['GET','/api/session',403],['GET','/api/session',500]])assert.equal(previousUiSessionRetryable(method,path,status),false);});
