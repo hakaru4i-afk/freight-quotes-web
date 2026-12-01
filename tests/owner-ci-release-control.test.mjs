@@ -73,3 +73,18 @@ test('passing a partial block is shown as incomplete in all languages and cannot
  assert.ok(gate);const ctx={item:{status:'in_progress'},execution:{decision:'in_progress',step:'scope_incomplete',checksPassed:false}};
  runInNewContext(gate+'globalThis.submit=canSubmit;',ctx);assert.equal(ctx.submit,false);
 });
+
+test('exact portal intent needs every SHA and supports an explicit confirmation without visiting GitHub',()=>{
+ const source=stage.slice(stage.indexOf('const releaseStageWords='),stage.indexOf('const codexErrorLabels='));
+ const ctx={byLang:'en',releaseT:()=>({})};
+ runInNewContext(source+'globalThis.exact=hasExactReleaseIntent;globalThis.describe=releaseProgressText;',ctx);
+ const intent={status:'awaiting_owner',taskId:'a1b2c3d4-1111-4444-9999-aabbccddeeff',requestId:'e1f2a3b4-2222-4444-aabb-112233445566',frontendSha:'a'.repeat(40),backendSha:'b'.repeat(40),workflowSha:'c'.repeat(40)};
+ assert.equal(ctx.exact(intent),true);
+ assert.equal(ctx.describe(intent),'Confirm the exact pair in the Owner portal.');
+ assert.equal(ctx.exact({...intent,workflowSha:undefined}),false);
+ assert.match(ctx.describe({...intent,status:'dispatch_unknown'}),/duplicate dispatch is blocked/);
+ assert.match(stage,/prepareExact:true/);
+ assert.match(stage,/window\.confirm\(exactReleaseWords/);
+ assert.match(stage,/confirmPublish:true,requestId:pair\.requestId,frontendSha:pair\.frontendSha,backendSha:pair\.backendSha,workflowSha:pair\.workflowSha/);
+ assert.match(stage,/void runExactRelease\(item\)/);
+});

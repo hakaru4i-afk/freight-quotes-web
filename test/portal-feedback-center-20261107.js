@@ -46,6 +46,15 @@ const releaseRequestId=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 function hasReleaseIntent(run){
  return ['awaiting_owner','failed'].includes(run?.status)&&releaseRequestId.test(run.taskId||'')&&releaseRequestId.test(run.requestId||'');
 }
+const releaseSha=/^[a-f0-9]{40}$/i;
+function hasExactReleaseIntent(run){
+ return hasReleaseIntent(run)&&releaseSha.test(run.frontendSha||'')&&releaseSha.test(run.backendSha||'')&&releaseSha.test(run.workflowSha||'');
+}
+const exactReleaseWords={
+ ru:{awaiting:'Подтверди выпуск точной пары в кабинете Владельца.',confirm:'Подтвердить выпуск этих версий в Production после обязательных проверок и восстановления?',unknown:'Отправка не подтверждена. Проверяется существующий запрос; повторный выпуск запрещён.',rejected:'GitHub отклонил отправку. Можно заново подготовить выпуск.'},
+ en:{awaiting:'Confirm the exact pair in the Owner portal.',confirm:'Publish these versions to Production after required checks and recovery?',unknown:'Dispatch is unconfirmed. Checking the existing request; duplicate dispatch is blocked.',rejected:'GitHub rejected the dispatch. Prepare the release again.'},
+ zh:{awaiting:'在所有者后台确认准确版本。',confirm:'完成必需检查及恢复验证后，将这些版本发布至生产环境？',unknown:'发送尚未确认。正在检查现有请求；禁止重复发送。',rejected:'GitHub 拒绝请求。可重新准备发布。'}
+};
 function isPublicationConfirmed(run){
  return run?.status==='published'&&run.stage==='verified-production'&&run.progress===100&&
   Number.isSafeInteger(run.runId)&&run.runId>0&&Number.isSafeInteger(run.runAttempt)&&run.runAttempt>0;
@@ -54,7 +63,9 @@ function releaseProgressText(run){
  const words=releaseStageWords[byLang];
  if(isPublicationConfirmed(run))return words.published;
  if(run.status==='published')return words.readbackFailed;
- if(run.status==='awaiting_owner')return releaseIntentWords[byLang].awaiting;
+ if(run.status==='dispatch_unknown')return exactReleaseWords[byLang].unknown;
+ if(run.status==='dispatch_rejected')return exactReleaseWords[byLang].rejected;
+ if(run.status==='awaiting_owner')return hasExactReleaseIntent(run)?exactReleaseWords[byLang].awaiting:releaseIntentWords[byLang].awaiting;
  if(run.status==='unknown')return words.unknown;
  if(run.status==='failed')return words[releaseFailureKeys[run.reason]]||words.releaseFailed;
  return words[releaseStageKeys[run.stage]]||releaseT()[run.status]||releaseT().unstarted;
@@ -281,7 +292,8 @@ function detail(){
  const isRunning=['queued','in_progress'].includes(runState.status);
  const isConfirmed=isPublicationConfirmed(runState);
  const intent=hasReleaseIntent(runState);
- const isUnverified=runState.status==='unknown'||runState.status==='published'&&!isConfirmed;
+ const exactIntent=hasExactReleaseIntent(runState);
+ const isUnverified=['unknown','dispatch_unknown'].includes(runState.status)||runState.status==='published'&&!isConfirmed;
  const lines=releaseT();
  const intentLines=releaseIntentWords[byLang];
  const notice=runState.status==='not_started'&&!releaseReady?progressText:releaseProgressText(runState);
@@ -291,9 +303,9 @@ function detail(){
   (runState.status!=='not_started'||!execution?'<p class="'+(isConfirmed?'pf-ci-success':'pf-ci-wait')+'" role="status">'+esc(notice)+'</p>':'')+
   '<small>'+esc(releaseStageWords[byLang].help)+'</small>'+verifiedCountsMarkup(runState.workflowSteps,fr()[11])+
   (actionUrl&&actionUrl!==releaseWorkflow?'<p><a href="'+esc(actionUrl)+'" target="_blank" rel="noopener noreferrer">'+esc(lines.journal)+'</a></p>':'')+
-  (intent?'<p><a href="'+releaseWorkflow+'" target="_blank" rel="noopener noreferrer">'+esc(intentLines.open)+'</a></p>'+
+  (intent&&!exactIntent?'<p><a href="'+releaseWorkflow+'" target="_blank" rel="noopener noreferrer">'+esc(intentLines.open)+'</a></p>'+
     '<small>'+esc(intentLines.fields)+'</small><dl><dt>task_id</dt><dd><code>'+esc(runState.taskId)+'</code></dd><dt>request_id</dt><dd><code>'+esc(runState.requestId)+'</code></dd></dl>':
-   '<button class="pf-primary" type="button" data-pf="release-update" '+(!releaseReady||isRunning||isConfirmed||isUnverified||busy?'disabled':'')+'>'+esc(isRunning?lines.running:intentLines.prepare)+'</button>')+'</section>':'';
+   '<button class="pf-primary" type="button" data-pf="release-update" '+(!releaseReady||isRunning||isConfirmed||isUnverified||busy?'disabled':'')+'>'+esc(isRunning?lines.running:lines.launch)+'</button>')+'</section>':'';
  const l=byLang==='en'?{send:'Submit for review',accept:'Accept implementation',return:'Return for rework',reason:'What is wrong and how to fix it? Required comment (at least 10 characters)',archive:'Confirm publication and archive',accepted:'Implementation accepted. Publish before archiving.',waiting:'Development must pass GitHub tests before review.',archiveReady:'Publication has been verified. Confirm archive.'}:
  byLang==='zh'?{send:'提交验收',accept:'接受开发结果',return:'退回修改',reason:'请说明错误和必要的修改（必填至少10字）',archive:'确认发布并归档',accepted:'已接受开发结果，须发布后归档。',waiting:'需通过 GitHub 检查才能提交验收。',archiveReady:'发布已验证，请确认归档。'}:
  {send:'Отправить на приёмку',accept:'Принять разработку',return:'Вернуть на доработку',reason:'Что не так и что нужно исправить? Обязательный комментарий (не менее 10 символов)',archive:'Подтвердить выпуск и в архив',accepted:'Разработка принята. После публикации можно закрыть задачу.',waiting:'Сначала нужны успешные проверки GitHub; статус «Выпуск» вручную не выбирается.',archiveReady:'Публикация подтверждена. Можно закрыть задачу и перенести в архив.'};
@@ -455,6 +467,25 @@ async function ownerReviewAction(item,action,reason=''){
  }catch(err){error='Действие не выполнено: '+(err?.message||'неизвестная ошибка');render();}
  finally{busy=false;render();}
 }
+async function runExactRelease(item){
+ if(busy||!isReleaseReady(item,data.owner,releaseReadiness,executionByFeedback.get(item.id)))return;
+ busy=true;error='';message='';render();
+ try{
+  const prepared=await apiCall('post',{action:'release_update',id:item.id,expectedStatus:item.status,prepareExact:true});
+  if(selected!==item.id||prepared.release?.taskId!==item.id)throw Error('RELEASE_TASK_CHANGED');
+  releaseRun=prepared.release;
+  if(releaseRun.status!=='awaiting_owner'||!hasExactReleaseIntent(releaseRun)){
+   busy=false;render();void refreshReleaseProgress();return;
+  }
+  const pair=releaseRun;
+  if(!window.confirm(exactReleaseWords[byLang].confirm+'\nFrontend: '+pair.frontendSha+'\nBackend: '+pair.backendSha+'\nWorkflow: '+pair.workflowSha)){
+   busy=false;render();return;
+  }
+  const result=await apiCall('post',{action:'release_update',id:item.id,expectedStatus:item.status,confirmPublish:true,requestId:pair.requestId,frontendSha:pair.frontendSha,backendSha:pair.backendSha,workflowSha:pair.workflowSha});
+  releaseRun=result.release||{taskId:item.id,status:'unknown'};
+  busy=false;message=releaseProgressText(releaseRun);render();void refreshReleaseProgress();
+ }catch(e){busy=false;error=t().error+': '+e.message;render();void refreshReleaseProgress();}
+}
 async function runAction(payload){
  if(busy)return;
  busy=true;error="";message="";render();
@@ -495,7 +526,7 @@ document.addEventListener("click",ev=>{
  if(action==="release-update"){
   const item=data.items.find(i=>i.id===selected);
   if(isReleaseReady(item,data.owner,releaseReadiness,executionByFeedback.get(item?.id))&&!busy)
-   void runAction({action:'release_update',id:item.id,expectedStatus:item.status});
+   void runExactRelease(item);
  }
 });
 document.addEventListener("input",ev=>{
