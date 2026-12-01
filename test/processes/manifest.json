@@ -1,6 +1,6 @@
 {
   "version": "20261130-logic-15",
-  "modelSha256": "c0926bc3df6ad069e45e2c8d84cae04974e48d3597f51d206818410a51fe9e11",
+  "modelSha256": "7f6a11ec7aab0fa01e9060d0ea3f605f8a4b156bb04633319834314c0c52be6d",
   "modelSnapshot": {
     "version": "20261130-logic-15",
     "date": "2026-11-30",
@@ -710,7 +710,7 @@
       "test/owner-register-task-actions-20261121.js": "e2e88e336d85472baae66b60f842a6f3eb5114b19f28bfc3d14240a902d80217",
       "test/owner-registers-20261111.js": "a283a150311f4a91d69d73b48b4425fb1c0307eb78bce3b419f838727c6264f0",
       "test/role-help-20261111.js": "87c1d1b6d09b144c40ea56901b960be4b60c51c23e493b6d57187eaa5df61efa",
-      "test/global-view/view.mjs": "b0490ef5a0cc20f7b85b89725b499d52cd69ae63006f36aa88d522bff2c08d48",
+      "test/global-view/view.mjs": "911bdf731ddeaa6e836c31696cbe2e731636ed487fa9df2efc919d8bd8774856",
       "test/ved-single-workspace-20261108.js": "09bbd40d9b5c65701e9b90f828859813a8e39a34c5673e2c5738f10d88929a26",
       "test/lw-pending-tasks-all-roles-20261109.js": "9d57ec33fcece1cc39ad4b2d786ebc709bea9078b0a0f1b6d8125643392eb3fd",
       "test/lw-ved-shared-chat-20261109.js": "419f60f90760abd9c2aa22bc7096254584b70cf1f92972cb73c348ec2dbcd90f",
