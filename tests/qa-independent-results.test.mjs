@@ -28,3 +28,18 @@ test('remaining-only diagnostics skip prior lifecycle and never issue release re
  assert.ok(result.includes('BLOCKED_REQUIRES_SAME_RUN_LIFECYCLE_EVIDENCE'));
  assert.ok(result.includes("Object.values(checks).some(v=>v!=='success')"));
 });
+
+test('security-only diagnostics run security, skip the other independent scenarios and cannot issue release evidence',()=>{
+ assert.ok(workflow.includes('security_only:'));
+ assert.ok(workflow.includes('inputs.remaining_only || inputs.security_only'));
+ const step=id=>blocks.find(b=>b.includes('        id: '+id+'\n'));
+ assert.ok(!step('security').includes("env.SECURITY_ONLY != 'true'"));
+ for(const id of ['owner_alignment','private_denials','cabinet_matrix','map50','business_api','mode_matrix','previous_ui_compatibility','tender_pdf','site_audit'])assert.ok(step(id).includes("env.SECURITY_ONLY != 'true'"),id);
+ assert.ok(gate.includes("env.REMAINING_ONLY != 'true'"));
+ assert.ok(workflow.includes("const names=process.env.SECURITY_ONLY==='true'?['SECURITY']:"));
+});
+test('security fixtures send canonical uppercase request codes to the scoped broker',()=>{
+ const script=readFileSync('tests/security-gate-real.e2e.mjs','utf8');
+ assert.ok(script.includes("state[orderKey]='QA-CI-'+runId+'-SECURITY-'+randomUUID().slice(0,8).toUpperCase()"));
+ assert.ok(script.includes('protectedRun?state[orderKey].toUpperCase():'));
+});
