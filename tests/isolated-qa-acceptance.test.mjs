@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createStagingPair,stagingIdentityAssets,stagingPairBytes} from '../scripts/release/locked-qa-runtime.mjs';
 import test from 'node:test';
-import {fixtureSummary,latePenaltyCorrection,modeCheck,previousUiApiPath,previousUiSuppression,requireBusinessFixture,tenderCheck,browserRuntimeReceipt,isolatedHealthRequest,verifyBrowserHealth} from './helpers/isolated-qa-acceptance.mjs';
+import {fixtureSummary,latePenaltyCorrection,securityFixturePenaltyCorrection,modeCheck,previousUiApiPath,previousUiSuppression,requireBusinessFixture,tenderCheck,browserRuntimeReceipt,isolatedHealthRequest,verifyBrowserHealth} from './helpers/isolated-qa-acceptance.mjs';
 import {assertQaSession,expectAuditRequest,requireCertificationAuditEvidence,sessionPolicyCheck,verifyAuditRecord,requireChatSendAuditEvidence} from './helpers/isolated-qa-acceptance.mjs';
 
 const runId = '45648242961';
@@ -244,4 +244,19 @@ test('audit selects the actual VED message with attachment, never a successful b
   [r=>r.runAttempt='2',/AUDIT_EVIDENCE_CONTEXT_MISMATCH/],
   [r=>r.scenario='ved-verify',/CHAT_AUDIT_SCENARIO/]
  ]){const copy=structuredClone(report);alter(copy);assert.throws(()=>requireChatSendAuditEvidence(copy,ctx),expected);}
+});
+
+
+test('reviewed SECURITY recovery is event-specific and cannot correct unrelated orders',()=>{
+ const fixture=lateFixture();
+ const order='QA-CI-46613492860-SECURITY-FAB30839',round='f0015a17-e672-4179-9f5c-3a54b3a79e54',summary='Synthetic isolated QA security auction';
+ const request={...fixture.request,order_code:order,round_id:round,summary};
+ const notification={...fixture.notification,order_code:order,round_id:round,summary};
+ const event={...fixture.ledger.events[0],id:'b884820f-bfa2-4ab3-bd7b-7fa9ccbec42d',order_code:order,source_id:round,score_before:76};
+ const scope={...fixture,order,round,request,notification,ledger:{...fixture.ledger,events:[event]}};
+ const cmd=securityFixturePenaltyCorrection(scope);
+ assert.equal(cmd.action,'void_event');assert.equal(cmd.eventId,event.id);
+ assert.throws(()=>securityFixturePenaltyCorrection({...scope,order:'QA-CI-46613492860-SECURITY-AAAAAAAA'}),/UNREVIEWED_SECURITY_FIXTURE/);
+ assert.throws(()=>securityFixturePenaltyCorrection({...scope,ledger:{...scope.ledger,events:[{...event,id:fixture.ledger.events[0].id}]}}),/UNREVIEWED_SECURITY_PENALTY/);
+ assert.throws(()=>securityFixturePenaltyCorrection({...scope,notification:{...notification,recipient:'rc20261110-carrierb'}}),/QA_NOTIFICATION_PROVENANCE_MISMATCH/);
 });

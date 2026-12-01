@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {appendFile,readFile,writeFile,mkdir} from 'node:fs/promises';
 import {randomUUID,createHash} from 'node:crypto';
-import {assertQaSession,fixtureSummary,latePenaltyCorrection,modeCheck,sessionPolicyCheck,tenderCheck} from './helpers/isolated-qa-acceptance.mjs';
+import {assertQaSession,fixtureSummary,latePenaltyCorrection,securityFixturePenaltyCorrection,modeCheck,sessionPolicyCheck,tenderCheck} from './helpers/isolated-qa-acceptance.mjs';
 const base='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-api-qa-rc20261110';
 const root='/tmp/freight-ci-qa',sessions=JSON.parse(await readFile(root+'/sessions.json','utf8')),actors=JSON.parse(await readFile(root+'/actors.json','utf8'));
 assert.equal(process.env.GITHUB_REPOSITORY,'hakaru4i-afk/freight-quotes-web');assert.equal(process.env.GITHUB_REF,'refs/heads/main');assert.match(process.env.GITHUB_RUN_ID||'',/^\d+$/);
@@ -106,7 +106,38 @@ async function cleanForcedDeadline(order,round,notifications){
  const failed=results.find(result=>result.status==='rejected');
  if(failed)throw failed.reason;
 }
+async function recoverReviewedSecurityFixture(){
+ assert.equal(process.env.GITHUB_ACTIONS,'true');
+ assert.equal(process.env.GITHUB_EVENT_NAME,'workflow_dispatch');
+ assert.equal(process.env.GITHUB_WORKFLOW_REF,'hakaru4i-afk/freight-quotes-web/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main');
+ assert.equal(runtime?.function,'freight-api-qa-rc20261110');
+ const order='QA-CI-46613492860-SECURITY-FAB30839',round='f0015a17-e672-4179-9f5c-3a54b3a79e54';
+ for(const actor of carriers){
+  const login=actors[actor].login,path='/api/service-level?login='+encodeURIComponent(login);
+  const ledger=ok(await call('owner',path));
+  // No automatic correction of arbitrary events, sticky blocks, or missing fixtures.
+  const penalty=ledger.events.find(e=>e.order_code===order&&e.kind==='no_response'&&!e.corrected);
+  if(!penalty)continue;
+  assert.equal(ledger.policy.blocked,false,'UNEXPECTED_QA_STICKY_BLOCK');
+  const request=ok(await call('owner','/api/requests?order='+encodeURIComponent(order))).request;
+  const registry=ok(await call('owner','/api/registry?kind=request&id='+encodeURIComponent(round)));
+  const notification=registry.recipients.find(n=>n.recipient===login);
+  assert.ok(notification,'REVIEWED_SECURITY_NOTIFICATION_REQUIRED');
+  const bids=ok(await call('owner','/api/data')).bids.filter(b=>b.round_id===round&&b.submitted_email===login);
+  assert.equal(bids.length,1);
+  assert.equal(bids[0].decision,'accepted');assert.equal(Number(bids[0].late),0);
+  const scope={request,notification,login,order,round,ledger};
+  const command=securityFixturePenaltyCorrection(scope);
+  if(!command)continue;
+  ok(await call('owner','/api/service-level',command));
+  const confirmed=ok(await call('owner',path));
+  assert.equal(securityFixturePenaltyCorrection({...scope,ledger:confirmed}),null);
+  assert.ok(confirmed.corrections.some(c=>c.id===command.requestId&&c.event_id===command.eventId&&c.action==='void_event'));
+  console.log('QA_REVIEWED_SECURITY_PENALTY_VOIDED',actor,confirmed.policy.score);
+ }
+}
 if(process.argv.includes('--preflight')){
+ await recoverReviewedSecurityFixture();
  await verifyFixturePolicies();
 }else try{
  await check('required_fields_server_negatives',async()=>{const order=makeOrder('REQUIRED');await upload(order,'qa-validation.txt','Synthetic negative validation');const fields=['sender_contact','origin','destination','cargo','volume','ready_date','incoterm','dangerous_goods'];for(const field of fields){const r=await call('owner','/api/requests',{order,deadline:'2099-12-15T12:00',logistics:{...logistics,[field]:field==='dangerous_goods'?'unknown':''}});assert.equal(r.status,400);assert.ok(r.data.fields.includes(field));}return{rejectedFields:fields,serverRejectsMissingFields:true};});

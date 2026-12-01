@@ -120,13 +120,33 @@ export function previousUiSuppression(method, path) {
   return null;
 }
 
-export function latePenaltyCorrection({request, notification, ledger, login, order, round, runId}) {
-  fixtureOrder(order, runId, 'LATE');
+export function latePenaltyCorrection(scope) {
+  return forcedFixturePenaltyCorrection(scope, 'LATE', fixtureSummary);
+}
+
+// Only the exact synthetic SECURITY request verified in run 46613492860 is recoverable.
+// Do not use a generic score adjustment or touch any other carrier or historical order.
+export function securityFixturePenaltyCorrection(scope) {
+  const events = {
+    'rc20261110-carriera':'b884820f-bfa2-4ab3-bd7b-7fa9ccbec42d',
+    'rc20261110-carrierb':'ff0a03ca-a986-4f18-bba6-c1223fb23954',
+  };
+  assert.equal(scope.order,'QA-CI-46613492860-SECURITY-FAB30839','UNREVIEWED_SECURITY_FIXTURE');
+  assert.equal(scope.round,'f0015a17-e672-4179-9f5c-3a54b3a79e54','UNREVIEWED_SECURITY_ROUND');
+  const event = scope.ledger.events.filter(e=>e.order_code===scope.order&&e.kind==='no_response');
+  assert.equal(event.length,1,'REVIEWED_SECURITY_PENALTY_REQUIRED');
+  assert.equal(event[0].id,events[scope.login],'UNREVIEWED_SECURITY_PENALTY');
+  if(!event[0].corrected)assert.equal(Number(event[0].score_before),76,'UNREVIEWED_SECURITY_PENALTY_SCORE');
+  return forcedFixturePenaltyCorrection({...scope,runId:'46613492860'}, 'SECURITY', 'Synthetic isolated QA security auction');
+}
+
+function forcedFixturePenaltyCorrection({request, notification, ledger, login, order, round, runId}, kind, summary) {
+  fixtureOrder(order, runId, kind);
   assert.match(login, /^rc20261110-carrier[ab]$/, 'UNAPPROVED_QA_CARRIER');
   assert.match(round, uuid, 'INVALID_QA_FIXTURE_ROUND');
-  assert.deepEqual([request.order_code, request.round_id, request.summary], [order, round, fixtureSummary], 'QA_REQUEST_PROVENANCE_MISMATCH');
+  assert.deepEqual([request.order_code, request.round_id, request.summary], [order, round, summary], 'QA_REQUEST_PROVENANCE_MISMATCH');
   assert.deepEqual([notification.order_code, notification.round_id, notification.summary, notification.recipient],
-    [order, round, fixtureSummary, login], 'QA_NOTIFICATION_PROVENANCE_MISMATCH');
+    [order, round, summary, login], 'QA_NOTIFICATION_PROVENANCE_MISMATCH');
   assert.match(notification.id, uuid, 'INVALID_QA_NOTIFICATION_ID');
   assert.equal(ledger.policy.login, login, 'QA_LEDGER_ACCOUNT_MISMATCH');
   const penalties = ledger.events.filter(event => event.order_code === order && event.kind === 'no_response');
