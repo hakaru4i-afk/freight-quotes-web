@@ -2,6 +2,11 @@ name: Isolated QA browser with GitHub OIDC
 on:
   workflow_dispatch:
     inputs:
+      cleanup_only:
+        description: 'Verify authentication and session cleanup only; no release acceptance'
+        type: boolean
+        required: false
+        default: false
       security_only:
         description: 'Run only SECURITY (diagnostic, not release acceptance)'
         type: boolean
@@ -39,7 +44,8 @@ jobs:
       QA_SCENARIO_STATE_DIR: /tmp/freight-ci-qa
       AXE_CORE_PATH: node_modules/axe-core/axe.min.js
       PERFORMANCE_DIAGNOSTIC_RUN_ID: ${{ inputs.performance_diagnostic_run_id }}
-      REMAINING_ONLY: ${{ inputs.remaining_only || inputs.security_only }}
+      REMAINING_ONLY: ${{ inputs.remaining_only || inputs.security_only || inputs.cleanup_only }}
+      CLEANUP_ONLY: ${{ inputs.cleanup_only }}
       SECURITY_ONLY: ${{ inputs.security_only }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -112,6 +118,7 @@ jobs:
       - name: Issue scoped synthetic QA credentials through GitHub OIDC
         run: node tests/task12-ci-oidc-bindings.mjs
       - name: Verify real QA sessions and role identities
+        id: qa_auth
         run: node tests/task12-ci-auth.mjs
       - name: Diagnose only the previous failed performance measurement
         if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''
@@ -126,51 +133,51 @@ jobs:
           node scripts/release/locked-qa-runtime.mjs attest candidate-web candidate-backend "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/after.json"
           node --input-type=module -e 'import assert from "node:assert/strict"; import {readFileSync} from "node:fs";const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};assert.deepEqual(read(process.argv[1]),read(process.argv[2]));' "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/after.json"
       - name: Verify carrier eligibility before launching the real browser suite
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true'
         run: node tests/task12-business-api.e2e.mjs --preflight
       - run: npm install --no-save --ignore-scripts playwright@1.56.1 axe-core@4.10.2
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true'
       - run: npx playwright install --with-deps chromium
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true'
       - name: Install final protocol PDF text verifier
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true'
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends poppler-utils
       - name: Read all role cabinets from actual published assets
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         run: node tests/task12-isolated-browser.e2e.mjs
       - name: Full published railway and VED review lifecycle for 14 November
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
           QA_MAP_ORDER: QA-NOV14-${{ github.run_id }}-${{ github.run_attempt }}
           QA_NOV14_INCLUDE_ORDINARY: 'true'
         run: node tests/nov14-published-chain.e2e.mjs
       - name: Verify parallel shipment, VED document and chat reads after the full lifecycle
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         id: api_performance
         continue-on-error: true
         run: node tests/issue99-real-performance.mjs
       - name: Owner creates an isolated request through published UI
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
           QA_BROWSER_ACTORS: owner
           QA_BROWSER_CREATE: 'true'
         run: node tests/task12-isolated-browser.e2e.mjs
       - name: Carrier A imports CSV and submits a real isolated bid
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
           QA_BROWSER_ACTORS: carrierA
           QA_BROWSER_BID: 'true'
           QA_BROWSER_IMPORT: csv
         run: node tests/task12-isolated-browser.e2e.mjs
       - name: Carrier submits a real isolated bid through published UI
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
           QA_BROWSER_ACTORS: carrierB
           QA_BROWSER_BID: 'true'
           QA_BROWSER_IMPORT: xlsx
         run: node tests/task12-isolated-browser.e2e.mjs
       - name: Owner compares both offers and chooses one winner
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         id: selection
         env:
           QA_BROWSER_ACTORS: owner
@@ -184,48 +191,48 @@ jobs:
           appendFileSync(process.env.GITHUB_OUTPUT,'winner_actor='+winner+'\n');
           JS
       - name: Winning carrier accepts; loser and premature VED access are denied
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
           QA_BROWSER_ACTORS: ${{ steps.selection.outputs.winner_actor }}
           QA_BROWSER_ACCEPT: 'true'
         run: node tests/task12-isolated-browser.e2e.mjs
       - name: Winning carrier tracks dates, four changes and containers without duplicate history
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
           QA_BROWSER_ACTORS: ${{ steps.selection.outputs.winner_actor }}
           QA_BROWSER_TRACK: 'true'
         run: node tests/task12-isolated-browser.e2e.mjs
       - name: VED assigns documents and sends a real shared message with attachment
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
           QA_BROWSER_ACTORS: ved
           QA_BROWSER_VED_WORK: 'true'
         run: node tests/task12-isolated-browser.e2e.mjs
       - name: Addressed Logistic uploads documents and confirms the handoff
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
           QA_BROWSER_ACTORS: logistic
           QA_BROWSER_LOGISTIC_DOCUMENT: 'true'
         run: node tests/task12-isolated-browser.e2e.mjs
       - name: Verify VED draft persistence, reload and no repeated submissions
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
           QA_BROWSER_ACTORS: ved
           QA_BROWSER_VED_VERIFY: 'true'
         run: node tests/task12-isolated-browser.e2e.mjs
       - name: Verify addressed Logistic file isolation and duplicate submission protection
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
           QA_BROWSER_ACTORS: logistic
           QA_BROWSER_LOGISTIC_SECURITY: 'true'
         run: node tests/task12-isolated-browser.e2e.mjs
       - name: Run real Carrier A B and Supplier A B privacy gate
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true'
         id: security
         continue-on-error: true
         run: node tests/security-gate-real.e2e.mjs
       - name: Verify private registers, proposals and draft editor as Owner
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         id: owner_alignment
         continue-on-error: true
         env:
@@ -233,7 +240,7 @@ jobs:
           QA_BROWSER_ALIGNMENT: 'true'
         run: node tests/task12-isolated-browser.e2e.mjs
       - name: Verify all other roles cannot read private engineering archives
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         id: private_denials
         continue-on-error: true
         env:
@@ -241,25 +248,25 @@ jobs:
           QA_BROWSER_ALIGNMENT: 'true'
         run: node tests/task12-isolated-browser.e2e.mjs
       - name: Verify eleven cabinets in RU EN ZH on desktop and mobile
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         id: cabinet_matrix
         continue-on-error: true
         env:
           QA_BROWSER_MATRIX: 'true'
         run: node scripts/release/retry-cabinet-matrix.mjs
       - name: MAP50 published Owner two carriers winner and two weekly reports
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         id: map50
         continue-on-error: true
         run: node tests/map50-published-chain.e2e.mjs
       - name: Verify additional required fields, variants, late preparation, tender and session policy
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         id: business_api
         continue-on-error: true
         run: node tests/task12-business-api.e2e.mjs
       - name: Verify sea air and multimodal tracking through published Carrier UI
         id: mode_matrix
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (steps.business_api.outputs.mode_ready == 'true') && env.SECURITY_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (steps.business_api.outputs.mode_ready == 'true') && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         continue-on-error: true
         env:
           QA_BROWSER_ACTORS: carrierA
@@ -267,24 +274,24 @@ jobs:
           QA_MAP50: 'true'
         run: node tests/task12-isolated-browser.e2e.mjs
       - name: Verify previous production UI against candidate API using read-only QA sessions
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         id: previous_ui_compatibility
         continue-on-error: true
         run: node tests/production-previous-ui-compatibility.e2e.mjs
       - name: Verify final tender protocol PDF through published Owner UI
         id: tender_pdf
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (steps.business_api.outputs.tender_ready == 'true') && env.SECURITY_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (steps.business_api.outputs.tender_ready == 'true') && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         continue-on-error: true
         env:
           QA_BROWSER_ACTORS: owner
           QA_BROWSER_TENDER: 'true'
         run: node tests/task12-isolated-browser.e2e.mjs
       - name: Verify actual audit records for every QA cabinet and business operations
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.SECURITY_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         id: site_audit
         run: node tests/site-audit-real.e2e.mjs
       - name: Require every independent acceptance result before declaring success
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (always() && env.LOCKED_QA_DIR != '') && env.REMAINING_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (always() && env.LOCKED_QA_DIR != '') && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
           QA_RESULT_SITE_AUDIT: ${{ steps.site_audit.outcome }}
           QA_RESULT_SECURITY: ${{ steps.security.outcome }}
@@ -304,7 +311,7 @@ jobs:
           console.log('QA_INDEPENDENT_ACCEPTANCE_ALL_PASS');
           JS
       - name: Report remaining diagnostics without issuing release acceptance
-        if: always() && env.REMAINING_ONLY == 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.LOCKED_QA_DIR != ''
+        if: always() && env.REMAINING_ONLY == 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.LOCKED_QA_DIR != '' && env.CLEANUP_ONLY != 'true'
         env:
           DIAG_SECURITY: ${{ steps.security.outcome }}
           DIAG_OWNER_ALIGNMENT: ${{ steps.owner_alignment.outcome }}
@@ -333,7 +340,7 @@ jobs:
           if(Object.values(checks).some(v=>v!=='success'))process.exit(1);
           JS
       - name: Verify the same live runtime and compile 37 browser and API receipts
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
@@ -377,9 +384,14 @@ jobs:
             reports/ci-qa-environment-policy.json
             reports/isolated-rc/browser-results-*.json
           retention-days: 7
-      - name: Revoke sessions and remove private runner files
+      - name: Revoke sessions before protected broker cleanup
         if: always()
-        run: node tests/task12-ci-auth.mjs --logout
+        run: node tests/task12-ci-auth.mjs --logout --defer-cleanup
       - name: Close issued synthetic QA credentials and revoke their sessions
         if: always()
         run: node tests/task12-ci-oidc-bindings.mjs --finish
+      - name: Verify revocation and remove private runner files
+        if: always()
+        env:
+          QA_EXPECT_ALL_SESSIONS: ${{ steps.qa_auth.outcome == 'success' }}
+        run: node tests/task12-ci-auth.mjs --verify-revoked
