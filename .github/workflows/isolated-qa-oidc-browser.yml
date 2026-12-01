@@ -2,6 +2,11 @@ name: Isolated QA browser with GitHub OIDC
 on:
   workflow_dispatch:
     inputs:
+      security_only:
+        description: 'Run only SECURITY (diagnostic, not release acceptance)'
+        type: boolean
+        required: false
+        default: false
       remaining_only:
         description: 'SH85: run SECURITY and later independent checks only (diagnostic, not release acceptance)'
         type: boolean
@@ -34,7 +39,8 @@ jobs:
       QA_SCENARIO_STATE_DIR: /tmp/freight-ci-qa
       AXE_CORE_PATH: node_modules/axe-core/axe.min.js
       PERFORMANCE_DIAGNOSTIC_RUN_ID: ${{ inputs.performance_diagnostic_run_id }}
-      REMAINING_ONLY: ${{ inputs.remaining_only }}
+      REMAINING_ONLY: ${{ inputs.remaining_only || inputs.security_only }}
+      SECURITY_ONLY: ${{ inputs.security_only }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -219,7 +225,7 @@ jobs:
         continue-on-error: true
         run: node tests/security-gate-real.e2e.mjs
       - name: Verify private registers, proposals and draft editor as Owner
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true'
         id: owner_alignment
         continue-on-error: true
         env:
@@ -227,7 +233,7 @@ jobs:
           QA_BROWSER_ALIGNMENT: 'true'
         run: node tests/task12-isolated-browser.e2e.mjs
       - name: Verify all other roles cannot read private engineering archives
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true'
         id: private_denials
         continue-on-error: true
         env:
@@ -235,25 +241,25 @@ jobs:
           QA_BROWSER_ALIGNMENT: 'true'
         run: node tests/task12-isolated-browser.e2e.mjs
       - name: Verify eleven cabinets in RU EN ZH on desktop and mobile
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true'
         id: cabinet_matrix
         continue-on-error: true
         env:
           QA_BROWSER_MATRIX: 'true'
         run: node scripts/release/retry-cabinet-matrix.mjs
       - name: MAP50 published Owner two carriers winner and two weekly reports
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true'
         id: map50
         continue-on-error: true
         run: node tests/map50-published-chain.e2e.mjs
       - name: Verify additional required fields, variants, late preparation, tender and session policy
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true'
         id: business_api
         continue-on-error: true
         run: node tests/task12-business-api.e2e.mjs
       - name: Verify sea air and multimodal tracking through published Carrier UI
         id: mode_matrix
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (steps.business_api.outputs.mode_ready == 'true')
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (steps.business_api.outputs.mode_ready == 'true') && env.SECURITY_ONLY != 'true'
         continue-on-error: true
         env:
           QA_BROWSER_ACTORS: carrierA
@@ -261,20 +267,20 @@ jobs:
           QA_MAP50: 'true'
         run: node tests/task12-isolated-browser.e2e.mjs
       - name: Verify previous production UI against candidate API using read-only QA sessions
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true'
         id: previous_ui_compatibility
         continue-on-error: true
         run: node tests/production-previous-ui-compatibility.e2e.mjs
       - name: Verify final tender protocol PDF through published Owner UI
         id: tender_pdf
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (steps.business_api.outputs.tender_ready == 'true')
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (steps.business_api.outputs.tender_ready == 'true') && env.SECURITY_ONLY != 'true'
         continue-on-error: true
         env:
           QA_BROWSER_ACTORS: owner
           QA_BROWSER_TENDER: 'true'
         run: node tests/task12-isolated-browser.e2e.mjs
       - name: Verify actual audit records for every QA cabinet and business operations
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.SECURITY_ONLY != 'true'
         id: site_audit
         run: node tests/site-audit-real.e2e.mjs
       - name: Require every independent acceptance result before declaring success
@@ -318,9 +324,9 @@ jobs:
           import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
           const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};
           assert.deepEqual(read(process.env.LOCKED_QA_DIR+'/before.json'),read(process.env.LOCKED_QA_DIR+'/after.json'));
-          const names=['SECURITY','OWNER_ALIGNMENT','PRIVATE_DENIALS','CABINET_MATRIX','MAP50','BUSINESS_API','MODE_MATRIX','PREVIOUS_UI_COMPATIBILITY','TENDER_PDF'];
+          const names=process.env.SECURITY_ONLY==='true'?['SECURITY']:['SECURITY','OWNER_ALIGNMENT','PRIVATE_DENIALS','CABINET_MATRIX','MAP50','BUSINESS_API','MODE_MATRIX','PREVIOUS_UI_COMPATIBILITY','TENDER_PDF'];
           const checks=Object.fromEntries(names.map(name=>[name,process.env['DIAG_'+name]||'missing']));
-          const result={mode:'DIAGNOSTIC_ONLY',releaseApproval:false,runId:process.env.GITHUB_RUN_ID,runAttempt:process.env.GITHUB_RUN_ATTEMPT,runtime:read(process.env.LOCKED_QA_DIR+'/before.json'),checks,siteAudit:'BLOCKED_REQUIRES_SAME_RUN_LIFECYCLE_EVIDENCE'};
+          const result={mode:'DIAGNOSTIC_ONLY',scope:process.env.SECURITY_ONLY==='true'?'SECURITY_ONLY':'REMAINING_ONLY',releaseApproval:false,runId:process.env.GITHUB_RUN_ID,runAttempt:process.env.GITHUB_RUN_ATTEMPT,runtime:read(process.env.LOCKED_QA_DIR+'/before.json'),checks,siteAudit:'BLOCKED_REQUIRES_SAME_RUN_LIFECYCLE_EVIDENCE'};
           mkdirSync('reports/isolated-rc',{recursive:true});
           writeFileSync('reports/isolated-rc/remaining-diagnostic.json',JSON.stringify(result,null,2)+'\n');
           console.log('REMAINING_DIAGNOSTIC_ONLY',JSON.stringify(result));
