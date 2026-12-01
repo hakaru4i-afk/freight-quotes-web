@@ -160,7 +160,7 @@ jobs:
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_NOV14=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_NOV14=failure" >> "$GITHUB_ENV"; fi' EXIT
           node tests/nov14-published-chain.e2e.mjs
       - name: Verify parallel shipment, VED document and chat reads after the full lifecycle
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.nov14.outcome == 'success'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         id: api_performance
         continue-on-error: true
         run: |
@@ -179,7 +179,7 @@ jobs:
       - name: Carrier A imports CSV and submits a real isolated bid
         id: bid_csv
         continue-on-error: true
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.request_create.outcome == 'success'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
           QA_BROWSER_ACTORS: carrierA
           QA_BROWSER_BID: 'true'
@@ -190,7 +190,7 @@ jobs:
       - name: Carrier submits a real isolated bid through published UI
         id: bid_xlsx
         continue-on-error: true
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.request_create.outcome == 'success'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
           QA_BROWSER_ACTORS: carrierB
           QA_BROWSER_BID: 'true'
@@ -199,7 +199,7 @@ jobs:
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_BID_XLSX=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_BID_XLSX=failure" >> "$GITHUB_ENV"; fi' EXIT
           node tests/task12-isolated-browser.e2e.mjs
       - name: Owner compares both offers and chooses one winner
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.bid_csv.outcome == 'success' && steps.bid_xlsx.outcome == 'success'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         id: selection
         continue-on-error: true
         env:
@@ -217,27 +217,29 @@ jobs:
       - name: Winning carrier accepts; loser and premature VED access are denied
         id: carrier_accept
         continue-on-error: true
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.selection.outcome == 'success'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
           QA_BROWSER_ACTORS: ${{ steps.selection.outputs.winner_actor }}
           QA_BROWSER_ACCEPT: 'true'
         run: |
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_CARRIER_ACCEPT=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_CARRIER_ACCEPT=failure" >> "$GITHUB_ENV"; fi' EXIT
+          case "$QA_BROWSER_ACTORS" in carrierA|carrierB) ;; *) echo 'QA_FIXTURE_MISSING_WINNER'; exit 1 ;; esac
           node tests/task12-isolated-browser.e2e.mjs
       - name: Winning carrier tracks dates, four changes and containers without duplicate history
         id: carrier_track
         continue-on-error: true
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.carrier_accept.outcome == 'success'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
           QA_BROWSER_ACTORS: ${{ steps.selection.outputs.winner_actor }}
           QA_BROWSER_TRACK: 'true'
         run: |
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_CARRIER_TRACK=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_CARRIER_TRACK=failure" >> "$GITHUB_ENV"; fi' EXIT
+          case "$QA_BROWSER_ACTORS" in carrierA|carrierB) ;; *) echo 'QA_FIXTURE_MISSING_WINNER'; exit 1 ;; esac
           node tests/task12-isolated-browser.e2e.mjs
       - name: VED assigns documents and sends a real shared message with attachment
         id: ved_work
         continue-on-error: true
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.carrier_track.outcome == 'success'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
           QA_BROWSER_ACTORS: ved
           QA_BROWSER_VED_WORK: 'true'
@@ -247,7 +249,7 @@ jobs:
       - name: Addressed Logistic uploads documents and confirms the handoff
         id: logistic_document
         continue-on-error: true
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.ved_work.outcome == 'success'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
           QA_BROWSER_ACTORS: logistic
           QA_BROWSER_LOGISTIC_DOCUMENT: 'true'
@@ -257,7 +259,7 @@ jobs:
       - name: Verify VED draft persistence, reload and no repeated submissions
         id: ved_verify
         continue-on-error: true
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.logistic_document.outcome == 'success'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
           QA_BROWSER_ACTORS: ved
           QA_BROWSER_VED_VERIFY: 'true'
@@ -267,7 +269,7 @@ jobs:
       - name: Verify addressed Logistic file isolation and duplicate submission protection
         id: logistic_security
         continue-on-error: true
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.ved_verify.outcome == 'success'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
           QA_BROWSER_ACTORS: logistic
           QA_BROWSER_LOGISTIC_SECURITY: 'true'
@@ -361,7 +363,6 @@ jobs:
           node tests/site-audit-real.e2e.mjs
       - name: Report QA outcomes without failing on skipped dependencies
         if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (always() && env.LOCKED_QA_DIR != '') && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
-        continue-on-error: true
         env:
           QA_RESULT_CABINET_READ: ${{ steps.cabinet_read.outcome }}
           QA_RESULT_NOV14: ${{ steps.nov14.outcome }}
