@@ -209,7 +209,12 @@ try{for(const actor of (process.env.QA_BROWSER_ACTORS||'owner,carrierA,carrierB,
     assert.equal(await amount.inputValue(),'1','Invalid date must reject the entire import');
     assert.ok(dialogs.some(d=>d.type==='alert'&&/дата/i.test(d.message)),'Invalid date needs an actionable message: '+JSON.stringify(dialogs));
     const before=report.calls.filter(c=>c.path==='/api/quote'&&c.method==='POST').length;
-    const bytes=Buffer.from('\uFEFF'+names.join(';')+'\r\n1550;20.12.2026;ВКЛЮЧЕНО\r\n');
+    // Each imported row replaces one whole variant; supply all already filled fields,
+    // rather than expecting the three-column fixture to retain omitted values.
+    const filled=await v.locator('input[name],select[name],textarea[name]').evaluateAll(xs=>xs.filter(x=>!x.disabled&&!x.readOnly&&!['file','hidden','checkbox','radio','button'].includes(x.type)&&x.value.trim()!=='').map(x=>[x.name,x.value]));
+    const cells=new Map(filled);cells.set(names[0],'1550');cells.set(names[1],'20.12.2026');cells.set(names[2],'ВКЛЮЧЕНО');
+    const csvCell=x=>'"'+String(x).replaceAll('"','""')+'"';
+    const bytes=Buffer.from('\uFEFF'+[...cells.keys()].map(csvCell).join(';')+'\r\n'+[...cells.values()].map(csvCell).join(';')+'\r\n');
     await upload.setInputFiles({name:'qa-valid.csv',mimeType:'text/csv',buffer:bytes});
     await page.waitForFunction(()=>document.querySelector('input[aria-label="Общая ставка за партию"]').value==='1550');
     assert.equal(await v.locator('input[name$=".validUntil"]').inputValue(),'2026-12-20');
@@ -218,6 +223,8 @@ try{for(const actor of (process.env.QA_BROWSER_ACTORS||'owner,carrierA,carrierB,
     rec.csvImport={status:'PASS',utf8Bom:true,invalidDateRejectedAtomically:true,previewConfirmed:true,importDidNotSubmit:true,sha256:createHash('sha256').update(bytes).digest('hex')};
    }
    await form.locator('input[type="checkbox"][required]').check();
+   const invalidFields=await form.locator(':invalid').evaluateAll(xs=>xs.filter(x=>x.name).map(x=>({name:x.name,message:x.validationMessage})));
+   assert.deepEqual(invalidFields,[],'QA_QUOTE_FIXTURE_INVALID_BEFORE_SUBMISSION');
    const sent=page.waitForResponse(r=>r.url().includes('/api/quote')&&r.request().method()==='POST',{timeout:60000});await form.getByRole('button',{name:/Отправить все варианты/}).click();
    const r=await sent;assert.equal(r.status(),200);rec.quote={http:200};
    const check=await directQaFetch('/api/carrier',{headers:{Origin:'https://hakaru4i-afk.github.io',Authorization:'Bearer '+sessions[actor]}});assert.equal(check.status,200,'Quote readback must succeed');const saved=await check.json();assert.ok(saved.bids.some(b=>b.order_code===order&&Number(b.amount)===1550));rec.quote.readbackVerified=true;

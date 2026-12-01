@@ -17,6 +17,11 @@ on:
         type: boolean
         required: false
         default: false
+      retry_failed_chain:
+        description: 'SH86: retry failed and dependent scenarios only; diagnostic, not release approval'
+        type: boolean
+        required: false
+        default: false
       performance_diagnostic_run_id:
         description: 'Optional previous E2E run ID; read-only performance diagnosis, never release evidence'
         required: false
@@ -47,6 +52,7 @@ jobs:
       REMAINING_ONLY: ${{ inputs.remaining_only || inputs.security_only || inputs.cleanup_only }}
       CLEANUP_ONLY: ${{ inputs.cleanup_only }}
       SECURITY_ONLY: ${{ inputs.security_only }}
+      RETRY_FAILED_CHAIN: ${{ inputs.retry_failed_chain }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -57,7 +63,7 @@ jobs:
           package-manager-cache: false
           node-version: '24'
       - name: Reject conflicting diagnostic modes
-        if: env.REMAINING_ONLY == 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''
+        if: (env.REMAINING_ONLY == 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '') || (env.RETRY_FAILED_CHAIN == 'true' && (env.REMAINING_ONLY == 'true' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''))
         run: exit 1
       - name: Resolve the immutable candidate from the trusted main lock
         id: lock
@@ -147,14 +153,14 @@ jobs:
       - name: Read all role cabinets from actual published assets
         id: cabinet_read
         continue-on-error: true
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true'
         run: |
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_CABINET_READ=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_CABINET_READ=failure" >> "$GITHUB_ENV"; fi' EXIT
           node tests/task12-isolated-browser.e2e.mjs
       - name: Full published railway and VED review lifecycle for 14 November
         id: nov14
         continue-on-error: true
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true'
         env:
           QA_MAP_ORDER: QA-NOV14-${{ github.run_id }}-${{ github.run_attempt }}
           QA_NOV14_INCLUDE_ORDINARY: 'true'
@@ -162,7 +168,7 @@ jobs:
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_NOV14=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_NOV14=failure" >> "$GITHUB_ENV"; fi' EXIT
           node tests/nov14-published-chain.e2e.mjs
       - name: Verify parallel shipment, VED document and chat reads after the full lifecycle
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true'
         id: api_performance
         continue-on-error: true
         run: |
@@ -284,9 +290,10 @@ jobs:
         continue-on-error: true
         run: |
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_SECURITY=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_SECURITY=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/task12-business-api.e2e.mjs --refresh-fixtures
           node tests/security-gate-real.e2e.mjs
       - name: Verify private registers, proposals and draft editor as Owner
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true'
         id: owner_alignment
         continue-on-error: true
         env:
@@ -296,7 +303,7 @@ jobs:
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_OWNER_ALIGNMENT=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_OWNER_ALIGNMENT=failure" >> "$GITHUB_ENV"; fi' EXIT
           node tests/task12-isolated-browser.e2e.mjs
       - name: Verify all other roles cannot read private engineering archives
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true'
         id: private_denials
         continue-on-error: true
         env:
@@ -306,7 +313,7 @@ jobs:
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_PRIVATE_DENIALS=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_PRIVATE_DENIALS=failure" >> "$GITHUB_ENV"; fi' EXIT
           node tests/task12-isolated-browser.e2e.mjs
       - name: Verify eleven cabinets in RU EN ZH on desktop and mobile
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true'
         id: cabinet_matrix
         continue-on-error: true
         env:
@@ -320,6 +327,7 @@ jobs:
         continue-on-error: true
         run: |
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_MAP50=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_MAP50=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/task12-business-api.e2e.mjs --refresh-fixtures
           node tests/map50-published-chain.e2e.mjs
       - name: Verify additional required fields, variants, late preparation, tender and session policy
         if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
@@ -327,6 +335,7 @@ jobs:
         continue-on-error: true
         run: |
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_BUSINESS_API=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_BUSINESS_API=failure" >> "$GITHUB_ENV"; fi' EXIT
+          node tests/task12-business-api.e2e.mjs --refresh-fixtures
           node tests/task12-business-api.e2e.mjs
       - name: Verify sea air and multimodal tracking through published Carrier UI
         id: mode_matrix
@@ -340,7 +349,7 @@ jobs:
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_MODE_MATRIX=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_MODE_MATRIX=failure" >> "$GITHUB_ENV"; fi' EXIT
           node tests/task12-isolated-browser.e2e.mjs
       - name: Verify previous production UI against candidate API using read-only QA sessions
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true'
         id: previous_ui_compatibility
         continue-on-error: true
         run: |
@@ -357,7 +366,7 @@ jobs:
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_TENDER_PDF=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_TENDER_PDF=failure" >> "$GITHUB_ENV"; fi' EXIT
           node tests/task12-isolated-browser.e2e.mjs
       - name: Verify actual audit records for every QA cabinet and business operations
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.business_api.outputs.audit_ready == 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.business_api.outputs.audit_ready == 'true' && env.RETRY_FAILED_CHAIN != 'true'
         id: site_audit
         continue-on-error: true
         run: |
@@ -398,12 +407,18 @@ jobs:
           const rows=Object.entries(checks).map(([k,v])=>'| '+k.replace('QA_RESULT_','')+' | '+v+' |');
           const {appendFileSync}=await import('node:fs');
           if(process.env.GITHUB_STEP_SUMMARY)appendFileSync(process.env.GITHUB_STEP_SUMMARY,['## QA scenario outcomes','| Check | Outcome |','| --- | --- |',...rows,''].join('\n')+'\n');
+          if(process.env.RETRY_FAILED_CHAIN==='true'){
+            const required=['CARRIER_PREFLIGHT','REQUEST_CREATE','BID_CSV','BID_XLSX','SELECTION','CARRIER_ACCEPT','CARRIER_TRACK','VED_WORK','LOGISTIC_DOCUMENT','VED_VERIFY','LOGISTIC_SECURITY','SECURITY','MAP50','BUSINESS_API','MODE_MATRIX','TENDER_PDF'];
+            const missing=required.filter(k=>checks['QA_RESULT_'+k]!=='success');
+            console.log('TARGETED_DIAGNOSTIC_ONLY',JSON.stringify({releaseApproval:false,missing}));
+            if(missing.length)process.exit(1);
+          }
           if(failed.length){console.log('QA_DIAGNOSTIC_FAILURES',JSON.stringify(failed));process.exit(1);}
           console.log('QA_DIAGNOSTIC_NO_FAILURES');
           JS
       - name: Require every independent acceptance result before declaring success
         id: qa_acceptance
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (always() && env.LOCKED_QA_DIR != '') && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (always() && env.LOCKED_QA_DIR != '') && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true'
         env:
           QA_RESULT_CARRIER_PREFLIGHT: ${{ steps.carrier_preflight.outcome }}
           QA_RESULT_CABINET_READ: ${{ steps.cabinet_read.outcome }}
@@ -472,7 +487,7 @@ jobs:
           if(Object.values(checks).some(v=>v!=='success'))process.exit(1);
           JS
       - name: Verify the same live runtime and compile 37 browser and API receipts
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.qa_acceptance.outputs.complete == 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.qa_acceptance.outputs.complete == 'true' && env.RETRY_FAILED_CHAIN != 'true'
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
@@ -480,7 +495,7 @@ jobs:
             "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/after.json"
           node scripts/release/locked-e2e-evidence.mjs "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/after.json" reports "$LOCKED_QA_DIR/evidence"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && steps.qa_acceptance.outputs.complete == 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && steps.qa_acceptance.outputs.complete == 'true' && env.RETRY_FAILED_CHAIN != 'true'
         with:
           name: locked-release-evidence-attempt-${{ github.run_attempt }}
           path: ${{ env.LOCKED_QA_DIR }}/evidence/*.json

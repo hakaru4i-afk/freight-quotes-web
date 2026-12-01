@@ -138,8 +138,8 @@ async function recoverReviewedSecurityFixture(){
   console.log('QA_REVIEWED_SECURITY_PENALTY_VOIDED',actor,confirmed.policy.score);
  }
 }
-if(process.argv.includes('--preflight')){
- await recoverReviewedSecurityFixture();
+if(process.argv.includes('--preflight')||process.argv.includes('--refresh-fixtures')){
+ if(process.argv.includes('--preflight'))await recoverReviewedSecurityFixture();
  for(const actor of carriers){
   const result=await prepareTenderCarrier({actor,login:actors[actor].login,runtime,env:process.env,call});
   console.log('QA_RESULT_'+(actor==='carrierA'?'CARRIER_A':'CARRIER_B')+'=success',JSON.stringify(result));
