@@ -36,7 +36,7 @@ test('security-only diagnostics run security, skip the other independent scenari
  assert.ok(!step('security').includes("env.SECURITY_ONLY != 'true'"));
  for(const id of ['owner_alignment','private_denials','cabinet_matrix','map50','business_api','mode_matrix','previous_ui_compatibility','tender_pdf','site_audit'])assert.ok(step(id).includes("env.SECURITY_ONLY != 'true'"),id);
  assert.ok(gate.includes("env.REMAINING_ONLY != 'true'"));
- assert.ok(workflow.includes("const names=process.env.SECURITY_ONLY==='true'?['SECURITY']:"));
+ assert.ok(workflow.includes("const names=process.env.SECURITY_ONLY==='true'?['CARRIER_PREFLIGHT','SECURITY']:"));
 });
 test('security fixtures use canonical uppercase request codes and genuine overlapping intake deadlines',()=>{
  const script=readFileSync('tests/security-gate-real.e2e.mjs','utf8');
