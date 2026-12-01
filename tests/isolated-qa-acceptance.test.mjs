@@ -176,7 +176,7 @@ test('fixture policy preflight precedes Chromium and dependent checks cannot use
   assert.match(workflow,/id: tender_pdf\n\s+if: env\.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''/);
   assert.match(workflow,/name: Diagnose only the previous failed performance measurement\n\s+if: env\.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''/);
   assert.match(workflow,/name: Verify the same live runtime and compile 37 browser and API receipts\n\s+if: env\.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''/);
-  assert.match(workflow,/name: Require every independent acceptance result before declaring success\n\s+if: env\.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && \(always\(\) && env\.LOCKED_QA_DIR != ''\)/);
+  assert.match(workflow,/name: Require every independent acceptance result before declaring success\n\s+id: qa_acceptance\n\s+if: env\.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && \(always\(\) && env\.LOCKED_QA_DIR != ''\)/);
 });
 
 
