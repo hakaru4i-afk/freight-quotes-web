@@ -1,3 +1,4 @@
+import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
 // Real authenticated mutation/readback against synthetic isolated fixtures only.
 import assert from 'node:assert/strict';
 import {readFile,writeFile} from 'node:fs/promises';
@@ -8,7 +9,7 @@ assert.match(order,/^QA-/);
 const sessions=JSON.parse(await readFile(process.env.QA_SESSIONS_FILE||'/tmp/freight-rc20261110-private/sessions.json','utf8'));
 const base='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-api-qa-rc20261110';
 async function api(path,body,method='POST',actor='owner'){
- const r=await fetch(base+path+(path.includes('?')?'&':'?')+'forceFunctionRegion=eu-central-1',{method:body?method:'GET',headers:{Origin:'https://hakaru4i-afk.github.io','Content-Type':'application/json',Authorization:'Bearer '+sessions[actor]},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(60000)});
+ const r=await fetchWithRetry(base+path+(path.includes('?')?'&':'?')+'forceFunctionRegion=eu-central-1',{method:body?method:'GET',headers:{Origin:'https://hakaru4i-afk.github.io','Content-Type':'application/json',Authorization:'Bearer '+sessions[actor]},body:body?JSON.stringify(body):undefined});
  return{status:r.status,data:await r.json()};
 }
 const details=async()=>{const r=await api('/api/task2?order='+order);assert.equal(r.status,200);return r.data;};
