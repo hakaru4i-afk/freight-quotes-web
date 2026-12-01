@@ -84,13 +84,13 @@ test('Tied 97/100 offers do not get a false worst label',()=>{
  assert.equal(s.A.tieForBest,true);
  assert.equal(s.B.tieForBest,true);
 });
-test('Same amount, criteria, ranking, eligibility and owner-only winner selection as previous method',()=>{
+test('Historical SH70 and current method retain criteria and owner-only winner selection; numerical caps are retired',()=>{
  for(const list of groups){
   const a=candidate(list,{},when),b=current(list,{},when);
   for(const id of Object.keys(a)){
-   assert.equal(a[id].score,b[id].score,JSON.stringify(list));
+   assert.equal(b[id].score,Object.values(b[id].breakdown).reduce((n,v)=>n+v,0));
    assert.deepEqual(a[id].breakdown,b[id].breakdown);
-   for(const key of ['eligible','quality','level','band','uniqueBest','tieForBest','ownerDecisionRequired','priceBasis','comparableTotal','groupSize'])
+   for(const key of ['eligible','ownerDecisionRequired','comparableTotal','groupSize'])
     assert.deepEqual(a[id][key],b[id][key],key+': '+id);
    assert.ok(!('winner' in a[id]));
   }
