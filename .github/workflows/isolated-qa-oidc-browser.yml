@@ -377,9 +377,12 @@ jobs:
             reports/ci-qa-environment-policy.json
             reports/isolated-rc/browser-results-*.json
           retention-days: 7
-      - name: Revoke sessions and remove private runner files
+      - name: Revoke sessions before protected broker cleanup
         if: always()
-        run: node tests/task12-ci-auth.mjs --logout
+        run: node tests/task12-ci-auth.mjs --logout --defer-cleanup
       - name: Close issued synthetic QA credentials and revoke their sessions
         if: always()
         run: node tests/task12-ci-oidc-bindings.mjs --finish
+      - name: Verify revocation and remove private runner files
+        if: always()
+        run: node tests/task12-ci-auth.mjs --verify-revoked
