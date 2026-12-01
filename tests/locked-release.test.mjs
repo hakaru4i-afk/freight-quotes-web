@@ -742,3 +742,26 @@ test('complete staging readback rejects stale, missing and unsafe assets',async(
  assert.throws(()=>stagingInventory(missing),/INCOMPLETE_STAGING_INVENTORY/);
  await assert.rejects(verifyStagingInventory({...manifest,businessVersion:'different'},read),/STAGING_READBACK_PAIR_MISMATCH/);
 });
+
+
+test('cumulative source download verifies immutable archive digest, byte count and credential isolation',async()=>{
+  const {downloadVerifiedArtifact}=await import('../scripts/release/locked-cumulative-evidence.mjs');
+  const bytes=Buffer.from('test artifact bytes');
+  const artifact={id:12345,expired:false,size_in_bytes:bytes.length,digest:'sha256:'+digest(bytes)};
+  const calls=[];
+  const mock=(payload=bytes,location='https://storage.example.test/signed')=>async(url,options)=>{
+    calls.push({url,options});
+    if(url.startsWith('https://api.github.com/'))return new Response(null,{status:302,headers:{location}});
+    return new Response(payload,{status:200});
+  };
+  assert.deepEqual(await downloadVerifiedArtifact(artifact,'synthetic-token',mock()),bytes);
+  assert.match(calls[0].url,/\/actions\/artifacts\/12345\/zip$/);
+  assert.equal(calls[0].options.headers.Authorization,'Bearer synthetic-token');
+  assert.equal(calls[1].options.headers,undefined);
+  await assert.rejects(downloadVerifiedArtifact({...artifact,digest:'sha256:'+'0'.repeat(64)},'synthetic-token',mock()),/SOURCE_ARTIFACT_DIGEST_MISMATCH/);
+  await assert.rejects(downloadVerifiedArtifact({...artifact,expired:true},'synthetic-token',mock()),/SOURCE_ARTIFACT_EXPIRED/);
+  await assert.rejects(downloadVerifiedArtifact({...artifact,size_in_bytes:bytes.length+1},'synthetic-token',mock()),/SOURCE_ARTIFACT_SIZE_MISMATCH/);
+  await assert.rejects(downloadVerifiedArtifact(artifact,'synthetic-token',mock(Buffer.concat([bytes,bytes]))),/SOURCE_ARTIFACT_SIZE_MISMATCH/);
+  await assert.rejects(downloadVerifiedArtifact(artifact,'synthetic-token',mock(bytes,'http://storage.example.test/')),/SOURCE_ARTIFACT_REDIRECT_INVALID/);
+  await assert.rejects(downloadVerifiedArtifact(artifact,'synthetic-token',mock(bytes,'https://user:pass@storage.example.test/')),/SOURCE_ARTIFACT_REDIRECT_INVALID/);
+});
