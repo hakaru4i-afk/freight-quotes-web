@@ -193,21 +193,21 @@ if(process.argv.includes('--preflight')){
    throw error;
   }
  }
- // Prepare four distinct synthetic rounds concurrently. Their genuine intake clocks run together;
- // all original review, authorization, idempotency, and deadline assertions below remain mandatory.
+ // Prepare each round sequentially to avoid competing for one Edge worker's CPU.
+ // Genuine intake clocks may overlap; all original business assertions remain mandatory.
  const modeItems=[{tag:'SEA',mode:'Море',origin:'Китай, Нинбо',destination:'Россия, Владивосток',location:'Китай, Нинбо, порт Ningbo Zhoushan Port'},{tag:'AIR',mode:'Авиа',origin:'Китай, Пекин',destination:'Германия, Франкфурт-на-Майне',location:'Германия, Франкфурт-на-Майне, аэропорт Frankfurt Airport'},{tag:'MULTI',mode:'Мультимодальная',origin:'Китай, Нинбо',destination:'Беларусь, Минск',location:'Россия, Забайкальск, станция Забайкальск'}];
- const modePreparation=Promise.allSettled(modeItems.map(async item=>{
+ const prepareMode=async item=>{
   const order=makeOrder(item.tag),lg={...logistics,origin:item.origin,destination:item.destination};
   const deadline=new Date(Date.now()+3*60000+3*3600000).toISOString().slice(0,16);
   const {round}=await create(order,lg,deadline);
   const quote={...variant(1500),mode:item.mode};
-  await Promise.all([
-   call('carrierA','/api/quote',{order,carrier:'Synthetic mode carrier',contact:'Synthetic QA contact',variants:[quote]}).then(ok),
-   call('carrierB','/api/quote',{order,carrier:'Synthetic comparison carrier',contact:'Synthetic QA contact',variants:[{...variant(1800),mode:item.mode}]}).then(ok)
-  ]);
+  ok(await call('carrierA','/api/quote',{order,carrier:'Synthetic mode carrier',contact:'Synthetic QA contact',variants:[quote]}));
+  ok(await call('carrierB','/api/quote',{order,carrier:'Synthetic comparison carrier',contact:'Synthetic QA contact',variants:[{...variant(1800),mode:item.mode}]}));
   return {item,order,round,quote};
- }));
- const tenderPreparation=Promise.allSettled([(async()=>{
+ };
+ const modePreparation=[];
+ for(const item of modeItems)modePreparation.push((await Promise.allSettled([prepareMode(item)]))[0]);
+ const tenderPreparation=await Promise.allSettled([(async()=>{
   const order=makeOrder('TENDER'),deadline=new Date(Date.now()+3*60000+3*3600000).toISOString().slice(0,16),{round}=await create(order,logistics,deadline);
   const a=variant(1500),b=variant(1600);
   for(const [role,quote] of [['carrierA',a],['carrierB',b]])ok(await call(role,'/api/quote',{order,carrier:'Synthetic '+role,contact:'Synthetic QA contact',variants:[quote]}));
@@ -314,6 +314,6 @@ if(process.argv.includes('--preflight')){
  if(process.env.GITHUB_OUTPUT){
   const modeReady=businessDependencyReady(report,modeCheck),tenderReady=businessDependencyReady(report,tenderCheck);
   console.log('QA_DEPENDENT_FIXTURE_READINESS',JSON.stringify({MODE_MATRIX:modeReady,TENDER_PDF:tenderReady,failed:report.checks.filter(check=>check.status!=='PASS').map(check=>check.id),aborted:report.aborted?.type??null}));
-  await appendFile(process.env.GITHUB_OUTPUT,`mode_ready=${modeReady}\ntender_ready=${tenderReady}\n`);
+  await appendFile(process.env.GITHUB_OUTPUT,`mode_ready=${modeReady}\ntender_ready=${tenderReady}\naudit_ready=${report.result==='PASS'}\n`);
  }
 }
