@@ -3,10 +3,37 @@ import {mkdir,readFile,writeFile,rm} from 'node:fs/promises';
 const path='/tmp/freight-ci-qa/sessions.json',base='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-api-qa-rc20261110';
 const actors={owner:['OWNER','owner'],carrierA:['CARRIER_A','carrier'],carrierB:['CARRIER_B','carrier'],ved:['VED','logistic'],logistic:['LOGISTIC','logistic'],supplier:['SUPPLIER','supplier'],supplierB:['SUPPLIER_B','supplier'],designer:['DESIGNER','designer'],content:['CONTENT','content'],purchasing:['PURCHASING','purchasing'],certification:['CERTIFICATION','certification']};
 async function request(route,body,token){const r=await fetch(base+route,{method:body?'POST':'GET',headers:{Origin:'https://hakaru4i-afk.github.io','Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(45000)});return{status:r.status,data:await r.json(),requestId:r.headers.get('x-freight-request-id')};}
-if(process.argv.includes('--logout')){
- let sessions={};try{sessions=JSON.parse(await readFile(path,'utf8'));}catch{}
- let failed=0;for(const token of Object.values(sessions)){try{if((await request('/api/auth',{action:'logout'},token)).status!==200)failed++;}catch{failed++;}}
- await rm('/tmp/freight-ci-qa',{recursive:true,force:true});console.log('QA_SESSION_CLEANUP',failed?'FAILED':'PASS');if(failed)process.exitCode=1;
+async function readSessions(){
+ try{const saved=JSON.parse(await readFile(path,'utf8'));
+ if(!saved||typeof saved!=='object'||Array.isArray(saved)||Object.entries(saved).some(([actor,token])=>!Object.hasOwn(actors,actor)||typeof token!=='string'||! /^[a-f0-9]{64}$/.test(token)))throw Error('INVALID_QA_SESSION_FILE');
+ return saved;}catch(e){if(e.code==='ENOENT')return {};throw e;}
+}
+async function revoked(token){
+ for(let attempt=0;attempt<2;attempt++){
+  try{const profile=await request('/api/session',null,token);if(profile.status===200&&profile.data.authenticated===false&&profile.data.role===null)return true;}catch{}
+ }
+ return false;
+}
+if(process.argv.includes('--logout')||process.argv.includes('--verify-revoked')){
+ const verify=process.argv.includes('--verify-revoked'),defer=process.argv.includes('--defer-cleanup');
+ const protectedJob=process.env.GITHUB_ACTIONS==='true'&&process.env.GITHUB_WORKFLOW_REF==='hakaru4i-afk/freight-quotes-web/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main';
+ if((verify||defer)&&!protectedJob)throw Error('PROTECTED_CLEANUP_REQUIRED');
+ let failed=0;
+ try{
+  const sessions=await readSessions();
+  for(const [actor,token] of Object.entries(sessions)){
+   let ok=false;
+   if(!verify){
+    try{const result=await request('/api/auth',{action:'logout'},token);ok=result.status===200;if(!ok)console.log('QA_LOGOUT_HTTP',actor,result.status);}catch(e){console.log('QA_LOGOUT_TRANSPORT',actor,e.name);}
+   }
+   if(!ok)ok=await revoked(token);
+   if(!ok){failed++;console.log('QA_SESSION_REVOCATION_UNCONFIRMED',actor);}
+   else console.log('QA_SESSION_REVOCATION_CONFIRMED',actor);
+  }
+  if(defer){console.log('QA_SESSION_CLEANUP','AWAITING_BROKER_AND_FINAL_READBACK',failed);}
+  else{console.log('QA_SESSION_CLEANUP',failed?'FAILED':'PASS');if(failed)process.exitCode=1;}
+ }catch(e){console.log('QA_SESSION_CLEANUP_FAILED',e.name);process.exitCode=1;}
+ finally{if(!defer)await rm('/tmp/freight-ci-qa',{recursive:true,force:true});}
 }else{
  const report={result:'BLOCKED',environment:'isolated-qa',startedAt:new Date().toISOString(),runId:process.env.GITHUB_RUN_ID,runAttempt:process.env.GITHUB_RUN_ATTEMPT,checks:[]};
  try{
