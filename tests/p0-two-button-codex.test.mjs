@@ -45,7 +45,20 @@ test('Published handoff script matches its approved historical release',()=>{
  const stage=read('test/portal-feedback-center-20261107.js');
  const handoffMarkup=source=>source.slice(source.indexOf(' const handoffPanel='),source.indexOf(' const ev=data.events.'));
  assert.ok(handoffMarkup(ui));
- assert.equal(handoffMarkup(stage),handoffMarkup(ui));
+ assert.ok(handoffMarkup(stage));
+ // Fast Release #339 adds exactly two Owner-selected fields in staging.
+ // Preserve strict comparison of all historical receipt and handoff controls.
+ const historical=handoffMarkup(ui), candidate=handoffMarkup(stage);
+ const fields="'+fastReleaseFields(execution)+'";
+ if(!historical.includes(fields) && candidate.includes(fields)){
+  assert.equal(candidate.split(fields).length,2,'one Fast Release field group only');
+  assert.match(stage,/function fastReleaseFields\(e\)/);
+  assert.match(stage,/<select name="fastReleaseCategory" required>/);
+  assert.match(stage,/<select name="fastReleasePriority" required>/);
+  assert.equal(candidate.replace(fields,''),historical);
+ }else{
+  assert.equal(candidate,historical);
+ }
 });
 
 test('Owner handoff state is explicit after GitHub dispatch and not falsely completed',()=>{

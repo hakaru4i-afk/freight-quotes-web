@@ -5,7 +5,7 @@ import {execFileSync} from 'node:child_process';
 import {existsSync,mkdirSync,readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
-import {readLock,gh,ghJson,validId,sha40,sha64,digest,requireFreshTime,web} from './locked-release.mjs';
+import {readLock,ghJson,validId,sha40,sha64,digest,requireFreshTime,web} from './locked-release.mjs';
 import {runReceipt,readJson} from './locked-evidence-run.mjs';
 import {compileE2e,candidateRequiresRoleReports} from './locked-e2e-evidence.mjs';
 
@@ -49,7 +49,55 @@ function verifyHarness(base,retry,current) {
   }
   assert.equal(git('diff','--name-only',retry,current,'--','tests/*.e2e.mjs','tests/helpers','tests/task12-ci-*.mjs'),'','QA_HARNESS_CHANGED_AFTER_RETRY');
 }
-function sourceRun(id,scope,lock,root,token,current,now){
+// Download by the immutable artifact ID; compare the actual ZIP bytes with
+// the provider digest before any report is extracted or credited.
+export async function downloadVerifiedArtifact(artifact,token,fetcher=fetch){
+  assert.ok(validId(artifact?.id)&&artifact.expired===false,'SOURCE_ARTIFACT_EXPIRED');
+  assert.match(artifact.digest??'',/^sha256:[a-f0-9]{64}$/,'SOURCE_ARTIFACT_DIGEST_MISSING');
+  assert.ok(typeof token==='string'&&token.length>0,'RELEASE_GITHUB_CREDENTIAL_UNAVAILABLE');
+  const maxBytes=128*1024*1024;
+  assert.ok(Number.isSafeInteger(artifact.size_in_bytes)&&artifact.size_in_bytes>0&&artifact.size_in_bytes<=maxBytes,'SOURCE_ARTIFACT_SIZE_INVALID');
+  const response=await fetcher('https://api.github.com/repos/'+web+'/actions/artifacts/'+artifact.id+'/zip',{
+    headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},
+    redirect:'manual',signal:AbortSignal.timeout(30000)
+  });
+  assert.equal(response.status,302,'SOURCE_ARTIFACT_REDIRECT_REQUIRED');
+  let url;
+  try{url=new URL(response.headers.get('location'));}catch{throw Error('SOURCE_ARTIFACT_REDIRECT_INVALID');}
+  assert.ok(url.protocol==='https:'&&!url.username&&!url.password,'SOURCE_ARTIFACT_REDIRECT_INVALID');
+  // The signed storage URL does not receive GitHub credentials.
+  const download=await fetcher(url.href,{redirect:'error',signal:AbortSignal.timeout(120000)});
+  assert.ok(download.ok,'SOURCE_ARTIFACT_DOWNLOAD_FAILED');
+  const chunks=[];let total=0;
+  assert.ok(download.body,'SOURCE_ARTIFACT_BODY_MISSING');
+  for await(const chunk of download.body){
+    total+=chunk.byteLength;
+    assert.ok(total<=artifact.size_in_bytes&&total<=maxBytes,'SOURCE_ARTIFACT_SIZE_MISMATCH');
+    chunks.push(Buffer.from(chunk));
+  }
+  assert.equal(total,artifact.size_in_bytes,'SOURCE_ARTIFACT_SIZE_MISMATCH');
+  const bytes=Buffer.concat(chunks,total);
+  assert.equal('sha256:'+digest(bytes),artifact.digest,'SOURCE_ARTIFACT_DIGEST_MISMATCH');
+  return bytes;
+}
+function extractVerifiedReports(bytes,dir){
+  const zip=join(dir,'verified-source.zip');
+  writeFileSync(zip,bytes,{flag:'wx',mode:0o600});
+  try{
+    const names=execFileSync('unzip',['-Z1',zip],{encoding:'utf8',timeout:30000,maxBuffer:2*1024*1024}).trim().split(/\r?\n/);
+    assert.ok(names.length<=5000&&new Set(names).size===names.length,'SOURCE_ARCHIVE_ENTRIES_INVALID');
+    for(const name of names){
+      assert.match(name,/^(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\/?$/,'UNSAFE_SOURCE_ARCHIVE_ENTRY');
+      assert.ok(name.split('/').every(part=>part!=='.'&&part!=='..'),'UNSAFE_SOURCE_ARCHIVE_ENTRY');
+      if(!name.endsWith('.json'))continue;
+      const report=execFileSync('unzip',['-p',zip,name],{timeout:30000,maxBuffer:16*1024*1024});
+      const path=join(dir,name);
+      mkdirSync(resolve(path,'..'),{recursive:true});
+      writeFileSync(path,report,{flag:'wx',mode:0o600});
+    }
+  }finally{rmSync(zip,{force:true});}
+}
+async function sourceRun(id,scope,lock,root,token,current,now){
   assert.ok(validId(id),'INVALID_SOURCE_RUN');
   const path='repos/'+web+'/actions/runs/'+id;
   const run=ghJson(path,token);
@@ -95,7 +143,7 @@ function sourceRun(id,scope,lock,root,token,current,now){
   assert.match(artifact.digest??'',/^sha256:[a-f0-9]{64}$/,'SOURCE_ARTIFACT_DIGEST_MISSING');
   requireFreshTime(artifact.created_at,Date.parse(run.run_started_at),Date.parse(run.updated_at));
   const dir=join(root,scope);mkdirSync(dir);
-  gh(['run','download',String(id),'--repo',web,'--name',name,'--dir',dir],token);
+  extractVerifiedReports(await downloadVerifiedArtifact(artifact,token),dir);
   const reports=existsSync(join(dir,'isolated-rc'))?dir:join(dir,'reports');
   const runtimeReport=readJson(join(reports,'isolated-rc',scope==='base'?'previous-production-ui-compatibility.json':'business-api-real.json'));
   assert.equal(runtimeReport.runId,String(id));assert.equal(runtimeReport.runAttempt,String(run.run_attempt));
@@ -108,7 +156,7 @@ function sourceRun(id,scope,lock,root,token,current,now){
   const provenance={scope,runId:source.runId,attempt:source.attempt,workflowSha:source.workflowSha,artifactId:String(artifact.id),artifactDigest:artifact.digest};
   return {source,provenance,outcomes};
 }
-function main(){
+async function main(){
   const [beforeFile,afterFile,output]=process.argv.slice(2);
   const lock=readLock(),run=runReceipt(lock,'e2e'),now=Date.now();
   const current=readJson(beforeFile),after=readJson(afterFile);
@@ -117,8 +165,8 @@ function main(){
   assert.ok(validId(baseId)&&validId(retryId)&&baseId!==retryId&&baseId!==run.runId&&retryId!==run.runId);
   const root=mkdtempSync(join(tmpdir(),'locked-cumulative-'));
   try{
-    const base=sourceRun(baseId,'base',lock,root,process.env.GH_TOKEN,current,now);
-    const retry=sourceRun(retryId,'retry',lock,root,process.env.GH_TOKEN,current,now);
+    const base=await sourceRun(baseId,'base',lock,root,process.env.GH_TOKEN,current,now);
+    const retry=await sourceRun(retryId,'retry',lock,root,process.env.GH_TOKEN,current,now);
     assert.ok(base.source.endedAt<=retry.source.startedAt,'SOURCE_RUN_ORDER_INVALID');
     verifyHarness(base.source.workflowSha,retry.source.workflowSha,run.workflowSha);
     verifyGroupOutcomes(base.outcomes,retry.outcomes);
@@ -137,4 +185,4 @@ function main(){
     console.log('LOCKED_CUMULATIVE_E2E_37_OF_37_VERIFIED',JSON.stringify(provenance));
   } finally {rmSync(root,{recursive:true,force:true});}
 }
-if(process.argv[1]&&resolve(process.argv[1])===resolve(import.meta.filename))main();
+if(process.argv[1]&&resolve(process.argv[1])===resolve(import.meta.filename))await main();

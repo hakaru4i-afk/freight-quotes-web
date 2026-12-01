@@ -725,3 +725,43 @@ test('release rejects cumulative receipts when source identities are altered or 
   const missing=render(sources.slice(0,1));
   assert.throws(()=>verifyE2eReceipt(lock,proof(missing),missing,run,{qaEntrySha256:bundle}),/CUMULATIVE_SOURCE_NOT_USED/);
 });
+
+
+test('complete staging readback rejects stale, missing and unsafe assets',async()=>{
+ const {stagingInventory,verifyStagingInventory}=await import('../scripts/release/locked-pages-assets.mjs');
+ const assets=Object.fromEntries(['test/index.html','test/app.js','test/style.css','test/staging-manifest.json','test/carrier-template.js'].map(x=>[x,digest(x)]));
+ const manifest={environment:'production',publicationState:'PUBLISHED',assets};
+ const bytes=Buffer.from(JSON.stringify(manifest));
+ const read=async name=>name==='production-release-manifest.json'?bytes:Buffer.from(name);
+ assert.equal(stagingInventory(manifest).length,5);
+ assert.deepEqual(await verifyStagingInventory(manifest,read),{status:'PASS',checked:5});
+ await assert.rejects(verifyStagingInventory(manifest,async name=>name==='test/carrier-template.js'?Buffer.from('stale template'):read(name)),/LIVE_STAGING_READBACK_FAILED.*STAGING_ASSET_DIGEST_MISMATCH/);
+ const invalid={...manifest,assets:{...assets,'test/../secret.json':bundle}};
+ assert.throws(()=>stagingInventory(invalid),/UNSAFE_STAGING_INVENTORY_ENTRY/);
+ const missing={...manifest,assets:Object.fromEntries(Object.entries(assets).filter(([x])=>x!=='test/app.js'))};
+ assert.throws(()=>stagingInventory(missing),/INCOMPLETE_STAGING_INVENTORY/);
+ await assert.rejects(verifyStagingInventory({...manifest,businessVersion:'different'},read),/STAGING_READBACK_PAIR_MISMATCH/);
+});
+
+
+test('cumulative source download verifies immutable archive digest, byte count and credential isolation',async()=>{
+  const {downloadVerifiedArtifact}=await import('../scripts/release/locked-cumulative-evidence.mjs');
+  const bytes=Buffer.from('test artifact bytes');
+  const artifact={id:12345,expired:false,size_in_bytes:bytes.length,digest:'sha256:'+digest(bytes)};
+  const calls=[];
+  const mock=(payload=bytes,location='https://storage.example.test/signed')=>async(url,options)=>{
+    calls.push({url,options});
+    if(url.startsWith('https://api.github.com/'))return new Response(null,{status:302,headers:{location}});
+    return new Response(payload,{status:200});
+  };
+  assert.deepEqual(await downloadVerifiedArtifact(artifact,'synthetic-token',mock()),bytes);
+  assert.match(calls[0].url,/\/actions\/artifacts\/12345\/zip$/);
+  assert.equal(calls[0].options.headers.Authorization,'Bearer synthetic-token');
+  assert.equal(calls[1].options.headers,undefined);
+  await assert.rejects(downloadVerifiedArtifact({...artifact,digest:'sha256:'+'0'.repeat(64)},'synthetic-token',mock()),/SOURCE_ARTIFACT_DIGEST_MISMATCH/);
+  await assert.rejects(downloadVerifiedArtifact({...artifact,expired:true},'synthetic-token',mock()),/SOURCE_ARTIFACT_EXPIRED/);
+  await assert.rejects(downloadVerifiedArtifact({...artifact,size_in_bytes:bytes.length+1},'synthetic-token',mock()),/SOURCE_ARTIFACT_SIZE_MISMATCH/);
+  await assert.rejects(downloadVerifiedArtifact(artifact,'synthetic-token',mock(Buffer.concat([bytes,bytes]))),/SOURCE_ARTIFACT_SIZE_MISMATCH/);
+  await assert.rejects(downloadVerifiedArtifact(artifact,'synthetic-token',mock(bytes,'http://storage.example.test/')),/SOURCE_ARTIFACT_REDIRECT_INVALID/);
+  await assert.rejects(downloadVerifiedArtifact(artifact,'synthetic-token',mock(bytes,'https://user:pass@storage.example.test/')),/SOURCE_ARTIFACT_REDIRECT_INVALID/);
+});

@@ -36,6 +36,34 @@ export async function live(path,{fetcher=fetch,delay=ms=>new Promise(done=>setTi
  }
  throw Error('LIVE_PRODUCTION_READ_FAILED:'+path+':'+(failure?.message||'NETWORK_ERROR'));
 }
+// Read back every published staging asset, using the same immutable manifest as
+// production. This deliberately does not rewrite the already attested staging build.
+export function stagingInventory(manifest) {
+ requireCheck(manifest?.environment==='production'&&manifest.publicationState==='PUBLISHED'&&manifest.assets&&typeof manifest.assets==='object','LIVE_STAGING_INVENTORY_REQUIRED');
+ const rows=[];
+ for(const [name,hash] of Object.entries(manifest.assets)){
+  if(!name.startsWith('test/'))continue;
+  const parts=name.split('/');
+  requireCheck(parts.length>1&&parts.every(x=>x&&x!=='.'&&x!=='..'&&!x.startsWith('.')&&/^[A-Za-z0-9_.-]+$/.test(x))&&allowed.test(name)&&sha64.test(hash)&&!exclude.test(name),'UNSAFE_STAGING_INVENTORY_ENTRY');
+  rows.push([name,hash]);
+ }
+ requireCheck(['test/index.html','test/app.js','test/style.css','test/staging-manifest.json'].every(name=>rows.some(([p])=>p===name)),'INCOMPLETE_STAGING_INVENTORY');
+ return rows.sort(([a],[b])=>a.localeCompare(b));
+}
+export async function verifyStagingInventory(expected,read=live){
+ const raw=await read(manifestName),manifest=JSON.parse(raw);
+ requireCheck(JSON.stringify(manifest)===JSON.stringify(expected),'STAGING_READBACK_PAIR_MISMATCH');
+ const entries=stagingInventory(manifest);
+ const failures=[];let index=0;
+ await Promise.all(Array.from({length:6},async()=>{while(index<entries.length){
+  const [name,hash]=entries[index++];
+  try{requireCheck(digest(await read(name))===hash,'STAGING_ASSET_DIGEST_MISMATCH:'+name);}
+  catch(e){failures.push(String(e.message));}
+ }}));
+ requireCheck((await read(manifestName)).equals(raw),'LIVE_PAIR_CHANGED_DURING_STAGING_READBACK');
+ requireCheck(!failures.length,'LIVE_STAGING_READBACK_FAILED:'+failures.sort().join(';'));
+ return {status:'PASS',checked:entries.length};
+}
 export async function captureRoot(read=live){
  const raw=await read(manifestName),manifest=JSON.parse(raw),entries=rootInventory(manifest);
  const files=new Map([[manifestName,raw]]);

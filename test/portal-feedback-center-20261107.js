@@ -46,6 +46,15 @@ const releaseRequestId=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 function hasReleaseIntent(run){
  return ['awaiting_owner','failed'].includes(run?.status)&&releaseRequestId.test(run.taskId||'')&&releaseRequestId.test(run.requestId||'');
 }
+const releaseSha=/^[a-f0-9]{40}$/i;
+function hasExactReleaseIntent(run){
+ return hasReleaseIntent(run)&&releaseSha.test(run.frontendSha||'')&&releaseSha.test(run.backendSha||'')&&releaseSha.test(run.workflowSha||'');
+}
+const exactReleaseWords={
+ ru:{awaiting:'Подтверди выпуск точной пары в кабинете Владельца.',confirm:'Подтвердить выпуск этих версий в Production после обязательных проверок и восстановления?',unknown:'Отправка не подтверждена. Проверяется существующий запрос; повторный выпуск запрещён.',rejected:'GitHub отклонил отправку. Можно заново подготовить выпуск.'},
+ en:{awaiting:'Confirm the exact pair in the Owner portal.',confirm:'Publish these versions to Production after required checks and recovery?',unknown:'Dispatch is unconfirmed. Checking the existing request; duplicate dispatch is blocked.',rejected:'GitHub rejected the dispatch. Prepare the release again.'},
+ zh:{awaiting:'在所有者后台确认准确版本。',confirm:'完成必需检查及恢复验证后，将这些版本发布至生产环境？',unknown:'发送尚未确认。正在检查现有请求；禁止重复发送。',rejected:'GitHub 拒绝请求。可重新准备发布。'}
+};
 function isPublicationConfirmed(run){
  return run?.status==='published'&&run.stage==='verified-production'&&run.progress===100&&
   Number.isSafeInteger(run.runId)&&run.runId>0&&Number.isSafeInteger(run.runAttempt)&&run.runAttempt>0;
@@ -54,7 +63,9 @@ function releaseProgressText(run){
  const words=releaseStageWords[byLang];
  if(isPublicationConfirmed(run))return words.published;
  if(run.status==='published')return words.readbackFailed;
- if(run.status==='awaiting_owner')return releaseIntentWords[byLang].awaiting;
+ if(run.status==='dispatch_unknown')return exactReleaseWords[byLang].unknown;
+ if(run.status==='dispatch_rejected')return exactReleaseWords[byLang].rejected;
+ if(run.status==='awaiting_owner')return hasExactReleaseIntent(run)?exactReleaseWords[byLang].awaiting:releaseIntentWords[byLang].awaiting;
  if(run.status==='unknown')return words.unknown;
  if(run.status==='failed')return words[releaseFailureKeys[run.reason]]||words.releaseFailed;
  return words[releaseStageKeys[run.stage]]||releaseT()[run.status]||releaseT().unstarted;
@@ -163,6 +174,62 @@ function matchesFeedbackNumber(item,query){
  if(/^\d+$/.test(value)){const number=code.match(/^IM-\d{4}-(\d+)$/);return Boolean(number&&Number(number[1])===Number(value));}
  return code.includes(value);
 }
+
+const frLabels={
+ ru:[['Минимальная','Лёгкая','Стандартная','Сложная','Критическая','Инфраструктурная','Глобальная'],['Блокирующий','Критический','Высокий','Обычный','Низкий'],'Категория A–G','Приоритет P0–P4','Рекомендация','Утверждено Владельцем','Минимум QA: защищённая полная приёмка до проверки diff и зависимостей','Целевое время QA/выпуска','Сохранить категорию и приоритет','Не утверждено','Проверки GitHub','Шаги выпуска','Последняя активность','Отдельный план','Поэтапно'],
+ en:[['Minimal','Light','Standard','Complex','Critical','Infrastructure','Global'],['Blocking','Critical','High','Normal','Low'],'Category A–G','Priority P0–P4','Recommendation','Owner approved','QA minimum: protected full acceptance until diff and dependencies are verified','Target QA/release time','Save category and priority','Not approved','GitHub checks','Release steps','Last activity','Separate plan','Phased'],
+ zh:[['最小','轻量','标准','复杂','关键','基础设施','全局'],['阻塞','关键','高','普通','低'],'类别 A–G','优先级 P0–P4','系统建议','所有者已批准','验证差异及依赖前须完整受保护验收','测试与发布目标时间','保存类别和优先级','未批准','GitHub 检查','发布步骤','最后活动','独立计划','分阶段']
+};
+const fr=()=>frLabels[byLang]||frLabels.ru;
+const frClass=c=>/^[A-G]$/.test(String(c||''))?c+' — '+fr()[0][c.charCodeAt(0)-65]:fr()[9];
+const frPriority=c=>/^P[0-4]$/.test(String(c||''))?c+' — '+fr()[1][Number(c[1])]:fr()[9];
+function fastReleaseSummary(e){
+ const p=e?.fastRelease,r=e?.fastReleaseRecommendation,code=p?.effectiveCategory||r?.category;
+ const target=({A:'5–10',B:'10–15',C:'15–30',D:'30–45',E:'45–60'})[code]||(code==='G'?fr()[14]:code==='F'?fr()[13]:'—');
+ return '<section class="pf-codex-progress"><strong>'+esc(fr()[4])+'</strong><p>'+esc(frClass(r?.category))+' · '+esc(r?.reason||fr()[9])+'</p><p>'+esc(fr()[5])+': '+esc(p?frClass(p.category)+' / '+frPriority(p.priority):fr()[9])+'</p><p>'+esc(fr()[6])+': '+esc(frClass(code))+'</p><small>'+esc(fr()[7])+': '+esc(target)+'</small></section>';
+}
+function fastReleaseFields(e){
+ const category=e?.fastRelease?.category||e?.fastReleaseRecommendation?.category||'',priority=e?.fastRelease?.priority||'';
+ return '<label>'+esc(fr()[2])+'<select name="fastReleaseCategory" required><option value="">—</option>'+Array.from('ABCDEFG').map(c=>'<option value="'+c+'"'+(category===c?' selected':'')+'>'+esc(frClass(c))+'</option>').join('')+'</select></label>'+
+ '<label>'+esc(fr()[3])+'<select name="fastReleasePriority" required><option value="">—</option>'+['P0','P1','P2','P3','P4'].map(c=>'<option value="'+c+'"'+(priority===c?' selected':'')+'>'+esc(frPriority(c))+'</option>').join('')+'</select></label>';
+}
+const frSelection=form=>({category:form.elements.fastReleaseCategory.value,priority:form.elements.fastReleasePriority.value});
+function verifiedCountsMarkup(counts,title){
+ if(!counts||!Number.isInteger(counts.total)||counts.total<1)return '';
+ const keys=['pass','fail','skip','blocked','running','pending','cancelled'];
+ if(!keys.every(k=>Number.isInteger(counts[k])&&counts[k]>=0)||keys.reduce((n,k)=>n+counts[k],0)!==counts.total)return '';
+ return '<div class="pf-ci-counts"><strong>'+esc(title)+': '+counts.pass+'/'+counts.total+'</strong><p>'+keys.map(k=>k.toUpperCase()+' '+counts[k]).join(' · ')+'</p><progress value="'+counts.pass+'" max="'+counts.total+'" aria-label="'+esc(title)+'"></progress>'+
+ (Array.isArray(counts.items)?'<details><summary>'+esc(title)+'</summary><ul>'+counts.items.map(x=>'<li>'+esc(x.name)+' — '+esc(String(x.state).toUpperCase())+(x.reason?' · '+esc(x.reason):'')+'</li>').join('')+'</ul></details>':'')+'</div>';
+}
+function fastReleaseQueueOrder(a,b){
+ const ea=executionByFeedback.get(a.id),eb=executionByFeedback.get(b.id);
+ const rank=x=>/^P[0-4]$/.test(x?.fastRelease?.priority||'')?Number(x.fastRelease.priority[1]):5;
+ const deadline=(e,i)=>e?.deadline||i.release_date||'9999-12-31';
+ return rank(ea)-rank(eb)||deadline(ea,a).localeCompare(deadline(eb,b))||String(a.created_at||'').localeCompare(String(b.created_at||''));
+}
+function queueCheckSummary(){
+ const active=data.items.filter(i=>['in_progress','release'].includes(i.status));
+ const rows=active.map(i=>executionByFeedback.get(i.id)?.checkProgress).filter(x=>x&&Number.isInteger(x.total));
+ if(!active.length)return '';
+ const unknown=active.length-rows.length;
+ const coverage=byLang==='en'?'Tasks without verified CI counts':byLang==='zh'?'尚无已验证 CI 计数的任务':'Задачи без подтверждённых счётчиков CI';
+ const missing=unknown?'<p role="status">'+esc(coverage)+': '+unknown+'/'+active.length+'</p>':'';
+ if(!rows.length)return missing;
+ const keys=['pass','fail','skip','blocked','running','pending','cancelled','total'];
+ const total=Object.fromEntries(keys.map(k=>[k,rows.reduce((n,x)=>n+(Number.isInteger(x[k])?x[k]:0),0)]));
+ return verifiedCountsMarkup(total,fr()[10]+' ('+rows.length+'/'+active.length+')')+missing;
+}
+async function saveFastRelease(item,fastRelease){
+ if(busy||!data.owner)return;
+ const e=executionByFeedback.get(item.id);if(!e?.recordId)return;
+ busy=true;error='';render();
+ try{const response=await fetch('/api/owner-register-execution',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'configure_fast_release',register:e.register,recordId:e.recordId,fastRelease})});
+ const out=await response.json();if(!response.ok||!out.ok)throw Error(out.error||'HTTP '+response.status);
+ message=fr()[5];
+ }catch(err){error=t().error+': '+err.message;}
+ finally{busy=false;await fetchExecutions();render();}
+}
+
 function visibleFeedbackItems(){
  let rows=data.items;
  if(data.owner){
@@ -174,7 +241,8 @@ function visibleFeedbackItems(){
   else if(statusFilter==='active')rows=rows.filter(i=>!isArchived(i));
   else if(statusFilter!=="all")rows=rows.filter(i=>!isArchived(i)&&feedbackLifecycle(i)===statusFilter);
  }
- return rows.filter(i=>matchesFeedbackNumber(i,searchQuery));
+ const filtered=rows.filter(i=>matchesFeedbackNumber(i,searchQuery));
+ return data.owner&&statusFilter!=='archive'?filtered.slice().sort((a,b)=>{if(isArchived(a)!==isArchived(b))return isArchived(a)?1:-1;return isArchived(a)?String(b.created_at||'').localeCompare(String(a.created_at||'')):fastReleaseQueueOrder(a,b);}):filtered;
 }
 function itemsList(){
  const rows=visibleFeedbackItems();
@@ -185,6 +253,7 @@ function itemsList(){
  const search='<label class="pf-number-search">'+esc(feedbackSearchLabel())+'<input id="pf-number-search" type="search" value="'+esc(searchQuery)+'" placeholder="IM-2026-000001" aria-label="'+esc(feedbackSearchLabel())+'" maxlength="40"></label>';
  return filters+search+'<div class="pf-list">'+(rows.length?rows.map(i=>'<button type="button" class="pf-item '+(selected===i.id?'pf-selected':'')+'" data-pf-id="'+esc(i.id)+'" aria-label="'+esc(i.code)+'">'+
  '<span class="pf-item-top"><strong>'+esc(i.code)+'</strong>'+badge(i)+'</span><span class="pf-item-type">'+esc(categoryLabels[i.category]||i.category)+' · '+esc(registerLabels[i.journal]||"")+'</span>'+
+ (data.owner&&!isArchived(i)?'<span class="pf-item-meta">'+esc(frClass(executionByFeedback.get(i.id)?.fastRelease?.category)+' / '+frPriority(executionByFeedback.get(i.id)?.fastRelease?.priority))+'</span>':'')+
  '<span class="pf-description">'+esc(i.description)+'</span><span class="pf-item-meta">'+esc(data.owner?i.sender_role+" · "+i.sender_login:formatTime(i.created_at))+'</span>'+
  (i.release_date?'<span class="pf-release">'+esc(t().date)+': '+esc(i.release_date)+'</span>':'')+
  '</button>').join(""):'<div class="pf-empty">'+esc(t().empty)+'</div>')+'</div>';
@@ -206,13 +275,13 @@ function detail(){
  const taskRunUrl=typeof execution?.githubRunUrl==='string'&&/^https:\/\/github\.com\/hakaru4i-afk\/freight-quotes-web\/actions\/runs\/[0-9]+$/.test(execution.githubRunUrl)?execution.githubRunUrl:'';
  const deadlineStage=deadlineState(item,execution);
  const deadlinePanel=!archived&&!alreadyPublished&&deadlineStage?'<p class="pf-deadline-state" role="status">'+esc(deadlineStage)+'</p>':'';
- const progressPanel=!archived&&execution?'<section class="pf-codex-progress" aria-label="'+esc(developmentLabel)+'"><strong>'+esc(developmentLabel)+'</strong><p role="status">'+esc(progressText)+'</p>'+backendEvidenceMarkup(execution)+
+ const progressPanel=!archived&&execution?'<section class="pf-codex-progress" aria-label="'+esc(developmentLabel)+'"><strong>'+esc(developmentLabel)+'</strong><p role="status">'+esc(progressText)+'</p>'+backendEvidenceMarkup(execution)+verifiedCountsMarkup(execution.checkProgress,fr()[10])+(execution.lastActivity?'<small>'+esc(fr()[12])+': '+esc(formatTime(execution.lastActivity))+'</small>':'')+
   (!alreadyPublished&&execution.lastError&&!(githubRegistered&&String(execution.lastError).startsWith('CODEX_'))?'<p role="alert">'+esc((codexErrorLabels[byLang]||codexErrorLabels.ru)[execution.lastError]||execution.lastError)+'</p>':'')+
   (taskRunUrl?'<a href="'+esc(taskRunUrl)+'" target="_blank" rel="noopener noreferrer">GitHub Actions</a>':'')+'</section>':'';
  const words=byLang==='en'?{send:'Start development',tip:'Creates a GitHub issue and branch without Codex or paid API. To implement code, paste the copied prompt into ChatGPT.',date:'Completion deadline',copy:'Copy task for ChatGPT',registered:'Task registered in GitHub. To implement the code, paste the task into ChatGPT.',issues:'Open GitHub issues'}:
   byLang==='zh'?{send:'启动开发',tip:'在 GitHub 创建任务和分支，无需 Codex 或付费 API。编写代码需要将任务发送给 ChatGPT。',date:'完成截止日期',copy:'复制 ChatGPT 开发任务',registered:'任务已登记至 GitHub。将任务粘贴到 ChatGPT 以开始编写代码。',issues:'打开 GitHub 任务'}:
   {send:'Запустить разработку',tip:'Создаёт задачу и ветку GitHub без Codex и платного API. Для написания кода отправьте запрос в ChatGPT.',date:'Дедлайн исполнения',copy:'Скопировать задание для ChatGPT',registered:'Задача зарегистрирована в GitHub. Отправьте скопированный запрос в ChatGPT для написания кода.',issues:'Открыть задачи GitHub'};
- const handoffPanel=alreadyPublished?'<section class="pf-published-receipt"><p>'+esc(byLang==='en'?'Already published. No second Codex launch or release needed.':byLang==='zh'?'已发布，无需再次运行 Codex 或重新发布。':'Уже опубликовано. Повторный запуск Codex или выпуска не требуется.')+'</p><a href="https://github.com/hakaru4i-afk/freight-quotes-web/actions/runs/45224707351" target="_blank" rel="noopener noreferrer">'+esc(byLang==='en'?'Verified SH64 release':byLang==='zh'?'已验证的 SH64 发布':'Подтверждённый выпуск SH64')+'</a></section>':(handoff?'<form id="pf-development-handoff" class="pf-form" data-id="'+esc(item.id)+'"><h4>'+esc(words.send)+'</h4><p>'+esc(words.tip)+'</p><label>'+esc(words.date)+'<input type="date" name="deadline" required value="'+esc(execution.deadline||item.release_date||'')+'"/></label><button type="submit" class="pf-primary" '+(handoffBusy||busy?'disabled':'')+'>'+esc(words.send)+'</button></form>':'')+
+ const handoffPanel=alreadyPublished?'<section class="pf-published-receipt"><p>'+esc(byLang==='en'?'Already published. No second Codex launch or release needed.':byLang==='zh'?'已发布，无需再次运行 Codex 或重新发布。':'Уже опубликовано. Повторный запуск Codex или выпуска не требуется.')+'</p><a href="https://github.com/hakaru4i-afk/freight-quotes-web/actions/runs/45224707351" target="_blank" rel="noopener noreferrer">'+esc(byLang==='en'?'Verified SH64 release':byLang==='zh'?'已验证的 SH64 发布':'Подтверждённый выпуск SH64')+'</a></section>':(handoff?'<form id="pf-development-handoff" class="pf-form" data-id="'+esc(item.id)+'"><h4>'+esc(words.send)+'</h4><p>'+esc(words.tip)+'</p><label>'+esc(words.date)+'<input type="date" name="deadline" required value="'+esc(execution.deadline||item.release_date||'')+'"/></label>'+fastReleaseFields(execution)+'<button type="submit" class="pf-primary" '+(handoffBusy||busy?'disabled':'')+'>'+esc(words.send)+'</button></form>':'')+
   (githubHandoffReady?'<section class="pf-development-chatgpt"><p>'+esc(words.registered)+'</p><button type="button" class="pf-secondary" data-pf="copy-development-prompt" '+(busy||handoffBusy?'disabled':'')+'>'+esc(words.copy)+'</button><p><a href="https://github.com/hakaru4i-afk/freight-quotes-web/issues" target="_blank" rel="noopener noreferrer">'+esc(words.issues)+'</a></p></section>':'');
  const ev=data.events.filter(e=>e.request_id===item.id).slice().sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
  const choices=(transitions[item.status]||[]).filter(status=>!['completed','release'].includes(status)&&!alreadyPublished&&!['in_progress','review_pending','accepted'].includes(execution?.decision));
@@ -223,7 +292,8 @@ function detail(){
  const isRunning=['queued','in_progress'].includes(runState.status);
  const isConfirmed=isPublicationConfirmed(runState);
  const intent=hasReleaseIntent(runState);
- const isUnverified=runState.status==='unknown'||runState.status==='published'&&!isConfirmed;
+ const exactIntent=hasExactReleaseIntent(runState);
+ const isUnverified=['unknown','dispatch_unknown'].includes(runState.status)||runState.status==='published'&&!isConfirmed;
  const lines=releaseT();
  const intentLines=releaseIntentWords[byLang];
  const notice=runState.status==='not_started'&&!releaseReady?progressText:releaseProgressText(runState);
@@ -231,11 +301,11 @@ function detail(){
  const releaseControls=releaseEligible?'<section class="pf-release-guard" aria-label="'+esc(lines.title)+'">'+
   '<h4>'+esc(lines.title)+'</h4>'+
   (runState.status!=='not_started'||!execution?'<p class="'+(isConfirmed?'pf-ci-success':'pf-ci-wait')+'" role="status">'+esc(notice)+'</p>':'')+
-  '<small>'+esc(releaseStageWords[byLang].help)+'</small>'+
+  '<small>'+esc(releaseStageWords[byLang].help)+'</small>'+verifiedCountsMarkup(runState.workflowSteps,fr()[11])+
   (actionUrl&&actionUrl!==releaseWorkflow?'<p><a href="'+esc(actionUrl)+'" target="_blank" rel="noopener noreferrer">'+esc(lines.journal)+'</a></p>':'')+
-  (intent?'<p><a href="'+releaseWorkflow+'" target="_blank" rel="noopener noreferrer">'+esc(intentLines.open)+'</a></p>'+
+  (intent&&!exactIntent?'<p><a href="'+releaseWorkflow+'" target="_blank" rel="noopener noreferrer">'+esc(intentLines.open)+'</a></p>'+
     '<small>'+esc(intentLines.fields)+'</small><dl><dt>task_id</dt><dd><code>'+esc(runState.taskId)+'</code></dd><dt>request_id</dt><dd><code>'+esc(runState.requestId)+'</code></dd></dl>':
-   '<button class="pf-primary" type="button" data-pf="release-update" '+(!releaseReady||isRunning||isConfirmed||isUnverified||busy?'disabled':'')+'>'+esc(isRunning?lines.running:intentLines.prepare)+'</button>')+'</section>':'';
+   '<button class="pf-primary" type="button" data-pf="release-update" '+(!releaseReady||isRunning||isConfirmed||isUnverified||busy?'disabled':'')+'>'+esc(isRunning?lines.running:lines.launch)+'</button>')+'</section>':'';
  const l=byLang==='en'?{send:'Submit for review',accept:'Accept implementation',return:'Return for rework',reason:'What is wrong and how to fix it? Required comment (at least 10 characters)',archive:'Confirm publication and archive',accepted:'Implementation accepted. Publish before archiving.',waiting:'Development must pass GitHub tests before review.',archiveReady:'Publication has been verified. Confirm archive.'}:
  byLang==='zh'?{send:'提交验收',accept:'接受开发结果',return:'退回修改',reason:'请说明错误和必要的修改（必填至少10字）',archive:'确认发布并归档',accepted:'已接受开发结果，须发布后归档。',waiting:'需通过 GitHub 检查才能提交验收。',archiveReady:'发布已验证，请确认归档。'}:
  {send:'Отправить на приёмку',accept:'Принять разработку',return:'Вернуть на доработку',reason:'Что не так и что нужно исправить? Обязательный комментарий (не менее 10 символов)',archive:'Подтвердить выпуск и в архив',accepted:'Разработка принята. После публикации можно закрыть задачу.',waiting:'Сначала нужны успешные проверки GitHub; статус «Выпуск» вручную не выбирается.',archiveReady:'Публикация подтверждена. Можно закрыть задачу и перенести в архив.'};
@@ -268,7 +338,7 @@ function detail(){
  '<dt>'+esc(t().created)+'</dt><dd>'+esc(formatTime(item.created_at))+'</dd>'+
  (item.release_date?'<dt>'+esc(t().date)+'</dt><dd>'+esc(item.release_date)+'</dd>':'')+
  (item.owner_note?'<dt>'+esc(t().note)+'</dt><dd>'+esc(item.owner_note)+'</dd>':'')+'</dl>'+
- progressPanel+deadlinePanel+handoffPanel+workflowPanel+publishedPanel+releaseControls+updateControls+'<h4>'+esc(t().history)+'</h4><ol class="pf-history">'+ev.map(e=>'<li><span>'+esc(formatTime(e.created_at))+' · '+esc(statusLabels[e.status]||e.status)+'</span><small>'+esc(registerLabels[e.journal]||"")+' · '+esc(e.actor_login)+'</small><p>'+esc(e.description)+'</p></li>').join("")+'</ol></article>';
+ progressPanel+(data.owner&&!archived&&execution?fastReleaseSummary(execution):'')+(data.owner&&!archived&&!handoff&&execution&&['new','in_progress'].includes(execution.decision)?'<form id="pf-fast-release-edit" class="pf-form" data-id="'+esc(item.id)+'">'+fastReleaseFields(execution)+'<button class="pf-secondary" type="submit" '+(busy||handoffBusy?'disabled':'')+'>'+esc(fr()[8])+'</button></form>':'')+deadlinePanel+handoffPanel+workflowPanel+publishedPanel+releaseControls+updateControls+'<h4>'+esc(t().history)+'</h4><ol class="pf-history">'+ev.map(e=>'<li><span>'+esc(formatTime(e.created_at))+' · '+esc(statusLabels[e.status]||e.status)+'</span><small>'+esc(registerLabels[e.journal]||"")+' · '+esc(e.actor_login)+'</small><p>'+esc(e.description)+'</p></li>').join("")+'</ol></article>';
 }
 function render(){
  const r=root();if(!r)return;
@@ -280,7 +350,7 @@ function render(){
  const count=data.items.filter(i=>i.status==="sent").length,working=data.items.filter(i=>i.status==="in_progress").length,planned=data.items.filter(i=>i.status==="release").length;
  r.innerHTML='<div class="pf-shell"><header class="pf-header"><div><span class="pf-kicker">Маршрут · Development workflow</span><h1>'+esc(data.owner?t().owner:t().author)+'</h1><p>'+esc(t().intro)+'</p></div><button type="button" class="pf-secondary" data-pf="refresh">'+esc(t().refresh)+'</button></header>'+
  notices()+(data.owner?'<div class="pf-metrics"><div><strong>'+count+'</strong><span>'+esc(statusLabels.sent)+'</span></div><div><strong>'+working+'</strong><span>'+esc(statusLabels.in_progress)+'</span></div><div><strong>'+planned+'</strong><span>'+esc(statusLabels.release)+'</span></div></div>':'<div class="pf-compose">'+form()+'</div>')+
- '<div class="pf-workspace"><section class="pf-requests"><h2>'+esc(data.owner?t().all:t().my)+'</h2>'+itemsList()+'</section><section class="pf-details">'+detail()+'</section></div></div>';
+ (data.owner?queueCheckSummary():'')+'<div class="pf-workspace"><section class="pf-requests"><h2>'+esc(data.owner?t().all:t().my)+'</h2>'+itemsList()+'</section><section class="pf-details">'+detail()+'</section></div></div>';
  if(restoreSearchFocus){const next=r.querySelector("#pf-number-search");if(next){next.focus({preventScroll:true});if(caret)next.setSelectionRange(...caret);}}
 }
 async function loadFeedbackPages(fetchPage){
@@ -340,7 +410,7 @@ async function refreshReleaseProgress(){
  }catch{if(seq!==releaseProgressRequest||selected!==item.id)return;releaseRun={taskId:item.id,status:'unknown'};}
  render();
 }
-async function runGithubHandoff(item,deadline){
+async function runGithubHandoff(item,deadline,fastRelease){
  if(handoffBusy||busy)return;
  const execution=executionByFeedback.get(item.id);
  if(!data.owner||!execution||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(deadline)){
@@ -348,7 +418,7 @@ async function runGithubHandoff(item,deadline){
  }
  handoffBusy=true;error='';message='';render();
  const call=async action=>{
-  const response=await fetch('/api/owner-register-execution',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,register:execution.register,recordId:execution.recordId,...(action==='start'?{deadline}:{})})});
+  const response=await fetch('/api/owner-register-execution',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,register:execution.register,recordId:execution.recordId,...(action==='start'?{deadline,fastRelease}:{})})});
   const result=await response.json().catch(()=>({}));
   if(!response.ok||result.ok!==true)throw Error([result.error||'HTTP '+response.status,result.detail].filter(Boolean).join(': '));
   return result;
@@ -397,6 +467,25 @@ async function ownerReviewAction(item,action,reason=''){
  }catch(err){error='Действие не выполнено: '+(err?.message||'неизвестная ошибка');render();}
  finally{busy=false;render();}
 }
+async function runExactRelease(item){
+ if(busy||!isReleaseReady(item,data.owner,releaseReadiness,executionByFeedback.get(item.id)))return;
+ busy=true;error='';message='';render();
+ try{
+  const prepared=await apiCall('post',{action:'release_update',id:item.id,expectedStatus:item.status,prepareExact:true});
+  if(selected!==item.id||prepared.release?.taskId!==item.id)throw Error('RELEASE_TASK_CHANGED');
+  releaseRun=prepared.release;
+  if(releaseRun.status!=='awaiting_owner'||!hasExactReleaseIntent(releaseRun)){
+   busy=false;render();void refreshReleaseProgress();return;
+  }
+  const pair=releaseRun;
+  if(!window.confirm(exactReleaseWords[byLang].confirm+'\nFrontend: '+pair.frontendSha+'\nBackend: '+pair.backendSha+'\nWorkflow: '+pair.workflowSha)){
+   busy=false;render();return;
+  }
+  const result=await apiCall('post',{action:'release_update',id:item.id,expectedStatus:item.status,confirmPublish:true,requestId:pair.requestId,frontendSha:pair.frontendSha,backendSha:pair.backendSha,workflowSha:pair.workflowSha});
+  releaseRun=result.release||{taskId:item.id,status:'unknown'};
+  busy=false;message=releaseProgressText(releaseRun);render();void refreshReleaseProgress();
+ }catch(e){busy=false;error=t().error+': '+e.message;render();void refreshReleaseProgress();}
+}
 async function runAction(payload){
  if(busy)return;
  busy=true;error="";message="";render();
@@ -437,7 +526,7 @@ document.addEventListener("click",ev=>{
  if(action==="release-update"){
   const item=data.items.find(i=>i.id===selected);
   if(isReleaseReady(item,data.owner,releaseReadiness,executionByFeedback.get(item?.id))&&!busy)
-   void runAction({action:'release_update',id:item.id,expectedStatus:item.status});
+   void runExactRelease(item);
  }
 });
 document.addEventListener("input",ev=>{
@@ -459,9 +548,12 @@ document.addEventListener("submit",ev=>{
   ev.preventDefault();const f=ev.target,item=data.items.find(i=>i.id===f.dataset.id);
   if(item)void ownerReviewAction(item,'return_for_rework',f.elements.reason.value);
  }
+ if(ev.target.id==='pf-fast-release-edit'){
+  ev.preventDefault();const form=ev.target,item=data.items.find(i=>i.id===form.dataset.id);if(item)void saveFastRelease(item,frSelection(form));
+ }
  if(ev.target.id==='pf-development-handoff'){
   ev.preventDefault();const form=ev.target,item=data.items.find(i=>i.id===form.dataset.id);
-  if(item)void runGithubHandoff(item,form.elements.deadline.value);
+  if(item)void runGithubHandoff(item,form.elements.deadline.value,frSelection(form));
  }
 });
 let pending=false;
@@ -472,6 +564,6 @@ const obs=new MutationObserver(()=>{
  pending=true;requestAnimationFrame(()=>{pending=false;lastRoot=r;loaded=false;render();void load();});
 });
 obs.observe(document.documentElement,{childList:true,subtree:true});
-setInterval(()=>{if(document.visibilityState==='visible'&&data.owner&&selected){void fetchExecutions().then(()=>render()).catch(()=>{error='GitHub status is temporarily unavailable';render();});void refreshReleaseReadiness();void refreshReleaseProgress();}},30000);
+setInterval(()=>{if(document.visibilityState==='visible'&&data.owner&&!handoffBusy&&!busy&&!document.activeElement?.closest('#pf-development-handoff,#pf-fast-release-edit')){void fetchExecutions().then(()=>render()).catch(()=>{error='GitHub status is temporarily unavailable';render();});void refreshReleaseReadiness();void refreshReleaseProgress();}},30000);
 if(root()){render();void load();}
 })();

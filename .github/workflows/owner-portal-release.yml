@@ -24,6 +24,9 @@ on:
       approval:
         description: Approval binding the exact frontend and backend SHAs in the lock
         type: string
+      workflow_sha:
+        description: Exact protected workflow revision confirmed in the Owner portal
+        type: string
       frontend_run_id:
         description: Optional exact frontend run override; otherwise resolve automatically
         type: string
@@ -133,12 +136,17 @@ jobs:
         id: lock
         env:
           CRM_REQUEST: ${{ inputs.request_id }}
+          APPROVED_WORKFLOW_SHA: ${{ inputs.workflow_sha }}
           PUBLISH: ${{ inputs.publish }}
         shell: bash
         run: |
           set -euo pipefail
           if [ -n "$CRM_REQUEST" ] && [ "$PUBLISH" != true ]; then
             echo '::error::RELEASE_COMMAND_FOR_EXACT_LOCK_REQUIRED'
+            exit 1
+          fi
+          if [ -n "$APPROVED_WORKFLOW_SHA" ] && [ "$APPROVED_WORKFLOW_SHA" != "$GITHUB_SHA" ]; then
+            echo '::error::OWNER_CONFIRMED_WORKFLOW_SHA_CHANGED'
             exit 1
           fi
           plan="$(node scripts/release/locked-release.mjs plan)"
