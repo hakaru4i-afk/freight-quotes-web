@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {digest, nextVersion, project, readCurrentSite, readLock, requireCheck, sha40, sha64, site, targetFunction, validId} from './locked-release.mjs';
 import {readSchemaVersion} from './locked-release-api.mjs';
 import {readReleaseNotes, releaseNotesFor, restoreReleaseHistory} from './locked-release-notes.mjs';
-import {readFiles, captureRoot, rootInventory, stagingFiles} from './locked-pages-assets.mjs';
+import {readFiles, captureRoot, rootInventory, stagingFiles, verifyStagingInventory} from './locked-pages-assets.mjs';
 export {readFiles} from './locked-pages-assets.mjs';
 
 const legacyApi = 'https://' + project + '.supabase.co/functions/v1/freight-api';
@@ -150,6 +150,8 @@ async function verifyServed(expected) {
   }
   const root = await captureRoot();
   requireCheck(JSON.stringify(JSON.parse(root.get(manifestName))) === JSON.stringify(expected), 'PUBLISHED_PAIR_CHANGED_DURING_READBACK');
+  const staging=await verifyStagingInventory(expected);
+  console.log('LOCKED_PUBLIC_ASSET_READBACK_PASS',JSON.stringify({production:root.size-1,staging:staging.checked,release:expected.businessVersion}));
 }
 
 function writePages(out, files) {
