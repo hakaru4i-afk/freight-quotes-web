@@ -178,9 +178,9 @@ function fastReleaseSummary(e){
  return '<section class="pf-codex-progress"><strong>'+esc(fr()[4])+'</strong><p>'+esc(frClass(r?.category))+' · '+esc(r?.reason||fr()[9])+'</p><p>'+esc(fr()[5])+': '+esc(p?frClass(p.category)+' / '+frPriority(p.priority):fr()[9])+'</p><p>'+esc(fr()[6])+': '+esc(frClass(code))+'</p><small>'+esc(fr()[7])+': '+esc(target)+'</small></section>';
 }
 function fastReleaseFields(e){
- const category=e?.fastRelease?.category||e?.fastReleaseRecommendation?.category||'',priority=e?.fastRelease?.priority||'P3';
+ const category=e?.fastRelease?.category||e?.fastReleaseRecommendation?.category||'',priority=e?.fastRelease?.priority||'';
  return '<label>'+esc(fr()[2])+'<select name="fastReleaseCategory" required><option value="">—</option>'+Array.from('ABCDEFG').map(c=>'<option value="'+c+'"'+(category===c?' selected':'')+'>'+esc(frClass(c))+'</option>').join('')+'</select></label>'+
- '<label>'+esc(fr()[3])+'<select name="fastReleasePriority" required>'+['P0','P1','P2','P3','P4'].map(c=>'<option value="'+c+'"'+(priority===c?' selected':'')+'>'+esc(frPriority(c))+'</option>').join('')+'</select></label>';
+ '<label>'+esc(fr()[3])+'<select name="fastReleasePriority" required><option value="">—</option>'+['P0','P1','P2','P3','P4'].map(c=>'<option value="'+c+'"'+(priority===c?' selected':'')+'>'+esc(frPriority(c))+'</option>').join('')+'</select></label>';
 }
 const frSelection=form=>({category:form.elements.fastReleaseCategory.value,priority:form.elements.fastReleasePriority.value});
 function verifiedCountsMarkup(counts,title){
@@ -192,17 +192,21 @@ function verifiedCountsMarkup(counts,title){
 }
 function fastReleaseQueueOrder(a,b){
  const ea=executionByFeedback.get(a.id),eb=executionByFeedback.get(b.id);
- const rank=x=>/^P[0-4]$/.test(x?.fastRelease?.priority||'')?Number(x.fastRelease.priority[1]):3;
+ const rank=x=>/^P[0-4]$/.test(x?.fastRelease?.priority||'')?Number(x.fastRelease.priority[1]):5;
  const deadline=(e,i)=>e?.deadline||i.release_date||'9999-12-31';
  return rank(ea)-rank(eb)||deadline(ea,a).localeCompare(deadline(eb,b))||String(a.created_at||'').localeCompare(String(b.created_at||''));
 }
 function queueCheckSummary(){
  const active=data.items.filter(i=>['in_progress','release'].includes(i.status));
  const rows=active.map(i=>executionByFeedback.get(i.id)?.checkProgress).filter(x=>x&&Number.isInteger(x.total));
- if(!rows.length)return '';
+ if(!active.length)return '';
+ const unknown=active.length-rows.length;
+ const coverage=byLang==='en'?'Tasks without verified CI counts':byLang==='zh'?'尚无已验证 CI 计数的任务':'Задачи без подтверждённых счётчиков CI';
+ const missing=unknown?'<p role="status">'+esc(coverage)+': '+unknown+'/'+active.length+'</p>':'';
+ if(!rows.length)return missing;
  const keys=['pass','fail','skip','blocked','running','pending','cancelled','total'];
  const total=Object.fromEntries(keys.map(k=>[k,rows.reduce((n,x)=>n+(Number.isInteger(x[k])?x[k]:0),0)]));
- return verifiedCountsMarkup(total,fr()[10]+' ('+rows.length+'/'+active.length+')');
+ return verifiedCountsMarkup(total,fr()[10]+' ('+rows.length+'/'+active.length+')')+missing;
 }
 async function saveFastRelease(item,fastRelease){
  if(busy||!data.owner)return;
