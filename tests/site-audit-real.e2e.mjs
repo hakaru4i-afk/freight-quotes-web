@@ -88,20 +88,32 @@ for(const [label,path] of [['document-download','/api/documents/file'],['task2-d
  if(!c)throw Error('AUDIT_DOWNLOAD_PROBE_MISSING:'+label);
  expect(c.requestId,{label,actor:c.actor,path,status:200,action:'download'});
 }
-const evidence=[],seen=new Set();let cursor='';
-for(let page=0;page<100&&required.size;page++){
- const q=new URLSearchParams({since:auth.startedAt,until:new Date().toISOString(),...(cursor?{cursor}:{})});
- const res=await call('owner','/api/site-monitor?'+q);
- assert.equal(res.status,200,'OWNER_AUDIT_READ');
- for(const row of res.data.items||[]){
-  assert.ok(!seen.has(row.request_id),'AUDIT_SERVER_RECORD_REUSED:'+row.request_id);
-  const e=required.get(row.request_id);if(!e)continue;
-  evidence.push(verifyAuditRecord(row,e,actors));
-  seen.add(row.request_id);
-  required.delete(row.request_id);
+// Read the actual server audit until its asynchronous records are visible.
+// No successful business audit can be substituted by a denied request.
+const evidence=[],seen=new Set();
+const auditDeadline=Date.now()+60000;
+for(;;){
+ let cursor='';
+ const scanned=new Set();
+ const scanUntil=new Date().toISOString();
+ for(let page=0;page<100&&required.size;page++){
+  const q=new URLSearchParams({since:auth.startedAt,until:scanUntil,...(cursor?{cursor}:{})});
+  const res=await call('owner','/api/site-monitor?'+q);
+  assert.equal(res.status,200,'OWNER_AUDIT_READ');
+  for(const row of res.data.items||[]){
+   assert.ok(!scanned.has(row.request_id),'AUDIT_SERVER_RECORD_REUSED:'+row.request_id);
+   scanned.add(row.request_id);
+   const e=required.get(row.request_id);if(!e)continue;
+   assert.ok(!seen.has(row.request_id),'AUDIT_EVIDENCE_REUSED:'+row.request_id);
+   evidence.push(verifyAuditRecord(row,e,actors));
+   seen.add(row.request_id);
+   required.delete(row.request_id);
+  }
+  if(!res.data.more)break;
+  assert.ok(res.data.cursor&&res.data.cursor!==cursor,'AUDIT_CURSOR_STALLED');cursor=res.data.cursor;
  }
- if(!res.data.more)break;
- assert.ok(res.data.cursor&&res.data.cursor!==cursor,'AUDIT_CURSOR_STALLED');cursor=res.data.cursor;
+ if(!required.size||Date.now()>=auditDeadline)break;
+ await new Promise(resolve=>setTimeout(resolve,3000));
 }
 await mkdir(evidenceDir,{recursive:true});
 await writeFile(evidenceDir+'/site-audit-real.json',JSON.stringify({result:required.size?'FAIL':'PASS',...lock,...run,
