@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {appendFile,readFile,writeFile,mkdir} from 'node:fs/promises';
 import {randomUUID,createHash} from 'node:crypto';
-import {assertQaSession,fixtureSummary,latePenaltyCorrection,modeCheck,sessionPolicyCheck,tenderCheck} from './helpers/isolated-qa-acceptance.mjs';
+import {assertQaSession,fixtureSummary,latePenaltyCorrection,securityFixturePenaltyCorrection,businessDependencyReady,modeCheck,sessionPolicyCheck,tenderCheck} from './helpers/isolated-qa-acceptance.mjs';
 const base='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-api-qa-rc20261110';
 const root='/tmp/freight-ci-qa',sessions=JSON.parse(await readFile(root+'/sessions.json','utf8')),actors=JSON.parse(await readFile(root+'/actors.json','utf8'));
 assert.equal(process.env.GITHUB_REPOSITORY,'hakaru4i-afk/freight-quotes-web');assert.equal(process.env.GITHUB_REF,'refs/heads/main');assert.match(process.env.GITHUB_RUN_ID||'',/^\d+$/);
@@ -106,7 +106,38 @@ async function cleanForcedDeadline(order,round,notifications){
  const failed=results.find(result=>result.status==='rejected');
  if(failed)throw failed.reason;
 }
+async function recoverReviewedSecurityFixture(){
+ assert.equal(process.env.GITHUB_ACTIONS,'true');
+ assert.equal(process.env.GITHUB_EVENT_NAME,'workflow_dispatch');
+ assert.equal(process.env.GITHUB_WORKFLOW_REF,'hakaru4i-afk/freight-quotes-web/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main');
+ assert.equal(runtime?.function,'freight-api-qa-rc20261110');
+ const order='QA-CI-46613492860-SECURITY-FAB30839',round='f0015a17-e672-4179-9f5c-3a54b3a79e54';
+ for(const actor of carriers){
+  const login=actors[actor].login,path='/api/service-level?login='+encodeURIComponent(login);
+  const ledger=ok(await call('owner',path));
+  // No automatic correction of arbitrary events, sticky blocks, or missing fixtures.
+  const penalty=ledger.events.find(e=>e.order_code===order&&e.kind==='no_response'&&!e.corrected);
+  if(!penalty)continue;
+  assert.equal(ledger.policy.blocked,false,'UNEXPECTED_QA_STICKY_BLOCK');
+  const request=ok(await call('owner','/api/requests?order='+encodeURIComponent(order))).request;
+  const registry=ok(await call('owner','/api/registry?kind=request&id='+encodeURIComponent(round)));
+  const notification=registry.recipients.find(n=>n.recipient===login);
+  assert.ok(notification,'REVIEWED_SECURITY_NOTIFICATION_REQUIRED');
+  const bids=ok(await call('owner','/api/data')).bids.filter(b=>b.round_id===round&&b.submitted_email===login);
+  assert.equal(bids.length,1);
+  assert.equal(bids[0].decision,'accepted');assert.equal(Number(bids[0].late),0);
+  const scope={request,notification,login,order,round,ledger};
+  const command=securityFixturePenaltyCorrection(scope);
+  if(!command)continue;
+  ok(await call('owner','/api/service-level',command));
+  const confirmed=ok(await call('owner',path));
+  assert.equal(securityFixturePenaltyCorrection({...scope,ledger:confirmed}),null);
+  assert.ok(confirmed.corrections.some(c=>c.id===command.requestId&&c.event_id===command.eventId&&c.action==='void_event'));
+  console.log('QA_REVIEWED_SECURITY_PENALTY_VOIDED',actor,confirmed.policy.score);
+ }
+}
 if(process.argv.includes('--preflight')){
+ await recoverReviewedSecurityFixture();
  await verifyFixturePolicies();
 }else try{
  await check('required_fields_server_negatives',async()=>{const order=makeOrder('REQUIRED');await upload(order,'qa-validation.txt','Synthetic negative validation');const fields=['sender_contact','origin','destination','cargo','volume','ready_date','incoterm','dangerous_goods'];for(const field of fields){const r=await call('owner','/api/requests',{order,deadline:'2099-12-15T12:00',logistics:{...logistics,[field]:field==='dangerous_goods'?'unknown':''}});assert.equal(r.status,400);assert.ok(r.data.fields.includes(field));}return{rejectedFields:fields,serverRejectsMissingFields:true};});
@@ -121,7 +152,7 @@ if(process.argv.includes('--preflight')){
  });
  let forcedDeadline;
  await check('late_preparation_blocks_winner_and_submitted_offer_stays_reviewable',async()=>{
-  const order=makeOrder('LATE'),{round}=await create(order);const b=variant(1400);ok(await call('carrierB','/api/quote',{order,carrier:'Synthetic timely carrier',contact:'Synthetic QA contact',variants:[b]}));
+  const order=makeOrder('LATE'),deadline=new Date(Date.now()+3*60000+3*3600000).toISOString().slice(0,16),{round}=await create(order,logistics,deadline);const b=variant(1400);ok(await call('carrierB','/api/quote',{order,carrier:'Synthetic timely carrier',contact:'Synthetic QA contact',variants:[b]}));
   const data=ok(await call('owner','/api/registry?kind=request&id='+encodeURIComponent(round)));
   assert.deepEqual([data.item.id,data.item.order_code,data.item.summary],[round,order,fixtureSummary]);
   const notifications=Object.fromEntries(carriers.map(actor=>{
@@ -129,9 +160,14 @@ if(process.argv.includes('--preflight')){
    assert.ok(notice,'CURRENT_QA_NOTIFICATION_REQUIRED');
    return [actor,notice];
   }));
-  const identityUrl=new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);assert.equal(identityUrl.protocol,'https:');identityUrl.searchParams.set('audience','freight-isolated-qa-credentials');const identityResponse=await fetch(identityUrl,{headers:{Authorization:'Bearer '+process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN},signal:AbortSignal.timeout(30000)});assert.equal(identityResponse.status,200);const identity=(await identityResponse.json()).value;assert.ok(identity);
+  const timely=ok(await call('owner','/api/data')).bids.find(x=>x.round_id===round&&x.request_id===b.requestId);
+  assert.ok(timely);assert.equal(Number(timely.late),0,'Carrier B must bid before the real deadline');
   forcedDeadline={order,round,notifications};
-  const expire=await fetch('https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-qa-credential-broker',{method:'POST',headers:{Authorization:'Bearer '+identity,'Content-Type':'application/json'},body:JSON.stringify({action:'expire_fixture_deadline',actor:'owner',order}),redirect:'error',signal:AbortSignal.timeout(45000)});assert.equal(expire.status,200);assert.equal((await expire.json()).fixtureExpired,true);
+  // Do not backdate the deadline: this would wrongly penalize timely carrier B.
+  await awaitIntake(order,round);
+  const timelyPolicy=ok(await call('owner','/api/service-level?login='+encodeURIComponent(actors.carrierB.login)));
+  assert.equal(timelyPolicy.policy.tenderEligible,true,'Timely carrier B must remain eligible');
+  assert.ok(!timelyPolicy.events.some(e=>e.order_code===order&&e.kind==='no_response'&&!e.corrected),'Timely carrier B must not be penalized');
   const n=ok(await call('carrierA','/api/carrier')).notifications.find(x=>x.order_code===order);assert.ok(n);const prepare={action:'start',order,notificationId:n.id};ok(await call('carrierA','/api/late-bid-drafts',prepare));ok(await call('carrierA','/api/late-bid-drafts',prepare));const before=ok(await call('carrierA','/api/service-level'));assert.ok(Number.isFinite(Number(before.policy.score)));assert.equal(before.events.filter(e=>e.order_code===order).length,1);
   let bid=ok(await call('owner','/api/data')).bids.find(x=>x.order_code===order&&x.request_id===b.requestId);assert.ok(bid);ok(await call('owner','/api/review',{id:bid.id,decision:'accepted'}));bid=ok(await call('owner','/api/data')).bids.find(x=>x.id===bid.id);const notice=ok(await call('carrierB','/api/carrier')).notifications.find(x=>x.order_code===order);const select={id:notice.id,bidId:bid.id,requestId:randomUUID(),revision:0,reason:'',expected:bid};const blocked=await call('owner','/api/offer-selection',{...select,action:'preliminary'});assert.equal(blocked.status,409);assert.match(blocked.data.error,/подготов|поздн/i);
   const a=variant(1700),a2=variant(1800);ok(await call('carrierA','/api/quote',{order,carrier:'Synthetic late carrier',contact:'Synthetic QA contact',variants:[a,a2]}));const late=ok(await call('owner','/api/data')).bids.filter(x=>x.order_code===order&&[a.requestId,a2.requestId].includes(x.request_id));assert.equal(late.length,2);for(const row of late){assert.equal(Number(row.late),1);assert.equal(row.decision,'pending');}for(const [i,row]of late.entries())ok(await call('owner','/api/review',{id:row.id,decision:i?'rejected':'accepted',reason:'Synthetic explicit late-offer review'}));const after=ok(await call('carrierA','/api/service-level'));assert.equal(after.policy.score,before.policy.score,'A late bid must not restore the missed-deadline penalty');const events=after.events.filter(e=>e.order_code===order);assert.equal(events.filter(e=>e.kind==='no_response').length,1,'The missed deadline is penalized once');assert.equal(events.filter(e=>e.kind==='late_response_after_no_response').length,1,'The later submission has one separate informational audit');assert.equal(events.find(e=>e.kind==='late_response_after_no_response').delta,0);assert.equal(events.reduce((sum,e)=>sum+Number(e.delta),0),before.events.filter(e=>e.order_code===order).reduce((sum,e)=>sum+Number(e.delta),0),'The informational audit must not change the penalty');await confirmSelection(order,round,select);return{order,fixtureDeadlineOnly:true,applicationClockUnchanged:true,activePreparationWinnerStatus:409,lateVariants:2,explicitOwnerDecisions:['accepted','rejected'],winnerSelectedAfterSubmission:true,lateBidDoesNotRestoreScore:true,onePenaltyEvent:true};
@@ -222,6 +258,12 @@ if(process.argv.includes('--preflight')){
   ok(await call('carrierB','/api/task2',{order,action:'take'}));
   return {order,id,step:15,acceptedImprovement:a.amount-offer.amount,duplicateOfferProtected:true,final:true,protocol:protocolNumber,title:fixtureSummary,winningAmount:offer.amount,winningOffer:offerId,winner:winner.id,currency:body.currency,sourceRound:round,preliminaryWinnerChanged:true,originalBidsPreserved:true,executionBlockedDuringAuction:true,ownerTimingVerified:true,uniqueSourceAward:true};
  });
+}catch(error){
+ report.aborted={type:error.code||error.name};
+ throw error;
+}finally{
+ // Certification is an independent real session/authorization scenario. Collect
+ // its actual request receipts even if an earlier business fixture aborts.
  await check(sessionPolicyCheck,async()=>{
   const actor='certification', original=sessions[actor], replacements=[];
   const originalSession=await call(actor,'/api/session');
@@ -259,13 +301,13 @@ if(process.argv.includes('--preflight')){
    assert.ok(cleanup.every(result=>result.status==='fulfilled'),'QA_CERTIFICATION_REPLACEMENT_CLEANUP');
   }
  });
- report.result=report.checks.length===8&&report.checks.every(c=>c.status==='PASS')?'PASS':'FAIL';if(report.result!=='PASS')process.exitCode=1;
-}finally{
+ report.result=!report.aborted&&report.checks.length===8&&report.checks.every(c=>c.status==='PASS')?'PASS':'FAIL';if(report.result!=='PASS')process.exitCode=1;
  report.completedAt=new Date().toISOString();
  await mkdir('reports/isolated-rc',{recursive:true});
  await writeFile('reports/isolated-rc/business-api-real.json',JSON.stringify(report,null,2)+'\n');
  if(process.env.GITHUB_OUTPUT){
-  const ready=id=>report.checks.some(check=>check.id===id&&check.status==='PASS');
-  await appendFile(process.env.GITHUB_OUTPUT,`mode_ready=${ready(modeCheck)}\ntender_ready=${ready(tenderCheck)}\n`);
+  const modeReady=businessDependencyReady(report,modeCheck),tenderReady=businessDependencyReady(report,tenderCheck);
+  console.log('QA_DEPENDENT_FIXTURE_READINESS',JSON.stringify({MODE_MATRIX:modeReady,TENDER_PDF:tenderReady,failed:report.checks.filter(check=>check.status!=='PASS').map(check=>check.id),aborted:report.aborted?.type??null}));
+  await appendFile(process.env.GITHUB_OUTPUT,`mode_ready=${modeReady}\ntender_ready=${tenderReady}\n`);
  }
 }

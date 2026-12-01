@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createStagingPair,stagingIdentityAssets,stagingPairBytes} from '../scripts/release/locked-qa-runtime.mjs';
 import test from 'node:test';
-import {fixtureSummary,latePenaltyCorrection,modeCheck,previousUiApiPath,previousUiSuppression,requireBusinessFixture,tenderCheck,browserRuntimeReceipt,isolatedHealthRequest,verifyBrowserHealth} from './helpers/isolated-qa-acceptance.mjs';
+import {fixtureSummary,latePenaltyCorrection,securityFixturePenaltyCorrection,businessDependencyReady,modeCheck,previousUiApiPath,previousUiSuppression,previousUiSessionRetryable,requireBusinessFixture,tenderCheck,browserRuntimeReceipt,isolatedHealthRequest,verifyBrowserHealth} from './helpers/isolated-qa-acceptance.mjs';
 import {assertQaSession,expectAuditRequest,requireCertificationAuditEvidence,sessionPolicyCheck,verifyAuditRecord,requireChatSendAuditEvidence} from './helpers/isolated-qa-acceptance.mjs';
 
 const runId = '45648242961';
@@ -245,3 +245,24 @@ test('audit selects the actual VED message with attachment, never a successful b
   [r=>r.scenario='ved-verify',/CHAT_AUDIT_SCENARIO/]
  ]){const copy=structuredClone(report);alter(copy);assert.throws(()=>requireChatSendAuditEvidence(copy,ctx),expected);}
 });
+
+
+test('reviewed SECURITY recovery is event-specific and cannot correct unrelated orders',()=>{
+ const fixture=lateFixture();
+ const order='QA-CI-46613492860-SECURITY-FAB30839',round='f0015a17-e672-4179-9f5c-3a54b3a79e54',summary='Synthetic isolated QA security auction';
+ const request={...fixture.request,order_code:order,round_id:round,summary};
+ const notification={...fixture.notification,order_code:order,round_id:round,summary};
+ const event={...fixture.ledger.events[0],id:'b884820f-bfa2-4ab3-bd7b-7fa9ccbec42d',order_code:order,source_id:round,score_before:76};
+ const scope={...fixture,order,round,request,notification,ledger:{...fixture.ledger,events:[event]}};
+ const cmd=securityFixturePenaltyCorrection(scope);
+ assert.equal(cmd.action,'void_event');assert.equal(cmd.eventId,event.id);
+ assert.throws(()=>securityFixturePenaltyCorrection({...scope,order:'QA-CI-46613492860-SECURITY-AAAAAAAA'}),/UNREVIEWED_SECURITY_FIXTURE/);
+ assert.throws(()=>securityFixturePenaltyCorrection({...scope,ledger:{...scope.ledger,events:[{...event,id:fixture.ledger.events[0].id}]}}),/UNREVIEWED_SECURITY_PENALTY/);
+ assert.throws(()=>securityFixturePenaltyCorrection({...scope,notification:{...notification,recipient:'rc20261110-carrierb'}}),/QA_NOTIFICATION_PROVENANCE_MISMATCH/);
+});
+
+test('previous UI retries only the observed idempotent session resource limit',()=>{assert.equal(previousUiSessionRetryable('GET','/api/session',546),true);for(const [method,path,status] of [['POST','/api/session',546],['GET','/api/data',546],['GET','/api/session',409],['GET','/api/session',403],['GET','/api/session',500]])assert.equal(previousUiSessionRetryable(method,path,status),false);});
+
+test('certification receipts are collected in business finalization without weakening overall acceptance',()=>{const script=readFileSync('tests/task12-business-api.e2e.mjs','utf8');const final=script.lastIndexOf('}finally{\n // Certification');assert.ok(final>0);assert.ok(script.indexOf('await check(sessionPolicyCheck',final)>final);assert.ok(script.indexOf("report.result=!report.aborted&&report.checks.length===8",final)>final);const audit=readFileSync('tests/site-audit-real.e2e.mjs','utf8');assert.ok(audit.includes('CERTIFICATION_AUDIT_DEPENDENCY_FAILED'));assert.ok(audit.includes('requireCertificationAuditEvidence(business,run)'));});
+
+test('dependent MODE_MATRIX and TENDER_PDF require a unique real PASS receipt',()=>{for(const id of [modeCheck,tenderCheck]){const passed={id,status:'PASS',evidence:{order:'QA'}};assert.equal(businessDependencyReady({checks:[passed]},id),true);for(const checks of [[],[{...passed,status:'FAIL'}],[{...passed,evidence:undefined}],[passed,passed]])assert.equal(businessDependencyReady({checks},id),false);}});
