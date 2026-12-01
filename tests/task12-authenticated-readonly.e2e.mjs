@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
 /**
  * Real HTTP authenticated QA integration, never mocks authentication.
  * Only the isolated Supabase QA function can be targeted. Fails closed if
@@ -22,9 +23,9 @@ const sessions=[];
 let blocker=null;
 const log=(id,status,reason)=>{results.push({id,status,reason});console.log("QA_AUTH",id,status,reason)};
 async function call(path,opts={},cookie=""){
- const res=await fetch(base+path,{
+ const res=await fetchWithRetry(base+path,{
   ...opts,headers:{"Origin":"https://hakaru4i-afk.github.io","Cache-Control":"no-store",...(cookie?{Authorization:"Bearer "+cookie}:{}),...opts.headers},
-  signal:AbortSignal.timeout(20000),redirect:"manual"
+  redirect:"manual"
  });
  const raw=await res.text();
  // Do not print bodies; they can contain private values.

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
 /**
  * AUTHENTICATED STAGING BROWSER JOURNEY, isolated QA database ONLY.
  * Creates a QA request, submits a real carrier quotation, attempts
@@ -45,7 +46,7 @@ const qaUrl = url => {
   return u;
 };
 async function checkHealth(){
-  const r=await fetch(QA_BASE+"/health",{headers:{"Cache-Control":"no-store"},signal:AbortSignal.timeout(15000)});
+  const r=await fetchWithRetry(QA_BASE+"/health",{headers:{"Cache-Control":"no-store"}});
   assert.equal(r.status,200,"QA_HEALTH_NOT_200");
   const x=await r.json();
   assert.equal(x.projectRef,"ibclzdkxiozbzmniiygv","QA_PROJECT_MISMATCH");

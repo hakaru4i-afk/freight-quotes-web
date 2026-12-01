@@ -2,14 +2,14 @@ import test from'node:test';import assert from'node:assert/strict';import{readFi
 const workflow=readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8'),blocks=workflow.split(/^      - /m),checks=blocks.filter(b=>b.includes('        continue-on-error: true')&&/^        id: /m.test(b)).map(b=>b.match(/^        id: (\w+)$/m)?.[1]);
 const gate=blocks.find(b=>b.startsWith('name: Require every independent acceptance result'));const source=gate?.match(/<<'JS'\n([\s\S]*?)\n          JS/)?.[1];
 const run=values=>spawnSync(process.execPath,['--input-type=module','-e',source],{encoding:'utf8',env:Object.fromEntries(Object.entries({...process.env,...values}).filter(([k])=>!k.startsWith('QA_RESULT_')||Object.hasOwn(values,k)))});
-test('every continued acceptance step is included in the final mandatory gate',()=>{assert.equal(checks.length,23);assert.equal(new Set(checks).size,23);assert.ok(source);assert.ok(gate.includes("if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (always() && env.LOCKED_QA_DIR != '')"));assert.ok(gate.includes('QA_RESULT_SITE_AUDIT: ${{ steps.site_audit.outcome }}'));for(const id of checks)assert.ok(gate.includes('QA_RESULT_'+id.toUpperCase()+': ${{ steps.'+id+'.outcome }}'));});
+test('every continued acceptance step is included in the final mandatory gate',()=>{assert.equal(checks.length,24);assert.equal(new Set(checks).size,24);assert.ok(source);assert.ok(gate.includes("if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (always() && env.LOCKED_QA_DIR != '')"));assert.ok(gate.includes('QA_RESULT_SITE_AUDIT: ${{ steps.site_audit.outcome }}'));for(const id of checks)assert.ok(gate.includes('QA_RESULT_'+id.toUpperCase()+': ${{ steps.'+id+'.outcome }}'));});
 const good=Object.fromEntries(checks.map(id=>['QA_RESULT_'+id.toUpperCase(),'success']));
 test('independent acceptance succeeds only when all declared outcomes succeeded',()=>assert.equal(run(good).status,0));
-for(const state of ['failure','skipped','cancelled',''])test('independent acceptance rejects '+(state||'empty outcome'),()=>{const r=run({...good,QA_RESULT_OWNER_ALIGNMENT:state});assert.equal(r.status,1);assert.match(r.stdout,/QA_ACCEPTANCE_BLOCKED/);});
+test('independent acceptance fails only on failure; skipped and missing prevent release evidence',()=>{for(const state of ['failure','skipped','cancelled','']){const r=run({...good,QA_RESULT_OWNER_ALIGNMENT:state});assert.equal(r.status,state==='failure'?1:0);assert.match(r.stdout,state==='failure'?/QA_ACCEPTANCE_BLOCKED/:/QA_ACCEPTANCE_INCOMPLETE_NO_RELEASE_EVIDENCE/);}});
 
 test('a continued performance failure still blocks the whole release',()=>{assert.ok(checks.includes('api_performance'));const r=run({...good,QA_RESULT_API_PERFORMANCE:'failure'});assert.equal(r.status,1);assert.match(r.stdout,/QA_ACCEPTANCE_BLOCKED/);});
 
-test('every non-success mandatory site audit outcome blocks release',()=>{for(const state of ['failure','skipped','cancelled','']){const r=run({...good,QA_RESULT_SITE_AUDIT:state});assert.equal(r.status,1);assert.match(r.stdout,/QA_ACCEPTANCE_BLOCKED/);}});
+test('every non-success mandatory site audit outcome blocks release evidence',()=>{for(const state of ['failure','skipped','cancelled','']){const r=run({...good,QA_RESULT_SITE_AUDIT:state});assert.equal(r.status,state==='failure'?1:0);assert.match(r.stdout,state==='failure'?/QA_ACCEPTANCE_BLOCKED/:/QA_ACCEPTANCE_INCOMPLETE_NO_RELEASE_EVIDENCE/);}for(const name of ['Verify the same live runtime and compile','locked-release-evidence-attempt-'])assert.ok(blocks.find(b=>b.includes(name)).includes("steps.qa_acceptance.outputs.complete == 'true'"));});
 
 test('remaining-only diagnostics skip prior lifecycle and never issue release receipts',()=>{
  const block=name=>blocks.find(b=>b.startsWith('name: '+name));
@@ -36,7 +36,7 @@ test('security-only diagnostics run security, skip the other independent scenari
  assert.ok(!step('security').includes("env.SECURITY_ONLY != 'true'"));
  for(const id of ['owner_alignment','private_denials','cabinet_matrix','map50','business_api','mode_matrix','previous_ui_compatibility','tender_pdf','site_audit'])assert.ok(step(id).includes("env.SECURITY_ONLY != 'true'"),id);
  assert.ok(gate.includes("env.REMAINING_ONLY != 'true'"));
- assert.ok(workflow.includes("const names=process.env.SECURITY_ONLY==='true'?['SECURITY']:"));
+ assert.ok(workflow.includes("const names=process.env.SECURITY_ONLY==='true'?['CARRIER_PREFLIGHT','SECURITY']:"));
 });
 test('security fixtures use canonical uppercase request codes and genuine overlapping intake deadlines',()=>{
  const script=readFileSync('tests/security-gate-real.e2e.mjs','utf8');
@@ -67,6 +67,6 @@ test('security positive fixtures cannot pass by backdating, skipping an auction,
 const diagnostic=blocks.find(b=>b.startsWith('name: Report QA outcomes without failing on skipped dependencies'));
 const diagnosticSource=diagnostic?.match(/<<'JS'\n([\s\S]*?)\n          JS/)?.[1];
 test('diagnostic reports skipped without failing and reports a real failure',()=>{assert.ok(diagnosticSource);const execute=values=>spawnSync(process.execPath,['--input-type=module','-e',diagnosticSource],{encoding:'utf8',env:values});assert.equal(execute({...good,QA_RESULT_NOV14:'skipped'}).status,0);assert.equal(execute({...good,QA_RESULT_NOV14:'failure'}).status,1);});
-test('NOV14 failure remains a mandatory release blocker and independent tests continue',()=>{assert.equal(run({...good,QA_RESULT_NOV14:'failure'}).status,1);assert.equal(run({...good,QA_RESULT_NOV14:'skipped'}).status,1);const missing={...good};delete missing.QA_RESULT_NOV14;assert.equal(run(missing).status,1);for(const id of checks){const step=blocks.find(b=>b.includes('        id: '+id+'\n'));assert.ok(step.includes('QA_RESULT_'+id.toUpperCase()+'=success'),id);assert.ok(step.includes('QA_RESULT_'+id.toUpperCase()+'=failure'),id);}});
+test('NOV14 failure remains a mandatory release blocker and independent tests continue',()=>{assert.equal(run({...good,QA_RESULT_NOV14:'failure'}).status,1);assert.equal(run({...good,QA_RESULT_NOV14:'skipped'}).status,0);assert.match(run({...good,QA_RESULT_NOV14:'skipped'}).stdout,/QA_ACCEPTANCE_INCOMPLETE_NO_RELEASE_EVIDENCE/);const missing={...good};delete missing.QA_RESULT_NOV14;assert.equal(run(missing).status,0);assert.match(run(missing).stdout,/QA_ACCEPTANCE_INCOMPLETE_NO_RELEASE_EVIDENCE/);for(const id of checks.filter(id=>id!=='carrier_preflight')){const step=blocks.find(b=>b.includes('        id: '+id+'\n'));assert.ok(step.includes('QA_RESULT_'+id.toUpperCase()+'=success'),id);assert.ok(step.includes('QA_RESULT_'+id.toUpperCase()+'=failure'),id);}});
 
 test('QA scenario conditions do not depend on prior step outcomes; explicit winner guard prevents broad actor fallback',()=>{for(const id of checks){const step=blocks.find(b=>b.includes('        id: '+id+'\n'));assert.doesNotMatch(step,/&& steps\.\w+\.outcome == 'success'/);}assert.ok(workflow.includes('QA_FIXTURE_MISSING_WINNER'));});

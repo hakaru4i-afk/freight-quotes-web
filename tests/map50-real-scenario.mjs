@@ -1,7 +1,8 @@
+import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
 import assert from'node:assert/strict';import{readFile,writeFile}from'node:fs/promises';import{createHash,randomUUID}from'node:crypto';
 export async function map50Scenario({page,actor,base,sessions,rec,report,evidenceDir}){
  const owner=JSON.parse(await readFile(evidenceDir+'/browser-results-owner.json','utf8')).roles[0],order=owner.createdOrder,winner=owner.selection.winnerActor;rec.mapOrder=order;
- async function api(who,path,body){const r=await fetch(base+path+(path.includes('?')?'&':'?')+'forceFunctionRegion=eu-central-1',{method:body?'POST':'GET',headers:{Origin:'https://hakaru4i-afk.github.io','Content-Type':'application/json',...(who?{Authorization:'Bearer '+sessions[who]}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(60000)});return{status:r.status,data:await r.json()};}
+ async function api(who,path,body){const r=await fetchWithRetry(base+path+(path.includes('?')?'&':'?')+'forceFunctionRegion=eu-central-1',{method:body?'POST':'GET',headers:{Origin:'https://hakaru4i-afk.github.io','Content-Type':'application/json',...(who?{Authorization:'Bearer '+sessions[who]}:{})},body:body?JSON.stringify(body):undefined});return{status:r.status,data:await r.json()};}
  const detail=async who=>api(who,'/api/task2?order='+encodeURIComponent(order));let d=(await detail(actor)).data;
  await page.locator('.cabinet-sidebar nav a[href="#approved-shipments"]').first().evaluate(el=>el.click());await page.locator('#t2-select').selectOption(order,{timeout:60000});const map=page.locator('global-route-view').first();await map.waitFor({state:'visible',timeout:60000});
  if(actor==='owner'){

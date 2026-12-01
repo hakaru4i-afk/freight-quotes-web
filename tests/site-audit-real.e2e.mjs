@@ -1,3 +1,4 @@
+import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
 // Real readback, not a mock or a new business action. Run only against the locked isolated QA runtime.
 import assert from 'node:assert/strict';
 import {readFile,readdir,mkdir,writeFile} from 'node:fs/promises';
@@ -35,7 +36,7 @@ const required=new Map();
 const expect=(id,expected)=>expectAuditRequest(required,id,expected);
 async function call(actor,path,body){
  const url=new URL(base+path);url.searchParams.set('forceFunctionRegion','eu-central-1');
- const res=await fetch(url,{method:body?'POST':'GET',headers:{Origin:'https://hakaru4i-afk.github.io',...(actor?{Authorization:'Bearer '+sessions[actor]}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(60000)});
+ const res=await fetchWithRetry(url,{method:body?'POST':'GET',headers:{Origin:'https://hakaru4i-afk.github.io',...(actor?{Authorization:'Bearer '+sessions[actor]}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,redirect:'error'});
  return {status:res.status,id:res.headers.get('x-freight-request-id'),data:await res.json()};
 }
 for(const name of names){
