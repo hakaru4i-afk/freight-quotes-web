@@ -69,7 +69,7 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
       assert.equal(evidence.runAttempt, source?.attempt ?? run.attempt, 'WRONG_RECEIPT_ATTEMPT:' + file);
       requireFreshTime(evidence.startedAt, source?.startedAt ?? startedAt, source?.endedAt ?? now);
       requireFreshTime(evidence.completedAt ?? evidence.finishedAt, Date.parse(evidence.startedAt), source?.endedAt ?? now);
-      if (source && evidence.runtime) assert.deepEqual(evidence.runtime, source.runtime, 'CUMULATIVE_RECEIPT_RUNTIME_MISMATCH:' + file);
+      if (source && (evidence.runtime || /(?:business-api-real|security-gate-real|previous-production-ui-compatibility)\.json$/.test(file))) assert.deepEqual(evidence.runtime, source.runtime, 'CUMULATIVE_RECEIPT_RUNTIME_MISMATCH:' + file);
       seen.set(file, {file, sha256: digest(bytes), evidence, ...(source ? {sourceRunId:source.runId,sourceAttempt:source.attempt,sourceWorkflowSha:source.workflowSha} : {})});
     }
     const entry = seen.get(file);
