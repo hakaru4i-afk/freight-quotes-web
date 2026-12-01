@@ -24,6 +24,7 @@ assert.equal(auth.environment,'isolated-qa');
 requireFreshTime(auth.startedAt,Date.parse(proof.observedAt),Date.parse(startedAt));
 requireFreshTime(auth.completedAt,Date.parse(auth.startedAt),Date.parse(startedAt));
 const business=await read(evidenceDir+'/business-api-real.json');
+if(business.result!=='PASS')console.log('CERTIFICATION_AUDIT_DEPENDENCY_FAILED',JSON.stringify({result:business.result??'MISSING',failed:business.checks?.filter(check=>check.status!=='PASS').map(check=>check.id),aborted:business.aborted?.type??null}));
 const certification=requireCertificationAuditEvidence(business,run);
 requireFreshTime(business.startedAt,Date.parse(auth.completedAt),Date.parse(startedAt));
 requireFreshTime(business.completedAt,Date.parse(business.startedAt),Date.parse(startedAt));

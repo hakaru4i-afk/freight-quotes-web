@@ -258,6 +258,12 @@ if(process.argv.includes('--preflight')){
   ok(await call('carrierB','/api/task2',{order,action:'take'}));
   return {order,id,step:15,acceptedImprovement:a.amount-offer.amount,duplicateOfferProtected:true,final:true,protocol:protocolNumber,title:fixtureSummary,winningAmount:offer.amount,winningOffer:offerId,winner:winner.id,currency:body.currency,sourceRound:round,preliminaryWinnerChanged:true,originalBidsPreserved:true,executionBlockedDuringAuction:true,ownerTimingVerified:true,uniqueSourceAward:true};
  });
+}catch(error){
+ report.aborted={type:error.code||error.name};
+ throw error;
+}finally{
+ // Certification is an independent real session/authorization scenario. Collect
+ // its actual request receipts even if an earlier business fixture aborts.
  await check(sessionPolicyCheck,async()=>{
   const actor='certification', original=sessions[actor], replacements=[];
   const originalSession=await call(actor,'/api/session');
@@ -295,8 +301,7 @@ if(process.argv.includes('--preflight')){
    assert.ok(cleanup.every(result=>result.status==='fulfilled'),'QA_CERTIFICATION_REPLACEMENT_CLEANUP');
   }
  });
- report.result=report.checks.length===8&&report.checks.every(c=>c.status==='PASS')?'PASS':'FAIL';if(report.result!=='PASS')process.exitCode=1;
-}finally{
+ report.result=!report.aborted&&report.checks.length===8&&report.checks.every(c=>c.status==='PASS')?'PASS':'FAIL';if(report.result!=='PASS')process.exitCode=1;
  report.completedAt=new Date().toISOString();
  await mkdir('reports/isolated-rc',{recursive:true});
  await writeFile('reports/isolated-rc/business-api-real.json',JSON.stringify(report,null,2)+'\n');

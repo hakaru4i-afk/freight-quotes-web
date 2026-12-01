@@ -262,3 +262,5 @@ test('reviewed SECURITY recovery is event-specific and cannot correct unrelated 
 });
 
 test('previous UI retries only the observed idempotent session resource limit',()=>{assert.equal(previousUiSessionRetryable('GET','/api/session',546),true);for(const [method,path,status] of [['POST','/api/session',546],['GET','/api/data',546],['GET','/api/session',409],['GET','/api/session',403],['GET','/api/session',500]])assert.equal(previousUiSessionRetryable(method,path,status),false);});
+
+test('certification receipts are collected in business finalization without weakening overall acceptance',()=>{const script=readFileSync('tests/task12-business-api.e2e.mjs','utf8');const final=script.lastIndexOf('}finally{\n // Certification');assert.ok(final>0);assert.ok(script.indexOf('await check(sessionPolicyCheck',final)>final);assert.ok(script.indexOf("report.result=!report.aborted&&report.checks.length===8",final)>final);const audit=readFileSync('tests/site-audit-real.e2e.mjs','utf8');assert.ok(audit.includes('CERTIFICATION_AUDIT_DEPENDENCY_FAILED'));assert.ok(audit.includes('requireCertificationAuditEvidence(business,run)'));});
