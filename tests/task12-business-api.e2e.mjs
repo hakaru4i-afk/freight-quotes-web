@@ -60,6 +60,32 @@ async function confirmSelection(order,round,body){
  const after=ok(await call('owner','/api/offer-analysis'));
  assert.equal(after.selections.filter(row=>row.round_id===round).length,1);
 }
+// Prepare only the two dedicated isolated QA actors using the real audited Owner API.
+// Never change the score inside a scenario's penalty assertions.
+async function prepareFixtureScores(){
+ assert.equal(process.env.GITHUB_ACTIONS,'true','PROTECTED_QA_WORKFLOW_REQUIRED');
+ assert.equal(process.env.GITHUB_EVENT_NAME,'workflow_dispatch','PROTECTED_QA_WORKFLOW_REQUIRED');
+ assert.equal(process.env.GITHUB_WORKFLOW_REF,'hakaru4i-afk/freight-quotes-web/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main','PROTECTED_QA_WORKFLOW_REQUIRED');
+ assert.equal(runtime?.function,'freight-api-qa-rc20261110','ATTESTED_ISOLATED_QA_RUNTIME_REQUIRED');
+ for(const actor of carriers){
+  const login=actors[actor].login;
+  assert.equal(login,'rc20261110-'+actor.toLowerCase());
+  const path='/api/service-level?login='+encodeURIComponent(login);
+  const current=ok(await call('owner',path));
+  assert.equal(current.policy.login,login);
+  assert.ok(Number.isInteger(current.policy.score));
+  assert.equal(current.policy.blocked,false,'QA_FIXTURE_BLOCKED: '+actor);
+  if(current.policy.score<85){
+   const requestId=randomUUID();
+   ok(await call('owner','/api/service-level',{login,action:'set_score',value:90,expectedRevision:current.revision,requestId,reason:'Prepare dedicated synthetic QA carrier for real tender eligibility'}));
+   const confirmed=ok(await call('owner',path));
+   assert.equal(confirmed.policy.score,90,'QA_SCORE_UPDATE_NOT_PERSISTED: '+actor);
+   assert.ok(confirmed.corrections.some(c=>c.id===requestId&&c.action==='set_score'),'QA_SCORE_CORRECTION_RECEIPT_MISSING: '+actor);
+  }
+  const {policy}=ok(await call('owner',path));
+  assert.ok(policy.score>=85&&policy.blocked===false&&policy.tenderEligible===true,'QA_FIXTURE_ADMISSION_BLOCKED: '+actor+' (check certificate/insurance eligibility)');
+ }
+}
 async function verifyFixturePolicies(){
  const policies=await Promise.all(carriers.map(async actor=>{
   const login=actors[actor].login;
@@ -107,8 +133,10 @@ async function cleanForcedDeadline(order,round,notifications){
  if(failed)throw failed.reason;
 }
 if(process.argv.includes('--preflight')){
+ await prepareFixtureScores();
  await verifyFixturePolicies();
 }else try{
+ await prepareFixtureScores();
  await check('required_fields_server_negatives',async()=>{const order=makeOrder('REQUIRED');await upload(order,'qa-validation.txt','Synthetic negative validation');const fields=['sender_contact','origin','destination','cargo','volume','ready_date','incoterm','dangerous_goods'];for(const field of fields){const r=await call('owner','/api/requests',{order,deadline:'2099-12-15T12:00',logistics:{...logistics,[field]:field==='dangerous_goods'?'unknown':''}});assert.equal(r.status,400);assert.ok(r.data.fields.includes(field));}return{rejectedFields:fields,serverRejectsMissingFields:true};});
  await check('published_fields_files_and_incoterms_survive_owner_edit',async()=>{
   const order=makeOrder('DOCUMENTS');await create(order);const bytesA=Buffer.from('Synthetic multi-file A'),bytesB=Buffer.from('Synthetic multi-file B'),form=new FormData();form.set('order',order);form.append('files',new Blob([bytesA]),'qa-multi-a.txt');form.append('files',new Blob([bytesB]),'qa-multi-b.txt');ok(await call('owner','/api/documents',form));const docs=ok(await call('owner','/api/documents?order='+order));assert.equal(docs.files.length,3);const before=ok(await call('owner','/api/requests?order='+order)).request;assert.match(before.registration_no,/TR-/);assert.deepEqual(before.bitrix_task.split(/[,;\s]+/).filter(Boolean),['910001','910002']);const fields={...logistics,cargo:'Synthetic edited cargo'};delete fields.sender_contact;delete fields.incoterm_place;const body={action:'save_logistics',order,roundId:before.round_id,expectedRevision:Number(before.logistics_revision),logistics:fields};for(const actor of['carrierA','carrierB','ved','supplier'])assert.equal((await call(actor,'/api/requests',body)).status,403);ok(await call('owner','/api/requests',body));assert.equal((await call('owner','/api/requests',body)).status,409);for(const actor of['owner','carrierA','carrierB']){const after=ok(await call(actor,'/api/requests?order='+order)).request;assert.equal(after.cargo,fields.cargo);for(const key of['origin','destination','weight','volume','ready_date','sender_contact','incoterm','incoterm_place','round_id','bitrix_task','registration_no'])assert.equal(after[key],before[key]);const access=actor==='owner'?docs.access:ok(await call(actor,'/api/carrier')).notifications.find(x=>x.order_code===order)?.access_token;assert.ok(access);if(actor!=='owner')assert.equal((await call(actor,'/api/documents?order='+order)).status,403);assert.equal(ok(await call(actor,'/api/documents?order='+order+'&access='+encodeURIComponent(access))).files.length,3);}const a=docs.files.find(x=>x.name==='qa-multi-a.txt'),b=docs.files.find(x=>x.name==='qa-multi-b.txt');assert.ok(a&&b);for(const actor of['owner','carrierA','carrierB']){const access=actor==='owner'?docs.access:ok(await call(actor,'/api/carrier')).notifications.find(x=>x.order_code===order)?.access_token;assert.ok(access);const r=await fetch(base+'/api/documents/file?id='+a.id+'&access='+encodeURIComponent(access)+'&forceFunctionRegion=eu-central-1',{headers:{Origin:'https://hakaru4i-afk.github.io',Authorization:'Bearer '+sessions[actor]},signal:AbortSignal.timeout(60000)});assert.equal(r.status,200);report.calls.push({actor,path:'/api/documents/file',method:'GET',status:r.status,requestId:r.headers.get('x-freight-request-id'),download:true});assert.deepEqual(Buffer.from(await r.arrayBuffer()),bytesA);}assert.equal((await call('carrierA','/api/documents',{action:'remove',order,id:b.id})).status,403);assert.equal(ok(await call('owner','/api/documents',{action:'remove',order,id:b.id})).removed,true);assert.equal(ok(await call('owner','/api/documents',{action:'remove',order,id:b.id})).removed,false);assert.equal(ok(await call('owner','/api/documents?order='+order)).files.length,2);report.editedRequest={order,cargo:fields.cargo};return{order,ownerOnlyEdit:true,staleEditDenied:true,sourceFieldsAndIncotermPlacePreserved:true,bitrixNumbers:2,uploadedTogether:2,downloadedByRoles:3,sha256:createHash('sha256').update(bytesA).digest('hex'),removedOnce:true};
