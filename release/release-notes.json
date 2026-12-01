@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "next": {
     "version": "SH-01.30.85 v",
-    "frontendSha": "3d50e94f37fc04ece887ae0c9425d9e25f5ff86c",
+    "frontendSha": "69b3d19d3d5cacc0b9a5c420a9bf4cbf3024b478",
     "backendSha": "32bf772cdfd6efd7bc17b9308231a2c8125577ec",
     "title": "Расширенные административные полномочия владельца",
     "changes": [

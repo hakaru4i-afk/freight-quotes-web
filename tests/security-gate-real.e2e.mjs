@@ -26,8 +26,9 @@ async function linkedMarket(kind,amountB){
  const runId=process.env.GITHUB_RUN_ID||'';
  if(protectedRun)assert.match(runId,/^\d{1,18}$/);
  const orderKey='marketOrder_'+kind;
- if(protectedRun&&!state[orderKey]){state[orderKey]='QA-CI-'+runId+'-SECURITY-'+randomUUID().slice(0,8);await checkpoint();}
- const order=protectedRun?state[orderKey]:'QA_ONLY_SG_LINKED_'+state.nonce+'_'+kind+'_'+(process.env.GITHUB_RUN_ATTEMPT||'1');
+ if(protectedRun&&!state[orderKey]){state[orderKey]='QA-CI-'+runId+'-SECURITY-'+randomUUID().slice(0,8).toUpperCase();await checkpoint();}
+ const order=protectedRun?state[orderKey].toUpperCase():'QA_ONLY_SG_LINKED_'+state.nonce+'_'+kind+'_'+(process.env.GITHUB_RUN_ATTEMPT||'1');
+ if(protectedRun)assert.match(order,/^QA-CI-\d{1,18}-SECURITY-[A-F0-9]{8}$/,'Canonical synthetic request code required');
  console.log('SECURITY_FIXTURE_START',kind);
  const list=await call('owner','/api/tenders');assert.equal(list.status,200);
  const existing=list.data.items.find(x=>x.tender.order_code===order);
@@ -58,7 +59,7 @@ async function linkedMarket(kind,amountB){
   const identityResponse=await fetch(identityUrl,{headers:{Authorization:'Bearer '+process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN},signal:AbortSignal.timeout(30000)});
   assert.equal(identityResponse.status,200);const identity=(await identityResponse.json()).value;assert.ok(identity);
   const expire=await fetch('https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-qa-credential-broker',{method:'POST',headers:{Authorization:'Bearer '+identity,'Content-Type':'application/json'},body:JSON.stringify({action:'expire_fixture_deadline',actor:'owner',order}),redirect:'error',signal:AbortSignal.timeout(45000)});
-  assert.equal(expire.status,200,'Security fixture deadline broker rejected request');assert.equal((await expire.json()).fixtureExpired,true);
+  const expiration=await expire.json();assert.equal(expire.status,200,'Security fixture deadline broker rejected request: '+String(expiration.error||'unknown'));assert.equal(expiration.fixtureExpired,true);
   const source=ok(await call('owner','/api/requests?order='+encodeURIComponent(order)),'read expired deadline');assert.equal(source.request.round_id,round);assert.equal(source.closed,true,'Synthetic intake must actually be closed');
  }else{
   const limit=Date.now()+4*60000;
