@@ -63,8 +63,8 @@ function oneScore(b,minPrice,minDays,base,effectiveCost){
   breakdown.insurance=insuranceIncluded(b)?5:0;
   if(!insuranceIncluded(b))notes.push('Страховое покрытие не подтверждено как включённое');
   const rawTotal=Object.values(breakdown).reduce((a,x)=>a+x,0);
-  // An unpriced surcharge or undocumented route must never earn a «best offer» quality badge.
-  const total=Math.min(rawTotal,!extras.known?79:100,breakdown.route<8?69:100);
+  // Numerical score is the sum of the seven criteria; uncertainty is a separate status.
+  const total=rawTotal;
   return {score:Math.min(100,total),breakdown,notes,extrasKnown:extras.known,extrasAmount:extras.known?extras.amount:null,
     comparableTotal:extras.known?Number((quoted+extras.amount).toFixed(2)):null,quotedAmount:quoted,
     level:tier(total).level,band:tier(total).label,priceBasis:extras.known?'цена + подтверждённые доплаты':'только заявленная ставка, доплаты требуют проверки',
@@ -95,20 +95,15 @@ export function scoreOffers(bids,policies={},asof=new Date().toISOString(),baseA
       const previous=out[b.id];
       const s=oneScore(b,minPrice,minDays,previous,price(b));
       const merged={...previous,...s,peers:group.length-1,quality:'review',category:'альтернативная',tags:[]};
-      // No green «best» status when group comparison is incomplete or has no peer.
-      const scoreCap=Math.min(completeExtras?100:79,group.length>1?100:79);
-      merged.score=Math.min(merged.score,scoreCap);
-      merged.level=tier(merged.score).level;
-      merged.band=tier(merged.score).label;
-      if(!meaningful(b.weight)){merged.notes.push('Вес груза не указан — другие ставки нельзя считать сопоставимыми');merged.score=Math.min(merged.score,69);merged.level=tier(merged.score).level;merged.band=tier(merged.score).label;}
+      if(!meaningful(b.weight))merged.notes.push('Вес груза не указан — другие ставки нельзя считать сопоставимыми');
       merged.quotedAmount=Number(b.amount);
       merged.effectiveAmount=price(b);
-      merged.priceBasis=completeExtras?'все подтверждённые доплаты включены':'сравнение базовой цены: доплаты не полностью раскрыты';
+      merged.priceBasis=completeExtras?'Цена с учётом доплат':'Базовая цена';
       out[b.id]=merged;return {b,score:merged.score};
     });
     const cheapest=uniqueLeader(group,price),fastest=uniqueLeader(group,b=>Number(b.days));
     const maxScore=Math.max(...ranking.map(x=>x.score)),top=ranking.filter(x=>x.score===maxScore);
-    const balanced=group.length>1&&top.length===1&&completeExtras&&top[0].score>=70?top[0].b:null;
+    const balanced=group.length>1&&top.length===1&&completeExtras&&top[0].score>=70&&out[top[0].b.id].breakdown.route>=8?top[0].b:null;
     const bestStation=ranking.length>1&&uniqueLeader(ranking,x=>-out[x.b.id].breakdown.station);
     const bestRoute=ranking.length>1&&uniqueLeader(ranking,x=>-out[x.b.id].breakdown.route);
     const bestBorder=ranking.length>1&&uniqueLeader(ranking,x=>-out[x.b.id].breakdown.border);
@@ -121,53 +116,49 @@ export function scoreOffers(bids,policies={},asof=new Date().toISOString(),baseA
     const materiallyWorst=completeExtras&&worstUnique&&worstScore<=69&&maxScore-worstScore>=10?worstUnique:null;
     for(const b of group){
       const a=out[b.id],competing=group.length>1;
-      if(competing&&cheapest?.id===b.id)a.tags.push(completeExtras?'Самая дешёвая с учётом доплат':'Самая низкая заявленная цена (доплаты уточнить)');
+      if(competing&&cheapest?.id===b.id)a.tags.push(completeExtras?'Самая дешёвая с учётом доплат':'Самая низкая заявленная цена');
       if(competing&&fastest?.id===b.id)a.tags.push('Самая быстрая');
       if(competing&&balanced?.id===b.id)a.tags.push('Самая сбалансированная');
       if(competing&&bestStation?.b.id===b.id&&a.breakdown.station===10)a.tags.push('Лучшая подтверждённая станция отправления');
       if(competing&&bestRoute?.b.id===b.id&&a.breakdown.route>=12)a.tags.push('Лучше описанный маршрут');
       if(competing&&bestBorder?.b.id===b.id&&a.breakdown.border===15)a.tags.push('Лучший подтверждённый погранпереход');
       if(competing&&bestRisk?.b.id===b.id&&a.notes.length<out[group.find(x=>x.id!==b.id)?.id]?.notes?.length)a.tags.push('Меньше неподтверждённых условий');
-      if(competing&&top.length>1&&a.score===maxScore)a.tags.push(completeExtras?'Равная итоговая оценка — решение владельца / конкурс':'Предварительная оценка равна — доплаты требуют уточнения');
+      if(competing&&top.length>1&&a.score===maxScore)a.tags.push(completeExtras?'Равная итоговая оценка — решение владельца / конкурс':'Равная предварительная оценка');
       if(competing&&materiallyWorst?.id===b.id)a.tags.push('Заметно ниже других сопоставимых ставок');
       // A provisional comparison is NOT evidence that any carrier is dubious.
       // One participant's missing surcharge must not stigmatize every other
       // participant in the same round.
       const ownExtrasKnown=explicitSurcharge(b).known;
       const detailedRisks=a.notes.length>=3;
-      a.category=!ownExtrasKnown?'Уточнить доплаты по ставке':
+      a.category=!ownExtrasKnown?'Предварительная оценка':
         detailedRisks?'Уточнить маршрут и условия':
-        !completeExtras?'Условия указаны · сравнение предварительное':
+        !completeExtras?'Предварительная оценка':
         !competing?'Нет сопоставимых ставок':
         a.score>=90?'Высокая оценка условий':
         a.score>=80?'Хорошая оценка условий':
         balanced?.id===b.id?'Лучший баланс цены и срока':'Альтернативное предложение';
-      a.statusExplanation=!ownExtrasKnown?'Не указана точная сумма возможных доплат по этой ставке.':
-        detailedRisks?'Некоторые условия маршрута, погранпереходов или страхования требуют проверки.':
-        !completeExtras?'По этой ставке доплаты понятны, но по другим предложениям остаются вопросы.':
-        !competing?'Нет второй ставки с той же валютой, транспортом и весом для честного сравнения.':
+      a.statusExplanation=!ownExtrasKnown?'Доплаты по этой ставке не подтверждены — необходимо уточнить итоговую стоимость.':
+        !completeExtras?'Доплаты этой ставки подтверждены; сравнение с другими предложениями пока ведётся по базовой цене.':
+        detailedRisks?'':
+        !competing?'':
         a.score>=90?'Условия оценены высоко. Разница с лидером на несколько баллов не означает, что ставка плохая.':
         'Условия можно сопоставлять с другими предложениями этой группы.';
-      if(!ownExtrasKnown)a.tags.unshift('Доплаты по этой ставке не подтверждены');
-      else if(!completeExtras)a.tags.unshift('Условия этой ставки указаны; доплаты других уточнить');
-      if(!completeExtras)a.notes.push(ownExtrasKnown?
-        'Итоговый рейтинг предварительный: не все участники раскрыли доплаты; предел оценки — 79/100.':
-        'Итоговая цена пока неизвестна; предел предварительной оценки — 79/100.');
-      else if(!competing)a.notes.push('Нет сопоставимых предложений для сравнения; предел оценки — 79/100.');
+      a.provisional=!completeExtras||!competing||a.breakdown.route<8;
+      // Keep risk counters independent of text rendering; show surcharge reason once.
+      a.unconfirmedConditions=a.notes.length+(ownExtrasKnown&&!completeExtras?1:0);
+      if(!ownExtrasKnown)a.notes=a.notes.filter(note=>note!==explicitSurcharge(b).reason);
       a.classificationIsCarrierReliability=false;
-      a.quality=a.notes.length>=3||!completeExtras?'review':balanced?.id===b.id?'good':'alternative';
+      a.quality=detailedRisks||!completeExtras?'review':balanced?.id===b.id?'good':'alternative';
       a.isBalancedLeader=balanced?.id===b.id;
       a.isWorst=materiallyWorst?.id===b.id;
       a.tieForBest=top.length>1&&a.score===maxScore;
       a.groupSize=group.length;
-      a.uniqueBest=group.length>1&&top.length===1&&a.score===maxScore&&completeExtras;
-      a.unconfirmedConditions=a.notes.length;
+      a.uniqueBest=group.length>1&&top.length===1&&a.score===maxScore&&completeExtras&&a.breakdown.route>=8;
       a.worstFlag=materiallyWorst?.id===b.id? 'Существенно слабее сопоставимых ставок' : null;
       a.gapFromTop=competing?maxScore-a.score:null;
       a.methodology='OFFER-SCORE-20261117-R3 · Цена25 / Срок20 / Станция10 / Маршрут15 / Переходы15 / Доплаты10 / Страхование5';
       a.comparable=group.length>1;
       a.compareKey=[b.order_code,b.round_id||'',norm(b.currency),norm(b.mode),norm(b.weight)].join(' / ');
-      if(!completeExtras)a.notes.push('Доплаты раскрыты не у всех: это предварительная оценка, а не полная стоимость');
       a.ownerDecisionRequired=true;
     }
   }
