@@ -725,3 +725,20 @@ test('release rejects cumulative receipts when source identities are altered or 
   const missing=render(sources.slice(0,1));
   assert.throws(()=>verifyE2eReceipt(lock,proof(missing),missing,run,{qaEntrySha256:bundle}),/CUMULATIVE_SOURCE_NOT_USED/);
 });
+
+
+test('complete staging readback rejects stale, missing and unsafe assets',async()=>{
+ const {stagingInventory,verifyStagingInventory}=await import('../scripts/release/locked-pages-assets.mjs');
+ const assets=Object.fromEntries(['test/index.html','test/app.js','test/style.css','test/staging-manifest.json','test/carrier-template.js'].map(x=>[x,digest(x)]));
+ const manifest={environment:'production',publicationState:'PUBLISHED',assets};
+ const bytes=Buffer.from(JSON.stringify(manifest));
+ const read=async name=>name==='production-release-manifest.json'?bytes:Buffer.from(name);
+ assert.equal(stagingInventory(manifest).length,5);
+ assert.deepEqual(await verifyStagingInventory(manifest,read),{status:'PASS',checked:5});
+ await assert.rejects(verifyStagingInventory(manifest,async name=>name==='test/carrier-template.js'?Buffer.from('stale template'):read(name)),/LIVE_STAGING_READBACK_FAILED.*STAGING_ASSET_DIGEST_MISMATCH/);
+ const invalid={...manifest,assets:{...assets,'test/../secret.json':bundle}};
+ assert.throws(()=>stagingInventory(invalid),/UNSAFE_STAGING_INVENTORY_ENTRY/);
+ const missing={...manifest,assets:Object.fromEntries(Object.entries(assets).filter(([x])=>x!=='test/app.js'))};
+ assert.throws(()=>stagingInventory(missing),/INCOMPLETE_STAGING_INVENTORY/);
+ await assert.rejects(verifyStagingInventory({...manifest,businessVersion:'different'},read),/STAGING_READBACK_PAIR_MISMATCH/);
+});
