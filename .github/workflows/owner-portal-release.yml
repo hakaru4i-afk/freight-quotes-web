@@ -201,7 +201,7 @@ jobs:
 
   deploy-pages:
     needs: [verify, backup]
-    if: inputs.publish && needs.verify.result == 'success' && needs.backup.result == 'success'
+    if: github.ref == 'refs/heads/main' && inputs.publish && needs.verify.result == 'success' && needs.backup.result == 'success'
     runs-on: ${{ inputs.release_runner == 'mac' && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || fromJSON('["ubuntu-24.04"]') }}
     timeout-minutes: 32
     environment:
@@ -209,6 +209,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     permissions:
       contents: read
+      actions: read
       pages: write
       id-token: write
     steps:
@@ -293,10 +294,37 @@ jobs:
           SMOKE_OWNER_PASSWORD: ${{ secrets.SMOKE_OWNER_PASSWORD }}
         run: node scripts/release/production-authenticated-browser.mjs candidate .release-pages
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        id: pages_artifact
         with:
+          name: github-pages
           path: .release-pages
+      - name: Confirm the exact Pages artifact is visible before deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGES_ARTIFACT_ID: ${{ steps.pages_artifact.outputs.artifact_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$PAGES_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+          # Upload finalization and the Actions artifact listing can be asynchronous.
+          for attempt in {1..12}; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100&name=github-pages" |
+              jq -e --arg id "$PAGES_ARTIFACT_ID" '
+                [.artifacts[] | select(.name == "github-pages" and .expired == false)] |
+                length == 1 and (.[0].id | tostring) == $id and .[0].size_in_bytes > 0
+              ' >/dev/null; then
+              # Allow the internal artifact service used by deploy-pages to catch up.
+              sleep 20
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::PAGES_ARTIFACT_NOT_VISIBLE: $PAGES_ARTIFACT_ID"
+          exit 1
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         id: deployment
+        with:
+          artifact_name: github-pages
       - name: Confirm public site serves the release and Owner button
         id: readback
         env:
