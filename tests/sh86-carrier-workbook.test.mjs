@@ -223,3 +223,11 @@ test("SH86: served module equals the candidate and canonical guidance",()=>{
  assert.equal(guidance,readFileSync("release/candidates/issue334-carrier-guidance.js","utf8"));
  assert.equal(codec,readFileSync("release/candidates/issue334-carrier-xlsx.js","utf8"));
 });
+
+test("SH86: the production candidate uses the exact tested staging workbook modules",()=>{
+ assert.equal(guidance,readFileSync("task2-guidance-42dc6ccc8a20.js","utf8"));
+ assert.equal(codec,readFileSync("carrier-csv-wps-hotfix.js","utf8"));
+ const root=readFileSync("index.html","utf8");
+ assert.match(root,/task2-guidance-42dc6ccc8a20\.js\?v=c48c60f53aab/);
+ assert.match(root,/carrier-csv-wps-hotfix\.js\?v=14d731eca038/);
+});

@@ -147,7 +147,7 @@ function quoted(v){
  return '"'+out.replace(/"/g,'""')+'"';
 }
 const csvRussianNames={carrier:"Перевозчик",contact:"Контактное лицо",amount:"Сумма ставки",currency:"Валюта",mode:"Вид транспорта",plannedKm:"Плановый километраж (км)",pickup:"Дата забора груза",website:"Сайт",route:"Маршрут",eta:"Плановая дата прибытия",departure:"Дата отправления",arrival:"Дата прибытия",weight:"Вес (кг)",volume:"Объём (м³)",container:"Номер контейнера",containerNo:"Номер контейнера",notes:"Примечание",comment:"Комментарий",phone:"Телефон",email:"Электронная почта",status:"Статус",date:"Дата",address:"Адрес",cost:"Стоимость",distance:"Расстояние (км)",plannedDate:"Плановая дата",actualDate:"Фактическая дата"};
-function csvFieldTitle(field){
+function legacyCsvFieldTitle(field){
  const key=field.name.split(".").pop();
  const explicit=csvRussianNames[key];if(explicit)return explicit;
  const label=field.labels?.[0]?.textContent||field.closest?.("label")?.textContent||field.closest?.(".form-field,.field,.t2-field")?.querySelector("label")?.textContent||"";
@@ -155,6 +155,47 @@ function csvFieldTitle(field){
  if(cleaned&&/[А-Яа-яЁё]/.test(cleaned))return cleaned.slice(0,100);
  const spaced=key.replace(/([a-z])([A-Z])/g,"$1 $2").replace(/_/g," ");
  return "Поле: "+spaced;
+}
+function csvFieldTitle(field){
+ const key=field.name.split(".").pop();
+ if(key==="dangerousGoods")return "Опасность груза";
+ if(key==="insurance")return "Страхование";
+ return legacyCsvFieldTitle(field);
+}
+function legacyCsvFieldColumns(fields){
+ const counts=new Map();
+ return fields.map(field=>{
+  const title=legacyCsvFieldTitle(field),count=(counts.get(title)||0)+1;counts.set(title,count);
+  return {field,title:count===1?title:title+" ("+count+")"};
+ });
+}
+function excelFieldRules(fields,quote){
+ return fields.map(field=>{
+  if(field.tagName==="SELECT"&&!field.multiple){
+   const options=Array.from(field.options||[]).filter(o=>!o.disabled&&o.value!=="");
+   const values=options.map(o=>{
+    const label=String(o.textContent||o.value).trim();
+    try{if(normalizeExcelChoice(field,label,csvFieldTitle(field))===o.value)return label;}catch{}
+    return String(o.value);
+   });
+   if(!values.length)return null;
+   return {type:"list",values:[...new Set(values)]};
+  }
+  if(field.type==="number"){
+   const finite=(v,fallback)=>v!==undefined&&v!==""&&Number.isFinite(Number(v))?Number(v):fallback;
+   const step=String(field.step||"1");
+   const whole=step!=="any"&&Number.isInteger(Number(step))&&Number.isInteger(finite(field.min,0));
+   return {type:whole?"whole":"decimal",min:finite(field.min,-1e15),max:finite(field.max,1e15)};
+  }
+  if(field.type==="date")return {type:"date",min:field.min||"1900-01-01",max:field.max||"9999-12-31"};
+  return null;
+ });
+}
+function excelChoiceLabel(field,value,rule){
+ if(rule?.type!=="list"||value==="")return value;
+ return rule.values.find(label=>{
+  try{return normalizeExcelChoice(field,label,csvFieldTitle(field))===value;}catch{return false;}
+ })??value;
 }
 function csvFieldColumns(fields){
  const counts=new Map();return fields.map(field=>{
@@ -187,7 +228,9 @@ function exportXlsx(form){
      return byName.get(prefix+f.name.slice(quote.first.length))?.value||"";
    });
  }):[fields.map(f=>f.value)];
- const bytes=api.makeXlsx([columns.map(c=>c.title),...values]);
+ const rules=quote?excelFieldRules(fields,quote):[];
+ const rows=values.map(row=>row.map((value,i)=>excelChoiceLabel(fields[i],value,rules[i])));
+ const bytes=api.makeXlsx([columns.map(c=>c.title),...rows],rules,quote?20:1,document.documentElement.lang||"ru");
  const url=URL.createObjectURL(new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
  const a=document.createElement("a");a.href=url;a.download="freight-form-"+(form.id||"fields")+".xlsx";
  document.body.appendChild(a);a.click();a.remove();
@@ -321,6 +364,7 @@ async function importQuoteRows(form,rows,quote){
  const [headers,...dataRows]=rows;
  if(dataRows.length>20)throw Error("В одном файле допускается не более 20 вариантов ставок");
  const fields=quote.template,known=new Map(fields.map(f=>[f.name,f]));
+ for(const column of legacyCsvFieldColumns(fields))if(!known.has(column.title))known.set(column.title,column.field);
  for(const column of csvFieldColumns(fields))known.set(column.title,column.field);
  const honeypot=form.querySelector?.('.hp input[name="website"]');
  const isWebsite=key=>Boolean(honeypot)&&/^(?:website|сайт)$/i.test(String(key).trim());
@@ -423,6 +467,7 @@ async function importCSV(form,file){
  const legacyWebsite=key=>Boolean(honeypot)&&/^(?:website|сайт)$/i.test(String(key).trim());
  const skippedWebsite=headers.filter(legacyWebsite);
  const known=new Map(fields.map(f=>[f.name,f]));
+ for(const column of legacyCsvFieldColumns(fields))if(!known.has(column.title))known.set(column.title,column.field);
  for(const column of csvFieldColumns(fields))known.set(column.title,column.field);
  const unknown=headers.filter(key=>!known.has(key)&&!legacyWebsite(key));
  if(unknown.length)throw Error("Недоступные/неизвестные поля CSV: "+unknown.join(", ").slice(0,400));
