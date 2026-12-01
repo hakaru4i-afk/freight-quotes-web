@@ -42,9 +42,17 @@ test("commas and TAB are supported",()=>{
  assert.deepEqual(row('a\tb\n123\t你好\n'),[["a","b"],["123","你好"]]);
 });
 test("malformed files rejected instead of changing forms",()=>{
- for(const c of ["a;a\n1;2\n","a;b\n1\n","a;b\n1;2\n3;4\n","a;b\n\"broken;2\n","a;b\n\"quoted\"extra;2\n","a;b\n1;2;3\n"]){
+ for(const c of ["a;a\n1;2\n","a;b\n1\n","a;b\n\"broken;2\n","a;b\n\"quoted\"extra;2\n","a;b\n1;2;3\n"]){
   assert.throws(()=>parseCSV(c),/CSV|кавычк|столбц|колонк|разделител/,c);
  }
+});
+test("multi-row CSV is valid syntax but is forbidden outside the carrier quote form",async()=>{
+ const csv="a;b\n1;2\n3;4\n";
+ assert.deepEqual(row(csv),[["a","b"],["1","2"],["3","4"]]);
+ const fields=[{name:"a",value:"before"},{name:"b",value:"before"}];
+ const form={querySelectorAll:()=>fields,querySelector:()=>null};
+ await assert.rejects(importCSV(form,{text:async()=>csv}),/только в форме ставок перевозчика/);
+ assert.equal(fields[0].value,"before");assert.equal(fields[1].value,"before");
 });
 test("validate dates, numeric leading zero, bounds and ranges",()=>{
  const d={type:"date",maxLength:-1};

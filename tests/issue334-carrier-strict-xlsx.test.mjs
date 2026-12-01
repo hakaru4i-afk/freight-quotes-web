@@ -1,0 +1,47 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import {readFileSync} from "node:fs";
+const codec=readFileSync("release/candidates/issue334-carrier-xlsx.js","utf8");
+const guidance=readFileSync("release/candidates/issue334-carrier-guidance.js","utf8");
+const window={};
+vm.runInNewContext(codec,{window,TextEncoder,TextDecoder,Uint8Array,DataView,ArrayBuffer,Date,Map,Math,Object,String,Number,RegExp});
+const api=window.freightXlsxInterop;
+test("strict dropdowns use hidden named ranges, cover 20 variants and block ordinary invalid edits",async()=>{
+ const options=["Включено","Не включено","По согласованию"];
+ const bytes=api.makeXlsx([["Страхование","Сумма","Срок","Дата","Комментарий"],["Не включено","9650","30","2026-12-01","Страхование 0,075%"]],[{type:"list",values:options},{type:"decimal",min:0,max:10000000},{type:"whole",min:0,max:10000},{type:"date",min:"1900-01-01",max:"9999-12-31"},null],20,"ru");
+ const files=await api.unzip(bytes.buffer);
+ const sheet=files.get("xl/worksheets/sheet1.xml"),book=files.get("xl/workbook.xml"),choices=files.get("xl/worksheets/sheet2.xml");
+ assert.match(sheet,/dataValidations count="4"/);
+ for(const col of ["A","B","C","D"])assert.ok(sheet.includes('sqref="'+col+'2:'+col+'21"'));
+ assert.doesNotMatch(sheet,/sqref="E/);
+ assert.match(sheet,/type="list" showDropDown="0"/);
+ assert.equal((sheet.match(/errorStyle="stop"/g)||[]).length,4);
+ assert.match(sheet,/<formula1>FreightChoice1<\/formula1>/);
+ assert.match(book,/state="veryHidden"/);
+ assert.ok(book.includes("'Choices'!$A$1:$A$3"));
+ for(const value of options)assert.ok(choices.includes(value));
+ assert.ok(sheet.includes("Страхование 0,075%"));
+ assert.match(sheet,/<c r="D2" s="2"><v>\d+<\/v><\/c>/);
+ assert.match(sheet,/<c r="D21" s="2"\/>/);
+});
+test("rules follow real live options, excluding disabled placeholders",()=>{
+ const start=guidance.indexOf("function legacyCsvFieldTitle("),end=guidance.indexOf("function parseCSV(",start);
+ const normalizeStart=guidance.indexOf("function normalizeExcelChoice("),normalizeEnd=guidance.indexOf("/* Validate every populated",normalizeStart);
+ const f=vm.runInNewContext(guidance.slice(start,end)+guidance.slice(normalizeStart,normalizeEnd)+"\n({excelFieldRules,excelChoiceLabel,csvFieldTitle,normalizeExcelChoice})",{csvRussianNames:{},String,Number,Map,Set});
+ const insurance={name:"v1.insurance",tagName:"SELECT",options:[{disabled:true,value:"",textContent:"Выберите"},{disabled:false,value:"Включено",textContent:"Включено"},{disabled:false,value:"Не включено",textContent:"Не включено"},{disabled:false,value:"По согласованию",textContent:"По согласованию"}]};
+ const danger={name:"v1.dangerousGoods",tagName:"SELECT",options:[{value:"unknown",textContent:"Не определено"},{value:"no",textContent:"Неопасный груз"},{value:"yes",textContent:"Опасный груз"}]};
+ const [a,b,c]=f.excelFieldRules([insurance,danger,{name:"v1.comment",tagName:"TEXTAREA"}],{});
+ assert.deepEqual(Array.from(a.values),["Включено","Не включено","По согласованию"]);
+ assert.deepEqual(Array.from(b.values),["Не определено","Неопасный груз","Опасный груз"]);
+ assert.equal(c,null);
+ assert.equal(f.excelChoiceLabel(danger,"no",b),"Неопасный груз");
+ assert.equal(f.normalizeExcelChoice(danger,"Неопасный груз","Опасность груза"),"no");
+ assert.throws(()=>f.normalizeExcelChoice(insurance,"Не включено. Страхование 0,075%","Страхование"),/не является допустимым/);
+ assert.equal(f.csvFieldTitle(danger),"Опасность груза");
+});
+test("no validation metadata does not add a hidden worksheet",async()=>{
+ const files=await api.unzip(api.makeXlsx([["A","B"],["1","2"]]).buffer);
+ assert.ok(!files.has("xl/worksheets/sheet2.xml"));
+ assert.doesNotMatch(files.get("xl/worksheets/sheet1.xml"),/dataValidations/);
+});
