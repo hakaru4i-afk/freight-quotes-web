@@ -133,6 +133,8 @@ jobs:
           node scripts/release/locked-qa-runtime.mjs attest candidate-web candidate-backend "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/after.json"
           node --input-type=module -e 'import assert from "node:assert/strict"; import {readFileSync} from "node:fs";const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};assert.deepEqual(read(process.argv[1]),read(process.argv[2]));' "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/after.json"
       - name: Verify carrier eligibility before launching the real browser suite
+        id: carrier_preflight
+        continue-on-error: true
         if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true'
         run: node tests/task12-business-api.e2e.mjs --preflight
       - run: npm install --no-save --ignore-scripts playwright@1.56.1 axe-core@4.10.2
@@ -328,7 +330,7 @@ jobs:
           node tests/task12-business-api.e2e.mjs
       - name: Verify sea air and multimodal tracking through published Carrier UI
         id: mode_matrix
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (steps.business_api.outputs.mode_ready == 'true') && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         continue-on-error: true
         env:
           QA_BROWSER_ACTORS: carrierA
@@ -346,7 +348,7 @@ jobs:
           node tests/production-previous-ui-compatibility.e2e.mjs
       - name: Verify final tender protocol PDF through published Owner UI
         id: tender_pdf
-        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (steps.business_api.outputs.tender_ready == 'true') && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
+        if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         continue-on-error: true
         env:
           QA_BROWSER_ACTORS: owner
@@ -364,6 +366,7 @@ jobs:
       - name: Report QA outcomes without failing on skipped dependencies
         if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (always() && env.LOCKED_QA_DIR != '') && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
+          QA_RESULT_CARRIER_PREFLIGHT: ${{ steps.carrier_preflight.outcome }}
           QA_RESULT_CABINET_READ: ${{ steps.cabinet_read.outcome }}
           QA_RESULT_NOV14: ${{ steps.nov14.outcome }}
           QA_RESULT_API_PERFORMANCE: ${{ steps.api_performance.outcome }}
@@ -392,12 +395,16 @@ jobs:
           const checks=Object.fromEntries(Object.entries(process.env).filter(([k])=>k.startsWith('QA_RESULT_')));
           const failed=Object.entries(checks).filter(([,v])=>v==='failure');
           console.log('QA_TEST_OUTCOMES',JSON.stringify(checks));
+          const rows=Object.entries(checks).map(([k,v])=>'| '+k.replace('QA_RESULT_','')+' | '+v+' |');
+          const {appendFileSync}=await import('node:fs');
+          if(process.env.GITHUB_STEP_SUMMARY)appendFileSync(process.env.GITHUB_STEP_SUMMARY,['## QA scenario outcomes','| Check | Outcome |','| --- | --- |',...rows,''].join('\n')+'\n');
           if(failed.length){console.log('QA_DIAGNOSTIC_FAILURES',JSON.stringify(failed));process.exit(1);}
           console.log('QA_DIAGNOSTIC_NO_FAILURES');
           JS
       - name: Require every independent acceptance result before declaring success
         if: env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (always() && env.LOCKED_QA_DIR != '') && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true'
         env:
+          QA_RESULT_CARRIER_PREFLIGHT: ${{ steps.carrier_preflight.outcome }}
           QA_RESULT_CABINET_READ: ${{ steps.cabinet_read.outcome }}
           QA_RESULT_NOV14: ${{ steps.nov14.outcome }}
           QA_RESULT_API_PERFORMANCE: ${{ steps.api_performance.outcome }}
@@ -423,7 +430,7 @@ jobs:
           QA_RESULT_SITE_AUDIT: ${{ steps.site_audit.outcome }}
         run: |
           node --input-type=module <<'JS'
-          const required=["QA_RESULT_CABINET_READ","QA_RESULT_NOV14","QA_RESULT_API_PERFORMANCE","QA_RESULT_REQUEST_CREATE","QA_RESULT_BID_CSV","QA_RESULT_BID_XLSX","QA_RESULT_SELECTION","QA_RESULT_CARRIER_ACCEPT","QA_RESULT_CARRIER_TRACK","QA_RESULT_VED_WORK","QA_RESULT_LOGISTIC_DOCUMENT","QA_RESULT_VED_VERIFY","QA_RESULT_LOGISTIC_SECURITY","QA_RESULT_SECURITY","QA_RESULT_OWNER_ALIGNMENT","QA_RESULT_PRIVATE_DENIALS","QA_RESULT_CABINET_MATRIX","QA_RESULT_MAP50","QA_RESULT_BUSINESS_API","QA_RESULT_MODE_MATRIX","QA_RESULT_PREVIOUS_UI_COMPATIBILITY","QA_RESULT_TENDER_PDF","QA_RESULT_SITE_AUDIT"];
+          const required=["QA_RESULT_CARRIER_PREFLIGHT","QA_RESULT_CABINET_READ","QA_RESULT_NOV14","QA_RESULT_API_PERFORMANCE","QA_RESULT_REQUEST_CREATE","QA_RESULT_BID_CSV","QA_RESULT_BID_XLSX","QA_RESULT_SELECTION","QA_RESULT_CARRIER_ACCEPT","QA_RESULT_CARRIER_TRACK","QA_RESULT_VED_WORK","QA_RESULT_LOGISTIC_DOCUMENT","QA_RESULT_VED_VERIFY","QA_RESULT_LOGISTIC_SECURITY","QA_RESULT_SECURITY","QA_RESULT_OWNER_ALIGNMENT","QA_RESULT_PRIVATE_DENIALS","QA_RESULT_CABINET_MATRIX","QA_RESULT_MAP50","QA_RESULT_BUSINESS_API","QA_RESULT_MODE_MATRIX","QA_RESULT_PREVIOUS_UI_COMPATIBILITY","QA_RESULT_TENDER_PDF","QA_RESULT_SITE_AUDIT"];
           const failed=required.filter(k=>process.env[k]!=='success').map(k=>({check:k,outcome:process.env[k]||'missing'}));
           if(failed.length){console.log('QA_ACCEPTANCE_BLOCKED',JSON.stringify(failed));process.exit(1);}
           console.log('QA_INDEPENDENT_ACCEPTANCE_ALL_PASS');
@@ -431,6 +438,7 @@ jobs:
       - name: Report remaining diagnostics without issuing release acceptance
         if: always() && env.REMAINING_ONLY == 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.LOCKED_QA_DIR != '' && env.CLEANUP_ONLY != 'true'
         env:
+          DIAG_CARRIER_PREFLIGHT: ${{ steps.carrier_preflight.outcome }}
           DIAG_SECURITY: ${{ steps.security.outcome }}
           DIAG_OWNER_ALIGNMENT: ${{ steps.owner_alignment.outcome }}
           DIAG_PRIVATE_DENIALS: ${{ steps.private_denials.outcome }}
@@ -449,7 +457,7 @@ jobs:
           import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
           const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};
           assert.deepEqual(read(process.env.LOCKED_QA_DIR+'/before.json'),read(process.env.LOCKED_QA_DIR+'/after.json'));
-          const names=process.env.SECURITY_ONLY==='true'?['SECURITY']:['SECURITY','OWNER_ALIGNMENT','PRIVATE_DENIALS','CABINET_MATRIX','MAP50','BUSINESS_API','MODE_MATRIX','PREVIOUS_UI_COMPATIBILITY','TENDER_PDF'];
+          const names=process.env.SECURITY_ONLY==='true'?['CARRIER_PREFLIGHT','SECURITY']:['CARRIER_PREFLIGHT','SECURITY','OWNER_ALIGNMENT','PRIVATE_DENIALS','CABINET_MATRIX','MAP50','BUSINESS_API','MODE_MATRIX','PREVIOUS_UI_COMPATIBILITY','TENDER_PDF'];
           const checks=Object.fromEntries(names.map(name=>[name,process.env['DIAG_'+name]||'missing']));
           const result={mode:'DIAGNOSTIC_ONLY',scope:process.env.SECURITY_ONLY==='true'?'SECURITY_ONLY':'REMAINING_ONLY',releaseApproval:false,runId:process.env.GITHUB_RUN_ID,runAttempt:process.env.GITHUB_RUN_ATTEMPT,runtime:read(process.env.LOCKED_QA_DIR+'/before.json'),checks,siteAudit:'BLOCKED_REQUIRES_SAME_RUN_LIFECYCLE_EVIDENCE'};
           mkdirSync('reports/isolated-rc',{recursive:true});

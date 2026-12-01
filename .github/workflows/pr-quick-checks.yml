@@ -71,6 +71,8 @@ jobs:
           case "$scope" in lightweight|full) ;; *) exit 1 ;; esac
           echo "scope=$scope" >> "$GITHUB_OUTPUT"
           echo "CRM_QA_SCOPE=$scope"
+      - name: QA workflow and retry regressions
+        run: node --test tests/qa-independent-results.test.mjs tests/fetch-with-retry.test.mjs tests/qa-carrier-fixture.test.mjs
       - name: Verify the exact-pair QA impact planner and fail-closed receipts
         run: node --test tests/qa-impact-plan.test.mjs tests/retry-cabinet-matrix.test.mjs
       - name: Validate release and evidence contracts before acceptance
