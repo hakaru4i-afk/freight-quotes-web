@@ -21,6 +21,7 @@ if(process.argv.includes('--logout')||process.argv.includes('--verify-revoked'))
  let failed=0;
  try{
   const sessions=await readSessions();
+  if(verify&&process.env.QA_EXPECT_ALL_SESSIONS==='true'&&Object.keys(sessions).length!==Object.keys(actors).length)throw Error('QA_SESSION_EVIDENCE_INCOMPLETE');
   for(const [actor,token] of Object.entries(sessions)){
    let ok=false;
    if(!verify){
