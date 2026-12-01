@@ -31,7 +31,7 @@ test('remaining-only diagnostics skip prior lifecycle and never issue release re
 
 test('security-only diagnostics run security, skip the other independent scenarios and cannot issue release evidence',()=>{
  assert.ok(workflow.includes('security_only:'));
- assert.ok(workflow.includes('inputs.remaining_only || inputs.security_only'));
+ assert.ok(workflow.includes('inputs.remaining_only || inputs.security_only || inputs.cleanup_only'));
  const step=id=>blocks.find(b=>b.includes('        id: '+id+'\n'));
  assert.ok(!step('security').includes("env.SECURITY_ONLY != 'true'"));
  for(const id of ['owner_alignment','private_denials','cabinet_matrix','map50','business_api','mode_matrix','previous_ui_compatibility','tender_pdf','site_audit'])assert.ok(step(id).includes("env.SECURITY_ONLY != 'true'"),id);
@@ -42,4 +42,22 @@ test('security fixtures send canonical uppercase request codes to the scoped bro
  const script=readFileSync('tests/security-gate-real.e2e.mjs','utf8');
  assert.ok(script.includes("state[orderKey]='QA-CI-'+runId+'-SECURITY-'+randomUUID().slice(0,8).toUpperCase()"));
  assert.ok(script.includes('protectedRun?state[orderKey].toUpperCase():'));
+});
+
+test('cleanup-only verifies actual revocation without running business scenarios or issuing release evidence',()=>{
+ assert.ok(workflow.includes('cleanup_only:'));
+ assert.ok(workflow.includes('inputs.remaining_only || inputs.security_only || inputs.cleanup_only'));
+ for(const id of [...checks,'site_audit']){
+  const step=blocks.find(b=>b.includes('        id: '+id+'\n'));
+  assert.ok(step?.includes("env.CLEANUP_ONLY != 'true'"),id);
+ }
+ assert.ok(gate.includes("env.CLEANUP_ONLY != 'true'"));
+ const logout=workflow.indexOf('node tests/task12-ci-auth.mjs --logout --defer-cleanup');
+ const finish=workflow.indexOf('node tests/task12-ci-oidc-bindings.mjs --finish');
+ const verify=workflow.indexOf('node tests/task12-ci-auth.mjs --verify-revoked');
+ assert.ok(logout>0&&finish>logout&&verify>finish);
+ const auth=readFileSync('tests/task12-ci-auth.mjs','utf8');
+ assert.ok(auth.includes('profile.data.authenticated===false&&profile.data.role===null'));
+ assert.ok(auth.includes('QA_SESSION_EVIDENCE_INCOMPLETE'));
+ assert.ok(auth.includes("if(failed)process.exitCode=1"));
 });
