@@ -38,7 +38,7 @@ test('security-only diagnostics run security, skip the other independent scenari
  assert.ok(gate.includes("env.REMAINING_ONLY != 'true'"));
  assert.ok(workflow.includes("const names=process.env.SECURITY_ONLY==='true'?['SECURITY']:"));
 });
-test('security fixtures send canonical uppercase request codes to the scoped broker',()=>{
+test('security fixtures use canonical uppercase request codes and genuine overlapping intake deadlines',()=>{
  const script=readFileSync('tests/security-gate-real.e2e.mjs','utf8');
  assert.ok(script.includes("state[orderKey]='QA-CI-'+runId+'-SECURITY-'+randomUUID().slice(0,8).toUpperCase()"));
  assert.ok(script.includes('protectedRun?state[orderKey].toUpperCase():'));
@@ -61,3 +61,5 @@ test('cleanup-only verifies actual revocation without running business scenarios
  assert.ok(auth.includes('QA_SESSION_EVIDENCE_INCOMPLETE'));
  assert.ok(auth.includes("if(failed)process.exitCode=1"));
 });
+
+test('security positive fixtures cannot pass by backdating, skipping an auction, or allowing blocked own data',()=>{const script=readFileSync('tests/security-gate-real.e2e.mjs','utf8');assert.doesNotMatch(script,/expire_fixture_deadline/);assert.ok(script.includes("assert.equal(policy.tenderEligible,true"));assert.ok(script.includes("participantCount,2"));assert.ok(script.includes("market=await finishMarket();cancelMarket=await finishCancel();"));assert.ok(script.includes("assert.equal((await call(actor,'/api/tenders?id='+mine.id)).status,200)"));});

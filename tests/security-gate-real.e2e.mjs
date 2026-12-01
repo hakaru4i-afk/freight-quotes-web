@@ -32,11 +32,11 @@ async function linkedMarket(kind,amountB){
  console.log('SECURITY_FIXTURE_START',kind);
  const list=await call('owner','/api/tenders');assert.equal(list.status,200);
  const existing=list.data.items.find(x=>x.tender.order_code===order);
- if(existing)return {id:existing.tender.id,order};
+ if(existing)return async()=>({id:existing.tender.id,order});
  const ok=(r,operation)=>{assert.equal(r.status,200,operation+': '+String(r.data?.error||''));return r.data;};
  const form=new FormData();form.set('order',order);form.append('files',new Blob(['Synthetic QA privacy source']),'qa-security-source.txt');
  ok(await call('owner','/api/documents',form),'upload');
- const deadline=new Date(Date.now()+3*60000+3*3600000).toISOString().slice(0,16);
+ const deadline=new Date(Date.now()+4*60000+3*3600000).toISOString().slice(0,16);
  const logistics={sender_contact:'Synthetic QA sender',origin:'Brest, Belarus',destination:'Minsk, Belarus',cargo:'Synthetic QA pallets',volume:'12.5',weight:'1250',ready_date:'2099-12-01',incoterm:'EXW',incoterm_place:'Brest warehouse',dangerous_goods:'no'};
  const {round}=ok(await call('owner','/api/requests',{order,summary:'Synthetic isolated QA security auction',deadline,bitrixTask:'910001',logistics}),'create source request');
  assert.ok(round);
@@ -46,39 +46,48 @@ async function linkedMarket(kind,amountB){
  }
  const initial=ok(await call('owner','/api/data'),'read source bids').bids.filter(b=>b.round_id===round);
  assert.equal(initial.length,2);
+ assert.ok(initial.every(b=>Number(b.late)===0),'SECURITY fixture requires two timely bids');
  for(const bid of initial)ok(await call('owner','/api/review',{id:bid.id,decision:'accepted'}),'accept source bid');
  const bids=ok(await call('owner','/api/data'),'read accepted source bids').bids.filter(b=>b.round_id===round);
+ assert.equal(bids.length,2);assert.ok(bids.every(b=>b.decision==='accepted'&&Number(b.late)===0),'SECURITY fixture needs two accepted timely bids');
  const bid=bids.find(b=>b.submitted_email===actors.carrierA.login);
  const notice=ok(await call('carrierA','/api/carrier'),'read notification').notifications.find(n=>n.round_id===round);
  assert.ok(bid&&notice);
  console.log('SECURITY_FIXTURE_BIDS_ACCEPTED',kind);
- if(protectedRun){
-  // Existing broker restricts this to the current isolated run's own synthetic order.
-  const identityUrl=new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
-  assert.equal(identityUrl.protocol,'https:');identityUrl.searchParams.set('audience','freight-isolated-qa-credentials');
-  const identityResponse=await fetch(identityUrl,{headers:{Authorization:'Bearer '+process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN},signal:AbortSignal.timeout(30000)});
-  assert.equal(identityResponse.status,200);const identity=(await identityResponse.json()).value;assert.ok(identity);
-  const expire=await fetch('https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-qa-credential-broker',{method:'POST',headers:{Authorization:'Bearer '+identity,'Content-Type':'application/json'},body:JSON.stringify({action:'expire_fixture_deadline',actor:'owner',order}),redirect:'error',signal:AbortSignal.timeout(45000)});
-  const expiration=await expire.json();assert.equal(expire.status,200,'Security fixture deadline broker rejected request: '+String(expiration.error||'unknown'));assert.equal(expiration.fixtureExpired,true);
-  const source=ok(await call('owner','/api/requests?order='+encodeURIComponent(order)),'read expired deadline');assert.equal(source.request.round_id,round);assert.equal(source.closed,true,'Synthetic intake must actually be closed');
- }else{
-  const limit=Date.now()+4*60000;
-  for(;;){const source=ok(await call('owner','/api/requests?order='+encodeURIComponent(order)),'read deadline');assert.equal(source.request.round_id,round);if(source.closed===true)break;assert.ok(Date.now()<limit,'Privacy fixture intake did not close');await new Promise(resolve=>setTimeout(resolve,3000));}
- }
+ // Positive fixtures must close at their real deadline. Backdating by one hour
+ // would misclassify even already submitted timely offers as missed responses.
+ // Prepare both independent rounds before waiting so their clocks overlap.
+ return async()=>{
+  const limit=Date.now()+5*60000;
+  for(;;){
+   const source=ok(await call('owner','/api/requests?order='+encodeURIComponent(order)),'read deadline');
+   assert.equal(source.request.round_id,round);assert.equal(source.request.lifecycle_state,'active');
+   if(source.closed===true)break;
+   assert.ok(Date.now()<limit&&Date.parse(source.request.deadline+'+03:00')<=limit,'Privacy fixture intake did not close');
+   await new Promise(resolve=>setTimeout(resolve,3000));
+  }
+  for(const actor of ['carrierA','carrierB']){
+   const {policy}=ok(await call('owner','/api/service-level?login='+encodeURIComponent(actors[actor].login)),'read fixture policy');
+   assert.equal(policy.tenderEligible,true,'SECURITY carrier must remain eligible: '+actor+' score='+policy.score);
+  }
  console.log('SECURITY_FIXTURE_INTAKE_CLOSED',kind);
  const pre=ok(await call('owner','/api/offer-selection',{action:'preliminary',id:notice.id,bidId:bid.id,requestId:randomUUID(),revision:0,reason:'Synthetic QA security preliminary selection',expected:bid}),'preliminary selection');
  assert.equal(pre.preliminary,true);
+ const eligible=ok(await call('owner','/api/tenders?eligible=1&order='+encodeURIComponent(order)+'&round='+encodeURIComponent(round)),'read eligible source');
+ assert.equal(eligible.awardSchemaReady,true);
+ assert.equal(eligible.items.find(r=>r.round_id===round)?.groups.find(g=>g.currency==='USD')?.participantCount,2,'SECURITY fixture requires two eligible carriers');
  const opened=ok(await call('owner','/api/tenders',{action:'create',order,sourceRound:round,currency:'USD',timing:{durationMinutes:47,idleMinutes:0}}),'open linked auction');
  assert.ok(opened.id);
  const full=ok(await call('owner','/api/tenders?id='+opened.id),'read linked auction').item;
  assert.equal(full.participants.length,2);assert.equal(full.offers.length,2);
  assert.ok(full.events.some(e=>e.type==='created'&&e.detail?.source_round_id===round));
  return {id:opened.id,order,round};
+ };
 }
 async function supplier(actor){const key='supply_'+actor;if(!state[key]){state[key]={requestId:randomUUID(),order:'QA_ONLY_SG_SUPPLY_'+actor.toUpperCase()+'_'+state.nonce};await checkpoint();}const record=state[key];if(!record.id){const form=new FormData();for(const[k,v]of Object.entries({action:'create',order:record.order,supplier:actors[actor].login,requestId:record.requestId,kind:'proforma'}))form.set(k,v);form.set('file',new Blob([Buffer.from('SYNTHETIC QA signed proforma '+actor+' '+state.nonce+'\n')],{type:'text/plain'}),'qa-signed-proforma.txt');const r=await call('owner','/api/supplier-orders',form);assert.equal(r.status,200);record.id=r.data.id;await checkpoint();}return record;}
 const health=await call(null,'/health');assert.equal(health.status,200);assert.equal(health.data.qaRun,'rc20261110');assert.equal(health.data.projectRef,'ibclzdkxiozbzmniiygv');for(const a of ['owner','carrierA','carrierB','supplier','supplierB','ved','logistic'])assert.ok(sessions[a]&&actors[a]);
 let exclusiveA,exclusiveB,supplyA,supplyB,market,cancelMarket;
-await check('fixtures-real-owner-assignments',async()=>{exclusiveA=await retainedExclusive('exclusiveA','carrierA');exclusiveB=await retainedExclusive('exclusiveB','carrierB');supplyA=await supplier('supplier');supplyB=await supplier('supplierB');market=await linkedMarket('CLOSE_TIE_V2',1000);cancelMarket=await linkedMarket('CANCEL_V2',900);});
+await check('fixtures-real-owner-assignments',async()=>{exclusiveA=await retainedExclusive('exclusiveA','carrierA');exclusiveB=await retainedExclusive('exclusiveB','carrierB');supplyA=await supplier('supplier');supplyB=await supplier('supplierB');const finishMarket=await linkedMarket('CLOSE_TIE_V2',1000),finishCancel=await linkedMarket('CANCEL_V2',900);market=await finishMarket();cancelMarket=await finishCancel();});
 if(exclusiveA&&exclusiveB)for(const[actor,mine,foreign]of [['carrierA',exclusiveA,exclusiveB],['carrierB',exclusiveB,exclusiveA]])await check(actor+'-cross-id-list-export-notifications',async()=>{assert.equal((await call(actor,'/api/tenders?id='+mine.id)).status,200);for(const path of ['/api/tenders?id='+foreign.id,'/api/tenders?protocol='+foreign.id,'/api/requests?order='+foreign.order,'/api/documents?order='+foreign.order,'/api/bids?id='+foreign.id])denied(await call(actor,path));for(const path of ['/api/tenders','/api/tenders?search='+foreign.order+'&export=csv','/api/carrier','/api/chats']){const r=await call(actor,path);assert.equal(r.status,200);assertPrivate(r.data,[foreign.id,foreign.order]);}denied(await call(actor,'/api/tenders',{action:'offer',id:foreign.id,requestId:randomUUID(),amount:100,days:5,terms:'Must not be inserted'}));});
 if(supplyA&&supplyB)for(const[actor,mine,foreign]of [['supplier',supplyA,supplyB],['supplierB',supplyB,supplyA]])await check(actor+'-cross-supplier-order-files-chat-export',async()=>{const own=await call(actor,'/api/supplier-orders?id='+mine.id);assert.equal(own.status,200);assert.ok(own.data.files.length);const ownFile=await call(actor,'/api/supplier-files?id='+own.data.files[0].id);assert.equal(ownFile.status,200);assert.equal(digest(ownFile.bytes),digest(Buffer.from('SYNTHETIC QA signed proforma '+actor+' '+state.nonce+'\n')));const other=await call('owner','/api/supplier-orders?id='+foreign.id);assert.equal(other.status,200);for(const path of ['/api/supplier-orders?id='+foreign.id,'/api/supplier-orders?id='+foreign.id+'&chat=1','/api/supplier-files?id='+other.data.files[0].id])denied(await call(actor,path));const exported=await call(actor,'/api/reports?order='+foreign.order);if(exported.status===200){assertPrivate(exported.data,[foreign.id,foreign.order,other.data.files[0].id]);assert.equal(exported.data.users.length,0);assert.ok(exported.data.rows.every(row=>row.person===actors[actor].login));}else denied(exported);for(const path of ['/api/supplier-orders','/api/supplier-orders?search='+foreign.order+'&export=csv']){const r=await call(actor,path);assert.equal(r.status,200);assertPrivate(r.data,[foreign.id,foreign.order,other.data.files[0].id]);assert.equal(r.data.users.length,0);assert.equal(r.data.notifications.length,0);}denied(await call(actor,'/api/supplier-orders',{action:'chat_send',id:foreign.id,body:'Must not be sent',requestId:randomUUID()}));});
 // Linked auctions deliberately expose company names and accepted prices, never the
