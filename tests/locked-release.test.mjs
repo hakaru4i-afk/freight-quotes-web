@@ -693,3 +693,35 @@ test('SH84 fixture repair authorizes only the pinned Owner browser test',async()
  assert.doesNotThrow(()=>verifyFixtureRepair(ownerEditorFrontend,proof));
  assert.throws(()=>verifyFixtureRepair(ownerEditorFrontend,{...proof,files:{...proof.files,'test/app.js':'a'.repeat(40)}}),/FIXTURE_REPAIR_RECEIPT_MISMATCH/);
 });
+
+
+test('cumulative acceptance retains verified groups and refuses missing audit or changed runtime', async () => {
+  const {carriedGroups,retryGroups,verifyGroupOutcomes,sourceScope,verifyRuntime}=await import('../scripts/release/locked-cumulative-evidence.mjs');
+  const all=[...carriedGroups,...retryGroups], base=Object.fromEntries(all.map(x=>['QA_RESULT_'+x,carriedGroups.includes(x)?'success':'failure']));
+  const retry=Object.fromEntries(all.map(x=>['QA_RESULT_'+x,retryGroups.includes(x)?'success':'skipped']));
+  assert.equal(new Set(all).size,24);
+  assert.doesNotThrow(()=>verifyGroupOutcomes(base,retry));
+  assert.throws(()=>verifyGroupOutcomes(base,{...retry,QA_RESULT_SITE_AUDIT:'skipped'}),/RETRY_GROUP_NOT_PASSED/);
+  assert.throws(()=>verifyGroupOutcomes({...base,QA_RESULT_NOV14:'failure'},retry),/CARRIED_GROUP_NOT_PASSED/);
+  assert.equal(sourceScope('nov14-published/browser-results-owner-select.json'),'base');
+  assert.equal(sourceScope('isolated-rc/browser-results-all-cabinet-read.json'),'base');
+  assert.equal(sourceScope('isolated-rc/browser-results-owner-cabinet-read.json'),'retry');
+  assert.equal(sourceScope('isolated-rc/business-api-real.json'),'retry');
+  assert.throws(()=>sourceScope('../untrusted.json'),/UNKNOWN_CUMULATIVE_RECEIPT/);
+  assert.doesNotThrow(()=>verifyRuntime({version:1,observedAt:'old'},{version:1,observedAt:'new'}));
+  assert.throws(()=>verifyRuntime({version:1},{version:2}),/CUMULATIVE_RUNTIME_CHANGED/);
+});
+
+test('release rejects cumulative receipts when source identities are altered or omitted',()=>{
+  const {run,receipt}=actionsFixture('e2e');
+  const cumulativeSources=[{scope:'base',runId:'101',attempt:'1',workflowSha:'a'.repeat(40),artifactId:'301',artifactDigest:'sha256:'+bundle},{scope:'retry',runId:'102',attempt:'1',workflowSha:'b'.repeat(40),artifactId:'302',artifactDigest:'sha256:'+bundle}];
+  const sources=cumulativeSources.map((x,i)=>({file:'isolated-rc/browser-results-'+i+'.json',sha256:bundle,sourceRunId:x.runId,sourceAttempt:x.attempt,sourceWorkflowSha:x.workflowSha}));
+  const render=(refs,provenance=cumulativeSources)=>JSON.stringify({...receipt,cumulativeSources:provenance,scenarios:[{evidence:{sources:refs,traceId:digest(JSON.stringify(refs))}}]});
+  const proof=e2e=>({...receipt,cumulativeSources,stagingUrl,qaProject,apiFunction:qaFunction,apiVersion:9,qaEntrySha256:bundle,servedIndexSha256:bundle,servedAppSha256:bundle,e2eReportSha256:digest(e2e)});
+  const good=render(sources);
+  assert.doesNotThrow(()=>verifyE2eReceipt(lock,proof(good),good,run,{qaEntrySha256:bundle}));
+  const bad=render([{...sources[0],sourceAttempt:'2'},sources[1]]);
+  assert.throws(()=>verifyE2eReceipt(lock,proof(bad),bad,run,{qaEntrySha256:bundle}),/CUMULATIVE_SCENARIO_SOURCE_MISMATCH/);
+  const missing=render(sources.slice(0,1));
+  assert.throws(()=>verifyE2eReceipt(lock,proof(missing),missing,run,{qaEntrySha256:bundle}),/CUMULATIVE_SOURCE_NOT_USED/);
+});
