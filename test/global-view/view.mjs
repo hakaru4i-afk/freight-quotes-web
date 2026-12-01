@@ -10,6 +10,17 @@ const node = (tag, className, text) => {
 const icons = { rail: '▤', road: '▰', sea: '⚓', air: '✈', multi: '⇄', unknown: '◇' };
 let cities;
 const automaticGeocodeAttempts=new Map();
+// A reload must not restart the same automatic geocoding operation.
+function claimAutomaticGeocode(order,role,now=Date.now(),storage,scope=location.pathname){
+  const key='freight:automatic-geocode:v1:'+scope+':'+role+':'+encodeURIComponent(order);
+  let persistent=0;
+  try{storage=storage??window.sessionStorage;persistent=Number(storage.getItem(key))||0;}catch{}
+  const last=Math.max(automaticGeocodeAttempts.get(key)||0,persistent);
+  if(last>0&&now>=last&&now-last<=180000)return false;
+  automaticGeocodeAttempts.set(key,now);
+  try{storage?.setItem(key,String(now));}catch{}
+  return true;
+}
 function loadCities() {
   return cities ??= fetch(new URL('./places.json', import.meta.url)).then(response => {
     if (!response.ok) throw Error('City data unavailable');
@@ -140,9 +151,8 @@ class GlobalRouteView extends HTMLElement {
     // MAP50: owner inputs are geocoded without requiring a manual button or map pin.
     const ownerNeedsResolution=plannedGeocodes&&(!plannedGeocodes.owner?.length||plannedGeocodes.owner.some(p=>p.status!=='resolved'));
     if(ownerNeedsResolution&&['owner','carrier'].includes(request.viewerRole)&&request.orderCode){
-      const key=String(request.orderCode),last=automaticGeocodeAttempts.get(key)||0;
-      if(Date.now()-last>180000){
-        automaticGeocodeAttempts.set(key,Date.now());
+      const key=String(request.orderCode);
+      if(claimAutomaticGeocode(key,request.viewerRole)){
         fetch('/api/task2',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'geocode_route',order:key}),signal})
           .then(async r=>{if(!r.ok)throw Error('GEOCODE_HTTP_'+r.status);return r.json()})
           .then(()=>{if(!signal.aborted)window.dispatchEvent(new Event('map-geocodes-changed'))})
