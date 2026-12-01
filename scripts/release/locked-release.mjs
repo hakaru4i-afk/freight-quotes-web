@@ -180,6 +180,25 @@ export function verifyE2eReceipt(lock, pair, e2eBytes, run, backendReceipt) {
       evidence.sources.some(source => /^.+\/browser-results-.+\.json$/.test(source.file)) &&
       evidence.traceId === digest(JSON.stringify(evidence.sources));
   }), 'E2E_SCENARIO_RECEIPT_MISMATCH');
+  const cumulative = pair.cumulativeSources;
+  if (cumulative !== undefined || e2e.cumulativeSources !== undefined ||
+      e2e.scenarios.some(s => s.evidence.sources.some(ref => ref.sourceRunId !== undefined))) {
+    requireCheck(Array.isArray(cumulative) && cumulative.length === 2 &&
+      JSON.stringify(cumulative) === JSON.stringify(e2e.cumulativeSources) &&
+      cumulative.map(x=>x.scope).sort().join(',') === 'base,retry' &&
+      new Set(cumulative.map(x=>x.runId)).size === 2 &&
+      cumulative.every(x=>validId(x.runId) && x.runId !== pair.runId && validId(x.attempt) &&
+        sha40.test(x.workflowSha) && validId(x.artifactId) && /^sha256:[a-f0-9]{64}$/.test(x.artifactDigest)),
+      'CUMULATIVE_SOURCE_PROVENANCE_INVALID');
+    const used=new Set();
+    for(const scenario of e2e.scenarios)for(const ref of scenario.evidence.sources){
+      const source=cumulative.find(x=>x.runId===ref.sourceRunId);
+      requireCheck(source && source.attempt===ref.sourceAttempt && source.workflowSha===ref.sourceWorkflowSha,
+        'CUMULATIVE_SCENARIO_SOURCE_MISMATCH');
+      used.add(source.runId);
+    }
+    requireCheck(used.size===2,'CUMULATIVE_SOURCE_NOT_USED');
+  }
   const usesInputReceipt = pair.qaInputSha256 !== undefined || backendReceipt.qaInputSha256 !== undefined;
   const packageMatches = usesInputReceipt
     ? sha64.test(pair.qaInputSha256) && pair.qaInputSha256 === backendReceipt.qaInputSha256

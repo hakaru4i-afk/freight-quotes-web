@@ -40,7 +40,7 @@ export function requireSecurityCheckSet(checks,roleReportsRequired){
  assert.ok(checks.every(check=>check.result==='PASS'),'SECURITY_REQUIRED_CHECK_FAILED');
 }
 
-export function compileE2e(lock, runtime, after, reports, run, startedAt, now = Date.now(), roleReportsRequired = false) {
+export function compileE2e(lock, runtime, after, reports, run, startedAt, now = Date.now(), roleReportsRequired = false, cumulative = null) {
   const {observedAt: beforeTime, ...beforeIdentity} = runtime;
   const {observedAt: afterTime, ...afterIdentity} = after;
   assert.deepEqual(afterIdentity, beforeIdentity, 'STAGING_RUNTIME_CHANGED_DURING_E2E');
@@ -62,16 +62,19 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
   let refs = [];
   function take(file) {
     if (!seen.has(file)) {
-      const bytes = readFileSync(join(reports, file));
+      const source = cumulative?.sourceFor(file);
+      const bytes = readFileSync(join(source?.reports ?? reports, file));
       const evidence = JSON.parse(bytes);
-      assert.equal(evidence.runId, run.runId, 'WRONG_RECEIPT_RUN:' + file);
-      assert.equal(evidence.runAttempt, run.attempt, 'WRONG_RECEIPT_ATTEMPT:' + file);
-      requireFreshTime(evidence.startedAt, startedAt, now);
-      requireFreshTime(evidence.completedAt ?? evidence.finishedAt, Date.parse(evidence.startedAt), now);
-      seen.set(file, {file, sha256: digest(bytes), evidence});
+      assert.equal(evidence.runId, source?.runId ?? run.runId, 'WRONG_RECEIPT_RUN:' + file);
+      assert.equal(evidence.runAttempt, source?.attempt ?? run.attempt, 'WRONG_RECEIPT_ATTEMPT:' + file);
+      requireFreshTime(evidence.startedAt, source?.startedAt ?? startedAt, source?.endedAt ?? now);
+      requireFreshTime(evidence.completedAt ?? evidence.finishedAt, Date.parse(evidence.startedAt), source?.endedAt ?? now);
+      if (source && (evidence.runtime || /(?:business-api-real|security-gate-real|previous-production-ui-compatibility)\.json$/.test(file))) assert.deepEqual(evidence.runtime, source.runtime, 'CUMULATIVE_RECEIPT_RUNTIME_MISMATCH:' + file);
+      seen.set(file, {file, sha256: digest(bytes), evidence, ...(source ? {sourceRunId:source.runId,sourceAttempt:source.attempt,sourceWorkflowSha:source.workflowSha} : {})});
     }
     const entry = seen.get(file);
-    refs.push({file, sha256: entry.sha256});
+    const {evidence, ...reference} = entry;
+    refs.push(reference);
     return entry.evidence;
   }
 
@@ -115,7 +118,7 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
 
   function api(id) {
     const evidence = take('isolated-rc/business-api-real.json');
-    assert.deepEqual(evidence.runtime, runtime);
+    if (!cumulative) assert.deepEqual(evidence.runtime, runtime);
     assert.equal(evidence.environment, 'isolated-qa');
     assert.equal(evidence.mode, 'AUTHENTICATED_QA_API');
     assert.equal(evidence.frontendSha, lock.frontendSha);
@@ -140,7 +143,7 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
 
   function security() {
     const evidence = take('isolated-rc/security-gate-real.json');
-    assert.deepEqual(evidence.runtime, runtime);
+    if (!cumulative) assert.deepEqual(evidence.runtime, runtime);
     assert.equal(evidence.mocks, false);
     assert.equal(evidence.result, 'PASS');
     requireSecurityCheckSet(evidence.checks,roleReportsRequired);
@@ -191,7 +194,7 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
 
   function compatibility() {
     const evidence = take('isolated-rc/previous-production-ui-compatibility.json');
-    assert.deepEqual(evidence.runtime, runtime);
+    if (!cumulative) assert.deepEqual(evidence.runtime, runtime);
     assert.equal(evidence.frontendSha, lock.frontendSha);
     assert.equal(evidence.result, 'PASS');
     assert.equal(evidence.productionApiAccessed, false);
@@ -631,12 +634,13 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
   });
   assert.equal(scenarios.length, 37);
   assert.equal(new Set(scenarios.map((scenario) => scenario.id)).size, 37);
-  const e2e = {...run, environment: 'isolated-qa', authorized: true, criticalDefects: [], scenarios};
+  const e2e = {...run, environment: 'isolated-qa', authorized: true, criticalDefects: [], scenarios, ...(cumulative ? {cumulativeSources:cumulative.provenance} : {})};
   const report = JSON.stringify(e2e) + '\n';
   return {
     report,
     pair: {
       ...run,
+      ...(cumulative ? {cumulativeSources:cumulative.provenance} : {}),
       generatedAt: new Date(now).toISOString(),
       servedFrontendSha: lock.frontendSha,
       servedApiVerified: true,
