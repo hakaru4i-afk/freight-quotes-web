@@ -1,6 +1,6 @@
 {
   "version": "20261201-logic-18",
-  "modelSha256": "ce324f1f2fd951a5bd889b1bff6dd999012dbfa813d5b1e96a20ef3960a48049",
+  "modelSha256": "a08cddb7fb6e94b20e951247767222adb35ac74e8ab51a4d94db7331b244a338",
   "modelSnapshot": {
     "version": "20261201-logic-18",
     "date": "2026-12-01",
@@ -674,7 +674,7 @@
       "test/portal-contrast-accessibility-20261108.css": "de07f084b1964d8394af75b570ff447d0d36446c252c305b2b029423e866a63e",
       "test/offer-edit-modal-readability-20261108.css": "ac402655682dfe32bca0b35b39a55a5dc3b391b16b44b9a226644c0c7369fd65",
       "test/global-view/leaflet.css": "337bfca5cabd03b39815b2700febe2b3b7edf55921c59cd49f88ecb328212303",
-      "test/global-view/view.css": "9b1f036ad191969cb840d0a48fb696346b5ce1d792ea3643853142861159654e",
+      "test/global-view/view.css": "c0ced415dc9423dd29293321edb3b80815614b86774aca64a35f225273cce53c",
       "test/ved-single-workspace-20261108.css": "68837f2b8ae30c0b36f7bb2bba36186e86f7a81f13b1f007871738dbeb7211b7",
       "test/lw-pending-tasks-all-roles-20261109.css": "c24e7e0af2cead92bed054cc4974f59fda88b06696ba48bc0cbdb9fe6d73870f",
       "test/lw-ved-shared-chat-20261109.css": "0fd71ba3f4e67a156c6a89721e4b54f2f616a0757fc46fa174d71cc0a769e3ce",
@@ -713,7 +713,7 @@
       "test/owner-register-task-actions-20261121.js": "e2e88e336d85472baae66b60f842a6f3eb5114b19f28bfc3d14240a902d80217",
       "test/owner-registers-20261111.js": "a283a150311f4a91d69d73b48b4425fb1c0307eb78bce3b419f838727c6264f0",
       "test/role-help-20261111.js": "87c1d1b6d09b144c40ea56901b960be4b60c51c23e493b6d57187eaa5df61efa",
-      "test/global-view/view.mjs": "911bdf731ddeaa6e836c31696cbe2e731636ed487fa9df2efc919d8bd8774856",
+      "test/global-view/view.mjs": "7bf5e66ce016c64e0b42bbf313b98c5ac625f4688b1fe69d4f0e0f80b338e2fa",
       "test/ved-single-workspace-20261108.js": "09bbd40d9b5c65701e9b90f828859813a8e39a34c5673e2c5738f10d88929a26",
       "test/lw-pending-tasks-all-roles-20261109.js": "9d57ec33fcece1cc39ad4b2d786ebc709bea9078b0a0f1b6d8125643392eb3fd",
       "test/lw-ved-shared-chat-20261109.js": "419f60f90760abd9c2aa22bc7096254584b70cf1f92972cb73c348ec2dbcd90f",
@@ -730,10 +730,10 @@
       "test/process-model-graph.mjs": "be1ccfe508afbdd452e0f21757d2a170a533cb0e80e58b62246b82203b592e35",
       "test/process-model-diff.mjs": "293721b103336738b0da88d4fb01def7d0766f38589702a52c250fb64afd6621",
       "test/task2-panel.js": "e1603d95b01e5c3513a21f6da76f6afe05fb79d3dbda5f69a03606febdb0ce26",
-      "test/global-view/route-model.mjs": "5c5093297575baa63f9362453c7fb596e2ec59ce95a78dba44441a08882e5ebc",
-      "test/global-view/distance.mjs": "5afbc5bce74f0145f7cbbdbf92cd451c34392e2ffaad998cdf53c3ddde3f7297",
-      "test/global-view/globe.mjs": "e36b11b5da5d6de3fec755fb12def52b5173d0b37fec63de43e393bb87680bcf",
-      "test/global-view/map.mjs": "b9440c23580a9bf4a0ede90c525fb356f9455c676c7bd5325732ea35d0dec900"
+      "test/global-view/route-model.mjs": "c0a49c46be9efc57ad25a1546a7bef0d75ddf49793e0f50f87df9e25e7765843",
+      "test/global-view/distance.mjs": "6934e537b926919ba0a6468200dd9c79a3955977d5fdc164e66e7d8b33aaf699",
+      "test/global-view/globe.mjs": "d3aa5ff57a198b085355045494b881b48162aa655f2624ede3f28380cf82e22d",
+      "test/global-view/map.mjs": "376f5577309672be1e1709b7f2cfaccc4f42dd7c409e3d58cace196297dc775b"
     },
     "reviewedBackendSourceCommit": "fba3d5a566f931906e834f55b65143b1552f6abb",
     "previousVersion": "20261201-logic-17",
