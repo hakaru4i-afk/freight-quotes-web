@@ -196,4 +196,8 @@ async function main(){
     console.log('LOCKED_CUMULATIVE_E2E_37_OF_37_VERIFIED',JSON.stringify(provenance));
   } finally {rmSync(root,{recursive:true,force:true});}
 }
-if(process.argv[1]&&resolve(process.argv[1])===resolve(import.meta.filename))await main();
+// The dynamic compiler imports these shared verification helpers. Do not hold
+// module evaluation open while importing it, or Node exits 13 on the cycle.
+if(process.argv[1]&&resolve(process.argv[1])===resolve(import.meta.filename)){
+  main().catch(error=>{console.error(error);process.exitCode=1;});
+}
