@@ -88,3 +88,30 @@ test('cumulative acceptance is isolated from diagnostic modes, requires protecte
  assert.ok(uploads.some(b=>b.includes("if: env.CUMULATIVE_MODE == 'true'")&&b.includes('if-no-files-found: error')));
  assert.ok(uploads.some(b=>b.includes("env.CUMULATIVE_MODE != 'true'")&&b.includes("steps.qa_acceptance.outputs.complete == 'true'")));
 });
+
+test('weekly regression uses exact protected schedule, requires every scenario, never produces a release artifact',()=>{
+ const weekly=blocks.find(b=>b.startsWith('name: Verify weekly schedule identity'));
+ assert.ok(weekly?.includes("test \"$GITHUB_ACTOR_ID\" = '349383214'"));
+ assert.ok(weekly.includes("test \"$SCHEDULE\" = '35 5 * * 1'"));
+ assert.match(workflow,/cron: '35 5 \* \* 1'/);
+ assert.match(workflow,/WEEKLY_REGRESSION: \$\{\{ github.event_name == 'schedule' \}\}/);
+ for(const state of ['skipped','cancelled','failure','']){
+  const result=run({...good,WEEKLY_REGRESSION:'true',QA_RESULT_CABINET_MATRIX:state});
+  assert.equal(result.status,1,state);
+ }
+ assert.equal(run({...good,WEEKLY_REGRESSION:'true'}).status,0);
+ const fullArtifact=blocks.find(b=>b.includes('name: locked-release-evidence-attempt-')&&b.includes("env.CUMULATIVE_MODE != 'true'"));
+ assert.ok(fullArtifact.includes("env.WEEKLY_REGRESSION != 'true'"));
+ const weeklyArtifact=blocks.find(b=>b.includes('name: weekly-regression-diagnostic-attempt-'));
+ assert.ok(weeklyArtifact.includes("env.WEEKLY_REGRESSION == 'true'")&&weeklyArtifact.includes("steps.qa_acceptance.outputs.complete == 'true'"));
+ const sourceArtifact=blocks.find(b=>b.includes('name: qa-retry-source-attempt-'));
+ assert.ok(sourceArtifact.includes("env.WEEKLY_REGRESSION != 'true'"));
+});
+test('scheduled QA client rejects wrong actor, environment or workflow; manual-only recovery remains separate',async()=>{
+ const {protectedQaEvent}=await import('./helpers/protected-qa-event.mjs');
+ const env={GITHUB_EVENT_NAME:'schedule',WEEKLY_REGRESSION:'true',GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'hakaru4i-afk/freight-quotes-web',GITHUB_REF:'refs/heads/main',GITHUB_WORKFLOW_REF:'hakaru4i-afk/freight-quotes-web/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main',GITHUB_ACTOR:'hakaru4i-afk',GITHUB_ACTOR_ID:'349383214',GITHUB_TRIGGERING_ACTOR:'hakaru4i-afk'};
+ assert.equal(protectedQaEvent(env),true);
+ for(const key of Object.keys(env))assert.equal(protectedQaEvent({...env,[key]:'other'}),false,key);
+ assert.equal(protectedQaEvent({GITHUB_EVENT_NAME:'workflow_dispatch'}),true);
+ assert.match(readFileSync('tests/task12-business-api.e2e.mjs','utf8'),/if\(process\.argv\.includes\('--preflight'\)&&process\.env\.GITHUB_EVENT_NAME==='workflow_dispatch'\)await recoverReviewedSecurityFixture\(\)/);
+});
