@@ -7,30 +7,34 @@ import {tmpdir} from 'node:os';
 import {ghJson,readLock,validId,web,requireFreshTime} from './locked-release.mjs';
 import {downloadVerifiedArtifact,verifyRuntime} from './locked-cumulative-evidence.mjs';
 import {planGroupRetry,qaGroupDependencies} from './qa-impact-plan.mjs';
+import {verifyReuseGit,verifyReuseRuntime} from './qa-reuse-policy.mjs';
 const names=Object.keys(qaGroupDependencies);
-export function selectRetry({run,job,receipt,lock,runtime,workflowSha,now=Date.now()}){
+export function selectRetry({run,job,receipt,lock,runtime,workflowSha,now=Date.now(),git}){
  assert.ok(validId(run?.id)&&validId(run?.run_attempt),'RETRY_SOURCE_ID_INVALID');
  assert.equal(run.repository?.full_name,web);assert.equal(run.head_repository?.full_name,web);
  assert.equal(run.path,'.github/workflows/isolated-qa-oidc-browser.yml');
  assert.equal(run.head_branch,'main');assert.equal(run.event,'workflow_dispatch');
  assert.equal(run.actor?.login,'hakaru4i-afk');assert.equal(run.triggering_actor?.login,'hakaru4i-afk');
  assert.equal(run.status,'completed');assert.ok(['success','failure'].includes(run.conclusion));
- assert.equal(run.head_sha,workflowSha,'RETRY_HARNESS_CHANGED_RUN_FULL');
+ assert.match(run.head_sha,/^[a-f0-9]{40}$/,'RETRY_SOURCE_WORKFLOW_INVALID');
  requireFreshTime(run.run_started_at,now-24*60*60*1000,now);
  requireFreshTime(run.updated_at,Date.parse(run.run_started_at),now);
  assert.equal(job.name,'real-qa');assert.equal(job.run_id,run.id);assert.equal(job.run_attempt,run.run_attempt);
- assert.equal(job.head_sha,workflowSha);assert.equal(job.status,'completed');assert.equal(job.conclusion,run.conclusion);
+ assert.equal(job.head_sha,run.head_sha);assert.equal(job.status,'completed');assert.equal(job.conclusion,run.conclusion);
  for(const name of ['Verify the live staging assets and deployed isolated API before opening sessions','Verify real QA sessions and role identities','Record exact full-run retry source','Close issued synthetic QA credentials and revoke their sessions','Verify revocation and remove private runner files']){
   assert.equal(job.steps.filter(s=>s.name===name&&s.conclusion==='success').length,1,'RETRY_SOURCE_STEP_NOT_PASSED:'+name);
  }
  assert.equal(receipt.kind,'full-retry-source-v1');assert.equal(receipt.runId,String(run.id));assert.equal(receipt.attempt,String(run.run_attempt));
- assert.equal(receipt.workflowSha,workflowSha);assert.deepEqual(receipt.lock,lock);
- verifyRuntime(receipt.before,receipt.after);verifyRuntime(receipt.before,runtime);
+ assert.equal(receipt.workflowSha,run.head_sha);
+ verifyRuntime(receipt.before,receipt.after);
+ let reuse;
+ if(run.head_sha===workflowSha){assert.deepEqual(receipt.lock,lock);verifyRuntime(receipt.before,runtime);}
+ else{reuse=verifyReuseGit({sourceWorkflowSha:run.head_sha,targetWorkflowSha:workflowSha,sourceLock:receipt.lock,targetLock:lock},git);verifyReuseRuntime(receipt.before,runtime,reuse);}
  for(const p of [receipt.before,receipt.after])requireFreshTime(p.observedAt,Date.parse(run.run_started_at),Date.parse(run.updated_at));
  assert.ok(Date.parse(receipt.before.observedAt)<=Date.parse(receipt.after.observedAt));
  assert.deepEqual(Object.keys(receipt.outcomes).sort(),names.slice().sort());
  assert.ok(Object.values(receipt.outcomes).every(v=>['success','failure','skipped','cancelled'].includes(v)));
- return {...planGroupRetry(receipt.outcomes,{sameRuntime:true,samePair:true,sameHarness:true,validationProbe:run.conclusion==='success'}),sourceRunId:String(run.id),sourceAttempt:String(run.run_attempt),workflowSha};
+ return {...planGroupRetry(receipt.outcomes,{sameRuntime:true,samePair:true,sameHarness:true,validationProbe:run.conclusion==='success',invalidatedGroups:reuse?.invalidated??[]}),sourceRunId:String(run.id),sourceAttempt:String(run.run_attempt),workflowSha,...(reuse?{reuse}:{})};
 }
 export function verifySelectedOutcomes(plan,outcomes){
  assert.ok(plan?.releaseAuthorized===false&&Array.isArray(plan.retry)&&Array.isArray(plan.carry));
