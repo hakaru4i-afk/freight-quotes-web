@@ -26,7 +26,7 @@ export function evidenceGroup(file){
 }
 export function reconcileGroups(baseOutcomes,retryOutcomes,plan){
  for(const x of [baseOutcomes,retryOutcomes])assert.deepEqual(Object.keys(x).sort(),[...qaGroups].sort(),'QA_GROUP_COVERAGE_MISMATCH');
- const expected=planGroupRetry(baseOutcomes,{samePair:true,sameRuntime:true,sameHarness:true,validationProbe:plan.reason==='explicit-read-only-validation-probe'});
+ const expected=planGroupRetry(baseOutcomes,{samePair:true,sameRuntime:true,sameHarness:true,validationProbe:plan.reason==='explicit-read-only-validation-probe',invalidatedGroups:plan.reuse?.invalidated??[]});
  assert.equal(plan.reason,expected.reason,'QA_RETRY_REASON_CHANGED');
  assert.deepEqual(plan.retry,expected.retry,'QA_RETRY_PLAN_CHANGED');
  assert.deepEqual(plan.carry,expected.carry,'QA_CARRY_PLAN_CHANGED');
