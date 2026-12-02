@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "transitions": [
+    {
+      "sourceWorkflowSha": "565d6d79d55222c98dba0bef53dac25c002a3615",
+      "sourceLock": {
+        "frontendSha": "b6cd4513cee55fa6c131eba58bbb78b98f9fcea4",
+        "backendSha": "d00f57e696c88ec976776296e2e71f95abc7397d"
+      },
+      "targetLock": {
+        "frontendSha": "3ffe5bdb75e74aee62988899a750e483f83fa1ed",
+        "backendSha": "959a4e2878671add4c914c5838e5fc6f9c78cacc"
+      },
+      "reviewedHarnessSha": "e1cd678a571e4ff194cb12e0fbae301c705c2a8d",
+      "sourcePath": "src/transport-application/index.ts",
+      "beforeBlob": "d11845e48d03fd5de249bf81783fdfef8f52758b",
+      "afterBlob": "b58e65fec2f45fd1010738d1bc7c70d93acecc07",
+      "functions": [
+        "offerRenderPdf",
+        "managementReportPdf"
+      ],
+      "invalidated": [
+        "SECURITY",
+        "SELECTION",
+        "TENDER_PDF",
+        "API_PERFORMANCE",
+        "PREVIOUS_UI_COMPATIBILITY"
+      ],
+      "review": "Exact QA #82 PDF change, Backend PR #190. Only shared offer/management PDF renderer and report date formatting changed; all other source bytes and staging assets unchanged. Rerun PDF/security, selection, prior UI and performance consumers with full fixture/dependency closure; no recovery of absent final attestation. Explicit owner instruction 02.12.2026 task #339."
+    }
+  ]
+}
