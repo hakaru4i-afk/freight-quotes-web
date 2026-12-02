@@ -18,6 +18,24 @@ export async function alignmentScenarios({page,actor,base,sessions,rec,report,cr
   await page.locator('[data-archive-filter=role]').selectOption('owner');assert.ok(await page.locator('#ow-archive-records .ow-work-card').count());await page.locator('[data-archive-filter=role]').selectOption('');await page.locator('[data-archive-filter=version]').selectOption(first.version);assert.ok(await page.locator('#ow-archive-records .ow-work-card').count());await page.locator('[data-archive-filter=version]').selectOption('');
   assert.equal((await api('/api/engineering-registers?name='+name+'&expectedSha=obsolete')).status,409);
  }
+ // Check the changed priority validation on the deployed isolated API without
+ // introducing a persistent register entry. A self-parent is rejected after
+ // priority validation, before INSERT; P5 must fail earlier, on priority.
+ if(process.env.RETRY_SOURCE_RUN_ID&&process.env.LOCKED_QA_DIR){
+  const plan=JSON.parse(await readFile(process.env.LOCKED_QA_DIR+'/selected-retry.json','utf8'));
+  if(plan.reuse?.backendReview?.scope==='pdf-priority-independent-v1'){
+   assert.equal(base,'https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-api-qa-rc20261110');
+   assert.match(process.env.GITHUB_RUN_ID||'',/^[1-9][0-9]*$/);
+   const id='QA-P4-'+process.env.GITHUB_RUN_ID+'-'+process.env.GITHUB_RUN_ATTEMPT;
+   const record={id,register:'developments',title:'Synthetic QA priority validation',description:'Isolated read-only validation boundary; no register record is created.',sourceTaskKey:'qa:priority:'+id,status:'new',priority:'P4',detectedAt:new Date().toISOString(),roles:['owner'],parent_record_id:id};
+   const post=(r,as='owner')=>api('/api/engineering-registers',{method:'POST',body:{action:'create',record:r},as});
+   const valid=await post(record);assert.equal(valid.status,400);assert.equal((await valid.json()).error,'INVALID_PARENT_RECORD');
+   const invalid=await post({...record,priority:'P5'});assert.equal(invalid.status,400);assert.equal((await invalid.json()).error,'Invalid priority');
+   const foreign=await post(record,'carrierA');assert.equal(foreign.status,403);
+   rec.priorityValidation={result:'PASS',P4:'accepted-before-parent-validation',P5:'rejected',foreignDenied:true,noWrite:true};
+   console.log('REVIEWED_INDEPENDENT_PRIORITY_PASS',JSON.stringify(rec.priorityValidation));
+  }
+ }
  // Public Support is independent of the FAQ and cooperation register.
  const supportNonce=Date.now(),supportSubject='QA_ONLY_SUPPORT_'+supportNonce;
  const supportPublic=await createPublicPage(),supportPage=supportPublic.page;
