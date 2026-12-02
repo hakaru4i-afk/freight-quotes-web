@@ -1,4 +1,5 @@
 import {evidenceGroup,verifyGroupProvenance} from './qa-group-evidence.mjs';
+import {verifyReuseRelease} from './qa-reuse-policy.mjs';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {appendFileSync, mkdtempSync, readFileSync, readdirSync, rmSync} from 'node:fs';
@@ -198,6 +199,8 @@ export function verifyE2eReceipt(lock, pair, e2eBytes, run, backendReceipt) {
   const cumulative = pair.cumulativeSources;
   const groupSources=pair.cumulativeGroupSources;
   const dynamic=groupSources!==undefined||e2e.cumulativeGroupSources!==undefined;
+  const reuse=pair.cumulativeReuse;
+  requireCheck(JSON.stringify(reuse)===JSON.stringify(e2e.cumulativeReuse)&&(!reuse||dynamic),'CUMULATIVE_REUSE_PROVENANCE_MISMATCH');
   if (dynamic || cumulative !== undefined || e2e.cumulativeSources !== undefined ||
       e2e.scenarios.some(s => s.evidence.sources.some(ref => ref.sourceRunId !== undefined))) {
     requireCheck(Array.isArray(cumulative) && cumulative.length === 2 &&
@@ -209,9 +212,16 @@ export function verifyE2eReceipt(lock, pair, e2eBytes, run, backendReceipt) {
       'CUMULATIVE_SOURCE_PROVENANCE_INVALID');
     if(dynamic){
       requireCheck(groupSources && JSON.stringify(groupSources)===JSON.stringify(e2e.cumulativeGroupSources) &&
-        cumulative.every(x=>x.workflowSha===cumulative[0].workflowSha && validId(x.metaArtifactId) && /^sha256:[a-f0-9]{64}$/.test(x.metaArtifactDigest)) &&
+        cumulative.every(x=>validId(x.metaArtifactId) && /^sha256:[a-f0-9]{64}$/.test(x.metaArtifactDigest)) &&
         new Set(cumulative.flatMap(x=>[x.artifactId,x.metaArtifactId])).size===4,'DYNAMIC_CUMULATIVE_PROVENANCE_INVALID');
-      verifyDynamicCompilerRevision(cumulative[0].workflowSha,pair.workflowSha,cumulative.find(x=>x.scope==='base').runId,cumulative.find(x=>x.scope==='retry').runId);
+      const base=cumulative.find(x=>x.scope==='base'),retry=cumulative.find(x=>x.scope==='retry');
+      if(reuse){
+        requireCheck(base.workflowSha!==retry.workflowSha&&retry.workflowSha===pair.workflowSha,'CUMULATIVE_REUSE_WORKFLOW_MISMATCH');
+        verifyReuseRelease({proof:reuse,sourceWorkflowSha:base.workflowSha,targetWorkflowSha:retry.workflowSha,lock,groupSources});
+      }else{
+        requireCheck(base.workflowSha===retry.workflowSha,'DYNAMIC_CUMULATIVE_PROVENANCE_INVALID');
+        verifyDynamicCompilerRevision(base.workflowSha,pair.workflowSha,base.runId,retry.runId);
+      }
       verifyGroupProvenance(cumulative,groupSources);
     }else requireCheck(cumulative.every(x=>x.groups===undefined&&x.metaArtifactId===undefined&&x.metaArtifactDigest===undefined),'UNEXPECTED_DYNAMIC_PROVENANCE');
     const used=new Set();
