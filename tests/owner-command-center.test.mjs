@@ -56,3 +56,16 @@ test("Owner group heading does not inherit the active-link cyan vertical stroke"
   assert.ok(fix.includes(marker),"missing pseudo marker reset "+marker);
  }
 });
+
+// IM-2026-000265: exercise the exact live Owner classifier, not a copied implementation.
+import {runInNewContext} from "node:vm";
+test("Owner transport: winner mode RU/EN/ZH, mixed modes, unknowns",()=>{
+ const classifier=js.match(/function typeOf\(row\)\{[\s\S]*?\n\}/);
+ assert.ok(classifier);
+ const typeOf=runInNewContext(classifier[0]+"\ntypeOf");
+ const cases=[["ЖД","rail"],["Ж / Д","rail"],["ж.д.","rail"],["ж-д","rail"],["Ж/Д","rail"],["железнодорожная перевозка","rail"],["Railroad","rail"],["铁路","rail"],["鐵路","rail"],["Авто","road"],["truck","road"],["公路","road"],["море","sea"],["ocean","sea"],["海運","sea"],["Авиа","air"],["air freight","air"],["空运","air"],["ЖД + Авто","multi"],["rail/road","multi"],["多式联运","multi"],["铁路+海运","multi"],["carrier","other"],["research","other"],["между","other"],["","other"],[null,"other"]];
+ for(const [transport,expected] of cases)assert.equal(typeOf({transport}),expected,String(transport));
+ assert.equal(typeOf({transport_mode:"ЖД"}),"rail");
+ const selected=[...Array.from({length:33},()=>({transport:"ЖД"})),...Array.from({length:3},()=>({transport:"Авто"}))];
+ assert.deepEqual(selected.reduce((out,row)=>(out[typeOf(row)]++,out),{rail:0,road:0,other:0}),{rail:33,road:3,other:0});
+});
