@@ -55,5 +55,5 @@ test('RFQ is connected to Owner, purchasing and supplier menus only',()=>{
  assert.ok(app.includes('c==="procurement-rfq"&&["purchasing","supplier"].includes(i)&&Ue("workspace.read")?r(Sh88Rfq,{role:i})'));
  assert.ok(app.includes('y&&w.splice(1,0,{id:"procurement-rfq"'));
  assert.ok(app.includes('i.role==="owner"&&r(Ie,{name:"procurement-rfq",children:r(Sh88Rfq,{role:"owner"})})'));
- assert.ok(app.includes('import("./procurement-rfq-view.mjs")'));
+ assert.ok(app.includes('import("./procurement-rfq-view.mjs?v=adc8a6010330")'));
 });
