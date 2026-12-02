@@ -1,6 +1,6 @@
 {
   "version": "20261202-logic-19-proc02",
-  "modelSha256": "a4a8cbe145539cfaec3191ca1035e6617232df16a39f9158a3f007ffc2e49520",
+  "modelSha256": "b9a17385265ea5d8edb1349df7f20c1774841296f39de6e8dbcea9bd1664f591",
   "modelSnapshot": {
     "version": "20261202-logic-19-proc02",
     "date": "2026-12-02",
@@ -719,7 +719,7 @@
       "test/ved-single-workspace-20261108.js": "09bbd40d9b5c65701e9b90f828859813a8e39a34c5673e2c5738f10d88929a26",
       "test/lw-pending-tasks-all-roles-20261109.js": "9d57ec33fcece1cc39ad4b2d786ebc709bea9078b0a0f1b6d8125643392eb3fd",
       "test/lw-ved-shared-chat-20261109.js": "419f60f90760abd9c2aa22bc7096254584b70cf1f92972cb73c348ec2dbcd90f",
-      "test/process-editor-20261111.mjs": "23eced7a776cf1b9bdce9fd2f9f56ecb06852c16fcb9b9915d20cb5f76173af8",
+      "test/process-editor-20261111.mjs": "83e0e0714f451d41c47106efae0c2e2ed4398be32f4a508bc094e1d2b50567cf",
       "test/alignment-help-20261111.js": "279833eb3a91385bd2df8f0410f3ddf8038dcd6ceb8733abcaefcee5cacc3672",
       "test/public-support-20261115.js": "c755a3d31b512622dbac161347b9ea7c5edb9cd85108538b910b12967ce3ed44",
       "test/owner-ui-unification-20261117.js": "ed87c855828b3630d29df40a3498dbcd90224a06d9129a39337b809f503e4aa3",
@@ -740,7 +740,12 @@
     },
     "reviewedBackendSourceCommit": "fba3d5a566f931906e834f55b65143b1552f6abb",
     "previousVersion": "20261201-logic-18",
-    "technicalContext": "Кандидат FE PR129 / backend PR102, source bec4fa5596a32cfdba01253388f3039ad5ebdd42. Проверены 276 backend tests и PostgreSQL; UI Owner/Carrier и RU/EN/ZH проверены отдельно. Это не hosted authenticated E2E. Published FE main1e1e4fb, production API46, staging API115, QA44; source binding shared115 не подтверждён. Полная приёмка и публикация остаются RELEASE_BLOCKED. 28.11: процесс P03 — кандидат #94, Backend e1c1ea3; защищённая приёмка и финальная связка не подтверждены."
+    "technicalContext": "Кандидат FE PR129 / backend PR102, source bec4fa5596a32cfdba01253388f3039ad5ebdd42. Проверены 276 backend tests и PostgreSQL; UI Owner/Carrier и RU/EN/ZH проверены отдельно. Это не hosted authenticated E2E. Published FE main1e1e4fb, production API46, staging API115, QA44; source binding shared115 не подтверждён. Полная приёмка и публикация остаются RELEASE_BLOCKED. 28.11: процесс P03 — кандидат #94, Backend e1c1ea3; защищённая приёмка и финальная связка не подтверждены.",
+    "registeredSources": {
+      "test/purchasing-execution-view.mjs": [
+        "P08"
+      ]
+    }
   },
   "files": [
     "business-process-current.svg",

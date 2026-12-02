@@ -6,11 +6,22 @@ import {resolve,dirname} from 'node:path';
 export const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const wrap=(s,n=28)=>{const out=[];let line='';for(const w of String(s).split(/\s+/)){if((line+' '+w).trim().length>n&&line){out.push(line);line=w;}else line=(line+' '+w).trim();}if(line)out.push(line);return out;};
-const watchedSources=[...new Set([...readFileSync(resolve(root,'test/index.html'),'utf8').matchAll(/(?:src|href)="\.\/([^"?]+\.(?:js|mjs|css))(?:\?[^"\s]*)?"/g)].map(x=>'test/'+x[1]).concat('test/index.html','test/offer-scoring.mjs','test/process-model-graph.mjs','test/process-model-diff.mjs','test/task2-panel.js','test/purchasing-execution-view.mjs',...['view.mjs','route-model.mjs','distance.mjs','globe.mjs','map.mjs','view.css'].map(n=>'test/global-view/'+n)))];
-export function sourceSignatures(){
+const watchedSources=[...new Set([...readFileSync(resolve(root,'test/index.html'),'utf8').matchAll(/(?:src|href)="\.\/([^"?]+\.(?:js|mjs|css))(?:\?[^"\s]*)?"/g)].map(x=>'test/'+x[1]).concat('test/index.html','test/offer-scoring.mjs','test/process-model-graph.mjs','test/process-model-diff.mjs','test/task2-panel.js',...['view.mjs','route-model.mjs','distance.mjs','globe.mjs','map.mjs','view.css'].map(n=>'test/global-view/'+n)))];
+const legacyOverviewRoles={P01:'owner',P02:'carrier',P03:'owner',P04:'carrier',P05:'carrier',P06:'logistic',P07:'supplier',P08:'content',P09:'owner',P10:'system'};
+function registeredPaths(model){
+ const registry=model.registeredSources??{};
+ if(!registry||typeof registry!=='object'||Array.isArray(registry))throw Error('Invalid registeredSources');
+ const ids=new Set(model.processes.map(p=>p.id));
+ for(const [path,processes] of Object.entries(registry)){
+  if(!/^test\/(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:js|mjs|css|html)$/.test(path)||path.split('/').some(p=>p==='.'||p==='..'))throw Error('Invalid registered source: '+path);
+  if(!Array.isArray(processes)||!processes.length||processes.some(id=>!ids.has(id)))throw Error('Unknown process for registered source: '+path);
+ }
+ return Object.keys(registry);
+}
+export function sourceSignatures(model=JSON.parse(readFileSync(resolve(root,'test/business-process-model.json'),'utf8'))){
  // Reviewed process logic must not become stale just because cache keys or a
  // generated app build ID rotate. All other source changes remain fail-closed.
- return Object.fromEntries(watchedSources.map(path=>{
+ return Object.fromEntries([...new Set([...watchedSources,...registeredPaths(model)])].map(path=>{
   let bytes=readFileSync(resolve(root,path));
   if(path==='test/app.js'){
    let content=bytes.toString('utf8');
@@ -26,15 +37,39 @@ export function sourceSignatures(){
  }));
 }
 function backendSource(){return JSON.parse(readFileSync(resolve(root,'test/build-info.json'),'utf8')).stabilizationQa20261110.backendSourceCommit;}
-export function assertSourcesCurrent(model){if(model.reviewedBackendSourceCommit!==backendSource())throw Error('Backend source changed without reviewed map');for(const [path,sha] of Object.entries(sourceSignatures()))if(model.reviewedSourceSignatures?.[path]!==sha)throw Error('Process source changed without reviewed map: '+path);}
+export function sourceReviewPlan(model,current=sourceSignatures(model)){
+ const previous=model.reviewedSourceSignatures??{};
+ const added=Object.keys(current).filter(path=>!Object.hasOwn(previous,path));
+ return {added,changed:Object.keys(current).filter(path=>Object.hasOwn(previous,path)&&previous[path]!==current[path]),removed:Object.keys(previous).filter(path=>!Object.hasOwn(current,path)),unregistered:added.filter(path=>!Object.hasOwn(model.registeredSources??{},path)),backendChanged:model.reviewedBackendSourceCommit!==backendSource()};
+}
+export function assertSourcesCurrent(model){
+ const plan=sourceReviewPlan(model);
+ if(plan.backendChanged)throw Error('Backend source changed without reviewed map');
+ const path=[...plan.added,...plan.changed][0];
+ if(path)throw Error('Process source changed without reviewed map: '+path);
+ if(plan.removed.length)throw Error('Reviewed source removed without reviewed map: '+plan.removed[0]);
+}
 export function validate(model){
  if(model.releaseStatus!=='RELEASE_BLOCKED')throw Error('Map does not authorize release');
- const ids=new Set();for(const p of model.processes){if(ids.has(p.id))throw Error('Duplicate process');ids.add(p.id);
+ const ids=new Set(),nodeIds=new Set();for(const p of model.processes){
+  if(!/^P\d{2,}$/.test(p.id))throw Error('Invalid process ID: '+p.id);
+  if(ids.has(p.id))throw Error('Duplicate process');ids.add(p.id);
   if(!['LOGIC_OK','LOGIC_IMPROVED','LOGIC_PROBLEM','APPROVAL_REQUIRED','BLOCKED'].includes(p.logicStatus))throw Error('Unknown logic status');
   for(const key of ['agreed','actual','optimal','exceptions','risks','verification'])if(!p[key])throw Error('Incomplete process '+p.id);
-  for(const node of p.nodes)if(!model.roles[node.role])throw Error('Unknown role '+node.role);
+  if(!Array.isArray(p.nodes)||!p.nodes.length)throw Error('Empty process '+p.id);
+  const role=p.overviewRole??legacyOverviewRoles[p.id]??p.nodes[0].role;
+  if(!Object.hasOwn(model.roles,role))throw Error('Unknown overview role '+role);
+  for(const node of p.nodes){
+   if(!node.id||nodeIds.has(node.id))throw Error('Duplicate or empty node ID: '+node.id);
+   nodeIds.add(node.id);
+   for(const r of [node.role,...(node.alsoRoles??[])])if(!Object.hasOwn(model.roles,r))throw Error('Unknown role '+r);
+  }
+  for(const edge of edges(p))if(!Number.isInteger(edge.from)||!Number.isInteger(edge.to)||!p.nodes[edge.from]||!p.nodes[edge.to])throw Error('Invalid process edge: '+p.id);
  }
- if(ids.size!==10)throw Error('Expected ten reviewed processes');
+ for(const id of Object.keys(legacyOverviewRoles))if(!ids.has(id))throw Error('Missing established process: '+id);
+ if(!Array.isArray(model.overview))throw Error('Missing overview');
+ for(const [from,to,label] of model.overview)if(!ids.has(from)||!ids.has(to)||!label)throw Error('Invalid overview edge: '+from+' → '+to);
+ registeredPaths(model);
 }
 
 function graph(model,processes,perspective=null){
@@ -68,15 +103,15 @@ export function feedbackRecoverySection(process){
 }
 export function outputs(model){
  validate(model);const files=new Map();const hash=createHash('sha256').update(JSON.stringify(model)).digest('hex');
- const mainRoles={P01:'owner',P02:'carrier',P03:'owner',P04:'carrier',P05:'carrier',P06:'logistic',P07:'supplier',P08:'content',P09:'owner',P10:'system'};
- const overviewProcess={id:'OVERVIEW',title:'Взаимосвязи процессов; поставка/контент и назначения — отдельные ветви',nodes:model.processes.map(p=>({id:'summary-'+p.id,role:mainRoles[p.id],title:p.id+' · '+p.title,status:p.logicStatus,detail:p.agreed})),edges:model.overview.map(([a,b,label])=>({from:model.processes.findIndex(p=>p.id===a),to:model.processes.findIndex(p=>p.id===b),label}))};
+ const overviewProcess={id:'OVERVIEW',title:'Взаимосвязи процессов; поставка/контент и назначения — отдельные ветви',nodes:model.processes.map(p=>({id:'summary-'+p.id,role:p.overviewRole??legacyOverviewRoles[p.id]??p.nodes[0].role,title:p.id+' · '+p.title,status:p.logicStatus,detail:p.agreed})),edges:model.overview.map(([a,b,label])=>({from:model.processes.findIndex(p=>p.id===a),to:model.processes.findIndex(p=>p.id===b),label}))};
  files.set('test/business-process-current.svg',svg(model,[overviewProcess],'Общая схема портала'));
  files.set('test/processes/all-details.svg',svg(model,model.processes,'Все детальные процессы'));
  const pages=[[overviewProcess],...model.processes.map(p=>[p]),...Object.keys(model.roles).map(role=>model.processes.filter(p=>p.nodes.some(n=>n.role===role||n.alsoRoles?.includes(role))))];
- files.set('test/business-process-current.drawio','<mxfile host="app.diagrams.net">'+pages.map((ps,i)=>drawio(model,ps,i===0?'Общая схема':i<=10?ps[0].title:'Кабинет '+model.roles[Object.keys(model.roles)[i-11]],i>10?Object.keys(model.roles)[i-11]:null).replace(/^<mxfile[^>]*>/,'').replace(/<\/mxfile>\n$/,'')).join('')+'</mxfile>\n');
+ files.set('test/business-process-current.drawio','<mxfile host="app.diagrams.net">'+pages.map((ps,i)=>drawio(model,ps,i===0?'Общая схема':i<=model.processes.length?ps[0].title:'Кабинет '+model.roles[Object.keys(model.roles)[i-model.processes.length-1]],i>model.processes.length?Object.keys(model.roles)[i-model.processes.length-1]:null).replace(/^<mxfile[^>]*>/,'').replace(/<\/mxfile>\n$/,'')).join('')+'</mxfile>\n');
  for(const p of model.processes)files.set('test/processes/'+p.id+'.svg',svg(model,[p],p.title));
  for(const role of Object.keys(model.roles))files.set('test/processes/cabinet-'+role+'.svg',svg(model,model.processes.filter(p=>p.nodes.some(n=>n.role===role||n.alsoRoles?.includes(role))),model.roles[role],role));
- const overview=[['P01','P02','Опубликованная заявка'],['P02','P03','Предложения'],['P03','P04','Один победитель'],['P04','P05','Принятие и выход'],['P05','P06','Подтверждённые <1000 км'],['P06','P05','Документы проверены'],['P05','P09','Этапы и задачи завершены'],['P02','P10','Контроль дедлайна'],['P10','P03','Допуск и история SL']];
+ // Preserve the historical Mermaid label for the existing revision; all new links come from the model.
+ const overview=model.overview.map(([a,b,label])=>[a,b,a==='P05'&&b==='P06'&&label==='<1000 км или подтверждённый резерв Owner'?'Подтверждённые <1000 км':label]);
  files.set('test/processes/overview.mmd','flowchart TB\n'+model.processes.map(p=>`${p.id}["${p.id} ${p.title}"]`).join('\n')+'\n'+overview.map(([a,b,label])=>`${a} -->|${label}| ${b}`).join('\n')+'\n');
  // Public page contains only agreed workflow descriptions, no accounts, business records or private evidence.
  const sections=model.processes.map(p=>`<section id="${p.id}" data-roles="${[...new Set(p.nodes.flatMap(n=>[n.role,...(n.alsoRoles||[])]))].join(' ')}"><h2>${esc(p.id+' · '+p.title)}</h2><p class="status">${p.logicStatus} · TECH: ${p.technicalStatus}</p>${[['Согласовано',p.agreed],['Сейчас',p.actual],['Предлагаю',p.optimal],['Исключения и возвраты',p.exceptions],['Риски',p.risks],['Проверка',p.verification]].map(([k,v])=>`<p><b>${k}:</b> ${esc(v)}</p>`).join('')}<details><summary>Схема по дорожкам ролей</summary><div class="diagram">${svg(model,[p],p.title)}</div><p><a href="processes/${p.id}.svg">Скачать SVG</a></p></details></section>`).join('');
@@ -89,10 +124,17 @@ export function outputs(model){
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const modelPath=resolve(root,'test/business-process-model.json');
  const model=JSON.parse(readFileSync(modelPath,'utf8'));const check=process.argv.includes('--check');
+ if(process.argv.includes('--plan-reviewed-sources')){
+  validate(model);console.log(JSON.stringify(sourceReviewPlan(model),null,2));
+ }else{
  if(process.argv.includes('--record-reviewed-sources')){
+  validate(model);
+  const plan=sourceReviewPlan(model);
+  if(plan.unregistered.length)throw Error('Register new source and its processes before review: '+plan.unregistered.join(', '));
   const manifestPath=resolve(root,'test/processes/manifest.json');
   if(existsSync(manifestPath)){
    const previous=JSON.parse(readFileSync(manifestPath,'utf8'));
+   if((plan.added.length||plan.removed.length)&&previous.version===model.version)throw Error('Advance process model version to preserve source registry history');
    if(previous.version!==model.version){
     if(!previous.modelSnapshot)throw Error('Missing previous model snapshot; preserve history before changing version');
     const archive=resolve(root,'test/process-history',previous.version);mkdirSync(archive,{recursive:true});
@@ -100,8 +142,9 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
     writeFileSync(resolve(archive,'business-process-model.json'),JSON.stringify(previous.modelSnapshot,null,2)+'\n');
    }
   }
-  model.reviewedSourceSignatures=sourceSignatures();model.reviewedBackendSourceCommit=backendSource();writeFileSync(modelPath,JSON.stringify(model,null,2)+'\n');}
+  model.reviewedSourceSignatures=sourceSignatures(model);model.reviewedBackendSourceCommit=backendSource();writeFileSync(modelPath,JSON.stringify(model,null,2)+'\n');}
  assertSourcesCurrent(model);
  for(const [path,content] of outputs(model)){const target=resolve(root,path);if(check){if(readFileSync(target,'utf8')!==content)throw Error('Stale diagram: '+path);}else{mkdirSync(dirname(target),{recursive:true});writeFileSync(target,content);}}
  console.log(check?'PROCESS_MAPS_CURRENT':'PROCESS_MAPS_GENERATED');
+ }
 }

@@ -95,7 +95,9 @@ jobs:
             node scripts/stamp-staging-rc.mjs --check
           fi
       - name: Reject stale reviewed process diagrams before expensive QA
-        run: node scripts/build-process-maps.mjs --check
+        run: |
+          node scripts/build-process-maps.mjs --check
+          node --test tests/process-map-extensibility.test.mjs
       - name: Fast deterministic regressions (no network, browser or deployment)
         if: steps.scope.outputs.scope == 'full'
         run: |
