@@ -17,6 +17,32 @@ const testGroups=Object.freeze({
  'tests/alignment-real-scenarios.mjs':['OWNER_ALIGNMENT','PRIVATE_DENIALS'],
  'scripts/release/retry-cabinet-matrix.mjs':['CABINET_MATRIX']
 });
+// Backend reuse requires a separately reviewed immutable transition. The
+// record is loaded from the exact trusted workflow commit, never from a receipt.
+// An unreviewed API commit, source pair, or harness change still fails closed.
+const reviewPath='release/qa-reviewed-backend-transitions.json';
+const safeMetadata=new Set([reviewPath,'release-lock.json','release/release-notes.json']);
+function backendReview(input,git){
+ let doc;
+ try{doc=JSON.parse(git('show',input.targetWorkflowSha+':'+reviewPath));}catch{throw Error('REUSE_BACKEND_CHANGED');}
+ assert.equal(doc.schemaVersion,1,'REUSE_REVIEW_SCHEMA_INVALID');
+ assert.ok(Array.isArray(doc.transitions),'REUSE_REVIEW_INVALID');
+ const found=doc.transitions.filter(r=>r.sourceWorkflowSha===input.sourceWorkflowSha&&
+   r.sourceLock?.frontendSha===input.sourceLock.frontendSha&&r.sourceLock?.backendSha===input.sourceLock.backendSha&&
+   r.targetLock?.frontendSha===input.targetLock.frontendSha&&r.targetLock?.backendSha===input.targetLock.backendSha);
+ assert.equal(found.length,1,'REUSE_BACKEND_CHANGED');
+ const r=found[0];validateLock(r.sourceLock);validateLock(r.targetLock);
+ assert.ok(sha.test(r.reviewedHarnessSha)&&sha.test(r.beforeBlob)&&sha.test(r.afterBlob)&&r.beforeBlob!==r.afterBlob,'REUSE_REVIEW_IDENTITY_INVALID');
+ assert.equal(r.sourcePath,'src/transport-application/index.ts');
+ assert.ok(Array.isArray(r.functions)&&r.functions.length>0&&new Set(r.functions).size===r.functions.length&&r.functions.every(n=>/^[A-Za-z][A-Za-z0-9_]*$/.test(n)),'REUSE_REVIEW_FUNCTIONS_INVALID');
+ assert.ok(Array.isArray(r.invalidated)&&r.invalidated.length>0&&new Set(r.invalidated).size===r.invalidated.length&&r.invalidated.every(n=>Object.hasOwn(qaGroupDependencies,n)),'REUSE_REVIEW_GROUPS_INVALID');
+ assert.ok(typeof r.review==='string'&&r.review.length>0,'REUSE_REVIEW_REASON_MISSING');
+ git('merge-base','--is-ancestor',input.sourceWorkflowSha,r.reviewedHarnessSha);
+ for(const entry of diff(git,r.reviewedHarnessSha,input.targetWorkflowSha)){
+  assert.ok(safeMetadata.has(entry.path)&&['A','M'].includes(entry.status)&&entry.newMode==='100644'&&(entry.status==='A'||entry.oldMode==='100644'),'REUSE_HARNESS_CHANGED_AFTER_REVIEW:'+entry.path);
+ }
+ return r;
+}
 function validateLock(lock){
  assert.ok(lock&&Object.keys(lock).sort().join(',')==='backendSha,frontendSha'&&sha.test(lock.frontendSha)&&sha.test(lock.backendSha),'REUSE_LOCK_INVALID');
 }
@@ -27,15 +53,15 @@ function diff(git,base,head){
 export function verifyReuseGit({sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock},git=gitDefault){
  validateLock(sourceLock);validateLock(targetLock);
  assert.ok(sha.test(sourceWorkflowSha)&&sha.test(targetWorkflowSha)&&sourceWorkflowSha!==targetWorkflowSha,'REUSE_WORKFLOW_IDENTITY_INVALID');
- assert.equal(sourceLock.backendSha,targetLock.backendSha,'REUSE_BACKEND_CHANGED');
+ const review=sourceLock.backendSha===targetLock.backendSha?null:backendReview({sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock},git);
  assert.deepEqual(JSON.parse(git('show',sourceWorkflowSha+':release-lock.json')),sourceLock,'REUSE_SOURCE_LOCK_MISMATCH');
  assert.deepEqual(JSON.parse(git('show',targetWorkflowSha+':release-lock.json')),targetLock,'REUSE_TARGET_LOCK_MISMATCH');
  git('merge-base','--is-ancestor',sourceLock.frontendSha,sourceWorkflowSha);
  git('merge-base','--is-ancestor',targetLock.frontendSha,targetWorkflowSha);
  const workflowChanges=diff(git,sourceWorkflowSha,targetWorkflowSha);
  const frontendChanges=diff(git,sourceLock.frontendSha,targetLock.frontendSha);
- const invalidated=new Set();
- for(const entry of [...workflowChanges,...frontendChanges]){
+ const invalidated=new Set(review?.invalidated??[]);
+ for(const entry of review?[]:[...workflowChanges,...frontendChanges]){
   assert.ok(entry.status==='M'&&entry.oldMode==='100644'&&entry.newMode==='100644','REUSE_UNREVIEWED_CHANGE:'+entry.path);
   if(ordinary.has(entry.path))continue;
   assert.ok(Object.hasOwn(testGroups,entry.path),'REUSE_UNREVIEWED_CHANGE:'+entry.path);
@@ -49,7 +75,7 @@ export function verifyReuseGit({sourceWorkflowSha,targetWorkflowSha,sourceLock,t
  assert.ok(sha.test(sourceTree)&&sourceTree===targetTree,'REUSE_STAGING_TREE_CHANGED');
  return {kind:'qa-reuse-v1',sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock,
   workflowChanges:workflowChanges.map(x=>x.path).sort(),frontendChanges:frontendChanges.map(x=>x.path).sort(),
-  stagingTree:sourceTree,invalidated:[...invalidated].sort()};
+  stagingTree:sourceTree,invalidated:[...invalidated].sort(),...(review?{backendReview:review}:{})};
 }
 export function verifyReuseRuntime(source,target,proof){
  for(const [runtime,lock] of [[source,proof.sourceLock],[target,proof.targetLock]]){
@@ -70,7 +96,35 @@ export function verifyReuseRuntime(source,target,proof){
  const identity=({observedAt,frontendSha,activeRuntimePair,...rest})=>{
   const {frontendSha:label,...pair}=activeRuntimePair;return {...rest,activeRuntimePair:pair};
  };
- assert.deepEqual(identity(source),identity(target),'REUSE_RUNTIME_CHANGED');
+ if(!proof.backendReview)assert.deepEqual(identity(source),identity(target),'REUSE_RUNTIME_CHANGED');
+ else{
+  // Both deployments must be independently attested in their original runs.
+  // Only the reviewed Backend identity may differ, never the served UI assets,
+  // isolated project/function, deployment identifier root, or environment.
+  assert.deepEqual(proof.backendReview.sourceLock,proof.sourceLock);
+  assert.deepEqual(proof.backendReview.targetLock,proof.targetLock);
+  for(const runtime of [source,target]){
+   const d=runtime.deployment,p=runtime.activeRuntimePair;
+   assert.equal(d.project,'ibclzdkxiozbzmniiygv');assert.equal(d.function,'freight-api-qa-rc20261110');
+   assert.equal(runtime.function,d.function);assert.equal(p.apiProject,d.project);assert.equal(p.apiFunction,d.function);
+   assert.match(d.id,/^[a-f0-9-]{36}$/);assert.ok(Number.isSafeInteger(d.version)&&d.version>0);
+   assert.equal(runtime.version,d.version);assert.equal(p.apiVersion,d.version);
+   assert.equal(p.apiBundleSha256,d.bundle);assert.equal(p.apiDeploymentId,[d.project,d.id,d.version].join('_'));
+   assert.equal(runtime.stagingUrl,'https://hakaru4i-afk.github.io/freight-quotes-web/test/');
+   assert.deepEqual(Object.keys(p.assets).sort(),['app.js','build-info.json','index.html','release-status.json','site-status.json','staging-manifest.json','staging-transport-20261111.js','style.css']);
+   assert.deepEqual(runtime.servedHashes,Object.fromEntries(['index.html','app.js','style.css'].map(n=>[n,p.assets[n]])));
+  }
+  assert.ok(target.version>source.version,'REUSE_BACKEND_DEPLOYMENT_NOT_NEW');
+  assert.notEqual(source.bundle,target.bundle,'REUSE_BACKEND_BUNDLE_UNCHANGED');
+  assert.notEqual(source.qaEntrySha256,target.qaEntrySha256,'REUSE_BACKEND_ENTRY_UNCHANGED');
+  assert.notEqual(source.qaInputSha256,target.qaInputSha256,'REUSE_BACKEND_INPUT_UNCHANGED');
+  const stable=({observedAt,frontendSha,backendSha,sourceCommit,version,bundle,qaEntrySha256,qaInputSha256,deployment,activeRuntimePair,...rest})=>{
+   const {frontendSha:f,backendSha:b,apiVersion,apiDeploymentId,apiBundleSha256,...pair}=activeRuntimePair;
+   const {version:v,bundle:h,...provider}=deployment;
+   return {...rest,provider,activeRuntimePair:pair};
+  };
+  assert.deepEqual(stable(source),stable(target),'REUSE_UNRELATED_RUNTIME_CHANGED');
+ }
  return true;
 }
 export function verifyReuseRelease({proof,sourceWorkflowSha,targetWorkflowSha,lock,groupSources},git=gitDefault){
