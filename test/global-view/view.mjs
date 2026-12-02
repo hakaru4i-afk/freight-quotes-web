@@ -1,5 +1,5 @@
-import { calculateMapDistances } from './distance.mjs?v=850df59b95e2';
-import { modes, placeIndex, routeModel } from './route-model.mjs?v=4f02d461fb2f';
+import { calculateMapDistances } from './distance.mjs?v=438a021ecb1d';
+import { modes, placeIndex, routeModel } from './route-model.mjs?v=488c84583238';
 
 const node = (tag, className, text) => {
   const element = document.createElement(tag);
@@ -291,8 +291,8 @@ class GlobalRouteView extends HTMLElement {
       try {
         loading[name] ??= (async () => {
           const renderer = name === '3d'
-            ? (await import('./globe.mjs?v=35214215ed44')).createGlobe
-            : (await import('./map.mjs?v=09d30678e8b3')).createMap;
+            ? (await import('./globe.mjs?v=b045091960ce')).createGlobe
+            : (await import('./map.mjs?v=da9add388d2f')).createMap;
           const instance = await renderer(stages[name], route, places);
           if (signal.aborted) instance.destroy();
           else instances[name] = instance;
