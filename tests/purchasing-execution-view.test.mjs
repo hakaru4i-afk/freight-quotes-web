@@ -35,3 +35,25 @@ test('purchasing assignments sidebar is gated by purchasing role and workspace p
  const app=readFileSync(new URL('../test/app.js',import.meta.url),'utf8');
  assert.ok(app.includes('i==="purchasing"&&Ue("workspace.read")&&r("button",{type:"button","aria-current":c==="purchasing-assignments"'));
 });
+
+import {rfqPath,rfqCommand,mountProcurementRfq} from '../test/procurement-rfq-view.mjs';
+test('RFQ UI follows the separate authenticated procurement API and its role contract',()=>{
+ const id='00000000-0000-4000-8000-000000000001';
+ const create={requestId:id,supplier:'supplier@example.test',title:' Goods ',requirements:' 100 units '};
+ assert.equal(rfqPath,'/api/procurement-rfq');
+ for(const role of ['owner','purchasing'])assert.deepEqual(rfqCommand(role,'create',create),{action:'create',requestId:id,supplier:create.supplier,title:'Goods',requirements:'100 units'});
+ assert.deepEqual(rfqCommand('supplier','respond',{id,proposal:' 100 CNY '}),{action:'respond',id,proposal:'100 CNY'});
+ assert.throws(()=>rfqCommand('supplier','create',create),/RFQ_INVALID_ACTION/);
+ assert.throws(()=>rfqCommand('purchasing','respond',{id,proposal:'x'}),/RFQ_INVALID_ACTION/);
+ for(const role of ['carrier','logistic','designer','content','certification',undefined])assert.throws(()=>mountProcurementRfq(null,{role}),/RFQ_ROLE_REQUIRED/);
+ assert.throws(()=>rfqCommand('owner','create',{...create,requestId:'bad'}),/RFQ_INVALID_ACTION/);
+ assert.throws(()=>rfqCommand('supplier','respond',{id,proposal:'x'.repeat(5001)}),/RFQ_INVALID_ACTION/);
+});
+test('RFQ is connected to Owner, purchasing and supplier menus only',()=>{
+ const app=readFileSync(new URL('../test/app.js',import.meta.url),'utf8');
+ assert.ok(app.includes('["purchasing","supplier"].includes(i)&&Ue("workspace.read")&&r("button",{type:"button","aria-current":c==="procurement-rfq"'));
+ assert.ok(app.includes('c==="procurement-rfq"&&["purchasing","supplier"].includes(i)&&Ue("workspace.read")?r(Sh88Rfq,{role:i})'));
+ assert.ok(app.includes('y&&w.splice(1,0,{id:"procurement-rfq"'));
+ assert.ok(app.includes('i.role==="owner"&&r(Ie,{name:"procurement-rfq",children:r(Sh88Rfq,{role:"owner"})})'));
+ assert.ok(app.includes('import("./procurement-rfq-view.mjs")'));
+});
