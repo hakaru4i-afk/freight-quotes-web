@@ -466,6 +466,7 @@ jobs:
           if-no-files-found: error
           retention-days: 2
       - name: Verify selected retry groups without issuing release acceptance
+        id: selected_retry_verified
         if: always() && env.RETRY_SOURCE_RUN_ID != '' && steps.select_retry.outcome == 'success'
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -497,6 +498,13 @@ jobs:
           set -euo pipefail
           node scripts/release/locked-qa-runtime.mjs attest candidate-web candidate-backend "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/retry-after.json"
           node scripts/release/qa-select-retry.mjs finish "$LOCKED_QA_DIR"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: env.RETRY_SOURCE_RUN_ID != '' && steps.selected_retry_verified.outcome == 'success'
+        with:
+          name: qa-selected-retry-attempt-${{ github.run_attempt }}
+          path: ${{ env.LOCKED_QA_DIR }}/selected-retry-result.json
+          if-no-files-found: error
+          retention-days: 2
       - name: Report QA outcomes without failing on skipped dependencies
         if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (always() && env.LOCKED_QA_DIR != '') && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true')
         env:
