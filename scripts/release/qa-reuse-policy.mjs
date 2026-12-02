@@ -43,6 +43,34 @@ function backendReview(input,git){
  }
  return r;
 }
+// The isolated selector and compiler have the exact Backend repository checked
+// out. Re-derive the reviewed scope from those immutable Git objects rather
+// than treating a path name, description, or caller-provided digest as proof.
+const backendGitDefault=(...args)=>execFileSync('git',['-C','candidate-backend',...args],{encoding:'utf8',timeout:30000,maxBuffer:32*1024*1024});
+export function verifyReviewedBackendSource(review,git=backendGitDefault){
+ const before=review.sourceLock.backendSha,after=review.targetLock.backendSha;
+ const changes=diff(git,before,after);
+ assert.deepEqual(changes.map(x=>[x.path,x.status,x.oldMode,x.newMode]).sort((a,b)=>a[0].localeCompare(b[0])),[
+  ['src/transport-application/index.ts','M','100644','100644'],
+  ['tests/management-report-pdf-performance.test.mjs','A','000000','100644']
+ ],'REUSE_BACKEND_UNREVIEWED_FILES');
+ assert.equal(git('rev-parse',before+':'+review.sourcePath).trim(),review.beforeBlob,'REUSE_BACKEND_SOURCE_BLOB_MISMATCH');
+ assert.equal(git('rev-parse',after+':'+review.sourcePath).trim(),review.afterBlob,'REUSE_BACKEND_TARGET_BLOB_MISMATCH');
+ const names=['offerRenderPdf','managementReportPdf'];
+ assert.deepEqual(review.functions,names,'REUSE_BACKEND_UNREVIEWED_FUNCTIONS');
+ const split=s=>{
+  const bounds=['  function offerRenderPdf(blocks, fonts, meta) {','  const FREIGHT_ACCESS_CATALOG','  function managementReportPdf(d, font) {','  const freightReports'].map(n=>{
+   const at=s.indexOf(n);assert.ok(at>=0&&s.indexOf(n,at+n.length)<0,'REUSE_BACKEND_FUNCTION_BOUNDARY_INVALID');return at;
+  });
+  assert.ok(bounds.every((x,i)=>!i||x>bounds[i-1]),'REUSE_BACKEND_FUNCTION_BOUNDARY_ORDER');
+  const [a,b,c,d]=bounds;
+  return {stable:[s.slice(0,a),s.slice(b,c),s.slice(d)],changed:[s.slice(a,b),s.slice(c,d)]};
+ };
+ const old=split(git('show',before+':'+review.sourcePath)),next=split(git('show',after+':'+review.sourcePath));
+ assert.deepEqual(old.stable,next.stable,'REUSE_BACKEND_OUTSIDE_REVIEWED_FUNCTIONS_CHANGED');
+ assert.ok(old.changed.every((x,i)=>x!==next.changed[i]),'REUSE_BACKEND_FUNCTION_DIFF_MISSING');
+ return true;
+}
 function validateLock(lock){
  assert.ok(lock&&Object.keys(lock).sort().join(',')==='backendSha,frontendSha'&&sha.test(lock.frontendSha)&&sha.test(lock.backendSha),'REUSE_LOCK_INVALID');
 }
