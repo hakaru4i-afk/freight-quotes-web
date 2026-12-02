@@ -67,3 +67,50 @@ test('unverified identity, changed harness or absent outcome always requires ful
  assert.equal(planGroupRetry(missing,verified).mode,'FULL');
  assert.equal(planGroupRetry({...all(),SITE_AUDIT:'PASS'},verified).mode,'FULL');
 });
+
+
+import {selectRetry,verifySelectedOutcomes} from '../scripts/release/qa-select-retry.mjs';
+import {readFileSync} from 'node:fs';
+const owner='hakaru4i-afk',repo=owner+'/freight-quotes-web';
+const time=Date.parse('2026-12-02T03:10:00Z'),iso=x=>new Date(time+x).toISOString();
+const runtime={frontendSha:a,backendSha:b,version:50,bundle:'e'.repeat(64),observedAt:iso(-2000)};
+const lock={frontendSha:a,backendSha:b};
+const run={id:12345,run_attempt:1,repository:{full_name:repo},head_repository:{full_name:repo},head_sha:c,head_branch:'main',event:'workflow_dispatch',path:'.github/workflows/isolated-qa-oidc-browser.yml',actor:{login:owner},triggering_actor:{login:owner},status:'completed',conclusion:'failure',run_started_at:iso(-60000),updated_at:iso(-1000)};
+const job={name:'real-qa',run_id:run.id,run_attempt:1,head_sha:c,status:'completed',conclusion:'failure',steps:['Verify the live staging assets and deployed isolated API before opening sessions','Verify real QA sessions and role identities','Record exact full-run retry source','Close issued synthetic QA credentials and revoke their sessions','Verify revocation and remove private runner files'].map(name=>({name,conclusion:'success'}))};
+const receipt={kind:'full-retry-source-v1',runId:String(run.id),attempt:'1',workflowSha:c,lock,before:{...runtime,observedAt:iso(-50000)},after:runtime,outcomes:{...all(),CABINET_MATRIX:'failure'}};
+const selection={run,job,receipt,lock,runtime:{...runtime,observedAt:iso(0)},workflowSha:c,now:time};
+test('protected selector binds immutable source identity and only selects failed isolated group',()=>{
+ const p=selectRetry(selection);
+ assert.deepEqual(p.retry,['CABINET_MATRIX']);assert.equal(p.carry.length,23);
+ assert.equal(p.releaseAuthorized,false);assert.equal(p.sourceRunId,'12345');
+ for(const override of [
+  {run:{...run,head_sha:d}},
+  {run:{...run,run_started_at:iso(-90000000)}},
+  {run:{...run,actor:{login:'other'}}},
+  {job:{...job,run_attempt:2}},
+  {job:{...job,steps:job.steps.slice(0,-1)}},
+  {receipt:{...receipt,attempt:'2'}},
+  {receipt:{...receipt,lock:{...lock,backendSha:d}}},
+  {receipt:{...receipt,after:{...runtime,version:51}}},
+  {receipt:{...receipt,outcomes:{CABINET_MATRIX:'failure'}}},
+  {runtime:{...runtime,bundle:'f'.repeat(64)}}
+ ])assert.throws(()=>selectRetry({...selection,...override}));
+ const results=Object.fromEntries(names.map(n=>[n,p.retry.includes(n)?'success':'skipped']));
+ assert.doesNotThrow(()=>verifySelectedOutcomes(p,results));
+ assert.throws(()=>verifySelectedOutcomes(p,{...results,CABINET_MATRIX:'skipped'}),/RETRY_REQUIRED_GROUP_NOT_PASSED/);
+ assert.throws(()=>verifySelectedOutcomes(p,{...results,NOV14:'success'}),/RETRY_UNEXPECTED_EXECUTION/);
+});
+test('every actual workflow group is selected by the verified planner and selected retries cannot emit release evidence',()=>{
+ const workflow=readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
+ const blocks=workflow.split(/^      - /m);
+ for(const n of names){
+  const block=blocks.find(b=>b.includes('        id: '+n.toLowerCase()+'\n'));
+  assert.ok(block,n);assert.ok(block.includes("contains(fromJSON(steps.select_retry.outputs.groups || '[]'), '"+n+"')"),n);
+ }
+ for(const block of blocks.filter(b=>b.includes('steps.qa_acceptance.outputs.complete')||b.startsWith('name: Require every independent acceptance result'))){
+  assert.ok(block.includes("env.RETRY_SOURCE_RUN_ID == ''"));
+ }
+ assert.match(workflow,/qa-select-retry\.mjs select/);
+ assert.match(workflow,/qa-select-retry\.mjs finish/);
+ assert.match(workflow,/qa-retry-source-attempt-/);
+});
