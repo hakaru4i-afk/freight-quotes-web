@@ -1,6 +1,6 @@
 {
   "version": "20261201-logic-18",
-  "modelSha256": "ce324f1f2fd951a5bd889b1bff6dd999012dbfa813d5b1e96a20ef3960a48049",
+  "modelSha256": "2552e7a09a6f57fe47956136dfaa01fc59db553bf3a5411f974281e8484e6114",
   "modelSnapshot": {
     "version": "20261201-logic-18",
     "date": "2026-12-01",
@@ -709,7 +709,7 @@
       "test/lw-public-cooperation-20261108.js": "2a7586e0ba859c1bc751c4001688f223d5f20c6adc08a9d910e9aecceee482ce",
       "test/current-workspace-help-20261108.js": "4dc70a322656204be10f2766a2675cbcf31e832c2e4f9effd0bd03a18de8d911",
       "test/owner-workspace-compact-20261108.js": "1ec238e021ef492a0ab25530f1c5df415049dcdb97618ba89a5cd6a8b486dedc",
-      "test/owner-command-center-20261108.js": "6885c6a8be37e1c4e1caf0e38a21b4e4f7d0c44b460d510f325e14365f2031bb",
+      "test/owner-command-center-20261108.js": "5af8a9e5ce377e25f683cbd19e42796cf4641b0cdedeae90e1b650498bcf5886",
       "test/owner-register-task-actions-20261121.js": "e2e88e336d85472baae66b60f842a6f3eb5114b19f28bfc3d14240a902d80217",
       "test/owner-registers-20261111.js": "a283a150311f4a91d69d73b48b4425fb1c0307eb78bce3b419f838727c6264f0",
       "test/role-help-20261111.js": "87c1d1b6d09b144c40ea56901b960be4b60c51c23e493b6d57187eaa5df61efa",
