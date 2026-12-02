@@ -114,3 +114,51 @@ test('every actual workflow group is selected by the verified planner and select
  assert.match(workflow,/qa-select-retry\.mjs finish/);
  assert.match(workflow,/qa-retry-source-attempt-/);
 });
+
+
+import {qaGroups,evidenceGroup,reconcileGroups,verifyGroupProvenance} from '../scripts/release/qa-group-evidence.mjs';
+test('dynamic merge selects exact original group for every possible single failed group',()=>{
+ for(const failure of qaGroups){
+  const base={...all(),[failure]:'failure'},plan=planGroupRetry(base,verified);
+  const retry=Object.fromEntries(qaGroups.map(n=>[n,plan.retry.includes(n)?'success':'skipped']));
+  const merged=reconcileGroups(base,retry,plan);
+  const sources=['base','retry'].map(scope=>({scope,groups:qaGroups.filter(n=>merged[n]===scope)}));
+  assert.equal(Object.keys(merged).length,24);assert.equal(merged[failure],'retry');
+  assert.equal(verifyGroupProvenance(sources,merged),true);
+  assert.throws(()=>reconcileGroups(base,{...retry,[failure]:'failure'},plan),/QA_RETRY_NOT_PASSED/);
+  assert.throws(()=>reconcileGroups(base,retry,{...plan,carry:[]}),/QA_CARRY_PLAN_CHANGED/);
+  assert.throws(()=>verifyGroupProvenance([{...sources[0],groups:[...sources[0].groups,sources[1].groups[0]]},sources[1]],merged),/QA_SOURCE_GROUP_MISMATCH/);
+ }
+});
+test('dynamic merge blocks missing groups, incorrect retries and split fixture dependencies',()=>{
+ const base={...all(),BID_CSV:'failure'},plan=planGroupRetry(base,verified);
+ const retry=Object.fromEntries(qaGroups.map(n=>[n,plan.retry.includes(n)?'success':'skipped']));
+ const merged=reconcileGroups(base,retry,plan);
+ assert.throws(()=>reconcileGroups({...base,FAKE:'success'},retry,plan),/QA_GROUP_COVERAGE_MISMATCH/);
+ assert.throws(()=>reconcileGroups(base,{...retry,CABINET_MATRIX:'success'},plan),/QA_UNEXPECTED_RETRY/);
+ const wrong={...merged,REQUEST_CREATE:'base'};
+ const sources=['base','retry'].map(scope=>({scope,groups:qaGroups.filter(n=>wrong[n]===scope)}));
+ assert.throws(()=>verifyGroupProvenance(sources,wrong),/QA_DEPENDENCY_SOURCE_MISMATCH/);
+ assert.throws(()=>evidenceGroup('isolated-rc/browser-results-owner-fake.json'),/UNKNOWN_GROUP_RECEIPT/);
+});
+test('receipt routing recognizes all compiler phases and resolves the shared cabinet-read filename safely',()=>{
+ for(const [file,group] of [
+ ['nov14-published/browser-results-owner-nov14-finish.json','NOV14'],
+ ['nov14-ordinary/browser-results-owner-nov14-finish.json','NOV14'],
+ ['isolated-rc/browser-results-all-cabinet-read.json','CABINET_MATRIX'],
+ ['isolated-rc/browser-results-ved-matrix-retry.json','CABINET_MATRIX'],
+ ['isolated-rc/browser-results-owner-cabinet-read.json','TENDER_PDF'],
+ ['isolated-rc/browser-results-owner-create.json','REQUEST_CREATE'],
+ ['isolated-rc/browser-results-carrierA-bid-csv.json','BID_CSV'],
+ ['isolated-rc/browser-results-carrierB-bid-xlsx.json','BID_XLSX'],
+ ['isolated-rc/browser-results-owner-select.json','SELECTION'],
+ ['isolated-rc/browser-results-carrierA-accept.json','CARRIER_ACCEPT'],
+ ['isolated-rc/browser-results-carrierB-mode-matrix.json','MODE_MATRIX'],
+ ['isolated-rc/browser-results-ved-ved-work.json','VED_WORK'],
+ ['isolated-rc/browser-results-logistic-logistic-document.json','LOGISTIC_DOCUMENT'],
+ ['isolated-rc/browser-results-ved-ved-verify.json','VED_VERIFY'],
+ ['isolated-rc/browser-results-logistic-logistic-security.json','LOGISTIC_SECURITY'],
+ ['isolated-rc/site-audit-real.json','SITE_AUDIT'],
+ ['isolated-rc/issue99-real-performance.json','API_PERFORMANCE']
+ ])assert.equal(evidenceGroup(file),group);
+});
