@@ -2,7 +2,7 @@ import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
 import {routeLifetime} from './helpers/route-lifetime.mjs';
 import{map50Scenario}from'./map50-real-scenario.mjs';
 import{addressedLogisticScenario}from'./addressed-logistic-real-scenario.mjs';
-import {runActors} from './helpers/qa-parallel-actors.mjs';
+import {runActors,cabinetParallelism} from './helpers/qa-parallel-actors.mjs';
 import {cabinetMatrix} from "./alignment-cabinet-matrix.mjs";
 import {alignmentScenarios} from "./alignment-real-scenarios.mjs";
 import {fixtureOrder,requireBusinessFixture,tenderCheck,browserRuntimeReceipt,isolatedHealthRequest,verifyBrowserHealth} from './helpers/isolated-qa-acceptance.mjs';
@@ -84,9 +84,7 @@ async function closeContext(context){
 const actors=(process.env.QA_BROWSER_ACTORS||'owner,carrierA,carrierB,ved,logistic,supplier,supplierB,designer,content,purchasing,certification').split(',');
 // Parallelize the independent locale/layout matrix only. Keep mutation chains
 // and all other diagnostics sequential. Each actor owns its context and files.
-const matrixOnly=process.env.QA_BROWSER_MATRIX==='true'&&phase==='cabinet-read'&&actors.length>1&&
- !['QA_OWNER_REGISTERS','QA_EXPECT_TASK_FEED','QA_EXPECT_TASK_EXPANSION'].some(k=>process.env[k]==='true');
-const actorConcurrency=matrixOnly?2:1;
+const actorConcurrency=cabinetParallelism(process.env,phase,actors);
 console.log('QA_ACTOR_CONCURRENCY',actorConcurrency,actors.length);
 try{await runActors(actors,async actor=>{
  const rec={actor,status:'RUNNING',viewports:[]};report.roles.push(rec);
