@@ -195,11 +195,19 @@ export function routeModel(request, offer, resolve) {
     }
   };
   push(origin, 'Погрузка · владелец');
-  push(departure, 'Станция / порт отправления · перевозчик');
-  for (const label of carrier.length ? carrier : owner) {
-    push(label, carrier.length ? 'Маршрут ставки · перевозчик' : 'Промежуточный пункт · владелец');
+  // The carrier's explicit ordered list is authoritative. A station already
+  // present in that list must not be injected at another position. Match only
+  // the same normalized source label; equal approximate coordinates are not identity.
+  const ordered = carrier.length ? carrier : owner;
+  const hasLabel = label => !!label && ordered.some(point => normal(point) === normal(label));
+  if (!hasLabel(departure)) push(departure, 'Станция / порт отправления · перевозчик');
+  for (const [index, label] of ordered.entries()) {
+    const departureHere=hasLabel(departure)&&normal(label)===normal(departure)&&ordered.findIndex(p=>normal(p)===normal(departure))===index;
+    const arrivalHere=hasLabel(arrival)&&normal(label)===normal(arrival)&&ordered.findLastIndex(p=>normal(p)===normal(arrival))===index;
+    const role=departureHere?'Станция / порт отправления · перевозчик':arrivalHere?'Станция / порт назначения · перевозчик':carrier.length?'Маршрут ставки · перевозчик':'Промежуточный пункт · владелец';
+    push(label,role);
   }
-  push(arrival, 'Станция / порт назначения · перевозчик');
+  if (!hasLabel(arrival)) push(arrival, 'Станция / порт назначения · перевозчик');
   push(destination, 'Доставка · владелец');
   const deferred = [];
   const seen = new Set(stops.map(stop => normal(stop.label)));
