@@ -104,9 +104,9 @@ in_progress → completed
 open / in_progress
 Чужие, закрытые и аннулированные скрыты" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-system"><mxGeometry x="10" y="135" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-2" value="Просмотреть своё назначение
 read-only
-Только существующие поручения" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-content"><mxGeometry x="10" y="325" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-3" value="Просмотреть своё назначение
+Только существующие поручения" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-content"><mxGeometry x="10" y="325" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-3" value="Просмотр назначений и перевозок
 read-only
-Новый workflow не определён" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-purchasing"><mxGeometry x="10" y="515" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-4" value="Просмотреть своё назначение
+PROC-02: фильтры заказа / Битрикс; без изменений, ставок, документов и чата; приёмка ожидается." style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-purchasing"><mxGeometry x="10" y="515" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-4" value="Просмотреть своё назначение
 read-only
 Новый workflow не определён" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-certification"><mxGeometry x="10" y="705" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-5" value="Раскрыть следующие назначения
 read-only
@@ -302,9 +302,9 @@ in_progress → completed
 open / in_progress
 Чужие, закрытые и аннулированные скрыты" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-system"><mxGeometry x="10" y="8660" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-2" value="Просмотреть своё назначение
 read-only
-Только существующие поручения" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-content"><mxGeometry x="10" y="8850" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-3" value="Просмотреть своё назначение
+Только существующие поручения" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-content"><mxGeometry x="10" y="8850" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-3" value="Просмотр назначений и перевозок
 read-only
-Новый workflow не определён" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-purchasing"><mxGeometry x="10" y="9040" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-4" value="Просмотреть своё назначение
+PROC-02: фильтры заказа / Битрикс; без изменений, ставок, документов и чата; приёмка ожидается." style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-purchasing"><mxGeometry x="10" y="9040" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-4" value="Просмотреть своё назначение
 read-only
 Новый workflow не определён" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-certification"><mxGeometry x="10" y="9230" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-5" value="Раскрыть следующие назначения
 read-only
@@ -416,9 +416,9 @@ in_progress → completed
 open / in_progress
 Чужие, закрытые и аннулированные скрыты" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-system"><mxGeometry x="10" y="135" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-2" value="Просмотреть своё назначение
 read-only
-Только существующие поручения" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-content"><mxGeometry x="10" y="325" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-3" value="Просмотреть своё назначение
+Только существующие поручения" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-content"><mxGeometry x="10" y="325" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-3" value="Просмотр назначений и перевозок
 read-only
-Новый workflow не определён" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-purchasing"><mxGeometry x="10" y="515" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-4" value="Просмотреть своё назначение
+PROC-02: фильтры заказа / Битрикс; без изменений, ставок, документов и чата; приёмка ожидается." style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-purchasing"><mxGeometry x="10" y="515" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-4" value="Просмотреть своё назначение
 read-only
 Новый workflow не определён" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-certification"><mxGeometry x="10" y="705" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-5" value="Раскрыть следующие назначения
 read-only
@@ -426,9 +426,9 @@ read-only
 open / in_progress
 Чужие, закрытые и аннулированные скрыты" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-system"><mxGeometry x="10" y="135" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-2" value="Просмотреть своё назначение
 read-only
-Только существующие поручения" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-content"><mxGeometry x="10" y="325" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-3" value="Просмотреть своё назначение
+Только существующие поручения" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-content"><mxGeometry x="10" y="325" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-3" value="Просмотр назначений и перевозок
 read-only
-Новый workflow не определён" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-purchasing"><mxGeometry x="10" y="515" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-4" value="Просмотреть своё назначение
+PROC-02: фильтры заказа / Битрикс; без изменений, ставок, документов и чата; приёмка ожидается." style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-purchasing"><mxGeometry x="10" y="515" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-4" value="Просмотреть своё назначение
 read-only
 Новый workflow не определён" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-certification"><mxGeometry x="10" y="705" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-5" value="Раскрыть следующие назначения
 read-only
@@ -436,9 +436,9 @@ read-only
 open / in_progress
 Чужие, закрытые и аннулированные скрыты" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-system"><mxGeometry x="10" y="135" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-2" value="Просмотреть своё назначение
 read-only
-Только существующие поручения" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-content"><mxGeometry x="10" y="325" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-3" value="Просмотреть своё назначение
+Только существующие поручения" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-content"><mxGeometry x="10" y="325" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-3" value="Просмотр назначений и перевозок
 read-only
-Новый workflow не определён" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-purchasing"><mxGeometry x="10" y="515" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-4" value="Просмотреть своё назначение
+PROC-02: фильтры заказа / Битрикс; без изменений, ставок, документов и чата; приёмка ожидается." style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-purchasing"><mxGeometry x="10" y="515" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-4" value="Просмотреть своё назначение
 read-only
 Новый workflow не определён" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#ffffff;strokeColor=#365dad;" vertex="1" parent="lane-certification"><mxGeometry x="10" y="705" width="270" height="140" as="geometry"/></mxCell><mxCell id="P08-5" value="Раскрыть следующие назначения
 read-only
