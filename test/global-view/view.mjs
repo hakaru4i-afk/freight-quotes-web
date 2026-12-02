@@ -189,8 +189,12 @@ class GlobalRouteView extends HTMLElement {
       const item = node('li', stop.position ? '' : 'gv-stop-unlocated');
       const detail = node('div', 'gv-stop-detail');
       const status = !stop.position ? 'Нет координат' : stop.position.approximate ? 'Центр города' : stop.position.precision==='facility'?'Объект':stop.position.precision==='address'?'Точный адрес':'Координаты';
-      detail.append(node('strong', '', stop.label), node('small', '', stop.role));
-      const source=/владелец/.test(stop.role)?'owner':'offer',record=plannedGeocodes?.[source]?.find(p=>p.label===stop.label),edit=correction(record,source);if(record?.clarification)detail.append(node('small','',t('Уточнение: ','Clarification: ','澄清：')+record.clarification));if(edit)detail.append(edit);
+      const pointDetails=node('details','gv-point-details');
+      const pointTitle=node('summary','gv-point-title',stop.label);
+      pointTitle.title=stop.label;
+      pointDetails.append(pointTitle,node('small','',stop.role),node('p','gv-full-label',stop.label));
+      detail.append(pointDetails);
+      const source=/владелец/.test(stop.role)?'owner':'offer',record=plannedGeocodes?.[source]?.find(p=>p.label===stop.label),edit=correction(record,source);if(record?.clarification)pointDetails.append(node('small','',t('Уточнение: ','Clarification: ','澄清：')+record.clarification));if(edit)pointDetails.append(edit);
       item.append(node('span', 'gv-stop-number', String(index + 1)), detail, node('span', 'gv-stop-status', status));
       list.append(item);
     }
@@ -235,7 +239,7 @@ class GlobalRouteView extends HTMLElement {
     else calculateMapDistances(route, { signal }).then(result => {
       if (signal.aborted) return;
       distancePanel.replaceChildren(node('h3', '', distanceTitle));
-      const totalText = result.totalKm == null ? 'Расстояние пока не рассчитано: координаты уточняются автоматически' :
+      const totalText = result.reason==='RAIL_DISTANCE_SOURCE_REQUIRED' ? t('ЖД: не рассчитано — нет подтверждённого источника расстояний по железнодорожной сети','Rail: not calculated — verified railway distance source unavailable','铁路：未计算，缺少经核实的铁路里程来源') : result.totalKm == null ? 'Расстояние пока не рассчитано: координаты уточняются автоматически' :
         result.geodesicMinimum ? 'Предварительный минимум по прямой: ' + result.totalKm.toLocaleString('ru-RU') + ' км (не фактическая длина маршрута)' :
         'Общий километраж: ' + result.totalKm.toLocaleString('ru-RU') + ' км' + (result.estimated ? ' (предварительно, уточняется по данным перевозчика)' : '');
       distancePanel.append(node('p', 'gv-coverage-label', totalText));
@@ -247,12 +251,16 @@ class GlobalRouteView extends HTMLElement {
           EXACT_ADDRESS_REQUIRED: 'требуется точный адрес',
           LEG_MODES_REQUIRED: 'укажите транспорт каждого участка',
           NETWORK_ROUTER_REQUIRED: 'нет источника расчёта для этого транспорта',
+          RAIL_DISTANCE_SOURCE_REQUIRED: t('нет подтверждённого источника ЖД','verified railway source unavailable','缺少经核实的铁路来源'),
           ROUTER_UNAVAILABLE: 'сервис маршрутизации недоступен'
         }[leg.reason] || 'расчёт недоступен');
         legList.append(node('li', '', leg.from + ' → ' + leg.to + ': ' + label));
       }
-      distancePanel.append(legList, node('small', '', result.geodesicMinimum ? 'Минимальная географическая дистанция — только временный ориентир. Реальные километры и маршрут рассчитываются заново после данных о станциях, переходах и транспорте.' : 'Предварительный маршрут по дорожной сети уточняется после добавления станций, промежуточных точек и вида транспорта перевозчиком.'));
+      distancePanel.append(legList, node('small', '', result.reason==='RAIL_DISTANCE_SOURCE_REQUIRED' ? t('Расстояние по прямой и автодороги не используются для ЖД.','Straight-line and road distances are not used for rail.','铁路不使用直线距离或公路里程。') : result.geodesicMinimum ? 'Минимальная географическая дистанция — только временный ориентир. Реальные километры и маршрут рассчитываются заново после данных о станциях, переходах и транспорте.' : 'Предварительный маршрут по дорожной сети уточняется после добавления станций, промежуточных точек и вида транспорта перевозчиком.'));
     }).catch(() => { if (!signal.aborted) distancePanel.replaceChildren(node('h3', '', distanceTitle), node('p', '', t('Расчёт временно недоступен','Distance calculation temporarily unavailable','距离计算暂不可用'))); });
+    if(Array.isArray(tracking)&&route.mode==='rail'&&(distance?.total==null||distance?.remaining==null)){
+      distancePanel.append(node('small','',t('ЖД: для отсутствующего километража нужен подтверждённый источник железнодорожных расстояний.','Rail: missing mileage requires a verified railway distance source.','铁路：缺失里程需要经核实的铁路距离来源。')));
+    }
     // OSRM — автомобильная сеть; для ЖД/моря/авиа не строим ложный дорожный километраж.
     if(Array.isArray(tracking)&&distance?.total==null&&route.mode==='road'){
       distancePanel.dataset.status='loading';
