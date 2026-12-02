@@ -133,6 +133,12 @@ export const qaGroupDependencies=Object.freeze({
  MODE_MATRIX:['BUSINESS_API'], PREVIOUS_UI_COMPATIBILITY:[], TENDER_PDF:['BUSINESS_API'],
  SITE_AUDIT:['REQUEST_CREATE','BID_CSV','BID_XLSX','SELECTION','CARRIER_ACCEPT','CARRIER_TRACK','VED_WORK','LOGISTIC_DOCUMENT','VED_VERIFY','LOGISTIC_SECURITY','SECURITY','MAP50','BUSINESS_API','MODE_MATRIX','TENDER_PDF']
 });
+// Execution prerequisites and evidence joins are different. Re-running a
+// successful setup check must not invalidate previously verified consumers.
+// SECURITY constructs its own synthetic fixtures and SITE_AUDIT consumes
+// business-api and browser receipts, not security-gate-real.json.
+export const qaReceiptDependencies=Object.freeze(Object.fromEntries(
+ Object.entries(qaGroupDependencies).map(([name,deps])=>[name,Object.freeze(deps.filter(d=>d!=='CARRIER_PREFLIGHT'&&!(name==='SITE_AUDIT'&&d==='SECURITY')))])));
 export function planGroupRetry(outcomes,{sameRuntime=false,samePair=false,sameHarness=false,validationProbe=false,invalidatedGroups=[]}={}){
  const names=Object.keys(qaGroupDependencies),valid=new Set(['success','failure','skipped','blocked','invalidated','missing','cancelled']);
  const full=reason=>({mode:'FULL',retry:names,carry:[],reason,releaseAuthorized:false});
@@ -143,19 +149,20 @@ export function planGroupRetry(outcomes,{sameRuntime=false,samePair=false,sameHa
  // Explicitly selecting an already successful full run is a live acceptance
  // probe, not a fabricated failure. Recheck just one independent read-only group.
  if(!retry.size&&validationProbe)retry.add('PREVIOUS_UI_COMPATIBILITY');
- // Reverse dependency closure for invalidated evidence.
+ // A genuinely failed or changed setup invalidates all its consumers.
+ // A setup replay required solely to prepare a new run does not do so.
+ if(retry.has('CARRIER_PREFLIGHT')){
+  for(const n of names)if(qaGroupDependencies[n].includes('CARRIER_PREFLIGHT'))retry.add(n);
+ }
+ // Preserve joins of business IDs / same-run audit evidence in both directions.
  let previous=-1;
  while(previous!==retry.size){
   previous=retry.size;
-  for(const n of names)if(qaGroupDependencies[n].some(d=>retry.has(d)))retry.add(n);
+  for(const n of names)if(qaReceiptDependencies[n].some(d=>retry.has(d)))retry.add(n);
+  for(const n of [...retry])for(const d of qaReceiptDependencies[n])retry.add(d);
  }
- // Prerequisites must be recreated within the new run; repeat the closure
- // when they also affect downstream observations, conservatively.
- previous=-1;
- while(previous!==retry.size){
-  previous=retry.size;
-  for(const n of [...retry])for(const d of qaGroupDependencies[n])retry.add(d);
-  for(const n of names)if(qaGroupDependencies[n].some(d=>retry.has(d)))retry.add(n);
- }
+ // Recreate eligibility independently, without pulling unrelated chains into
+ // the new execution. Any unsuccessful replay still blocks acceptance.
+ if([...retry].some(n=>qaGroupDependencies[n].includes('CARRIER_PREFLIGHT')))retry.add('CARRIER_PREFLIGHT');
  return {mode:retry.size===names.length?'FULL':retry.size?'TARGETED':'NONE',retry:names.filter(n=>retry.has(n)),carry:names.filter(n=>!retry.has(n)),reason:retry.size?(failed.length||invalidatedGroups.length?'failed-or-invalidated-with-fixture-closure':'explicit-read-only-validation-probe'):'all-passed',releaseAuthorized:false};
 }
