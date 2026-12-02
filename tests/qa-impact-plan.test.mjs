@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planImpact,parseRaw,checkImpactReceipts,ROLES,qaGroupDependencies,planGroupRetry} from '../scripts/release/qa-impact-plan.mjs';
+import {planImpact,parseRaw,checkImpactReceipts,ROLES,qaGroupDependencies,qaReceiptDependencies,planGroupRetry} from '../scripts/release/qa-impact-plan.mjs';
 const a='a'.repeat(40),b='b'.repeat(40),c='c'.repeat(40),d='d'.repeat(40);
 const edit=path=>({path,status:'M',oldMode:'100644',newMode:'100644'});
 const make=(frontend=[],backend=[],opts={})=>planImpact({base:{frontend:a,backend:c},head:{frontend:frontend.length?b:a,backend:backend.length?d:c},frontend,backend,...opts});
@@ -278,4 +278,50 @@ test('pending checkpoint preserves observed results but is never a full retry re
  const w=readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
  assert.ok(w.indexOf('qa-select-retry.mjs checkpoint')<w.indexOf('qa-select-retry.mjs record'));
  assert.match(w,/if: always\(\) && steps\.record_retry_source\.outputs\.checkpoint == 'true'/);
+});
+
+test('security-only retry recreates readiness without invalidating unrelated business evidence',()=>{
+ const base={...all(),SECURITY:'failure'},plan=planGroupRetry(base,verified);
+ assert.deepEqual(plan.retry,['CARRIER_PREFLIGHT','SECURITY']);
+ assert.equal(plan.carry.length,22);
+ assert.ok(plan.carry.includes('SITE_AUDIT')&&plan.carry.includes('REQUEST_CREATE')&&plan.carry.includes('NOV14'));
+ const retry=Object.fromEntries(names.map(n=>[n,plan.retry.includes(n)?'success':'skipped']));
+ const merged=reconcileGroups(base,retry,plan);
+ const sources=['base','retry'].map(scope=>({scope,groups:names.filter(n=>merged[n]===scope)}));
+ assert.equal(verifyGroupProvenance(sources,merged),true);
+ assert.throws(()=>reconcileGroups(base,{...retry,CARRIER_PREFLIGHT:'failure'},plan),/QA_RETRY_NOT_PASSED/);
+ assert.throws(()=>reconcileGroups(base,{...retry,SECURITY:'skipped'},plan),/QA_RETRY_NOT_PASSED/);
+ assert.ok(qaGroupDependencies.SECURITY.includes('CARRIER_PREFLIGHT'));
+ assert.ok(!qaReceiptDependencies.SECURITY.includes('CARRIER_PREFLIGHT'));
+});
+test('failed or explicitly invalidated shared readiness still invalidates actual consumers',()=>{
+ for(const [base,opts] of [[{...all(),CARRIER_PREFLIGHT:'failure'},verified],[all(),{...verified,invalidatedGroups:['CARRIER_PREFLIGHT']}]]) {
+  const p=planGroupRetry(base,opts);
+  for(const name of ['CARRIER_PREFLIGHT','SECURITY','REQUEST_CREATE','BID_CSV','BID_XLSX','SELECTION','CARRIER_TRACK','BUSINESS_API','MODE_MATRIX','TENDER_PDF','SITE_AUDIT','MAP50'])assert.ok(p.retry.includes(name),name);
+ }
+});
+test('scope separation never splits the real browser/business and audit joins',()=>{
+ const p=planGroupRetry(all(),{...verified,invalidatedGroups:['TENDER_PDF']});
+ for(const name of ['BUSINESS_API','TENDER_PDF','MODE_MATRIX','SITE_AUDIT','VED_WORK','LOGISTIC_DOCUMENT','REQUEST_CREATE'])assert.ok(p.retry.includes(name),name);
+ assert.ok(p.carry.includes('SECURITY'));
+ const s=planGroupRetry(all(),{...verified,invalidatedGroups:['SECURITY','OWNER_ALIGNMENT','PRIVATE_DENIALS','CABINET_MATRIX','PREVIOUS_UI_COMPATIBILITY']});
+ assert.deepEqual(s.retry,['CARRIER_PREFLIGHT','SECURITY','OWNER_ALIGNMENT','PRIVATE_DENIALS','CABINET_MATRIX','PREVIOUS_UI_COMPATIBILITY']);
+ assert.equal(s.carry.length,18);
+});
+
+import {verifyReviewedProbes} from '../scripts/release/locked-dynamic-cumulative.mjs';
+test('independent recovery probes bind original order and round and current runtime',()=>{
+ const plan={sourceRunId:'12345',sourceAttempt:'1',reuse:{backendReview:{scope:'pdf-priority-independent-v1'}}};
+ const retry={runId:'12346',attempt:'1',runtime:{...runtime,function:'isolated-test'},startedAt:time-10000,endedAt:time};
+ const common={runId:retry.runId,runAttempt:retry.attempt,startedAt:iso(-9000),completedAt:iso(-1000)};
+ const order='QA-NOV14-12345-1',round='0d4cedaf-3bcd-487b-b820-7b6a0b8d5a82';
+ const original={runId:'12345',runAttempt:'1',roles:[{actor:'owner',status:'PASS',createdOrder:order,selection:{round}}]};
+ const security={...common,runtime:retry.runtime,result:'PASS',reviewedOfferPdf:{result:'PASS',sourceRunId:'12345',sourceAttempt:'1',order,round,bytes:1024,sha256:'f'.repeat(64),verifiedText:true,foreignDenied:true,readOnly:true}};
+ const alignment={...common,frontendSha:runtime.frontendSha,backendSourceCommit:runtime.backendSha,backendFunction:retry.runtime.function,backendVersion:runtime.version,backendBundle:runtime.bundle,roles:[{actor:'owner',status:'PASS',priorityValidation:{result:'PASS',P4:'accepted-before-parent-validation',P5:'rejected',foreignDenied:true,noWrite:true}}]};
+ const input={security,alignment,original,plan,retry};
+ assert.equal(verifyReviewedProbes(input),true);
+ assert.throws(()=>verifyReviewedProbes({...input,security:{...security,reviewedOfferPdf:undefined}}));
+ assert.throws(()=>verifyReviewedProbes({...input,security:{...security,reviewedOfferPdf:{...security.reviewedOfferPdf,round:'f'.repeat(36)}}}));
+ assert.throws(()=>verifyReviewedProbes({...input,alignment:{...alignment,roles:[{...alignment.roles[0],priorityValidation:undefined}]}}));
+ assert.throws(()=>verifyReviewedProbes({...input,security:{...security,runtime:{...retry.runtime,version:49}}}));
 });

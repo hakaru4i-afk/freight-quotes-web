@@ -228,6 +228,33 @@ if(candidateRequiresRoleReports(readLock().frontendSha))await check(ROLE_REPORT_
   const visible=new Set(all.rows.filter(row=>row.type===type&&(row.person===actors[actor].login||!row.person)).map(row=>row.id));
   assert.ok(d.rows.every(row=>visible.has(row.id)),'REPORT_ASSIGNMENT_OUTSIDE_OWNER_SOURCE:'+actor);
  }
+ // Reviewed recovery: verify the changed offer-PDF endpoint directly using
+ // a completed synthetic snapshot from the attested source run. No replay of
+ // the shipment lifecycle, no write, no access to production or arbitrary orders.
+ if(process.env.RETRY_SOURCE_RUN_ID&&process.env.LOCKED_QA_DIR){
+  const plan=JSON.parse(await readFile(process.env.LOCKED_QA_DIR+'/selected-retry.json','utf8'));
+  if(plan.reuse?.backendReview?.scope==='pdf-priority-independent-v1'){
+   assert.equal(plan.sourceRunId,process.env.RETRY_SOURCE_RUN_ID);
+   assert.match(plan.sourceRunId,/^[1-9][0-9]*$/);assert.match(plan.sourceAttempt,/^[1-9][0-9]*$/);
+   const order='QA-NOV14-'+plan.sourceRunId+'-'+plan.sourceAttempt;
+   const source=await call('owner','/api/offer-analysis');assert.equal(source.status,200);
+   const records=source.data.reports.filter(r=>r.order_code===order);
+   assert.ok(records.length>0,'REVIEWED_OFFER_PDF_FIXTURE_MISSING');
+   // The immutable report list provides the real report and round identifiers.
+   const document=records[0];assert.match(document.id,/^[a-f0-9-]{36}$/i);assert.match(document.round_id,/^[a-f0-9-]{36}$/i);
+   const path='/api/offer-analysis?report='+encodeURIComponent(document.id);
+   const pdf=await call('owner',path);assert.equal(pdf.status,200,'REVIEWED_OFFER_PDF_HTTP');
+   assert.equal(pdf.bytes.subarray(0,5).toString(),'%PDF-');
+   const {execFileSync}=await import('node:child_process');
+   const content=execFileSync('pdftotext',['-layout','-','-'],{input:pdf.bytes,encoding:'utf8',timeout:15000,maxBuffer:8*1024*1024});
+   assert.ok(content.includes(order),'REVIEWED_OFFER_PDF_ORDER_MISSING');
+   assert.ok(content.includes(document.round_id),'REVIEWED_OFFER_PDF_ROUND_MISSING');
+   assert.ok(content.includes('СВОДНАЯ ВЕДОМОСТЬ ПРЕДЛОЖЕНИЙ'),'REVIEWED_OFFER_PDF_TITLE_MISSING');
+   for(const actor of ['carrierA','carrierB','supplier','ved',null])denied(await call(actor,path));
+   report.reviewedOfferPdf={result:'PASS',sourceRunId:plan.sourceRunId,sourceAttempt:plan.sourceAttempt,order,round:document.round_id,bytes:pdf.bytes.length,sha256:digest(pdf.bytes),verifiedText:true,foreignDenied:true,readOnly:true};
+   console.log('REVIEWED_INDEPENDENT_OFFER_PDF_PASS',JSON.stringify(report.reviewedOfferPdf));
+  }
+ }
  console.log('ROLE_REPORT_REAL_EXPORT_SCOPE_PASS',snapshots.size);
 });
 await mkdir('reports/isolated-rc',{recursive:true});report.completedAt=new Date().toISOString();report.result=report.checks.some(x=>x.result==='FAIL')?'FAIL':'PASS';await writeFile('reports/isolated-rc/security-gate-real.json',JSON.stringify(report,null,2)+'\n');if(report.result!=='PASS')process.exitCode=1;
