@@ -15,6 +15,46 @@ export function matrixRetryActors(report){
     !(report.calls||[]).some(call=>call.actor===role.actor&&call.error)
   ).map(role=>role.actor);
 }
+// Diagnostic only. Verify measured overlap of live browser contexts, not
+// merely the configured concurrency. Every failed actor must have a valid
+// transient-only recovery from the same run and attempt.
+export function verifyParallelMatrix(report,readRetry,runId,attempt){
+ assert.equal(report.runId,runId);assert.equal(report.runAttempt,attempt);
+ assert.equal(report.scenario,'cabinet-read');assert.equal(report.actorConcurrency,2);
+ assert.equal(report.mocks,false);assert.equal(report.transport,'TLS_VERIFIED_REAL_HTTP');
+ assert.equal(report.immutableSource,true);assert.equal(report.sourceTreeDirty,false);
+ const retries=matrixRetryActors(report);
+ const failed=report.roles.filter(r=>r.status!=='PASS').map(r=>r.actor);
+ assert.deepEqual(retries,failed,'PARALLEL_MATRIX_NON_RETRYABLE_FAILURE');
+ const events=[];
+ for(const role of report.roles){
+  const start=role.contextOpenedMs,end=role.contextClosedMs;
+  assert.ok(Number.isFinite(start)&&Number.isFinite(end)&&start>=0&&end>start,'MISSING_REAL_CONTEXT_TIMING');
+  events.push([start,1],[end,-1]);
+ }
+ events.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+ let active=0,peak=0;for(const [,delta] of events){active+=delta;assert.ok(active>=0);peak=Math.max(peak,active);}
+ assert.equal(active,0);assert.equal(peak,2,'PARALLEL_CONTEXT_OVERLAP_NOT_PROVEN');
+ let cells=0;
+ for(const role of report.roles){
+  let final=role;
+  if(role.status!=='PASS'){
+   const retry=readRetry(role.actor);assert.equal(retry.runId,runId);assert.equal(retry.runAttempt,attempt);
+   assert.equal(retry.scenario,'matrix-retry');assert.equal(retry.actorConcurrency,1);
+   for(const key of ['frontendSha','backendSourceCommit','backendBundle','backendVersion','sourceSite','transport','immutableSource','sourceTreeDirty','mocks'])assert.deepEqual(retry[key],report[key]);
+   assert.deepEqual(retry.roles.map(r=>r.actor),[role.actor]);
+   assert.ok(Date.parse(retry.startedAt)>=Date.parse(report.completedAt));
+   final=retry.roles[0];
+  }
+  assert.equal(final.status,'PASS');assert.deepEqual(final.cabinetMatrixFailures,[]);assert.deepEqual(final.runtimeErrors,[]);
+  for(const cell of final.cabinetMatrix){
+   assert.ok([390,1366].includes(cell.width)&&cell.scroll<=cell.width+4);
+   assert.deepEqual(cell.axe.violations,[]);assert.match(cell.screenshotSha256,/^[a-f0-9]{64}$/);cells++;
+  }
+ }
+ assert.equal(cells,96);
+ return {scope:'CABINET_ONLY',releaseApproval:false,runId,attempt,actors:report.roles.length,cells,peakConcurrentContexts:peak,retriedActors:retries};
+}
 function run(){
   assert.equal(process.env.QA_BROWSER_MATRIX,'true');
   assert.equal(process.env.QA_BROWSER_PUBLISHED,'true');
@@ -37,4 +77,10 @@ function run(){
     assert.equal(result.status,0,'MATRIX_RETRY_FAILED:'+actor);
   }
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)run();
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+ if(process.argv.includes('--verify-parallel')){
+  const read=path=>JSON.parse(readFileSync(path,'utf8'));
+  const root='reports/isolated-rc/browser-results-';
+  console.log('QA_PARALLEL_CABINET_LIVE_PASS',JSON.stringify(verifyParallelMatrix(read(root+'all-cabinet-read.json'),actor=>read(root+actor+'-matrix-retry.json'),process.env.GITHUB_RUN_ID,process.env.GITHUB_RUN_ATTEMPT)));
+ }else run();
+}
