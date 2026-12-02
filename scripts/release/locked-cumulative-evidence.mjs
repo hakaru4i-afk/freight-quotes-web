@@ -80,7 +80,7 @@ export async function downloadVerifiedArtifact(artifact,token,fetcher=fetch){
   assert.equal('sha256:'+digest(bytes),artifact.digest,'SOURCE_ARTIFACT_DIGEST_MISMATCH');
   return bytes;
 }
-function extractVerifiedReports(bytes,dir){
+export function extractVerifiedReports(bytes,dir){
   const zip=join(dir,'verified-source.zip');
   writeFileSync(zip,bytes,{flag:'wx',mode:0o600});
   try{
