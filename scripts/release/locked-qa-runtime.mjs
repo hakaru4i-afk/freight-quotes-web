@@ -6,10 +6,25 @@ import {findStagingProof, verifyExpectedDeployment} from './locked-qa-provenance
 import {verifyServedScoring} from './locked-offer-scoring.mjs';
 import {digest, qaFunction, qaProject, qaRun, readLock, requireCheck, sha64, stagingUrl} from './locked-release.mjs';
 
-async function request(url, headers) {
-  const response = await fetch(url, {headers, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(30000)});
-  requireCheck(response.ok, 'LOCKED_QA_HTTP_' + response.status);
-  return response;
+// Only idempotent readback requests may retry a transient upstream transport failure.
+export async function request(url, headers, {read=fetch, pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}) {
+  for (let attempt=1; attempt<=3; attempt++) {
+    let response;
+    try {
+      response=await read(url, {method:'GET', headers, redirect:'error', cache:'no-store', signal:AbortSignal.timeout(30000)});
+    } catch (error) {
+      if (attempt===3 || !['TypeError','TimeoutError','AbortError'].includes(error?.name)) throw error;
+      console.warn('LOCKED_QA_READBACK_RETRY',attempt,error.name);
+      await pause(attempt*1000);
+      continue;
+    }
+    if (response.ok) return response;
+    if (attempt===3 || ![429,502,503,504].includes(response.status)) requireCheck(false,'LOCKED_QA_HTTP_'+response.status);
+    console.warn('LOCKED_QA_READBACK_RETRY',attempt,response.status);
+    await response.body?.cancel();
+    await pause(attempt*1000);
+  }
+  throw Error('LOCKED_QA_READBACK_EXHAUSTED');
 }
 
 // Management API returns either relative source paths or deployment-qualified paths.

@@ -66,7 +66,21 @@ test('security positive fixtures cannot pass by backdating, skipping an auction,
 
 const diagnostic=blocks.find(b=>b.startsWith('name: Report QA outcomes without failing on skipped dependencies'));
 const diagnosticSource=diagnostic?.match(/<<'JS'\n([\s\S]*?)\n          JS/)?.[1];
-test('diagnostic reports skipped without failing and reports a real failure',()=>{assert.ok(diagnosticSource);const execute=values=>spawnSync(process.execPath,['--input-type=module','-e',diagnosticSource],{encoding:'utf8',env:values});assert.equal(execute({...good,QA_RESULT_NOV14:'skipped'}).status,0);assert.equal(execute({...good,QA_RESULT_NOV14:'failure'}).status,1);});
+test('full-run report displays real failure once; mandatory gate blocks, targeted diagnostics fail independently',()=>{
+ assert.ok(diagnosticSource);
+ const execute=values=>spawnSync(process.execPath,['--input-type=module','-e',diagnosticSource],{encoding:'utf8',env:{RETRY_SOURCE_RUN_ID:'',...values}});
+ assert.equal(execute({...good,QA_RESULT_NOV14:'skipped'}).status,0);
+ const full=execute({...good,QA_RESULT_SECURITY:'failure'});assert.equal(full.status,0);assert.match(full.stdout,/QA_DIAGNOSTIC_FAILURES/);assert.match(full.stdout,/"QA_RESULT_SECURITY","failure"/);assert.doesNotMatch(full.stdout,/QA_DIAGNOSTIC_NO_FAILURES/);
+ assert.equal(run({...good,QA_RESULT_SECURITY:'failure'}).status,1);
+ for(const mode of [{SECURITY_ONLY:'true'},{RETRY_SOURCE_RUN_ID:'123456789'}])assert.equal(execute({...good,...mode,QA_RESULT_SECURITY:'failure'}).status,1);
+});
+test('failed retry receipt does not trigger a second missing-file error',()=>{
+ const record=blocks.find(b=>b.startsWith('name: Record exact full-run retry source'));
+ const upload=blocks.find(b=>b.includes('name: qa-retry-source-attempt-'));
+ assert.ok(record.includes('id: record_retry_source'));
+ assert.ok(upload.includes("steps.record_retry_source.outcome == 'success'"));
+ assert.ok(upload.includes('if-no-files-found: error'));
+});
 test('NOV14 failure remains a mandatory release blocker and independent tests continue',()=>{assert.equal(run({...good,QA_RESULT_NOV14:'failure'}).status,1);assert.equal(run({...good,QA_RESULT_NOV14:'skipped'}).status,0);assert.match(run({...good,QA_RESULT_NOV14:'skipped'}).stdout,/QA_ACCEPTANCE_INCOMPLETE_NO_RELEASE_EVIDENCE/);const missing={...good};delete missing.QA_RESULT_NOV14;assert.equal(run(missing).status,0);assert.match(run(missing).stdout,/QA_ACCEPTANCE_INCOMPLETE_NO_RELEASE_EVIDENCE/);for(const id of checks.filter(id=>id!=='carrier_preflight')){const step=blocks.find(b=>b.includes('        id: '+id+'\n'));assert.ok(step.includes('QA_RESULT_'+id.toUpperCase()+'=success'),id);assert.ok(step.includes('QA_RESULT_'+id.toUpperCase()+'=failure'),id);}});
 
 test('QA scenario conditions do not depend on prior step outcomes; explicit winner guard prevents broad actor fallback',()=>{for(const id of checks){const step=blocks.find(b=>b.includes('        id: '+id+'\n'));assert.doesNotMatch(step,/&& steps\.\w+\.outcome == 'success'/);}assert.ok(workflow.includes('QA_FIXTURE_MISSING_WINNER'));});

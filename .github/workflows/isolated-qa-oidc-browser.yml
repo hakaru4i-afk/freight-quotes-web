@@ -465,6 +465,7 @@ jobs:
           node scripts/release/locked-qa-runtime.mjs attest candidate-web candidate-backend "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/after.json"
           node --input-type=module -e 'import assert from "node:assert/strict"; import {readFileSync} from "node:fs";const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};assert.deepEqual(read(process.argv[1]),read(process.argv[2]));' "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/after.json"
       - name: Record exact full-run retry source
+        id: record_retry_source
         if: env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (always() && env.LOCKED_QA_DIR != '' && steps.qa_auth.outcome == 'success' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.RETRY_SOURCE_RUN_ID == '') && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -497,7 +498,7 @@ jobs:
           node scripts/release/locked-qa-runtime.mjs attest candidate-web candidate-backend "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/retry-after.json"
           node scripts/release/qa-select-retry.mjs record "$LOCKED_QA_DIR"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        if: env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (always() && env.LOCKED_QA_DIR != '' && steps.qa_auth.outcome == 'success' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.RETRY_SOURCE_RUN_ID == '') && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
+        if: env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (always() && env.LOCKED_QA_DIR != '' && steps.qa_auth.outcome == 'success' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.RETRY_SOURCE_RUN_ID == '') && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true' && steps.record_retry_source.outcome == 'success'
         with:
           name: qa-retry-source-attempt-${{ github.run_attempt }}
           path: ${{ env.LOCKED_QA_DIR }}/full-retry-source.json
@@ -584,8 +585,12 @@ jobs:
             console.log('TARGETED_DIAGNOSTIC_ONLY',JSON.stringify({releaseApproval:false,missing}));
             if(missing.length)process.exit(1);
           }
-          if(failed.length){console.log('QA_DIAGNOSTIC_FAILURES',JSON.stringify(failed));process.exit(1);}
-          console.log('QA_DIAGNOSTIC_NO_FAILURES');
+          if(failed.length){
+            console.log('QA_DIAGNOSTIC_FAILURES',JSON.stringify(failed));
+            // The final mandatory gate owns full-run failure; diagnostic-only modes retain their own failure.
+            const full=process.env.RETRY_FAILED_CHAIN!=='true'&&process.env.RETRY_SOURCE_RUN_ID===''&&process.env.SECURITY_ONLY!=='true';
+            if(!full)process.exit(1);
+          }else console.log('QA_DIAGNOSTIC_NO_FAILURES');
           JS
       - name: Require every independent acceptance result before declaring success
         id: qa_acceptance
