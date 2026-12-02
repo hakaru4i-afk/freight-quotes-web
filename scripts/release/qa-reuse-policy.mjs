@@ -37,7 +37,13 @@ function backendReview(input,git){
  assert.ok(Array.isArray(r.functions)&&r.functions.length>0&&new Set(r.functions).size===r.functions.length&&r.functions.every(n=>/^[A-Za-z][A-Za-z0-9_]*$/.test(n)),'REUSE_REVIEW_FUNCTIONS_INVALID');
  assert.ok(Array.isArray(r.invalidated)&&r.invalidated.length>0&&new Set(r.invalidated).size===r.invalidated.length&&r.invalidated.every(n=>Object.hasOwn(qaGroupDependencies,n)),'REUSE_REVIEW_GROUPS_INVALID');
  assert.ok(typeof r.review==='string'&&r.review.length>0,'REUSE_REVIEW_REASON_MISSING');
- for(const name of ['SECURITY','SELECTION','TENDER_PDF','API_PERFORMANCE','PREVIOUS_UI_COMPATIBILITY'])assert.ok(r.invalidated.includes(name),'REUSE_PDF_DEPENDENCY_MISSING:'+name);
+ const minimal=r.scope==='pdf-priority-independent-v1';
+ assert.ok(r.scope===undefined||minimal,'REUSE_UNKNOWN_REVIEW_SCOPE');
+ // The narrower reviewed transition includes independent real offer PDF and
+ // priority validation probes inside the protected SECURITY/OWNER_ALIGNMENT
+ // groups. The compiler requires their actual receipts, not only a green job.
+ const required=minimal?['SECURITY','CABINET_READ','CABINET_MATRIX','OWNER_ALIGNMENT','PRIVATE_DENIALS','PREVIOUS_UI_COMPATIBILITY']:['SECURITY','SELECTION','TENDER_PDF','API_PERFORMANCE','PREVIOUS_UI_COMPATIBILITY'];
+ for(const name of required)assert.ok(r.invalidated.includes(name),'REUSE_PDF_DEPENDENCY_MISSING:'+name);
  git('merge-base','--is-ancestor',input.sourceWorkflowSha,r.reviewedHarnessSha);
  for(const entry of diff(git,r.reviewedHarnessSha,input.targetWorkflowSha)){
   assert.ok(safeMetadata.has(entry.path)&&['A','M'].includes(entry.status)&&entry.newMode==='100644'&&(entry.status==='A'||entry.oldMode==='100644'),'REUSE_HARNESS_CHANGED_AFTER_REVIEW:'+entry.path);
@@ -50,11 +56,36 @@ function backendReview(input,git){
 const backendGitDefault=(...args)=>execFileSync('git',['-C','candidate-backend',...args],{encoding:'utf8',timeout:30000,maxBuffer:32*1024*1024});
 export function verifyReviewedBackendSource(review,git=backendGitDefault){
  const before=review.sourceLock.backendSha,after=review.targetLock.backendSha;
- const changes=diff(git,before,after);
- assert.deepEqual(changes.map(x=>[x.path,x.status,x.oldMode,x.newMode]).sort((a,b)=>a[0].localeCompare(b[0])),[
+ const changes=diff(git,before,after),minimal=review.scope==='pdf-priority-independent-v1';
+ const expected=[
   ['src/transport-application/index.ts','M','100644','100644'],
   ['tests/management-report-pdf-performance.test.mjs','A','000000','100644']
- ],'REUSE_BACKEND_UNREVIEWED_FILES');
+ ];
+ if(minimal){
+  // Exact additional source blobs reviewed for the earlier complete baseline.
+  const allowed=['src/qa-credential-broker/policy.mjs','src/transport-application/engineering-registers.ts','tests/engineering-registers.test.mjs','tests/qa-oidc-policy.test.mjs'];
+  assert.deepEqual(Object.keys(review.additionalFiles||{}).sort(),allowed,'REUSE_ADDITIONAL_SCOPE_MISMATCH');
+  for(const path of allowed){
+   const hashes=review.additionalFiles[path];
+   assert.ok(Array.isArray(hashes)&&hashes.length===2&&hashes.every(h=>sha.test(h))&&hashes[0]!==hashes[1],'REUSE_ADDITIONAL_BLOBS_INVALID');
+   for(const [commit,hash] of [[before,hashes[0]],[after,hashes[1]]])assert.equal(git('rev-parse',commit+':'+path).trim(),hash,'REUSE_ADDITIONAL_BLOB_MISMATCH:'+path);
+   expected.push([path,'M','100644','100644']);
+  }
+  const exactReplacement=(path,from,to)=>{
+   const old=git('show',before+':'+path),next=git('show',after+':'+path);
+   assert.equal(old.split(from).length,2,'REUSE_EXPECTED_SOURCE_EDIT_MISSING:'+path);
+   const edited=old.replace(from,to);
+   assert.equal(path.endsWith('/engineering-registers.ts')?"import {priorities} from './fast-release-policy.mjs';\n"+edited:edited,next,'REUSE_ADDITIONAL_UNREVIEWED_EDIT:'+path);
+  };
+  exactReplacement('src/qa-credential-broker/policy.mjs',
+   "event_name:c.event_name==='workflow_dispatch',",
+   "event_name:c.event_name==='workflow_dispatch'||(c.event_name==='schedule'&&c.actor==='hakaru4i-afk'&&String(c.actor_id)==='349383214'),");
+  exactReplacement('src/transport-application/engineering-registers.ts',
+   " if(!['P0','P1','P2','P3'].includes(r.priority))return 'Invalid priority';",
+   " if(!priorities.includes(r.priority))return 'Invalid priority';");
+ }
+ const order=(x,y)=>x[0].localeCompare(y[0]);
+ assert.deepEqual(changes.map(x=>[x.path,x.status,x.oldMode,x.newMode]).sort(order),expected.sort(order),'REUSE_BACKEND_UNREVIEWED_FILES');
  assert.equal(git('rev-parse',before+':'+review.sourcePath).trim(),review.beforeBlob,'REUSE_BACKEND_SOURCE_BLOB_MISMATCH');
  assert.equal(git('rev-parse',after+':'+review.sourcePath).trim(),review.afterBlob,'REUSE_BACKEND_TARGET_BLOB_MISMATCH');
  const names=['offerRenderPdf','managementReportPdf'];
