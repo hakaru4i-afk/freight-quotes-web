@@ -162,3 +162,15 @@ test('receipt routing recognizes all compiler phases and resolves the shared cab
  ['isolated-rc/issue99-real-performance.json','API_PERFORMANCE']
  ])assert.equal(evidenceGroup(file),group);
 });
+
+
+test('explicit acceptance probe rechecks just one real independent group without artificial failure',()=>{
+ const passing={...receipt,outcomes:all()};
+ const p=selectRetry({...selection,run:{...run,conclusion:'success'},job:{...job,conclusion:'success'},receipt:passing});
+ assert.equal(p.reason,'explicit-read-only-validation-probe');assert.deepEqual(p.retry,['PREVIOUS_UI_COMPATIBILITY']);
+ const results=Object.fromEntries(qaGroups.map(n=>[n,p.retry.includes(n)?'success':'skipped']));
+ const groups=reconcileGroups(passing.outcomes,results,p);
+ assert.equal(groups.PREVIOUS_UI_COMPATIBILITY,'retry');
+ assert.equal(Object.values(groups).filter(x=>x==='base').length,23);
+ assert.equal(planGroupRetry(all(),verified).mode,'NONE');
+});
