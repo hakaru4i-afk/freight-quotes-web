@@ -3,6 +3,29 @@ import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 export const matrixActors = ['owner','carrierA','carrierB','ved','logistic','supplier','supplierB','designer','content','purchasing','certification'];
+// Only the cabinet locale/accessibility matrix may share the runner concurrently.
+// Each actor has its own browser context; mutating scenarios stay sequential.
+export function cabinetParallelism(env){
+  if(env.QA_BROWSER_MATRIX!=='true'||env.QA_BROWSER_PUBLISHED!=='true'||env.QA_BROWSER_MATRIX_RETRY==='true')return 1;
+  const safe=new Set(['QA_BROWSER_MATRIX','QA_BROWSER_PUBLISHED','QA_BROWSER_BACKEND_PROOF_FILE','QA_BROWSER_EVIDENCE_DIR','QA_BROWSER_ACTORS']);
+  if(env.QA_BROWSER_ACTORS||Object.entries(env).some(([key,value])=>value&&((key.startsWith('QA_BROWSER_')&&!safe.has(key))||key.startsWith('QA_NOV14_')||key.startsWith('QA_MAP')||key==='QA_OWNER_REGISTERS'||key==='QA_EXPECT_TASK_FEED')))return 1;
+  return 2;
+}
+export async function runCabinetActors(actors,limit,run){
+  assert.ok(Number.isInteger(limit)&&limit>=1&&limit<=2);
+  assert.equal(new Set(actors).size,actors.length,'DUPLICATE_ACTOR');
+  if(limit===1){for(const actor of actors)await run(actor);return;}
+  let next=0,stopped=false;
+  async function worker(){
+    while(!stopped&&next<actors.length){
+      const actor=actors[next++];
+      try{await run(actor);}catch(error){stopped=true;throw error;}
+    }
+  }
+  const results=await Promise.allSettled(Array.from({length:Math.min(limit,actors.length)},worker));
+  const failures=results.filter(r=>r.status==='rejected');
+  if(failures.length)throw new AggregateError(failures.map(r=>r.reason),'CABINET_ACTOR_EXECUTION_FAILED');
+}
 // Only transient locator timeouts in the UI matrix are eligible for one retry.
 // Accessibility, security, API and application failures are never retried away.
 export function matrixRetryActors(report){
