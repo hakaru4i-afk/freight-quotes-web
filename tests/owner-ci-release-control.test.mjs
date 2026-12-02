@@ -134,3 +134,48 @@ test('Owner exact release button executes the real handler with confirmation, ca
   }
  }
 });
+
+test('owner polling reads fresh release status, drops stale responses and never fabricates progress',async()=>{
+ const source=stage.slice(stage.indexOf('async function refreshReleaseProgress()'),stage.indexOf('async function runGithubHandoff'));
+ const pending=[],renders=[];
+ const a={id:'task-a',status:'release'},b={id:'task-b',status:'release'};
+ const ctx={data:{owner:true,items:[a,b]},selected:a.id,publishedTask:{taskId:'',evidence:null},releaseRun:{},releaseProgressRequest:0,issue173Published:()=>false,api:'/api/portal-feedback',render:()=>renders.push(true),
+ fetch:(url,options)=>new Promise(resolve=>pending.push({url,options,resolve}))};
+ runInNewContext(source+'globalThis.refresh=refreshReleaseProgress;',ctx);
+ const old=ctx.refresh();
+ assert.match(pending[0].url,/releaseProgress=task-a$/);
+ ctx.selected=b.id;
+ const current=ctx.refresh();
+ assert.match(pending[1].url,/releaseProgress=task-b$/);
+ assert.equal(pending[1].options.cache,'no-store');
+ pending[1].resolve({ok:true,json:async()=>({ok:true,release:{taskId:b.id,status:'in_progress',progress:33,workflowSteps:{pass:3,total:8}}})});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.match(pending[2].url,/publishedEvidence=task-b$/);
+ pending[2].resolve({ok:true,json:async()=>({ok:true,evidence:null})});
+ await current;
+ pending[0].resolve({ok:true,json:async()=>({ok:true,release:{taskId:a.id,status:'published',progress:100}})});
+ await old;
+ assert.equal(ctx.releaseRun.taskId,b.id);assert.equal(ctx.releaseRun.progress,33);assert.equal(renders.length,1);
+ const bad=ctx.refresh();pending[3].resolve({ok:false,status:503,json:async()=>({ok:false,error:'unavailable'})});
+ await bad;assert.equal(ctx.releaseRun.status,'unknown');assert.equal(ctx.releaseRun.progress,undefined);
+});
+test('visible Owner cabinet polls every 30 seconds, but not during editing, hidden tab or active handoff',()=>{
+ const timer=stage.split('\n').find(s=>s.startsWith('setInterval(')&&s.includes('refreshReleaseProgress'));
+ assert.ok(timer);let callback,period,reads=0;
+ const ctx={document:{visibilityState:'visible',activeElement:null},data:{owner:true},handoffBusy:false,busy:false,
+ setInterval:(fn,ms)=>{callback=fn;period=ms;},fetchExecutions:async()=>{reads++;},refreshReleaseReadiness:()=>{reads++;},refreshReleaseProgress:()=>{reads++;},render:()=>{}};
+ runInNewContext(timer,ctx);assert.equal(period,30000);callback();assert.equal(reads,3);
+ for(const [key,val] of [['busy',true],['handoffBusy',true]]){ctx[key]=val;callback();ctx[key]=false;}
+ ctx.document.visibilityState='hidden';callback();ctx.document.visibilityState='visible';ctx.data.owner=false;callback();ctx.data.owner=true;
+ ctx.document.activeElement={closest:()=>true};callback();assert.equal(reads,3);
+});
+test('progress counts reject incomplete totals instead of falsely displaying 100 percent',()=>{
+ const source=stage.slice(stage.indexOf('function verifiedCountsMarkup'),stage.indexOf('function fastReleaseQueueOrder'));
+ const ctx={esc:x=>String(x)};
+ runInNewContext(source+'globalThis.markup=verifiedCountsMarkup;',ctx);
+ const base={pass:5,fail:1,skip:2,blocked:1,running:2,pending:1,cancelled:0,total:12};
+ const html=ctx.markup(base,'QA');
+ assert.match(html,/5\/12/);assert.match(html,/SKIP 2/);assert.match(html,/RUNNING 2/);assert.match(html,/value="5" max="12"/);
+ assert.equal(ctx.markup({...base,total:5},'QA'),'');
+ assert.equal(ctx.markup({...base,pass:12},'QA'),'');
+});
