@@ -1,3 +1,4 @@
+import {protectedQaEvent} from './helpers/protected-qa-event.mjs';
 // Actual isolated QA HTTP requests. No fixture can target staging or production.
 // API-only results remain API-only; browser acceptance is recorded separately.
 import assert from 'node:assert/strict';
@@ -88,7 +89,7 @@ async function verifyFixturePolicies(){
 }
 async function cleanForcedDeadline(order,round,notifications){
  assert.equal(process.env.GITHUB_ACTIONS,'true','PROTECTED_QA_WORKFLOW_REQUIRED');
- assert.equal(process.env.GITHUB_EVENT_NAME,'workflow_dispatch','PROTECTED_QA_WORKFLOW_REQUIRED');
+ assert.ok(protectedQaEvent(process.env),'PROTECTED_QA_WORKFLOW_REQUIRED');
  assert.equal(process.env.GITHUB_WORKFLOW_REF,'hakaru4i-afk/freight-quotes-web/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main','PROTECTED_QA_WORKFLOW_REQUIRED');
  assert.equal(runtime?.function,'freight-api-qa-rc20261110','ATTESTED_ISOLATED_QA_RUNTIME_REQUIRED');
  const ownerFixture=ok(await call('owner','/api/requests?order='+encodeURIComponent(order))).request;
@@ -139,7 +140,7 @@ async function recoverReviewedSecurityFixture(){
  }
 }
 if(process.argv.includes('--preflight')||process.argv.includes('--refresh-fixtures')){
- if(process.argv.includes('--preflight'))await recoverReviewedSecurityFixture();
+ if(process.argv.includes('--preflight')&&process.env.GITHUB_EVENT_NAME==='workflow_dispatch')await recoverReviewedSecurityFixture();
  for(const actor of carriers){
   const result=await prepareTenderCarrier({actor,login:actors[actor].login,runtime,env:process.env,call});
   console.log('QA_RESULT_'+(actor==='carrierA'?'CARRIER_A':'CARRIER_B')+'=success',JSON.stringify(result));
