@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planImpact,parseRaw,checkImpactReceipts,ROLES} from '../scripts/release/qa-impact-plan.mjs';
+import {planImpact,parseRaw,checkImpactReceipts,ROLES,qaGroupDependencies,planGroupRetry} from '../scripts/release/qa-impact-plan.mjs';
 const a='a'.repeat(40),b='b'.repeat(40),c='c'.repeat(40),d='d'.repeat(40);
 const edit=path=>({path,status:'M',oldMode:'100644',newMode:'100644'});
 const make=(frontend=[],backend=[],opts={})=>planImpact({base:{frontend:a,backend:c},head:{frontend:frontend.length?b:a,backend:backend.length?d:c},frontend,backend,...opts});
@@ -38,4 +38,32 @@ test('receipts reject stale SHA, missing, skipped, wrong runtime, duplicate and 
  for(const bad of [receipts.slice(1),[...receipts,receipts[0]],[{...receipts[0],result:'SKIPPED'},...receipts.slice(1)],[{...receipts[0],backendSha:d},...receipts.slice(1)]])assert.equal(checkImpactReceipts(p,bad,'runtime-a'),'BLOCKED');
  assert.equal(checkImpactReceipts(p,receipts,'runtime-b'),'BLOCKED');
  assert.equal(checkImpactReceipts({...p,required:[]},receipts,'runtime-a'),'BLOCKED');
+});
+
+const names=Object.keys(qaGroupDependencies);
+const all=()=>Object.fromEntries(names.map(n=>[n,'success']));
+const verified={sameRuntime:true,samePair:true,sameHarness:true};
+test('real group planner keeps 24 unique groups and never authorizes release',()=>{
+ assert.equal(names.length,24);
+ assert.equal(new Set(names).size,24);
+ for(const deps of Object.values(qaGroupDependencies))for(const d of deps)assert.ok(names.includes(d));
+ const p=planGroupRetry(all(),verified);
+ assert.equal(p.mode,'NONE');assert.deepEqual(p.retry,[]);assert.equal(p.carry.length,24);assert.equal(p.releaseAuthorized,false);
+});
+test('an isolated cabinet matrix failure does not rerun business chains',()=>{
+ const p=planGroupRetry({...all(),CABINET_MATRIX:'failure'},verified);
+ assert.deepEqual(p.retry,['CABINET_MATRIX']);assert.equal(p.carry.length,23);assert.equal(p.releaseAuthorized,false);
+});
+test('fresh fixtures recreate the required producers and invalidate dependent evidence',()=>{
+ const p=planGroupRetry({...all(),BID_CSV:'failure'},verified);
+ for(const n of ['CARRIER_PREFLIGHT','REQUEST_CREATE','BID_CSV','BID_XLSX','SELECTION','CARRIER_ACCEPT','CARRIER_TRACK','VED_WORK','LOGISTIC_DOCUMENT','VED_VERIFY','LOGISTIC_SECURITY','SITE_AUDIT'])assert.ok(p.retry.includes(n),n);
+ assert.ok(p.carry.includes('CABINET_MATRIX'));assert.ok(p.carry.includes('PREVIOUS_UI_COMPATIBILITY'));
+ for(const result of ['blocked','invalidated','missing','cancelled','skipped'])assert.deepEqual(planGroupRetry({...all(),BID_CSV:result},verified).retry,p.retry);
+ assert.equal(p.releaseAuthorized,false);
+});
+test('unverified identity, changed harness or absent outcome always requires full QA',()=>{
+ for(const opts of [{...verified,samePair:false},{...verified,sameRuntime:false},{...verified,sameHarness:false},{}])assert.equal(planGroupRetry(all(),opts).mode,'FULL');
+ const missing=all();delete missing.SITE_AUDIT;
+ assert.equal(planGroupRetry(missing,verified).mode,'FULL');
+ assert.equal(planGroupRetry({...all(),SITE_AUDIT:'PASS'},verified).mode,'FULL');
 });
