@@ -1,6 +1,6 @@
 {
   "environment": "staging",
-  "version": "42d91d214a15b805cfb7",
+  "version": "705644e5e7b5f4f40ba6",
   "releaseVersion": "SH-01.30.59 v",
   "ownerReleaseVersion": "OW-01.30.52 v",
   "releaseNotice": "release-status.json",
@@ -27,7 +27,7 @@
   "stagingPatch": "SH-01.30.50 v candidate: canonical archives, cooperation and process drafts; RELEASE_BLOCKED. Full acceptance remains open.",
   "patchSourceBranch": "fix/issue47-complete-staging",
   "patchSourceCommit": "5a7b3bce66565dfc9de76e3fb746e4a8d2d89986",
-  "servedAppBlobSha": "617f97d720be591f130ca9442d2deb9b4ac559be",
+  "servedAppBlobSha": "b5c0c57c05e32d13c89f646ae1841d06caddf4f6",
   "sourceHashNote": "Original Task1 bundle provenance retained. The staging API deployment and served asset hashes are recorded separately.",
   "task2Complete": false,
   "task2": {
@@ -71,8 +71,8 @@
     },
     "frontendCandidateComponents": {
       "app.js": {
-        "gitBlob": "617f97d720be591f130ca9442d2deb9b4ac559be",
-        "sha256": "cae52b8d2cc0ce2141cfff949932dfca9ff8f924572a8e9a81f5c393844651c2"
+        "gitBlob": "b5c0c57c05e32d13c89f646ae1841d06caddf4f6",
+        "sha256": "a7d3ea0a241d7bbacd2673df7ca6df9cde8367bb6df177ac8a6ebf8d522af1be"
       },
       "task2-panel.js": {
         "gitBlob": "ac771cfa54fde0eca85cf9fd47a569396cbb32a2",
@@ -592,12 +592,12 @@
     "blobSha": "516d6ad7209f653e66a4ebeb5c1c63a8148e383f",
     "status": "CANDIDATE_SPA_MOUNT_FIX"
   },
-  "stagingAssetBuildId": "42d91d214a15b805cfb7",
+  "stagingAssetBuildId": "705644e5e7b5f4f40ba6",
   "currentAssetSha256": {
     "action-layout-hotfix.css": "86974b0594d3dca6530309cdda6c86771078961d1a272066ff5675d75560db11",
     "alignment-help-20261111.js": "279833eb3a91385bd2df8f0410f3ddf8038dcd6ceb8733abcaefcee5cacc3672",
     "alignment-role-help.json": "e58fafaf4fa0ffb268167650e0d50a5c649bb3066548e9c6662de8a13f8297a3",
-    "app.js": "cae52b8d2cc0ce2141cfff949932dfca9ff8f924572a8e9a81f5c393844651c2",
+    "app.js": "a7d3ea0a241d7bbacd2673df7ca6df9cde8367bb6df177ac8a6ebf8d522af1be",
     "backup-maintenance-client.js": "c3d9e3607142cf7a1d93f143ee62a9dc5699267bb3c153f6e98b80c4065c28af",
     "carrier-acceptance-workflow-20261107.css": "929353a9a86ca9128a9b99c51240112c26e73d39dc7741fb206d08c9d5ea53e3",
     "carrier-acceptance-workflow-20261107.js": "686b4ba2b95d92fa7807c8ba388d5bb6ddbe3332da4b966405d0a86994054a91",
@@ -660,7 +660,7 @@
     "process-model-graph.mjs": "be1ccfe508afbdd452e0f21757d2a170a533cb0e80e58b62246b82203b592e35",
     "public-support-20261115.css": "bab5b910f267c74dd0516b5bf9e4d1addddfb228433b2b6a85a2047b24c92bfc",
     "public-support-20261115.js": "c755a3d31b512622dbac161347b9ea7c5edb9cd85108538b910b12967ce3ed44",
-    "purchasing-execution-view.mjs": "3689f263571acc1c9a69abb0f3fd171c20a24af318bb0f889e25c3de02dd9fc5",
+    "purchasing-execution-view.mjs": "05b056bda4728d7ec04a2ef1fb40e3ca4a55f50faf5423f870b7c3d6ecf8d9ac",
     "role-help-20261111.css": "cd0da8bad35221bb4c1193fb94628e73ad09fb606dafae0ed8de0ce34b086af9",
     "role-help-20261111.js": "87c1d1b6d09b144c40ea56901b960be4b60c51c23e493b6d57187eaa5df61efa",
     "role-report-charts.mjs": "98f202dc9ab01a9ad55aa5213e8b21f9ded04e74943d8168e3e95c83f3ce22c2",
