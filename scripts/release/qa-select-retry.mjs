@@ -47,8 +47,24 @@ export function verifySelectedOutcomes(plan,outcomes){
 }
 export const envOutcomes=()=>Object.fromEntries(names.map(n=>[n,process.env['QA_RESULT_'+n]||'missing']));
 const read=p=>JSON.parse(readFileSync(p,'utf8'));
+// Preserve the factual outcomes and initial attestation before any provider
+// final readback. This is diagnostic only and never satisfies selectRetry.
+export function pendingRetryCheckpoint({runId,attempt,workflowSha,lock,before,outcomes}){
+ assert.ok(validId(runId)&&validId(attempt)&&/^[a-f0-9]{40}$/.test(workflowSha),'QA_CHECKPOINT_ID_INVALID');
+ assert.equal(before.frontendSha,lock.frontendSha);assert.equal(before.backendSha,lock.backendSha);
+ assert.equal(before.sourceCommit,lock.backendSha);assert.equal(before.activeRuntimePair?.environment,'staging');
+ assert.equal(before.activeRuntimePair?.productionAuthorized,false);
+ assert.deepEqual(Object.keys(outcomes).sort(),names.slice().sort());
+ assert.ok(Object.values(outcomes).every(v=>['success','failure','skipped','cancelled','missing'].includes(v)),'QA_CHECKPOINT_UNKNOWN_OUTCOME');
+ return {kind:'pending-retry-source-v1',releaseAuthorized:false,finalAttestation:'PENDING',runId:String(runId),attempt:String(attempt),workflowSha,lock,before,outcomes};
+}
 async function main(){
  const [mode,dir]=process.argv.slice(2);assert.ok(dir);
+ if(mode==='checkpoint'){
+  const pending=pendingRetryCheckpoint({runId:process.env.GITHUB_RUN_ID,attempt:process.env.GITHUB_RUN_ATTEMPT,workflowSha:process.env.GITHUB_SHA,lock:readLock(),before:read(join(dir,'before.json')),outcomes:envOutcomes()});
+  writeFileSync(join(dir,'pending-retry-source.json'),JSON.stringify(pending)+'\n',{flag:'wx',mode:0o600});
+  return;
+ }
  if(mode==='record'){
   const before=read(join(dir,'before.json')),after=read(join(dir,'retry-after.json'));
   verifyRuntime(before,after);
