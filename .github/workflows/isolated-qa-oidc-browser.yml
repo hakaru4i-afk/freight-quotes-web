@@ -495,8 +495,18 @@ jobs:
           QA_RESULT_SITE_AUDIT: ${{ steps.site_audit.outcome }}
         run: |
           set -euo pipefail
+          node scripts/release/qa-select-retry.mjs checkpoint "$LOCKED_QA_DIR"
+          echo "checkpoint=true" >> "$GITHUB_OUTPUT"
           node scripts/release/locked-qa-runtime.mjs attest candidate-web candidate-backend "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/retry-after.json"
           node scripts/release/qa-select-retry.mjs record "$LOCKED_QA_DIR"
+      - name: Preserve pending QA checkpoint without release authorization
+        if: always() && steps.record_retry_source.outputs.checkpoint == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: qa-pending-checkpoint-attempt-${{ github.run_attempt }}
+          path: ${{ env.LOCKED_QA_DIR }}/pending-retry-source.json
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (always() && env.LOCKED_QA_DIR != '' && steps.qa_auth.outcome == 'success' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.RETRY_SOURCE_RUN_ID == '') && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true' && steps.record_retry_source.outcome == 'success'
         with:
