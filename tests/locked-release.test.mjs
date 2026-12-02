@@ -831,8 +831,8 @@ test('RFQ migration scope and catalog checks fail closed',async()=>{
  assert.equal(rfqState([ready]),'ready');
  for(const patch of [{private_table:false},{columns:'wrong'},{checks:6},{keys:1},{indexes:1},{denied:false}])assert.throws(()=>rfqState([{...ready,...patch}]),/RFQ_SCHEMA_DRIFT/);
  assert.throws(()=>rfqState([]),/RFQ_SCHEMA_READBACK_INVALID/);
- assert.match(rfqCatalog('staging'),/freight_qa_rc20261110\\.supplier_rfq_requests/);
- assert.match(rfqCatalog('production'),/freight\\.supplier_rfq_requests/);
+ assert.ok(rfqCatalog('staging').includes("to_regclass('freight_qa_rc20261110.supplier_rfq_requests')"));
+ assert.ok(rfqCatalog('production').includes("to_regclass('freight.supplier_rfq_requests')"));
  assert.throws(()=>rfqCatalog('other'),/RFQ_INVALID_SCHEMA_TARGET/);
  assert.throws(()=>validateRfqStagingContext(lock,{}),/RFQ_PROTECTED_STAGING_REQUIRED/);
  const dir=mkdtempSync(join(tmpdir(),'rfq-schema-'));
