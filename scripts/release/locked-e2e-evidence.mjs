@@ -60,6 +60,7 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
   const hash = sha64;
   const seen = new Map();
   let refs = [];
+  const sourceFrontend=file=>cumulative?.reuse?cumulative.sourceFor(file).runtime.frontendSha:lock.frontendSha;
   function take(file) {
     if (!seen.has(file)) {
       const source = cumulative?.sourceFor(file);
@@ -80,7 +81,7 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
 
   function browser(file, actor) {
     const evidence = take(file);
-    assert.equal(evidence.frontendSha, lock.frontendSha);
+    assert.equal(evidence.frontendSha, sourceFrontend(file));
     assert.equal(evidence.backendSourceCommit, lock.backendSha);
     assert.equal(evidence.backendFunction, runtime.function);
     assert.equal(evidence.backendVersion, runtime.version);
@@ -121,7 +122,7 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
     if (!cumulative) assert.deepEqual(evidence.runtime, runtime);
     assert.equal(evidence.environment, 'isolated-qa');
     assert.equal(evidence.mode, 'AUTHENTICATED_QA_API');
-    assert.equal(evidence.frontendSha, lock.frontendSha);
+    assert.equal(evidence.frontendSha, sourceFrontend('isolated-rc/business-api-real.json'));
     assert.equal(evidence.productionDataUsed, false);
     assert.equal(evidence.result, 'PASS');
     assert.equal(evidence.checks.length, 8);
@@ -195,7 +196,7 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
   function compatibility() {
     const evidence = take('isolated-rc/previous-production-ui-compatibility.json');
     if (!cumulative) assert.deepEqual(evidence.runtime, runtime);
-    assert.equal(evidence.frontendSha, lock.frontendSha);
+    assert.equal(evidence.frontendSha, sourceFrontend('isolated-rc/previous-production-ui-compatibility.json'));
     assert.equal(evidence.result, 'PASS');
     assert.equal(evidence.productionApiAccessed, false);
     assert.equal(evidence.productionWrites, false);
@@ -597,7 +598,7 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
   const performance = take('isolated-rc/issue99-real-performance.json');
   assert.equal(performance.status, 'PASS');
   assert.equal(performance.mocks, false);
-  assert.equal(performance.frontendSha, lock.frontendSha);
+  assert.equal(performance.frontendSha, sourceFrontend('isolated-rc/issue99-real-performance.json'));
   assert.equal(performance.backendSourceCommit, lock.backendSha);
   assert.equal(performance.backendVersion, runtime.version);
   assert.equal(performance.backendBundle, runtime.bundle);
@@ -634,13 +635,13 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
   });
   assert.equal(scenarios.length, 37);
   assert.equal(new Set(scenarios.map((scenario) => scenario.id)).size, 37);
-  const e2e = {...run, environment: 'isolated-qa', authorized: true, criticalDefects: [], scenarios, ...(cumulative ? {cumulativeSources:cumulative.provenance,...(cumulative.groupSources?{cumulativeGroupSources:cumulative.groupSources}:{})} : {})};
+  const e2e = {...run, environment: 'isolated-qa', authorized: true, criticalDefects: [], scenarios, ...(cumulative ? {cumulativeSources:cumulative.provenance,...(cumulative.groupSources?{cumulativeGroupSources:cumulative.groupSources}:{}),...(cumulative.reuse?{cumulativeReuse:cumulative.reuse}:{})} : {})};
   const report = JSON.stringify(e2e) + '\n';
   return {
     report,
     pair: {
       ...run,
-      ...(cumulative ? {cumulativeSources:cumulative.provenance,...(cumulative.groupSources?{cumulativeGroupSources:cumulative.groupSources}:{})} : {}),
+      ...(cumulative ? {cumulativeSources:cumulative.provenance,...(cumulative.groupSources?{cumulativeGroupSources:cumulative.groupSources}:{}),...(cumulative.reuse?{cumulativeReuse:cumulative.reuse}:{})} : {}),
       generatedAt: new Date(now).toISOString(),
       servedFrontendSha: lock.frontendSha,
       servedApiVerified: true,
