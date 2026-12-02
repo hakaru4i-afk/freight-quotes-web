@@ -12,18 +12,31 @@ jobs:
   maintenance-client:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: Verify client rejection and preservation contracts
         run: node --test tests/backup-maintenance-client.test.mjs
+      - name: Verify staging asset identity
+        run: node scripts/stamp-staging-rc.mjs --check
+
+  maintenance-browser:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          package-manager-cache: false
+          node-version: '24'
       - name: Install existing pinned Chromium test toolchain
         run: |
           npm install --no-save --ignore-scripts playwright@1.56.1
           npx playwright install --with-deps chromium
       - name: Verify actual Owner and Task2 forms in isolated Chromium
         run: node --test tests/backup-maintenance-browser.test.mjs
-      - name: Verify staging asset identity
-        run: node scripts/stamp-staging-rc.mjs --check
