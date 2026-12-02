@@ -117,3 +117,44 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  if(extra.length||!fd||!bd||![fb,fh,bb,bh].every(x=>sha.test(x||''))||(flag&& !['--weekly','--full'].includes(flag)))throw Error('INVALID_ARGUMENTS');
  console.log(JSON.stringify(planImpact({base:{frontend:fb,backend:bb},head:{frontend:fh,backend:bh},frontend:readDiff(fd,fb,fh),backend:readDiff(bd,bb,bh),weekly:flag==='--weekly',forceFull:flag==='--full'}),null,2));
 }
+
+
+// Actual protected QA group names (isolated-qa-oidc-browser.yml).
+// A new run has fresh fixtures: replay the necessary producers rather than
+// assuming an old runner's scratch files or mutable business state survived.
+// This is a planning result, never a receipt or approval to release.
+export const qaGroupDependencies=Object.freeze({
+ CARRIER_PREFLIGHT:[], CABINET_READ:[], NOV14:[], API_PERFORMANCE:['NOV14'],
+ REQUEST_CREATE:['CARRIER_PREFLIGHT'], BID_CSV:['REQUEST_CREATE'], BID_XLSX:['REQUEST_CREATE'],
+ SELECTION:['BID_CSV','BID_XLSX'], CARRIER_ACCEPT:['SELECTION'], CARRIER_TRACK:['CARRIER_ACCEPT'],
+ VED_WORK:['CARRIER_TRACK'], LOGISTIC_DOCUMENT:['VED_WORK'], VED_VERIFY:['LOGISTIC_DOCUMENT'],
+ LOGISTIC_SECURITY:['VED_VERIFY'], SECURITY:['CARRIER_PREFLIGHT'], OWNER_ALIGNMENT:[],
+ PRIVATE_DENIALS:[], CABINET_MATRIX:[], MAP50:['CARRIER_PREFLIGHT'], BUSINESS_API:['CARRIER_PREFLIGHT'],
+ MODE_MATRIX:['BUSINESS_API'], PREVIOUS_UI_COMPATIBILITY:[], TENDER_PDF:['BUSINESS_API'],
+ SITE_AUDIT:['REQUEST_CREATE','BID_CSV','BID_XLSX','SELECTION','CARRIER_ACCEPT','CARRIER_TRACK','VED_WORK','LOGISTIC_DOCUMENT','VED_VERIFY','LOGISTIC_SECURITY','SECURITY','MAP50','BUSINESS_API','MODE_MATRIX','TENDER_PDF']
+});
+export function planGroupRetry(outcomes,{sameRuntime=false,samePair=false,sameHarness=false,validationProbe=false}={}){
+ const names=Object.keys(qaGroupDependencies),valid=new Set(['success','failure','skipped','blocked','invalidated','missing','cancelled']);
+ const full=reason=>({mode:'FULL',retry:names,carry:[],reason,releaseAuthorized:false});
+ if(!sameRuntime||!samePair||!sameHarness)return full('identity-changed-or-unverified');
+ if(!outcomes||Object.keys(outcomes).length!==names.length||names.some(n=>!valid.has(outcomes[n])))return full('outcomes-incomplete-or-unknown');
+ const failed=names.filter(n=>outcomes[n]!=='success'),retry=new Set(failed);
+ // Explicitly selecting an already successful full run is a live acceptance
+ // probe, not a fabricated failure. Recheck just one independent read-only group.
+ if(!failed.length&&validationProbe)retry.add('PREVIOUS_UI_COMPATIBILITY');
+ // Reverse dependency closure for invalidated evidence.
+ let previous=-1;
+ while(previous!==retry.size){
+  previous=retry.size;
+  for(const n of names)if(qaGroupDependencies[n].some(d=>retry.has(d)))retry.add(n);
+ }
+ // Prerequisites must be recreated within the new run; repeat the closure
+ // when they also affect downstream observations, conservatively.
+ previous=-1;
+ while(previous!==retry.size){
+  previous=retry.size;
+  for(const n of [...retry])for(const d of qaGroupDependencies[n])retry.add(d);
+  for(const n of names)if(qaGroupDependencies[n].some(d=>retry.has(d)))retry.add(n);
+ }
+ return {mode:retry.size===names.length?'FULL':retry.size?'TARGETED':'NONE',retry:names.filter(n=>retry.has(n)),carry:names.filter(n=>!retry.has(n)),reason:retry.size?(failed.length?'failed-or-invalidated-with-fixture-closure':'explicit-read-only-validation-probe'):'all-passed',releaseAuthorized:false};
+}

@@ -765,3 +765,22 @@ test('cumulative source download verifies immutable archive digest, byte count a
   await assert.rejects(downloadVerifiedArtifact(artifact,'synthetic-token',mock(bytes,'http://storage.example.test/')),/SOURCE_ARTIFACT_REDIRECT_INVALID/);
   await assert.rejects(downloadVerifiedArtifact(artifact,'synthetic-token',mock(bytes,'https://user:pass@storage.example.test/')),/SOURCE_ARTIFACT_REDIRECT_INVALID/);
 });
+
+
+test('release gate requires all dynamic group assignments and exact report origin',async()=>{
+ const {qaGroups}=await import('../scripts/release/qa-group-evidence.mjs');
+ const {run,receipt}=actionsFixture('e2e');
+ const assignments=Object.fromEntries(qaGroups.map(n=>[n,n==='CABINET_MATRIX'?'retry':'base']));
+ const cumulativeSources=['base','retry'].map((scope,i)=>({scope,runId:String(101+i),attempt:'1',workflowSha:receipt.workflowSha,artifactId:String(301+i),artifactDigest:'sha256:'+bundle,metaArtifactId:String(401+i),metaArtifactDigest:'sha256:'+bundle,groups:qaGroups.filter(n=>assignments[n]===scope)}));
+ const refs=cumulativeSources.map((x,i)=>({file:i?'isolated-rc/browser-results-all-cabinet-read.json':'isolated-rc/browser-results-owner-create.json',sha256:bundle,sourceRunId:x.runId,sourceAttempt:x.attempt,sourceWorkflowSha:x.workflowSha}));
+ const check=(sources=cumulativeSources,groups=assignments,files=refs)=>{
+  const e2e=JSON.stringify({...receipt,cumulativeSources:sources,cumulativeGroupSources:groups,scenarios:[{evidence:{sources:files,traceId:digest(JSON.stringify(files))}}]});
+  const pair={...receipt,cumulativeSources:sources,cumulativeGroupSources:groups,stagingUrl,qaProject,apiFunction:qaFunction,apiVersion:9,qaEntrySha256:bundle,servedIndexSha256:bundle,servedAppSha256:bundle,e2eReportSha256:digest(e2e)};
+  return verifyE2eReceipt(lock,pair,e2e,run,{qaEntrySha256:bundle});
+ };
+ assert.doesNotThrow(()=>check());
+ assert.throws(()=>check(cumulativeSources,{...assignments,UNKNOWN:'base'}),/QA_GROUP_COVERAGE_MISMATCH/);
+ assert.throws(()=>check([{...cumulativeSources[0],metaArtifactId:'302'},cumulativeSources[1]]),/DYNAMIC_CUMULATIVE_PROVENANCE_INVALID/);
+ assert.throws(()=>check(cumulativeSources,assignments,[refs[0],{...refs[1],file:'isolated-rc/browser-results-owner-create.json'}]),/DYNAMIC_SCENARIO_GROUP_SOURCE_MISMATCH/);
+ assert.throws(()=>check([{...cumulativeSources[0],workflowSha:'f'.repeat(40)},cumulativeSources[1]]),/DYNAMIC_CUMULATIVE_PROVENANCE_INVALID/);
+});

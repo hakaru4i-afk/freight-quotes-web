@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planImpact,parseRaw,checkImpactReceipts,ROLES} from '../scripts/release/qa-impact-plan.mjs';
+import {planImpact,parseRaw,checkImpactReceipts,ROLES,qaGroupDependencies,planGroupRetry} from '../scripts/release/qa-impact-plan.mjs';
 const a='a'.repeat(40),b='b'.repeat(40),c='c'.repeat(40),d='d'.repeat(40);
 const edit=path=>({path,status:'M',oldMode:'100644',newMode:'100644'});
 const make=(frontend=[],backend=[],opts={})=>planImpact({base:{frontend:a,backend:c},head:{frontend:frontend.length?b:a,backend:backend.length?d:c},frontend,backend,...opts});
@@ -38,4 +38,139 @@ test('receipts reject stale SHA, missing, skipped, wrong runtime, duplicate and 
  for(const bad of [receipts.slice(1),[...receipts,receipts[0]],[{...receipts[0],result:'SKIPPED'},...receipts.slice(1)],[{...receipts[0],backendSha:d},...receipts.slice(1)]])assert.equal(checkImpactReceipts(p,bad,'runtime-a'),'BLOCKED');
  assert.equal(checkImpactReceipts(p,receipts,'runtime-b'),'BLOCKED');
  assert.equal(checkImpactReceipts({...p,required:[]},receipts,'runtime-a'),'BLOCKED');
+});
+
+const names=Object.keys(qaGroupDependencies);
+const all=()=>Object.fromEntries(names.map(n=>[n,'success']));
+const verified={sameRuntime:true,samePair:true,sameHarness:true};
+test('real group planner keeps 24 unique groups and never authorizes release',()=>{
+ assert.equal(names.length,24);
+ assert.equal(new Set(names).size,24);
+ for(const deps of Object.values(qaGroupDependencies))for(const d of deps)assert.ok(names.includes(d));
+ const p=planGroupRetry(all(),verified);
+ assert.equal(p.mode,'NONE');assert.deepEqual(p.retry,[]);assert.equal(p.carry.length,24);assert.equal(p.releaseAuthorized,false);
+});
+test('an isolated cabinet matrix failure does not rerun business chains',()=>{
+ const p=planGroupRetry({...all(),CABINET_MATRIX:'failure'},verified);
+ assert.deepEqual(p.retry,['CABINET_MATRIX']);assert.equal(p.carry.length,23);assert.equal(p.releaseAuthorized,false);
+});
+test('fresh fixtures recreate the required producers and invalidate dependent evidence',()=>{
+ const p=planGroupRetry({...all(),BID_CSV:'failure'},verified);
+ for(const n of ['CARRIER_PREFLIGHT','REQUEST_CREATE','BID_CSV','BID_XLSX','SELECTION','CARRIER_ACCEPT','CARRIER_TRACK','VED_WORK','LOGISTIC_DOCUMENT','VED_VERIFY','LOGISTIC_SECURITY','SITE_AUDIT'])assert.ok(p.retry.includes(n),n);
+ assert.ok(p.carry.includes('CABINET_MATRIX'));assert.ok(p.carry.includes('PREVIOUS_UI_COMPATIBILITY'));
+ for(const result of ['blocked','invalidated','missing','cancelled','skipped'])assert.deepEqual(planGroupRetry({...all(),BID_CSV:result},verified).retry,p.retry);
+ assert.equal(p.releaseAuthorized,false);
+});
+test('unverified identity, changed harness or absent outcome always requires full QA',()=>{
+ for(const opts of [{...verified,samePair:false},{...verified,sameRuntime:false},{...verified,sameHarness:false},{}])assert.equal(planGroupRetry(all(),opts).mode,'FULL');
+ const missing=all();delete missing.SITE_AUDIT;
+ assert.equal(planGroupRetry(missing,verified).mode,'FULL');
+ assert.equal(planGroupRetry({...all(),SITE_AUDIT:'PASS'},verified).mode,'FULL');
+});
+
+
+import {selectRetry,verifySelectedOutcomes} from '../scripts/release/qa-select-retry.mjs';
+import {readFileSync} from 'node:fs';
+const owner='hakaru4i-afk',repo=owner+'/freight-quotes-web';
+const time=Date.parse('2026-12-02T03:10:00Z'),iso=x=>new Date(time+x).toISOString();
+const runtime={frontendSha:a,backendSha:b,version:50,bundle:'e'.repeat(64),observedAt:iso(-2000)};
+const lock={frontendSha:a,backendSha:b};
+const run={id:12345,run_attempt:1,repository:{full_name:repo},head_repository:{full_name:repo},head_sha:c,head_branch:'main',event:'workflow_dispatch',path:'.github/workflows/isolated-qa-oidc-browser.yml',actor:{login:owner},triggering_actor:{login:owner},status:'completed',conclusion:'failure',run_started_at:iso(-60000),updated_at:iso(-1000)};
+const job={name:'real-qa',run_id:run.id,run_attempt:1,head_sha:c,status:'completed',conclusion:'failure',steps:['Verify the live staging assets and deployed isolated API before opening sessions','Verify real QA sessions and role identities','Record exact full-run retry source','Close issued synthetic QA credentials and revoke their sessions','Verify revocation and remove private runner files'].map(name=>({name,conclusion:'success'}))};
+const receipt={kind:'full-retry-source-v1',runId:String(run.id),attempt:'1',workflowSha:c,lock,before:{...runtime,observedAt:iso(-50000)},after:runtime,outcomes:{...all(),CABINET_MATRIX:'failure'}};
+const selection={run,job,receipt,lock,runtime:{...runtime,observedAt:iso(0)},workflowSha:c,now:time};
+test('protected selector binds immutable source identity and only selects failed isolated group',()=>{
+ const p=selectRetry(selection);
+ assert.deepEqual(p.retry,['CABINET_MATRIX']);assert.equal(p.carry.length,23);
+ assert.equal(p.releaseAuthorized,false);assert.equal(p.sourceRunId,'12345');
+ for(const override of [
+  {run:{...run,head_sha:d}},
+  {run:{...run,run_started_at:iso(-90000000)}},
+  {run:{...run,actor:{login:'other'}}},
+  {job:{...job,run_attempt:2}},
+  {job:{...job,steps:job.steps.slice(0,-1)}},
+  {receipt:{...receipt,attempt:'2'}},
+  {receipt:{...receipt,lock:{...lock,backendSha:d}}},
+  {receipt:{...receipt,after:{...runtime,version:51}}},
+  {receipt:{...receipt,outcomes:{CABINET_MATRIX:'failure'}}},
+  {runtime:{...runtime,bundle:'f'.repeat(64)}}
+ ])assert.throws(()=>selectRetry({...selection,...override}));
+ const results=Object.fromEntries(names.map(n=>[n,p.retry.includes(n)?'success':'skipped']));
+ assert.doesNotThrow(()=>verifySelectedOutcomes(p,results));
+ assert.throws(()=>verifySelectedOutcomes(p,{...results,CABINET_MATRIX:'skipped'}),/RETRY_REQUIRED_GROUP_NOT_PASSED/);
+ assert.throws(()=>verifySelectedOutcomes(p,{...results,NOV14:'success'}),/RETRY_UNEXPECTED_EXECUTION/);
+});
+test('every actual workflow group is selected by the verified planner and selected retries cannot emit release evidence',()=>{
+ const workflow=readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
+ const blocks=workflow.split(/^      - /m);
+ for(const n of names){
+  const block=blocks.find(b=>b.includes('        id: '+n.toLowerCase()+'\n'));
+  assert.ok(block,n);assert.ok(block.includes("contains(fromJSON(steps.select_retry.outputs.groups || '[]'), '"+n+"')"),n);
+ }
+ for(const block of blocks.filter(b=>b.includes('steps.qa_acceptance.outputs.complete')||b.startsWith('name: Require every independent acceptance result'))){
+  assert.ok(block.includes("env.RETRY_SOURCE_RUN_ID == ''"));
+ }
+ assert.match(workflow,/qa-select-retry\.mjs select/);
+ assert.match(workflow,/qa-select-retry\.mjs finish/);
+ assert.match(workflow,/qa-retry-source-attempt-/);
+});
+
+
+import {qaGroups,evidenceGroup,reconcileGroups,verifyGroupProvenance} from '../scripts/release/qa-group-evidence.mjs';
+test('dynamic merge selects exact original group for every possible single failed group',()=>{
+ for(const failure of qaGroups){
+  const base={...all(),[failure]:'failure'},plan=planGroupRetry(base,verified);
+  const retry=Object.fromEntries(qaGroups.map(n=>[n,plan.retry.includes(n)?'success':'skipped']));
+  const merged=reconcileGroups(base,retry,plan);
+  const sources=['base','retry'].map(scope=>({scope,groups:qaGroups.filter(n=>merged[n]===scope)}));
+  assert.equal(Object.keys(merged).length,24);assert.equal(merged[failure],'retry');
+  assert.equal(verifyGroupProvenance(sources,merged),true);
+  assert.throws(()=>reconcileGroups(base,{...retry,[failure]:'failure'},plan),/QA_RETRY_NOT_PASSED/);
+  assert.throws(()=>reconcileGroups(base,retry,{...plan,carry:[]}),/QA_CARRY_PLAN_CHANGED/);
+  assert.throws(()=>verifyGroupProvenance([{...sources[0],groups:[...sources[0].groups,sources[1].groups[0]]},sources[1]],merged),/QA_SOURCE_GROUP_MISMATCH/);
+ }
+});
+test('dynamic merge blocks missing groups, incorrect retries and split fixture dependencies',()=>{
+ const base={...all(),BID_CSV:'failure'},plan=planGroupRetry(base,verified);
+ const retry=Object.fromEntries(qaGroups.map(n=>[n,plan.retry.includes(n)?'success':'skipped']));
+ const merged=reconcileGroups(base,retry,plan);
+ assert.throws(()=>reconcileGroups({...base,FAKE:'success'},retry,plan),/QA_GROUP_COVERAGE_MISMATCH/);
+ assert.throws(()=>reconcileGroups(base,{...retry,CABINET_MATRIX:'success'},plan),/QA_UNEXPECTED_RETRY/);
+ const wrong={...merged,REQUEST_CREATE:'base'};
+ const sources=['base','retry'].map(scope=>({scope,groups:qaGroups.filter(n=>wrong[n]===scope)}));
+ assert.throws(()=>verifyGroupProvenance(sources,wrong),/QA_DEPENDENCY_SOURCE_MISMATCH/);
+ assert.throws(()=>evidenceGroup('isolated-rc/browser-results-owner-fake.json'),/UNKNOWN_GROUP_RECEIPT/);
+});
+test('receipt routing recognizes all compiler phases and resolves the shared cabinet-read filename safely',()=>{
+ for(const [file,group] of [
+ ['nov14-published/browser-results-owner-nov14-finish.json','NOV14'],
+ ['nov14-ordinary/browser-results-owner-nov14-finish.json','NOV14'],
+ ['isolated-rc/browser-results-all-cabinet-read.json','CABINET_MATRIX'],
+ ['isolated-rc/browser-results-ved-matrix-retry.json','CABINET_MATRIX'],
+ ['isolated-rc/browser-results-owner-cabinet-read.json','TENDER_PDF'],
+ ['isolated-rc/browser-results-owner-create.json','REQUEST_CREATE'],
+ ['isolated-rc/browser-results-carrierA-bid-csv.json','BID_CSV'],
+ ['isolated-rc/browser-results-carrierB-bid-xlsx.json','BID_XLSX'],
+ ['isolated-rc/browser-results-owner-select.json','SELECTION'],
+ ['isolated-rc/browser-results-carrierA-accept.json','CARRIER_ACCEPT'],
+ ['isolated-rc/browser-results-carrierB-mode-matrix.json','MODE_MATRIX'],
+ ['isolated-rc/browser-results-ved-ved-work.json','VED_WORK'],
+ ['isolated-rc/browser-results-logistic-logistic-document.json','LOGISTIC_DOCUMENT'],
+ ['isolated-rc/browser-results-ved-ved-verify.json','VED_VERIFY'],
+ ['isolated-rc/browser-results-logistic-logistic-security.json','LOGISTIC_SECURITY'],
+ ['isolated-rc/site-audit-real.json','SITE_AUDIT'],
+ ['isolated-rc/issue99-real-performance.json','API_PERFORMANCE']
+ ])assert.equal(evidenceGroup(file),group);
+});
+
+
+test('explicit acceptance probe rechecks just one real independent group without artificial failure',()=>{
+ const passing={...receipt,outcomes:all()};
+ const p=selectRetry({...selection,run:{...run,conclusion:'success'},job:{...job,conclusion:'success'},receipt:passing});
+ assert.equal(p.reason,'explicit-read-only-validation-probe');assert.deepEqual(p.retry,['PREVIOUS_UI_COMPATIBILITY']);
+ const results=Object.fromEntries(qaGroups.map(n=>[n,p.retry.includes(n)?'success':'skipped']));
+ const groups=reconcileGroups(passing.outcomes,results,p);
+ assert.equal(groups.PREVIOUS_UI_COMPATIBILITY,'retry');
+ assert.equal(Object.values(groups).filter(x=>x==='base').length,23);
+ assert.equal(planGroupRetry(all(),verified).mode,'NONE');
 });

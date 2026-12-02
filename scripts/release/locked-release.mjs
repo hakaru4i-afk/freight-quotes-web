@@ -1,3 +1,4 @@
+import {evidenceGroup,verifyGroupProvenance} from './qa-group-evidence.mjs';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {appendFileSync, mkdtempSync, readFileSync, readdirSync, rmSync} from 'node:fs';
@@ -181,7 +182,9 @@ export function verifyE2eReceipt(lock, pair, e2eBytes, run, backendReceipt) {
       evidence.traceId === digest(JSON.stringify(evidence.sources));
   }), 'E2E_SCENARIO_RECEIPT_MISMATCH');
   const cumulative = pair.cumulativeSources;
-  if (cumulative !== undefined || e2e.cumulativeSources !== undefined ||
+  const groupSources=pair.cumulativeGroupSources;
+  const dynamic=groupSources!==undefined||e2e.cumulativeGroupSources!==undefined;
+  if (dynamic || cumulative !== undefined || e2e.cumulativeSources !== undefined ||
       e2e.scenarios.some(s => s.evidence.sources.some(ref => ref.sourceRunId !== undefined))) {
     requireCheck(Array.isArray(cumulative) && cumulative.length === 2 &&
       JSON.stringify(cumulative) === JSON.stringify(e2e.cumulativeSources) &&
@@ -190,14 +193,23 @@ export function verifyE2eReceipt(lock, pair, e2eBytes, run, backendReceipt) {
       cumulative.every(x=>validId(x.runId) && x.runId !== pair.runId && validId(x.attempt) &&
         sha40.test(x.workflowSha) && validId(x.artifactId) && /^sha256:[a-f0-9]{64}$/.test(x.artifactDigest)),
       'CUMULATIVE_SOURCE_PROVENANCE_INVALID');
+    if(dynamic){
+      requireCheck(groupSources && JSON.stringify(groupSources)===JSON.stringify(e2e.cumulativeGroupSources) &&
+        cumulative.every(x=>x.workflowSha===pair.workflowSha && validId(x.metaArtifactId) && /^sha256:[a-f0-9]{64}$/.test(x.metaArtifactDigest)) &&
+        new Set(cumulative.flatMap(x=>[x.artifactId,x.metaArtifactId])).size===4,'DYNAMIC_CUMULATIVE_PROVENANCE_INVALID');
+      verifyGroupProvenance(cumulative,groupSources);
+    }else requireCheck(cumulative.every(x=>x.groups===undefined&&x.metaArtifactId===undefined&&x.metaArtifactDigest===undefined),'UNEXPECTED_DYNAMIC_PROVENANCE');
     const used=new Set();
     for(const scenario of e2e.scenarios)for(const ref of scenario.evidence.sources){
       const source=cumulative.find(x=>x.runId===ref.sourceRunId);
       requireCheck(source && source.attempt===ref.sourceAttempt && source.workflowSha===ref.sourceWorkflowSha,
         'CUMULATIVE_SCENARIO_SOURCE_MISMATCH');
+      if(dynamic)requireCheck(groupSources[evidenceGroup(ref.file)]===source.scope,'DYNAMIC_SCENARIO_GROUP_SOURCE_MISMATCH');
       used.add(source.runId);
     }
-    requireCheck(used.size===2,'CUMULATIVE_SOURCE_NOT_USED');
+    // Groups such as CABINET_READ are mandatory at the group gate even when
+    // the 37-scenario matrix does not directly reference their report.
+    requireCheck(dynamic?used.size>=1:used.size===2,'CUMULATIVE_SOURCE_NOT_USED');
   }
   const usesInputReceipt = pair.qaInputSha256 !== undefined || backendReceipt.qaInputSha256 !== undefined;
   const packageMatches = usesInputReceipt

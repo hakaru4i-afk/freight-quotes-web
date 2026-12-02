@@ -80,7 +80,7 @@ export async function downloadVerifiedArtifact(artifact,token,fetcher=fetch){
   assert.equal('sha256:'+digest(bytes),artifact.digest,'SOURCE_ARTIFACT_DIGEST_MISMATCH');
   return bytes;
 }
-function extractVerifiedReports(bytes,dir){
+export function extractVerifiedReports(bytes,dir){
   const zip=join(dir,'verified-source.zip');
   writeFileSync(zip,bytes,{flag:'wx',mode:0o600});
   try{
@@ -163,6 +163,17 @@ async function main(){
   verifyRuntime(current,after);
   const baseId=process.env.CUMULATIVE_BASE_RUN_ID,retryId=process.env.CUMULATIVE_RETRY_RUN_ID;
   assert.ok(validId(baseId)&&validId(retryId)&&baseId!==retryId&&baseId!==run.runId&&retryId!==run.runId);
+  // New full runs carry a protected group-source manifest; never fall back
+  // to the legacy route if its dynamic retry proof is missing or invalid.
+  const baseRun=ghJson('repos/'+web+'/actions/runs/'+baseId,process.env.GH_TOKEN);
+  const inventory=ghJson('repos/'+web+'/actions/runs/'+baseId+'/artifacts?per_page=100',process.env.GH_TOKEN);
+  assert.equal(inventory.total_count,inventory.artifacts.length);
+  if(inventory.artifacts.some(a=>a.name.startsWith('qa-retry-source-attempt-'))){
+    const {compileDynamic}=await import('./locked-dynamic-cumulative.mjs');
+    await compileDynamic({baseId,retryId,current,after,run,output,token:process.env.GH_TOKEN,now});
+    return;
+  }
+  assert.ok(!git('show',baseRun.head_sha+':.github/workflows/isolated-qa-oidc-browser.yml').includes('Record exact full-run retry source'),'DYNAMIC_SOURCE_MANIFEST_REQUIRED');
   const root=mkdtempSync(join(tmpdir(),'locked-cumulative-'));
   try{
     const base=await sourceRun(baseId,'base',lock,root,process.env.GH_TOKEN,current,now);
