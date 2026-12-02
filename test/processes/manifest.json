@@ -1,6 +1,6 @@
 {
   "version": "20261201-logic-18",
-  "modelSha256": "c26c8e1bf17a745e8b11c7051ca2475387dcd33fb3c5046497eddcf797c62c25",
+  "modelSha256": "2129f019a6447b523d72e6ca216bb093d90ed7858bfc5cb2de196e34ad2b7f62",
   "modelSnapshot": {
     "version": "20261201-logic-18",
     "date": "2026-12-01",
@@ -559,7 +559,7 @@
         "logicStatus": "LOGIC_OK",
         "technicalStatus": "PARTIAL",
         "agreed": "За отсутствие ответа — однократный штраф; своевременный отказ не штрафуется; поздняя подача не возвращает штраф.",
-        "actual": "Система фиксирует дедлайн и события SL по уникальному ключу; подача после штрафа сохраняет 97 вместо восстановления до 99. В кандидат включены существующие display-only исправления PR127/128: HTTP-код важнее общей метки лога; published/production_verified не заменяются завершением связанной работы; Owner acceptance требует прежнего серверного решения.",
+        "actual": "Система фиксирует дедлайн и события SL по уникальному ключу; подача после штрафа сохраняет 97 вместо восстановления до 99. В кандидат включены существующие display-only исправления PR127/128: HTTP-код важнее общей метки лога; published/production_verified не заменяются завершением связанной работы; Owner acceptance требует прежнего серверного решения. Кандидат #339: при подтверждённом режиме резервного копирования интерфейс показывает уведомление RU/EN/ZH; отклонённую запись не отправляет повторно и не выполняет обработчик успеха. Production не изменён; полная приёмка всех писателей, чтения и форм ещё требуется.",
         "optimal": "Показывать причину и историю отдельно от допуска и победы; любые новые штрафы или правила восстановления — только с согласованием.",
         "exceptions": "Повтор cron → 0 новых штрафов; поздний ответ → сохранённый штраф. Граница года/времени требует отдельных тестов.",
         "risks": "Изменение шкалы, штрафа, восстановления или порогов допуска — категория Б.",
@@ -682,6 +682,7 @@
       "test/task2-execution-layout-20261114.css": "99eb0217cf1b2c2f2afc155fe10d90c2d7ab157cd5f3518e3ffdb84703e348c3",
       "test/public-support-20261115.css": "bab5b910f267c74dd0516b5bf9e4d1addddfb228433b2b6a85a2047b24c92bfc",
       "test/staging-transport-20261111.js": "6538f303259d71d66847afbf24e37c55e1ff7e3ba4b8b7ae5d0db0486ce89a24",
+      "test/backup-maintenance-client.js": "c3d9e3607142cf7a1d93f143ee62a9dc5699267bb3c153f6e98b80c4065c28af",
       "test/owner-ui-unification-20261117.css": "a681eeb095b75e7cedae8a9dbde4d995adddaacdff372ec52c8c5047210e2205",
       "test/owner-team-users-20261117.css": "2b0146ed84d868d1a0b0f1bf55892b79a4d311b61db0991729720553a85c6a4c",
       "test/portal-release-status-20261117.css": "935bd66cf987466b04e6ef07a9f3089be393fb5b4d8c13529ef9a9e5f2c1bdfb",
@@ -725,7 +726,7 @@
       "test/portal-release-status-20261117.js": "5a205907ff23b8279a2fde24f2b26c619c8e662920b810cedb74fcd29bc2fab5",
       "test/owner-audit-explanations-20261117.mjs": "6dd7f42cc84d524692123f2544f42b03a61591effd253d43498416cf06e1a8f9",
       "test/offer-score-methodology-20261117.js": "f9c6988fabd6b11f75094e565f9b1b5c029e4e4afa69c61e52f83eac4db3bb48",
-      "test/index.html": "79349bd65b7f02bbd18b96d9b36b89996b4be8deaab378ed60c5c949daf77d7b",
+      "test/index.html": "833f469fbae79e48bc60df5f64336de9596d12ec887bbe7330bfc3da3980734f",
       "test/offer-scoring.mjs": "d9ce418884b1372b1b863752f1e336ff48f90f7b614adbeb5424189d3d92867d",
       "test/process-model-graph.mjs": "be1ccfe508afbdd452e0f21757d2a170a533cb0e80e58b62246b82203b592e35",
       "test/process-model-diff.mjs": "293721b103336738b0da88d4fb01def7d0766f38589702a52c250fb64afd6621",
