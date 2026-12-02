@@ -54,7 +54,7 @@ if(lockedCandidate&&process.env.QA_BROWSER_PUBLISHED==='true'){
 assert.equal(metadata.isolatedQaFunction,qaFunction);
 assert.ok(Number.isInteger(metadata.isolatedQaVersion)&&metadata.isolatedQaVersion>0);
 assert.match(metadata.isolatedQaBundleSha256,/^[a-f0-9]{64}$/);
-const phase=process.env.QA_BROWSER_MATRIX_RETRY==='true'?'matrix-retry':process.env.QA_BROWSER_MODE_MATRIX==='true'?'mode-matrix':process.env.QA_NOV14_PHASE?'nov14-'+process.env.QA_NOV14_PHASE:process.env.QA_MAP_GEOCODES==='true'?'map50':process.env.QA_BROWSER_LOGISTIC_SECURITY==='true'?'logistic-security':process.env.QA_BROWSER_ALIGNMENT==='true'?'alignment':process.env.QA_BROWSER_CREATE==='true'?'create':process.env.QA_BROWSER_SELECT==='true'?'select':process.env.QA_BROWSER_ACCEPT==='true'?'accept':process.env.QA_BROWSER_TRACK==='true'?'tracking':process.env.QA_BROWSER_LOGISTIC_DOCUMENT==='true'?'logistic-document':process.env.QA_BROWSER_VED_VERIFY==='true'?'ved-verify':process.env.QA_BROWSER_VED_WORK==='true'?'ved-work':process.env.QA_BROWSER_EXECUTION==='true'?'execution':process.env.QA_BROWSER_BID==='true'?'bid-'+(['csv','xlsx'].includes(process.env.QA_BROWSER_IMPORT)?process.env.QA_BROWSER_IMPORT:'manual'):'cabinet-read';
+const phase=process.env.QA_BROWSER_FAST_RELEASE==='true'?'fast-release-probe':process.env.QA_BROWSER_MATRIX_RETRY==='true'?'matrix-retry':process.env.QA_BROWSER_MODE_MATRIX==='true'?'mode-matrix':process.env.QA_NOV14_PHASE?'nov14-'+process.env.QA_NOV14_PHASE:process.env.QA_MAP_GEOCODES==='true'?'map50':process.env.QA_BROWSER_LOGISTIC_SECURITY==='true'?'logistic-security':process.env.QA_BROWSER_ALIGNMENT==='true'?'alignment':process.env.QA_BROWSER_CREATE==='true'?'create':process.env.QA_BROWSER_SELECT==='true'?'select':process.env.QA_BROWSER_ACCEPT==='true'?'accept':process.env.QA_BROWSER_TRACK==='true'?'tracking':process.env.QA_BROWSER_LOGISTIC_DOCUMENT==='true'?'logistic-document':process.env.QA_BROWSER_VED_VERIFY==='true'?'ved-verify':process.env.QA_BROWSER_VED_WORK==='true'?'ved-work':process.env.QA_BROWSER_EXECUTION==='true'?'execution':process.env.QA_BROWSER_BID==='true'?'bid-'+(['csv','xlsx'].includes(process.env.QA_BROWSER_IMPORT)?process.env.QA_BROWSER_IMPORT:'manual'):'cabinet-read';
 const root=frozenSource,base='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/'+qaFunction;
 // Direct readback/replay must use the same isolated region as the published browser transport.
 // Do not retry mutations or accept non-200 responses: replay idempotency is an actual assertion.
@@ -414,6 +414,7 @@ try{await runActors(actors,async actor=>{
     assert.equal(await page.getByText('Foreign QA task must stay hidden',{exact:true}).count(),0);
    }
   }
+  if(process.env.QA_BROWSER_FAST_RELEASE==='true')await(await import('./owner-fast-release-real-probe.mjs')).ownerFastReleaseProbe({page,actor,base,sessions,rec,runtime});
   if(process.env.QA_BROWSER_ALIGNMENT==='true')await alignmentScenarios({page,actor,base,sessions,rec,report,createPublicPage});
   if(process.env.QA_BROWSER_MODE_MATRIX==='true')await(await import('./transport-mode-real-scenarios.mjs')).transportModeScenarios({page,actor,base,sessions,rec,report,runtime,evidenceDir});
   if(process.env.QA_BROWSER_MATRIX==='true')await cabinetMatrix({page,actor,rec});
