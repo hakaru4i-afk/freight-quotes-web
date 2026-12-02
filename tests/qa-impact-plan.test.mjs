@@ -69,7 +69,7 @@ test('unverified identity, changed harness or absent outcome always requires ful
 });
 
 
-import {selectRetry,verifySelectedOutcomes} from '../scripts/release/qa-select-retry.mjs';
+import {selectRetry,verifySelectedOutcomes,pendingRetryCheckpoint} from '../scripts/release/qa-select-retry.mjs';
 import {readFileSync} from 'node:fs';
 const owner='hakaru4i-afk',repo=owner+'/freight-quotes-web';
 const time=Date.parse('2026-12-02T03:10:00Z'),iso=x=>new Date(time+x).toISOString();
@@ -176,7 +176,7 @@ test('explicit acceptance probe rechecks just one real independent group without
 });
 
 
-import {verifyReuseGit,verifyReuseRuntime,verifyReuseRelease} from '../scripts/release/qa-reuse-policy.mjs';
+import {verifyReuseGit,verifyReuseRuntime,verifyReuseRelease,verifyReviewedBackendSource} from '../scripts/release/qa-reuse-policy.mjs';
 test('cross-revision reuse independently proves unchanged runtime and invalidates exactly the changed test group',()=>{
  const sourceLock={frontendSha:a,backendSha:b},targetLock={frontendSha:d,backendSha:b};
  const row=p=>':100644 100644 1111111 2222222 M\0'+p+'\0';
@@ -217,4 +217,65 @@ test('changed group invalidation follows fixture dependencies even with all prev
  assert.deepEqual(p.retry,['OWNER_ALIGNMENT','PRIVATE_DENIALS']);
  assert.equal(p.carry.length,22);
  assert.equal(planGroupRetry(all(),{...verified,invalidatedGroups:['UNKNOWN']}).mode,'FULL');
+});
+
+test('reviewed Backend change preserves only independent groups and requires immutable function diff',()=>{
+ const sourceLock={frontendSha:a,backendSha:b},targetLock={frontendSha:d,backendSha:c};
+ const workflowOld='1'.repeat(40),workflowNew='2'.repeat(40),reviewedHarnessSha='3'.repeat(40);
+ const review={sourceWorkflowSha:workflowOld,sourceLock,targetLock,reviewedHarnessSha,beforeBlob:'4'.repeat(40),afterBlob:'5'.repeat(40),sourcePath:'src/transport-application/index.ts',functions:['offerRenderPdf','managementReportPdf'],invalidated:['SECURITY','SELECTION','TENDER_PDF','API_PERFORMANCE','PREVIOUS_UI_COMPATIBILITY'],review:'PDF only, two reviewed functions'};
+ const row=(path,status='M',oldMode='100644')=>':'+oldMode+' 100644 1111111 2222222 '+status+'\0'+path+'\0';
+ const mockGit=(...args)=>{
+  if(args[0]==='merge-base')return '';
+  if(args[0]==='show'){
+   if(args[1]===workflowNew+':release/qa-reviewed-backend-transitions.json')return JSON.stringify({schemaVersion:1,transitions:[review]});
+   return JSON.stringify(args[1]===workflowOld+':release-lock.json'?sourceLock:targetLock);
+  }
+  if(args[0]==='rev-parse')return 'e'.repeat(40);
+  if(args[0]==='diff')return args[1]==='--raw'&&args.includes(reviewedHarnessSha)?row('release/qa-reviewed-backend-transitions.json','A','000000'):row('release-lock.json');
+  throw Error('unexpected git');
+ };
+ const proof=verifyReuseGit({sourceWorkflowSha:workflowOld,targetWorkflowSha:workflowNew,sourceLock,targetLock},mockGit);
+ assert.deepEqual(proof.backendReview,review);
+ const backend=(...args)=>{
+  if(args[0]==='merge-base')return '';
+  if(args[0]==='diff')return row(review.sourcePath)+row('tests/management-report-pdf-performance.test.mjs','A','000000');
+  if(args[0]==='rev-parse')return args[1].startsWith(b)?review.beforeBlob:review.afterBlob;
+  if(args[0]==='show'){const body=args[1].startsWith(b)?'old':'new';return 'prefix\n  function offerRenderPdf(blocks, fonts, meta) {\n'+body+'\n  }\n  const FREIGHT_ACCESS_CATALOG = [];\n  function managementReportPdf(d, font) {\n'+body+'\n  }\n  const freightReports = {};\nsuffix';}
+  throw Error('unexpected backend git');
+ };
+ assert.equal(verifyReviewedBackendSource(review,backend),true);
+ assert.throws(()=>verifyReviewedBackendSource(review,(...args)=>args[0]==='show'&&args[1].startsWith(c)?backend(...args)+' changed':backend(...args)),/REUSE_BACKEND_OUTSIDE_REVIEWED_FUNCTIONS_CHANGED/);
+ assert.throws(()=>verifyReviewedBackendSource(review,(...args)=>args[0]==='diff'?backend(...args)+row('auth.ts'):backend(...args)),/REUSE_BACKEND_UNREVIEWED_FILES/);
+ assert.throws(()=>verifyReviewedBackendSource({...review,afterBlob:'f'.repeat(40)},backend),/REUSE_BACKEND_TARGET_BLOB_MISMATCH/);
+ const assets=Object.fromEntries(['app.js','build-info.json','index.html','release-status.json','site-status.json','staging-manifest.json','staging-transport-20261111.js','style.css'].map(n=>[n,'a'.repeat(64)]));
+ const observed=(pair,version,h)=>{
+  const project='ibclzdkxiozbzmniiygv',func='freight-api-qa-rc20261110',id='0d4cedaf-3bcd-487b-b820-7b6a0b8d5a82';
+  return {...pair,sourceCommit:pair.backendSha,function:func,version,bundle:h.repeat(64),qaEntrySha256:h.repeat(64),qaInputSha256:h.repeat(64),
+   deployment:{project,function:func,id,version,bundle:h.repeat(64)},
+   activeRuntimePair:{...pair,schemaVersion:1,environment:'staging',productionAuthorized:false,apiProject:project,apiFunction:func,apiVersion:version,apiDeploymentId:[project,id,version].join('_'),apiBundleSha256:h.repeat(64),assets},
+   stagingUrl:'https://hakaru4i-afk.github.io/freight-quotes-web/test/',servedHashes:Object.fromEntries(['index.html','app.js','style.css'].map(n=>[n,assets[n]])),observedAt:iso(-2000)};
+ };
+ const before=observed(sourceLock,66,'b'),after=observed(targetLock,67,'c');
+ assert.equal(verifyReuseRuntime(before,after,proof),true);
+ assert.throws(()=>verifyReuseRuntime(before,{...after,servedHashes:{...after.servedHashes,'app.js':'e'.repeat(64)}},proof));
+ assert.throws(()=>verifyReuseRuntime(before,{...after,activeRuntimePair:{...after.activeRuntimePair,productionAuthorized:true}},proof));
+ const srcRun={...run,head_sha:workflowOld},srcJob={...job,head_sha:workflowOld};
+ const srcReceipt={...receipt,workflowSha:workflowOld,lock:sourceLock,before:{...before,observedAt:iso(-50000)},after:before,outcomes:{...all(),SECURITY:'failure'}};
+ const selection={run:srcRun,job:srcJob,receipt:srcReceipt,lock:targetLock,runtime:after,workflowSha:workflowNew,now:time,git:mockGit,backendGit:backend};
+ const plan=selectRetry(selection);assert.ok(plan.retry.includes('SECURITY')&&plan.retry.includes('TENDER_PDF'));assert.ok(plan.carry.includes('CABINET_MATRIX'));assert.ok(plan.carry.length>0&&plan.retry.length<24);
+ const results=Object.fromEntries(names.map(n=>[n,plan.retry.includes(n)?'success':'skipped']));
+ const merged=reconcileGroups(srcReceipt.outcomes,results,plan);
+ assert.equal(verifyReuseRelease({proof,sourceWorkflowSha:workflowOld,targetWorkflowSha:workflowNew,lock:targetLock,groupSources:merged},mockGit),true);
+ assert.throws(()=>selectRetry({...selection,job:{...srcJob,steps:srcJob.steps.map(s=>s.name==='Record exact full-run retry source'?{...s,conclusion:'failure'}:s)}}),/RETRY_SOURCE_STEP_NOT_PASSED/);
+ assert.throws(()=>verifyReuseRelease({proof:{...proof,invalidated:[]},sourceWorkflowSha:workflowOld,targetWorkflowSha:workflowNew,lock:targetLock,groupSources:merged},mockGit));
+});
+test('pending checkpoint preserves observed results but is never a full retry receipt',()=>{
+ const initial={...runtime,sourceCommit:lock.backendSha,activeRuntimePair:{environment:'staging',productionAuthorized:false}};
+ const p=pendingRetryCheckpoint({runId:'12345',attempt:'1',workflowSha:c,lock,before:initial,outcomes:all()});
+ assert.equal(p.kind,'pending-retry-source-v1');assert.equal(p.releaseAuthorized,false);assert.equal(p.finalAttestation,'PENDING');
+ assert.equal(Object.keys(p.outcomes).length,24);assert.equal(p.after,undefined);
+ assert.throws(()=>selectRetry({...selection,receipt:p}),/full-retry-source-v1/);
+ const w=readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
+ assert.ok(w.indexOf('qa-select-retry.mjs checkpoint')<w.indexOf('qa-select-retry.mjs record'));
+ assert.match(w,/if: always\(\) && steps\.record_retry_source\.outputs\.checkpoint == 'true'/);
 });
