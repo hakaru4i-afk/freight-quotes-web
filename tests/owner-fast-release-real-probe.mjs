@@ -50,11 +50,12 @@ export async function ownerFastReleaseProbe({page,actor,base,sessions,rec,runtim
    await button.waitFor({state:'visible',timeout:45000});
    assert.equal(await button.isEnabled(),false,'UNACCEPTED_TASK_RELEASE_BUTTON_ENABLED');
    const deadline=Date.now()+85000;
-   while(responses.length<2&&Date.now()<deadline)await page.waitForTimeout(500);
-   assert.ok(responses.length>=2,'LIVE_OWNER_POLL_NOT_OBSERVED');
+   const repeated=()=>responses.find((event,i)=>i>0&&event.time-responses[0].time>=20000);
+   while(!repeated()&&Date.now()<deadline)await page.waitForTimeout(500);
+   assert.ok(repeated(),'LIVE_OWNER_POLL_NOT_OBSERVED');
    for(const event of responses){assert.equal(event.status,200);assert.equal(event.taskId,task.id);assert.equal(event.state,'not_started');assert.notEqual(event.progress,100);}
    assert.equal(await button.isEnabled(),false);
-   rec.fastReleaseProbe={scope:'STAGING_NEGATIVE_AND_LIVE_POLL',taskId:task.id,observedRequests:responses.length,pollIntervalMs:responses[1].time-responses[0].time,buttonDisabled:true,stagingDispatchDenied:true,foreignDenied:true,productionAuthorized:false,positiveProductionDispatchVerified:false};
+   rec.fastReleaseProbe={scope:'STAGING_NEGATIVE_AND_LIVE_POLL',taskId:task.id,observedRequests:responses.length,pollIntervalMs:repeated().time-responses[0].time,buttonDisabled:true,stagingDispatchDenied:true,foreignDenied:true,productionAuthorized:false,positiveProductionDispatchVerified:false};
   }finally{page.off('response',onResponse);}
  }finally{
   if(task?.description===description&&task.sender_login==='rc20261110-owner'&&['sent','read','evaluated','in_progress'].includes(task.status)){
