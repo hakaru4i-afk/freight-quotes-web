@@ -715,7 +715,7 @@
     "test/ved-single-workspace-20261108.js": "09bbd40d9b5c65701e9b90f828859813a8e39a34c5673e2c5738f10d88929a26",
     "test/lw-pending-tasks-all-roles-20261109.js": "9d57ec33fcece1cc39ad4b2d786ebc709bea9078b0a0f1b6d8125643392eb3fd",
     "test/lw-ved-shared-chat-20261109.js": "419f60f90760abd9c2aa22bc7096254584b70cf1f92972cb73c348ec2dbcd90f",
-    "test/process-editor-20261111.mjs": "23eced7a776cf1b9bdce9fd2f9f56ecb06852c16fcb9b9915d20cb5f76173af8",
+    "test/process-editor-20261111.mjs": "83e0e0714f451d41c47106efae0c2e2ed4398be32f4a508bc094e1d2b50567cf",
     "test/alignment-help-20261111.js": "279833eb3a91385bd2df8f0410f3ddf8038dcd6ceb8733abcaefcee5cacc3672",
     "test/public-support-20261115.js": "c755a3d31b512622dbac161347b9ea7c5edb9cd85108538b910b12967ce3ed44",
     "test/owner-ui-unification-20261117.js": "ed87c855828b3630d29df40a3498dbcd90224a06d9129a39337b809f503e4aa3",

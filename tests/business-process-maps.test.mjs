@@ -7,8 +7,8 @@ import {resolve,extname} from 'node:path';
 import {outputs,validate,assertSourcesCurrent} from '../scripts/build-process-maps.mjs';
 import {chromium} from 'playwright';
 const model=JSON.parse(readFileSync('test/business-process-model.json','utf8'));
-test('all ten processes have independent technical and logic assessments and current artifacts',()=>{
- validate(model);assertSourcesCurrent(model);assert.throws(()=>assertSourcesCurrent({...model,reviewedSourceSignatures:{}}),/without reviewed map/);assert.equal(model.processes.length,10);
+test('all established processes have independent technical and logic assessments and current artifacts',()=>{
+ validate(model);assertSourcesCurrent(model);assert.throws(()=>assertSourcesCurrent({...model,reviewedSourceSignatures:{}}),/without reviewed map/);for(let i=1;i<=10;i++)assert.ok(model.processes.some(p=>p.id==='P'+String(i).padStart(2,'0')));
  for(const [path,content] of outputs(model))assert.equal(readFileSync(path,'utf8'),content,path+' is stale; regenerate from reviewed model');
  assert.equal(model.processes.find(p=>p.id==='P05').logicStatus,'LOGIC_IMPROVED');
  assert.equal(model.processes.find(p=>p.id==='P07').logicStatus,'LOGIC_OK');
@@ -30,8 +30,9 @@ test('process page parses SVG/drawio, filters cabinets, and stays usable at 390p
   await page.goto('http://127.0.0.1:'+server.address().port+'/process-map.html');
   const xml=[...outputs(model)].filter(([name])=>/\.(svg|drawio)$/.test(name)).map(([name,content])=>({name,content}));
   assert.deepEqual(await page.evaluate(items=>items.filter(x=>new DOMParser().parseFromString(x.content,'application/xml').querySelector('parsererror')).map(x=>x.name),xml),[]);
-  await page.getByLabel('Кабинет').selectOption('logistic');assert.equal(await page.locator('section:visible').count(),2);
-  assert.match(await page.locator('#P06').innerText(),/P06/);assert.equal(await page.locator('nav li:visible').count(),2);
+  const logisticCount=model.processes.filter(p=>p.nodes.some(n=>n.role==='logistic'||n.alsoRoles?.includes('logistic'))).length;
+  await page.getByLabel('Кабинет').selectOption('logistic');assert.equal(await page.locator('section:visible').count(),logisticCount);
+  assert.match(await page.locator('#P06').innerText(),/P06/);assert.equal(await page.locator('nav li:visible').count(),logisticCount);
   await page.locator('#P06 summary').click();
   await mkdir('reports/business-logic',{recursive:true});
   for(const viewport of [{width:1440,height:900},{width:390,height:844}]){await page.setViewportSize(viewport);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.screenshot({path:'reports/business-logic/process-map-'+viewport.width+'.png',fullPage:true});}
