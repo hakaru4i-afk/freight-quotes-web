@@ -30,7 +30,7 @@ export function selectRetry({run,job,receipt,lock,runtime,workflowSha,now=Date.n
  assert.ok(Date.parse(receipt.before.observedAt)<=Date.parse(receipt.after.observedAt));
  assert.deepEqual(Object.keys(receipt.outcomes).sort(),names.slice().sort());
  assert.ok(Object.values(receipt.outcomes).every(v=>['success','failure','skipped','cancelled'].includes(v)));
- return {...planGroupRetry(receipt.outcomes,{sameRuntime:true,samePair:true,sameHarness:true}),sourceRunId:String(run.id),sourceAttempt:String(run.run_attempt),workflowSha};
+ return {...planGroupRetry(receipt.outcomes,{sameRuntime:true,samePair:true,sameHarness:true,validationProbe:run.conclusion==='success'}),sourceRunId:String(run.id),sourceAttempt:String(run.run_attempt),workflowSha};
 }
 export function verifySelectedOutcomes(plan,outcomes){
  assert.ok(plan?.releaseAuthorized===false&&Array.isArray(plan.retry)&&Array.isArray(plan.carry));
