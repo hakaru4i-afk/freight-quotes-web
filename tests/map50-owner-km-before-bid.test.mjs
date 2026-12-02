@@ -37,12 +37,18 @@ test('Station supplied by carrier adds third point and forces a new calculation'
  assert.equal(result.estimated,true);
 });
 
-test('Rail shipment never presents road OSRM as rail kilometer result',async()=>{
+test('Rail shipment without verified railway source exposes neither OSRM nor straight-line mileage',async()=>{
  const rail=routeModel(request,{mode:'ЖД'},lookup);
  let calls=0;const result=await calculateMapDistances(rail,{fetchImpl:async()=>{calls++;return router()}});
  assert.equal(calls,0);
- assert.equal(result.geodesicMinimum,true);
- assert.equal(result.status,'provisional');
- assert.ok(result.totalKm>0);
- assert.match(result.source,/Geographical lower bound/);
+ assert.equal(result.geodesicMinimum,false);
+ assert.equal(result.status,'unavailable');
+ assert.equal(result.totalKm,null);
+ assert.equal(result.knownKm,0);
+ assert.equal(result.estimated,false);
+ assert.equal(result.source,null);
+ assert.equal(result.reason,'RAIL_DISTANCE_SOURCE_REQUIRED');
+ assert.equal(result.legs.length,rail.stops.length-1);
+ assert.ok(result.legs.length>0);
+ assert.ok(result.legs.every(leg=>leg.status==='unavailable'&&leg.km===null&&leg.reason==='RAIL_DISTANCE_SOURCE_REQUIRED'));
 });
