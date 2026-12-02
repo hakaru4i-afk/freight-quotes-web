@@ -88,3 +88,49 @@ test('exact portal intent needs every SHA and supports an explicit confirmation 
  assert.match(stage,/confirmPublish:true,requestId:pair\.requestId,frontendSha:pair\.frontendSha,backendSha:pair\.backendSha,workflowSha:pair\.workflowSha/);
  assert.match(stage,/void runExactRelease\(item\)/);
 });
+
+
+test('Owner exact release button executes the real handler with confirmation, cancel, stale and uncertain cases without network or publication',async()=>{
+ const source=stage.slice(stage.indexOf('async function runExactRelease(item)'),stage.indexOf('async function runAction(payload)'));
+ assert.ok(source.includes('confirmPublish:true'));
+ const item={id:'a1b2c3d4-1111-4444-9999-aabbccddeeff',status:'release'};
+ const pair={taskId:item.id,requestId:'e1f2a3b4-2222-4444-aabb-112233445566',frontendSha:'a'.repeat(40),backendSha:'b'.repeat(40),workflowSha:'c'.repeat(40),status:'awaiting_owner'};
+ const helpers=stage.slice(stage.indexOf('const releaseStageWords='),stage.indexOf('const codexErrorLabels='));
+ const readiness=stage.match(/const isReleaseReady=.*?;\n/)[0];
+ for(const byLang of ['ru','en','zh']){
+  for(const scenario of ['confirm','cancel','invalid-sha','changed-task','uncertain','duplicate','not-owner','not-ready']){
+   const calls=[],dialogs=[];let refreshes=0;
+   const ctx={byLang,busy:false,error:'',message:'',selected:item.id,data:{owner:scenario!=='not-owner'},releaseReadiness:null,
+    executionByFeedback:new Map([[item.id,{decision:'accepted',step:'ready_for_review',checksPassed:scenario!=='not-ready'}]]),
+    releaseRun:{},render:()=>{},refreshReleaseProgress:async()=>{refreshes++;},releaseT:()=>({}),t:()=>({error:'Error'}),
+    window:{confirm:message=>{dialogs.push(message);return scenario!=='cancel';}},
+    apiCall:async(method,body)=>{
+     assert.equal(method,'post');calls.push(JSON.parse(JSON.stringify(body)));
+     if(body.prepareExact){
+      if(scenario==='changed-task')return {release:{...pair,taskId:'wrong'}};
+      if(scenario==='invalid-sha')return {release:{...pair,workflowSha:'bad'}};
+      if(scenario==='duplicate')return {release:{...pair,status:'queued'}};
+      return {release:pair};
+     }
+     assert.equal(body.confirmPublish,true);
+     return {release:{...pair,status:scenario==='uncertain'?'dispatch_unknown':'queued'}};
+    }};
+   runInNewContext(readiness+helpers+source+'globalThis.run=runExactRelease;',ctx);
+   await ctx.run(item);
+   assert.equal(ctx.busy,false,scenario);
+   if(['not-owner','not-ready'].includes(scenario)){assert.equal(calls.length,0);assert.equal(dialogs.length,0);continue;}
+   assert.deepEqual(calls[0],{action:'release_update',id:item.id,expectedStatus:'release',prepareExact:true});
+   if(['confirm','uncertain'].includes(scenario)){
+    assert.equal(dialogs.length,1);
+    for(const sha of [pair.frontendSha,pair.backendSha,pair.workflowSha])assert.ok(dialogs[0].includes(sha));
+    assert.equal(calls.length,2);
+    assert.deepEqual(calls[1],{action:'release_update',id:item.id,expectedStatus:'release',confirmPublish:true,requestId:pair.requestId,frontendSha:pair.frontendSha,backendSha:pair.backendSha,workflowSha:pair.workflowSha});
+    assert.equal(ctx.releaseRun.status,scenario==='uncertain'?'dispatch_unknown':'queued');
+   }else{
+    assert.equal(calls.length,1);
+    assert.equal(dialogs.length,scenario==='cancel'?1:0);
+   }
+   assert.notEqual(ctx.releaseRun.status,'published');
+  }
+ }
+});
