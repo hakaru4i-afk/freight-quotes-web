@@ -86,3 +86,21 @@ test('generic mixed-language locality parser works without per-order hardcoded r
   }
   assert.equal(resolve('неизвестный склад неизвестный город'),null);
 });
+
+// IM-2026-000263: preserve the carrier's explicit sequence, including revisits.
+test('station fields do not prepend or append duplicate stops to explicit carrier order',()=>{
+ const route=routeModel({origin:'Pickup',destination:'Delivery'}, {departure_station:'Dalian',destination_station:'Kolyadichi',waypoints:'EXW Quzhou → Dalian → ZBK → Dalian → Kolyadichi',mode:'ЖД'},()=>null);
+ assert.deepEqual(route.stops.map(s=>s.label),['Pickup','EXW Quzhou','Dalian','ZBK','Dalian','Kolyadichi','Delivery']);
+ assert.match(route.stops[2].role,/Станция/);assert.match(route.stops[5].role,/Станция/);
+});
+test('distinct unresolved station not present in carrier route remains visible',()=>{
+ const route=routeModel({origin:'Pickup',destination:'Delivery'}, {departure_station:'Dalian station',waypoints:'Dalian → ZBK'},()=>null);
+ assert.deepEqual(route.stops.map(s=>s.label),['Pickup','Dalian station','Dalian','ZBK','Delivery']);
+});
+test('IM-2026-000264 rail mode never uses road router or geographical lower bound',async()=>{
+ const {calculateMapDistances}=await import('../test/global-view/distance.mjs');
+ const route=routeModel({origin:'Нинбо',destination:'Минск'}, {mode:'ЖД'},resolve);
+ const result=await calculateMapDistances(route,{fetchImpl:async()=>{throw Error('must not fetch road network')}});
+ assert.equal(result.totalKm,null);assert.equal(result.geodesicMinimum,false);assert.equal(result.status,'unavailable');
+ assert.equal(result.reason,'RAIL_DISTANCE_SOURCE_REQUIRED');assert.ok(result.legs.every(l=>l.km===null));
+});

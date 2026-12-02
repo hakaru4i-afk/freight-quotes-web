@@ -18,6 +18,11 @@ export async function calculateMapDistances(route,{signal,fetchImpl=fetch}={}){
    legs:legs.map((x,i)=>({...x,km:allLocated?Math.round(geoKm(stops[i].position,stops[i+1].position)*10)/10:null,estimated:true,reason})),
    calculatedAt:new Date().toISOString()});
  // No carrier yet: try a provisional road-network route. Other modes never use an automobile router.
+ // A rail distance must come from the rail network / verified carrier evidence.
+ // Do not display a straight line or automobile route as railway mileage.
+ if(mode==='rail')return {status:'unavailable',totalKm:null,knownKm:0,estimated:false,geodesicMinimum:false,
+   source:null,reason:'RAIL_DISTANCE_SOURCE_REQUIRED',legs:legs.map(x=>({...x,reason:'RAIL_DISTANCE_SOURCE_REQUIRED'})),
+   calculatedAt:new Date().toISOString()};
  if(mode!=='road'&&mode!=='unknown')return provisional(mode==='multi'?'LEG_MODES_REQUIRED':'NETWORK_ROUTER_REQUIRED');
  let knownMeters=0;
  for(let i=0;i<legs.length;i++){
