@@ -820,3 +820,25 @@ test('locked QA readback retries only transient GET failures and never treats HT
  for(const status of [401,403,404,409,546]){calls=0;await assert.rejects(request('https://example.invalid/health',{}, {read:async()=>{calls++;return new Response(null,{status});},pause}),new RegExp('LOCKED_QA_HTTP_'+status));assert.equal(calls,1);}
  calls=0;const recovered=await request('https://example.invalid/health',{}, {read:async()=>{if(++calls===1)throw new TypeError('fetch failed');return new Response(null,{status:200});},pause});assert.equal(recovered.status,200);assert.equal(calls,2);
 });
+
+
+// SH88 schema gate: fail closed on partial schema and reject non-protected staging.
+test('RFQ migration scope and catalog checks fail closed',async()=>{
+ const {rfqCatalog,rfqState,validateRfqStagingContext,ensureRfqSchema}=await import('../scripts/release/locked-rfq-schema.mjs');
+ const columns='id:uuid:true,request_key:uuid:true,created_by:text:true,supplier_login:text:true,title:text:true,requirements:text:true,state:text:true,proposal:text:false,created_at:timestamp with time zone:true,answered_at:timestamp with time zone:false';
+ const ready={present:true,private_table:true,columns,checks:7,keys:2,indexes:2,denied:true};
+ assert.equal(rfqState([{present:false}]),'absent');
+ assert.equal(rfqState([ready]),'ready');
+ for(const patch of [{private_table:false},{columns:'wrong'},{checks:6},{keys:1},{indexes:1},{denied:false}])assert.throws(()=>rfqState([{...ready,...patch}]),/RFQ_SCHEMA_DRIFT/);
+ assert.throws(()=>rfqState([]),/RFQ_SCHEMA_READBACK_INVALID/);
+ assert.match(rfqCatalog('staging'),/freight_qa_rc20261110\\.supplier_rfq_requests/);
+ assert.match(rfqCatalog('production'),/freight\\.supplier_rfq_requests/);
+ assert.throws(()=>rfqCatalog('other'),/RFQ_INVALID_SCHEMA_TARGET/);
+ assert.throws(()=>validateRfqStagingContext(lock,{}),/RFQ_PROTECTED_STAGING_REQUIRED/);
+ const dir=mkdtempSync(join(tmpdir(),'rfq-schema-'));
+ try{
+  assert.deepEqual(await ensureRfqSchema(dir,lock,'staging','fixture',{},()=>{throw Error('NETWORK_MUST_NOT_BE_USED')}),{required:false});
+  mkdirSync(join(dir,'src','transport-application'),{recursive:true});writeFileSync(join(dir,'src','transport-application','supplier-rfq.mjs'),'fixture');
+  await assert.rejects(ensureRfqSchema(dir,lock,'staging','fixture',{},()=>{throw Error('NETWORK_MUST_NOT_BE_USED')}),/RFQ_PROTECTED_STAGING_REQUIRED/);
+ }finally{rmSync(dir,{recursive:true,force:true})}
+});

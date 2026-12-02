@@ -9,6 +9,8 @@ import {attestQaApi,attestRuntime,verifyDownloadedPackage,createStagingPair,stag
 import {buildQaApi,qaInputSha256,verifyQaPackageProof} from './locked-qa-package.mjs';
 import {findStagingProof} from './locked-qa-provenance.mjs';
 
+import {ensureRfqSchema} from './locked-rfq-schema.mjs';
+
 const manifestName='production-release-manifest.json';
 export async function packageStage(candidate,out,receipt,lock){
  checkoutSha(candidate,lock.frontendSha,{cleanPath:'test'});
@@ -66,6 +68,7 @@ export async function deployQa(api,lock,proof,token){
 }
 
 async function prepareStagingApi(source,api,receipt,lock,env) {
+ const rfqSchema=await ensureRfqSchema(source,lock,'staging',env.SUPABASE_ACCESS_TOKEN,env);
  const input=qaInputSha256(source,lock);
  const prior=findStagingProof(lock,input,env.GH_TOKEN,{requireFrontend:false});
  let proof, deployment;
@@ -85,7 +88,7 @@ async function prepareStagingApi(source,api,receipt,lock,env) {
   proof=buildQaApi(source,api,lock);
   deployment=await deployQa(api,lock,proof,env.SUPABASE_ACCESS_TOKEN);
  }
- writeFileSync(receipt,JSON.stringify({...runReceipt(lock,'qa-staging'),package:proof,deployment})+'\n',{flag:'wx',mode:0o600});
+ writeFileSync(receipt,JSON.stringify({...runReceipt(lock,'qa-staging'),package:proof,deployment,rfqSchema})+'\n',{flag:'wx',mode:0o600});
 }
 
 function writeStagingPair(frontend,pages,receipt,lock) {
