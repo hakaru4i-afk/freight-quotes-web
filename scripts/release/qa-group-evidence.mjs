@@ -1,7 +1,7 @@
 // Reviewed routing of original receipts to the group that actually produced them.
 // Unknown files never inherit PASS from a broad filename fallback.
 import assert from 'node:assert/strict';
-import {qaGroupDependencies,planGroupRetry} from './qa-impact-plan.mjs';
+import {qaGroupDependencies,qaReceiptDependencies,planGroupRetry} from './qa-impact-plan.mjs';
 export const qaGroups=Object.freeze(Object.keys(qaGroupDependencies));
 export function evidenceGroup(file){
  if(/^nov14-(published|ordinary)\/browser-results-[\w-]+\.json$/.test(file))return 'NOV14';
@@ -45,7 +45,7 @@ export function verifyGroupProvenance(sources,groupSources){
  const retry=qaGroups.filter(n=>groupSources[n]==='retry'),carry=qaGroups.filter(n=>groupSources[n]==='base');
  assert.ok(retry.length&&carry.length,'QA_TWO_SOURCE_COVERAGE_REQUIRED');
  // Fixture-dependent evidence must come from the same execution.
- for(const [name,deps] of Object.entries(qaGroupDependencies))for(const dep of deps)assert.equal(groupSources[name],groupSources[dep],'QA_DEPENDENCY_SOURCE_MISMATCH:'+name);
+ for(const [name,deps] of Object.entries(qaReceiptDependencies))for(const dep of deps)assert.equal(groupSources[name],groupSources[dep],'QA_DEPENDENCY_SOURCE_MISMATCH:'+name);
  for(const source of sources)assert.deepEqual(source.groups,qaGroups.filter(n=>groupSources[n]===source.scope),'QA_SOURCE_GROUP_MISMATCH');
  return true;
 }
