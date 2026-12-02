@@ -1,3 +1,4 @@
+import {protectedQaEvent} from './protected-qa-event.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 
@@ -7,7 +8,7 @@ export async function prepareTenderCarrier({actor,login,runtime,env,call}){
  assert.equal(login,'rc20261110-'+actor.toLowerCase(),'INVALID_QA_CARRIER_LOGIN');
  assert.equal(env.GITHUB_ACTIONS,'true');
  assert.equal(env.GITHUB_REPOSITORY,'hakaru4i-afk/freight-quotes-web');
- assert.equal(env.GITHUB_EVENT_NAME,'workflow_dispatch');
+ assert.ok(protectedQaEvent(env),'PROTECTED_QA_WORKFLOW_REQUIRED');
  assert.equal(env.GITHUB_WORKFLOW_REF,'hakaru4i-afk/freight-quotes-web/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main');
  assert.equal(runtime?.function,'freight-api-qa-rc20261110');
  const path='/api/service-level?login='+encodeURIComponent(login);

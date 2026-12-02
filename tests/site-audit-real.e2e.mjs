@@ -1,3 +1,4 @@
+import {protectedQaEvent} from './helpers/protected-qa-event.mjs';
 import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
 // Real readback, not a mock or a new business action. Run only against the locked isolated QA runtime.
 import assert from 'node:assert/strict';
@@ -11,7 +12,7 @@ const lock=readLock();
 const proof=await read(process.env.QA_BROWSER_BACKEND_PROOF_FILE);
 assert.equal(process.env.GITHUB_REPOSITORY,'hakaru4i-afk/freight-quotes-web');
 assert.equal(process.env.GITHUB_REF,'refs/heads/main');
-assert.equal(process.env.GITHUB_EVENT_NAME,'workflow_dispatch');
+assert.ok(protectedQaEvent(process.env),'PROTECTED_QA_WORKFLOW_REQUIRED');
 assert.equal(process.env.GITHUB_WORKFLOW_REF,'hakaru4i-afk/freight-quotes-web/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main');
 assert.equal(proof.function,qaFunction);
 assert.equal(proof.frontendSha,lock.frontendSha);assert.equal(proof.backendSha,lock.backendSha);

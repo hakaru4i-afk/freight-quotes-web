@@ -1,5 +1,7 @@
 name: Isolated QA browser with GitHub OIDC
 on:
+  schedule:
+    - cron: '35 5 * * 1' # Monday 08:35 Minsk; diagnostic only
   workflow_dispatch:
     inputs:
       cleanup_only:
@@ -49,7 +51,7 @@ permissions:
   id-token: write
 jobs:
   real-qa:
-    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk'
+    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk') || github.event_name == 'schedule')
     environment: isolated-qa
     # The isolated credentials broker requires a GitHub-hosted OIDC identity.
     runs-on: ubuntu-24.04 # Playwright 1.56.1 supports Ubuntu 24.04; avoid rolling image incompatibility
@@ -60,16 +62,28 @@ jobs:
       QA_BROWSER_PUBLISHED: 'true'
       QA_SCENARIO_STATE_DIR: /tmp/freight-ci-qa
       AXE_CORE_PATH: node_modules/axe-core/axe.min.js
-      CUMULATIVE_MODE: ${{ inputs.cumulative_base_run_id != '' || inputs.cumulative_retry_run_id != '' }}
-      CUMULATIVE_BASE_RUN_ID: ${{ inputs.cumulative_base_run_id }}
-      CUMULATIVE_RETRY_RUN_ID: ${{ inputs.cumulative_retry_run_id }}
-      PERFORMANCE_DIAGNOSTIC_RUN_ID: ${{ inputs.performance_diagnostic_run_id }}
-      REMAINING_ONLY: ${{ inputs.remaining_only || inputs.security_only || inputs.cleanup_only }}
-      CLEANUP_ONLY: ${{ inputs.cleanup_only }}
-      SECURITY_ONLY: ${{ inputs.security_only }}
-      RETRY_FAILED_CHAIN: ${{ inputs.retry_failed_chain }}
-      RETRY_SOURCE_RUN_ID: ${{ inputs.retry_source_run_id }}
+      WEEKLY_REGRESSION: ${{ github.event_name == 'schedule' }}
+      CUMULATIVE_MODE: ${{ github.event_name == 'workflow_dispatch' && (inputs.cumulative_base_run_id != '' || inputs.cumulative_retry_run_id != '') }}
+      CUMULATIVE_BASE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.cumulative_base_run_id || '' }}
+      CUMULATIVE_RETRY_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.cumulative_retry_run_id || '' }}
+      PERFORMANCE_DIAGNOSTIC_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.performance_diagnostic_run_id || '' }}
+      REMAINING_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.remaining_only || inputs.security_only || inputs.cleanup_only) }}
+      CLEANUP_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.cleanup_only) }}
+      SECURITY_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.security_only) }}
+      RETRY_FAILED_CHAIN: ${{ github.event_name == 'workflow_dispatch' && (inputs.retry_failed_chain) }}
+      RETRY_SOURCE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.retry_source_run_id || '' }}
     steps:
+      - name: Verify weekly schedule identity before opening any QA credentials
+        if: env.WEEKLY_REGRESSION == 'true'
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          set -euo pipefail
+          test "$SCHEDULE" = '35 5 * * 1'
+          test "$GITHUB_ACTOR" = 'hakaru4i-afk'
+          test "$GITHUB_ACTOR_ID" = '349383214'
+          test "$GITHUB_TRIGGERING_ACTOR" = 'hakaru4i-afk'
+          test "$GITHUB_EVENT_NAME" = 'schedule'
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
@@ -427,7 +441,7 @@ jobs:
           node scripts/release/locked-qa-runtime.mjs attest candidate-web candidate-backend "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/after.json"
           node --input-type=module -e 'import assert from "node:assert/strict"; import {readFileSync} from "node:fs";const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};assert.deepEqual(read(process.argv[1]),read(process.argv[2]));' "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/after.json"
       - name: Record exact full-run retry source
-        if: env.CUMULATIVE_MODE != 'true' && (always() && env.LOCKED_QA_DIR != '' && steps.qa_auth.outcome == 'success' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.RETRY_SOURCE_RUN_ID == '')
+        if: env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (always() && env.LOCKED_QA_DIR != '' && steps.qa_auth.outcome == 'success' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.RETRY_SOURCE_RUN_ID == '')
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           QA_RESULT_CARRIER_PREFLIGHT: ${{ steps.carrier_preflight.outcome }}
@@ -459,7 +473,7 @@ jobs:
           node scripts/release/locked-qa-runtime.mjs attest candidate-web candidate-backend "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/retry-after.json"
           node scripts/release/qa-select-retry.mjs record "$LOCKED_QA_DIR"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        if: env.CUMULATIVE_MODE != 'true' && (always() && env.LOCKED_QA_DIR != '' && steps.qa_auth.outcome == 'success' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.RETRY_SOURCE_RUN_ID == '')
+        if: env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (always() && env.LOCKED_QA_DIR != '' && steps.qa_auth.outcome == 'success' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.RETRY_SOURCE_RUN_ID == '')
         with:
           name: qa-retry-source-attempt-${{ github.run_attempt }}
           path: ${{ env.LOCKED_QA_DIR }}/full-retry-source.json
@@ -586,6 +600,7 @@ jobs:
           const {appendFileSync}=await import('node:fs');
           if(process.env.GITHUB_OUTPUT)appendFileSync(process.env.GITHUB_OUTPUT,'complete='+complete+'\n');
           if(failed.length){console.log('QA_ACCEPTANCE_BLOCKED',JSON.stringify(failed));process.exit(1);}
+          if(!complete&&process.env.WEEKLY_REGRESSION==='true'){console.log('WEEKLY_REGRESSION_INCOMPLETE',JSON.stringify(incomplete));process.exit(1);}
           if(!complete)console.log('QA_ACCEPTANCE_INCOMPLETE_NO_RELEASE_EVIDENCE',JSON.stringify(incomplete.map(k=>({check:k,outcome:process.env[k]||'missing'}))));
           else console.log('QA_INDEPENDENT_ACCEPTANCE_ALL_PASS');
           JS
@@ -628,12 +643,19 @@ jobs:
             "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/after.json"
           node scripts/release/locked-e2e-evidence.mjs "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/after.json" reports "$LOCKED_QA_DIR/evidence"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && steps.qa_acceptance.outputs.complete == 'true' && env.RETRY_FAILED_CHAIN != 'true') && env.RETRY_SOURCE_RUN_ID == ''
+        if: env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && steps.qa_acceptance.outputs.complete == 'true' && env.RETRY_FAILED_CHAIN != 'true') && env.RETRY_SOURCE_RUN_ID == ''
         with:
           name: locked-release-evidence-attempt-${{ github.run_attempt }}
           path: ${{ env.LOCKED_QA_DIR }}/evidence/*.json
           if-no-files-found: error
           retention-days: 2
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: env.WEEKLY_REGRESSION == 'true' && success() && steps.qa_acceptance.outputs.complete == 'true' && env.RETRY_SOURCE_RUN_ID == ''
+        with:
+          name: weekly-regression-diagnostic-attempt-${{ github.run_attempt }}
+          path: ${{ env.LOCKED_QA_DIR }}/evidence/*.json
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: env.CUMULATIVE_MODE != 'true' && (always())
         with:

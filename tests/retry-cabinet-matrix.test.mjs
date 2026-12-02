@@ -14,3 +14,23 @@ test('never retry away accessibility, browser runtime, or API transport failure'
  const r=report();Object.assign(r.roles[0],{status:'FAIL',cabinetMatrixFailures:[timeout]});r.calls.push({actor:'owner',error:'network'});assert.deepEqual(matrixRetryActors(r),[]);
 });
 test('reject absent or duplicate actors',()=>{const r=report();r.roles.pop();assert.throws(()=>matrixRetryActors(r),/MATRIX_ACTOR_SET_MISMATCH/);});
+
+test('bounded concurrent cabinet execution covers every actor even after one failure',async()=>{
+ const {runActors}=await import('./helpers/qa-parallel-actors.mjs');
+ const seen=[];let active=0,peak=0;
+ const run=async actor=>{seen.push(actor);active++;peak=Math.max(peak,active);try{await new Promise(r=>setTimeout(r,5));if(actor==='carrierA')throw Error('real actor failure');return actor;}finally{active--;}};
+ await assert.rejects(runActors(matrixActors,run,{concurrency:2}),/QA_ACTOR_EXECUTION_FAILED/);
+ assert.equal(peak,2);assert.equal(active,0);assert.deepEqual(seen,matrixActors);
+ assert.deepEqual(await runActors(matrixActors,async a=>a,{concurrency:2}),matrixActors);
+ await assert.rejects(runActors(['owner','owner'],run,{concurrency:2}),/INVALID_ACTOR_SET/);
+ await assert.rejects(runActors(matrixActors,run,{concurrency:4}),/INVALID_ACTOR_CONCURRENCY/);
+});
+
+test('only complete published cabinet matrix may run concurrently',async()=>{
+ const {cabinetParallelism}=await import('./helpers/qa-parallel-actors.mjs');
+ const env={QA_BROWSER_MATRIX:'true',QA_BROWSER_PUBLISHED:'true'};
+ assert.equal(cabinetParallelism(env,'cabinet-read',matrixActors),2);
+ for(const extra of [{QA_BROWSER_CREATE:'true'},{QA_BROWSER_ALIGNMENT:'true'},{QA_BROWSER_MATRIX_RETRY:'true'},{QA_BROWSER_ACTORS:'owner'},{QA_NOV14_PHASE:'create'},{QA_MAP_ORDER:'fixture'},{QA_OWNER_REGISTERS:'true'},{QA_EXPECT_TASK_EXPANSION:'true'},{QA_BROWSER_PUBLISHED:'false'},{QA_BROWSER_UNKNOWN:'true'}])assert.equal(cabinetParallelism({...env,...extra},'cabinet-read',matrixActors),1);
+ assert.equal(cabinetParallelism(env,'tracking',matrixActors),1);
+ assert.equal(cabinetParallelism(env,'cabinet-read',['owner']),1);
+});

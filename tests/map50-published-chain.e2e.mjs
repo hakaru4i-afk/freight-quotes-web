@@ -1,3 +1,4 @@
+import {protectedQaEvent} from './helpers/protected-qa-event.mjs';
 // Protected workflow reuses the real portal/API harness and its session file.
 // No credentials, alternative application, or response fixtures are introduced.
 import {spawnSync} from 'node:child_process';
@@ -11,7 +12,7 @@ function run(actors,phase){
 }
 async function prepareSelection(){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.equal(process.env.GITHUB_EVENT_NAME,'workflow_dispatch');
+ assert.ok(protectedQaEvent(process.env),'PROTECTED_QA_WORKFLOW_REQUIRED');
  assert.equal(process.env.GITHUB_WORKFLOW_REF,'hakaru4i-afk/freight-quotes-web/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main');
  const proof=JSON.parse(readFileSync(process.env.QA_BROWSER_BACKEND_PROOF_FILE,'utf8'));
  assert.equal(proof.function,'freight-api-qa-rc20261110');
