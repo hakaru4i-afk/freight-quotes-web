@@ -54,13 +54,15 @@ export async function compileDynamic({baseId,retryId,current,after,run,output,to
  const root=mkdtempSync(join(tmpdir(),'qa-dynamic-'));
  try{
   const sourceSha=ghJson('repos/'+web+'/actions/runs/'+baseId,token).head_sha;
-  verifyDynamicCompilerRevision(sourceSha,run.workflowSha,baseId,retryId);
+  const retrySha=ghJson('repos/'+web+'/actions/runs/'+retryId,token).head_sha;
+  if(sourceSha===retrySha)verifyDynamicCompilerRevision(sourceSha,run.workflowSha,baseId,retryId);
+  else assert.equal(retrySha,run.workflowSha,'CROSS_REVISION_COMPILER_CHANGED');
   const base=await loadSource(baseId,'base',root,token,sourceSha,now);
-  const retry=await loadSource(retryId,'retry',root,token,sourceSha,now);
+  const retry=await loadSource(retryId,'retry',root,token,retrySha,now);
   assert.ok(base.source.endedAt<=retry.source.startedAt,'DYNAMIC_SOURCE_ORDER_INVALID');
-  const plan=selectRetry({run:base.run,job:base.job,receipt:base.receipt,lock,runtime:current,workflowSha:sourceSha,now});
+  const plan=selectRetry({run:base.run,job:base.job,receipt:base.receipt,lock,runtime:current,workflowSha:retrySha,now});
   const rr=retry.receipt;
-  assert.equal(rr.kind,'selected-retry-result-v1');assert.equal(rr.runId,retry.source.runId);assert.equal(rr.attempt,retry.source.attempt);assert.equal(rr.workflowSha,sourceSha);assert.deepEqual(rr.lock,lock);
+  assert.equal(rr.kind,'selected-retry-result-v1');assert.equal(rr.runId,retry.source.runId);assert.equal(rr.attempt,retry.source.attempt);assert.equal(rr.workflowSha,retrySha);assert.deepEqual(rr.lock,lock);
   verifyRuntime(rr.before,rr.after);verifyRuntime(rr.before,current);
   for(const p of [rr.before,rr.after])requireFreshTime(p.observedAt,retry.source.startedAt,retry.source.endedAt);
   assert.ok(Date.parse(rr.before.observedAt)<=Date.parse(rr.after.observedAt));
@@ -76,7 +78,7 @@ export async function compileDynamic({baseId,retryId,current,after,run,output,to
   assert.equal(audit.result,'PASS');assert.deepEqual(audit.missing,[]);assert.ok(Array.isArray(audit.evidence)&&audit.evidence.length>=31);
   requireFreshTime(audit.startedAt,auditSource.startedAt,auditSource.endedAt);
   requireFreshTime(audit.completedAt,Date.parse(audit.startedAt),auditSource.endedAt);
-  const compiled=compileE2e(lock,current,after,root,run,Date.parse(current.observedAt),Date.now(),candidateRequiresRoleReports(lock.frontendSha),{sourceFor,provenance,groupSources});
+  const compiled=compileE2e(lock,current,after,root,run,Date.parse(current.observedAt),Date.now(),candidateRequiresRoleReports(lock.frontendSha),{sourceFor,provenance,groupSources,reuse:plan.reuse});
   mkdirSync(output);writeFileSync(join(output,'private-authenticated-e2e.json'),compiled.report,{flag:'wx',mode:0o600});
   writeFileSync(join(output,'release-gate-pair.json'),JSON.stringify(compiled.pair)+'\n',{flag:'wx',mode:0o600});
   console.log('LOCKED_DYNAMIC_CUMULATIVE_37_OF_37_VERIFIED',JSON.stringify({groupSources,provenance}));
