@@ -3525,6 +3525,14 @@ global-route-view .gv-unordered-title { margin: 12px 0 4px; color: inherit; font
 
 .gv-current-caption{margin:0;padding:10px 16px;color:#d5ffeb;background:#102b31;font-size:13px;line-height:1.5;overflow-wrap:anywhere;border-top:1px solid #30575b}
 
+/* IM-2026-000258 — compact stop rows; full label, role and edit remain available on expansion. */
+.gv-activities,.gv-summary{padding:12px clamp(10px,2cqi,20px)}
+.gv-stops{gap:3px}.gv-stops li{gap:6px;padding:4px 7px;border-radius:6px;min-width:0}
+.gv-stop-detail,.gv-point-details{min-width:0;max-width:100%}.gv-point-title{cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650;font-size:13px;line-height:24px}
+.gv-point-details[open]>.gv-point-title{white-space:normal;overflow-wrap:anywhere}.gv-full-label{margin:4px 0;overflow-wrap:anywhere;white-space:normal}.gv-point-details:not([open]) .gv-full-label{display:none}
+.gv-stop-number{width:22px;height:22px;font-size:12px}.gv-stop-status{padding:2px 6px;white-space:nowrap;font-size:10px}
+@container (max-width:560px){.gv-activities,.gv-summary{padding:10px}.gv-stage{height:clamp(240px,65cqi,350px)}}
+
 
 /* --- SOURCE ved-single-workspace-20261108.css --- */
 /* VED-01 staging: scope fixes strictly to VED role, no authorization changes. */
