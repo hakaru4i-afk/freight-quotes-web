@@ -48,6 +48,36 @@ async function loadSource(id,scope,root,token,workflowSha,now){
  const provenance={scope,runId:source.runId,attempt:source.attempt,workflowSha,artifactId:String(artifact.id),artifactDigest:artifact.digest,metaArtifactId:String(meta.id),metaArtifactDigest:meta.digest};
  return {run,job,receipt,source,provenance};
 }
+// Verify the additional independent probes against the *original* immutable
+// browser order/round and the actual new runtime, not a copied success flag.
+export function verifyReviewedProbes({security,alignment,original,plan,retry}){
+ assert.equal(plan.reuse?.backendReview?.scope,'pdf-priority-independent-v1');
+ for(const report of [security,alignment]){
+  assert.equal(report.runId,retry.runId);assert.equal(report.runAttempt,retry.attempt);
+  requireFreshTime(report.startedAt,retry.startedAt,retry.endedAt);
+  requireFreshTime(report.completedAt,Date.parse(report.startedAt),retry.endedAt);
+ }
+ assert.deepEqual(security.runtime,retry.runtime);assert.equal(security.result,'PASS');
+ assert.equal(original.runId,plan.sourceRunId);assert.equal(original.runAttempt,plan.sourceAttempt);
+ assert.equal(original.roles.length,1);const role=original.roles[0];
+ assert.equal(role.actor,'owner');assert.equal(role.status,'PASS');
+ const pdf=security.reviewedOfferPdf;
+ assert.equal(pdf?.result,'PASS');assert.equal(pdf.sourceRunId,plan.sourceRunId);assert.equal(pdf.sourceAttempt,plan.sourceAttempt);
+ assert.equal(pdf.order,'QA-NOV14-'+plan.sourceRunId+'-'+plan.sourceAttempt);
+ assert.equal(pdf.order,role.createdOrder);assert.equal(pdf.round,role.selection.round);
+ assert.match(pdf.round,/^[a-f0-9-]{36}$/i);assert.match(pdf.sha256,/^[a-f0-9]{64}$/);
+ assert.ok(Number.isSafeInteger(pdf.bytes)&&pdf.bytes>5);
+ assert.equal(pdf.verifiedText,true);assert.equal(pdf.foreignDenied,true);assert.equal(pdf.readOnly,true);
+ assert.equal(alignment.frontendSha,retry.runtime.frontendSha);
+ assert.equal(alignment.backendSourceCommit,retry.runtime.backendSha);
+ assert.equal(alignment.backendFunction,retry.runtime.function);
+ assert.equal(alignment.backendVersion,retry.runtime.version);
+ assert.equal(alignment.backendBundle,retry.runtime.bundle);
+ assert.equal(alignment.roles.length,1);const owner=alignment.roles[0];
+ assert.equal(owner.actor,'owner');assert.equal(owner.status,'PASS');
+ assert.deepEqual(owner.priorityValidation,{result:'PASS',P4:'accepted-before-parent-validation',P5:'rejected',foreignDenied:true,noWrite:true});
+ return true;
+}
 export async function compileDynamic({baseId,retryId,current,after,run,output,token,now=Date.now()}){
  const lock=readLock();verifyRuntime(current,after);
  assert.ok(validId(baseId)&&validId(retryId)&&baseId!==retryId&&baseId!==run.runId&&retryId!==run.runId);
@@ -78,6 +108,15 @@ export async function compileDynamic({baseId,retryId,current,after,run,output,to
   assert.equal(audit.result,'PASS');assert.deepEqual(audit.missing,[]);assert.ok(Array.isArray(audit.evidence)&&audit.evidence.length>=31);
   requireFreshTime(audit.startedAt,auditSource.startedAt,auditSource.endedAt);
   requireFreshTime(audit.completedAt,Date.parse(audit.startedAt),auditSource.endedAt);
+  if(plan.reuse?.backendReview?.scope==='pdf-priority-independent-v1'){
+   assert.equal(groupSources.SECURITY,'retry');assert.equal(groupSources.OWNER_ALIGNMENT,'retry');assert.equal(groupSources.NOV14,'base');
+   verifyReviewedProbes({
+    security:read(join(retry.source.reports,'isolated-rc/security-gate-real.json')),
+    alignment:read(join(retry.source.reports,'isolated-rc/browser-results-owner-alignment.json')),
+    original:read(join(base.source.reports,'nov14-published/browser-results-owner-select.json')),
+    plan,retry:retry.source
+   });
+  }
   const compiled=compileE2e(lock,current,after,root,run,Date.parse(current.observedAt),Date.now(),candidateRequiresRoleReports(lock.frontendSha),{sourceFor,provenance,groupSources,reuse:plan.reuse});
   mkdirSync(output);writeFileSync(join(output,'private-authenticated-e2e.json'),compiled.report,{flag:'wx',mode:0o600});
   writeFileSync(join(output,'release-gate-pair.json'),JSON.stringify(compiled.pair)+'\n',{flag:'wx',mode:0o600});
