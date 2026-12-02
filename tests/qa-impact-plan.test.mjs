@@ -174,3 +174,47 @@ test('explicit acceptance probe rechecks just one real independent group without
  assert.equal(Object.values(groups).filter(x=>x==='base').length,23);
  assert.equal(planGroupRetry(all(),verified).mode,'NONE');
 });
+
+
+import {verifyReuseGit,verifyReuseRuntime,verifyReuseRelease} from '../scripts/release/qa-reuse-policy.mjs';
+test('cross-revision reuse independently proves unchanged runtime and invalidates exactly the changed test group',()=>{
+ const sourceLock={frontendSha:a,backendSha:b},targetLock={frontendSha:d,backendSha:b};
+ const row=p=>':100644 100644 1111111 2222222 M\0'+p+'\0';
+ const changed='tests/production-previous-ui-compatibility.e2e.mjs';
+ const mockGit=(...args)=>{
+  if(args[0]==='merge-base')return '';
+  if(args[0]==='show')return JSON.stringify(args[1]===c+':release-lock.json'?sourceLock:targetLock);
+  if(args[0]==='rev-parse')return 'e'.repeat(40);
+  if(args[0]==='diff')return row(changed)+row('release-lock.json');
+  throw Error('unexpected git');
+ };
+ const input={sourceWorkflowSha:c,targetWorkflowSha:d,sourceLock,targetLock};
+ const proof=verifyReuseGit(input,mockGit);
+ assert.deepEqual(proof.invalidated,['PREVIOUS_UI_COMPATIBILITY']);
+ const observed=label=>({frontendSha:label,backendSha:b,sourceCommit:b,bundle:'a'.repeat(64),qaEntrySha256:'b'.repeat(64),qaInputSha256:'c'.repeat(64),deployment:{bundle:'a'.repeat(64),version:7},activeRuntimePair:{frontendSha:label,backendSha:b,environment:'staging',productionAuthorized:false,assets:{'app.js':'e'.repeat(64)}},observedAt:iso(-2000)});
+ assert.equal(verifyReuseRuntime(observed(a),observed(d),proof),true);
+ const sourceReceipt={...receipt,lock:sourceLock,before:{...observed(a),observedAt:iso(-50000)},after:observed(a),outcomes:all()};
+ const sourceRun={...run,conclusion:'success'},sourceJob={...job,conclusion:'success'};
+ const plan=selectRetry({run:sourceRun,job:sourceJob,receipt:sourceReceipt,lock:targetLock,runtime:observed(d),workflowSha:d,now:time,git:mockGit});
+ assert.deepEqual(plan.retry,['PREVIOUS_UI_COMPATIBILITY']);assert.equal(plan.carry.length,23);assert.deepEqual(plan.reuse,proof);
+ const results=Object.fromEntries(names.map(n=>[n,plan.retry.includes(n)?'success':'skipped']));
+ const merged=reconcileGroups(all(),results,plan);
+ assert.equal(verifyReuseRelease({proof,sourceWorkflowSha:c,targetWorkflowSha:d,lock:targetLock,groupSources:merged},mockGit),true);
+ assert.throws(()=>verifyReuseRelease({proof:{...proof,invalidated:[]},sourceWorkflowSha:c,targetWorkflowSha:d,lock:targetLock,groupSources:merged},mockGit),/REUSE_RELEASE_PROOF_CHANGED/);
+ assert.throws(()=>verifyReuseRelease({proof,sourceWorkflowSha:c,targetWorkflowSha:d,lock:targetLock,groupSources:{...merged,PREVIOUS_UI_COMPATIBILITY:'base'}},mockGit),/REUSE_CHANGED_GROUP_CARRIED/);
+ assert.throws(()=>verifyReuseGit({...input,targetLock:{...targetLock,backendSha:a}},mockGit),/REUSE_BACKEND_CHANGED/);
+ for(const path of ['test/app.js','app.js','.github/workflows/isolated-qa-oidc-browser.yml','tests/helpers/protected-qa-event.mjs','scripts/release/locked-release.mjs']){
+  const unsafe=(...args)=>args[0]==='diff'?row(path):mockGit(...args);
+  assert.throws(()=>verifyReuseGit(input,unsafe),/REUSE_UNREVIEWED_CHANGE/);
+ }
+ assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='rev-parse'&&args[1]===d+':test'?'f'.repeat(40):mockGit(...args)),/REUSE_STAGING_TREE_CHANGED/);
+ assert.throws(()=>verifyReuseRuntime(observed(a),{...observed(d),deployment:{bundle:'a'.repeat(64),version:8}},proof),/REUSE_RUNTIME_CHANGED/);
+ assert.throws(()=>verifyReuseRuntime(observed(a),{...observed(d),activeRuntimePair:{...observed(d).activeRuntimePair,productionAuthorized:true}},proof));
+ assert.throws(()=>verifyReuseRuntime(observed(a),{...observed(d),activeRuntimePair:{...observed(d).activeRuntimePair,assets:{'app.js':'f'.repeat(64)}}},proof),/REUSE_RUNTIME_CHANGED/);
+});
+test('changed group invalidation follows fixture dependencies even with all previous tests green',()=>{
+ const p=planGroupRetry(all(),{...verified,invalidatedGroups:['PRIVATE_DENIALS']});
+ assert.deepEqual(p.retry,['OWNER_ALIGNMENT','PRIVATE_DENIALS']);
+ assert.equal(p.carry.length,22);
+ assert.equal(planGroupRetry(all(),{...verified,invalidatedGroups:['UNKNOWN']}).mode,'FULL');
+});
