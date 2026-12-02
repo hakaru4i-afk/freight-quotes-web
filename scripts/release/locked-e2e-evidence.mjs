@@ -60,7 +60,8 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
   const hash = sha64;
   const seen = new Map();
   let refs = [];
-  const sourceFrontend=file=>cumulative?.reuse?cumulative.sourceFor(file).runtime.frontendSha:lock.frontendSha;
+  const sourceRuntime=file=>cumulative?.reuse?cumulative.sourceFor(file).runtime:runtime;
+  const sourceFrontend=file=>sourceRuntime(file).frontendSha;
   function take(file) {
     if (!seen.has(file)) {
       const source = cumulative?.sourceFor(file);
@@ -82,16 +83,17 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
   function browser(file, actor) {
     const evidence = take(file);
     assert.equal(evidence.frontendSha, sourceFrontend(file));
-    assert.equal(evidence.backendSourceCommit, lock.backendSha);
-    assert.equal(evidence.backendFunction, runtime.function);
-    assert.equal(evidence.backendVersion, runtime.version);
-    assert.equal(evidence.backendBundle, runtime.bundle);
+    const originalRuntime=sourceRuntime(file);
+    assert.equal(evidence.backendSourceCommit, originalRuntime.backendSha);
+    assert.equal(evidence.backendFunction, originalRuntime.function);
+    assert.equal(evidence.backendVersion, originalRuntime.version);
+    assert.equal(evidence.backendBundle, originalRuntime.bundle);
     assert.equal(evidence.sourceSite, stagingUrl);
     assert.equal(evidence.transport, 'TLS_VERIFIED_REAL_HTTP');
     assert.equal(evidence.mocks, false);
     assert.equal(evidence.immutableSource, true);
     assert.equal(evidence.sourceTreeDirty, false);
-    for (const [name, hash] of Object.entries(runtime.servedHashes)) {
+    for (const [name, hash] of Object.entries(originalRuntime.servedHashes)) {
       assert.equal(evidence.servedAssetHashes[name], hash, 'BROWSER_STAGING_ASSET_MISMATCH:' + name);
     }
     const role = evidence.roles.find((role) => role.actor === actor);
@@ -599,9 +601,10 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
   assert.equal(performance.status, 'PASS');
   assert.equal(performance.mocks, false);
   assert.equal(performance.frontendSha, sourceFrontend('isolated-rc/issue99-real-performance.json'));
-  assert.equal(performance.backendSourceCommit, lock.backendSha);
-  assert.equal(performance.backendVersion, runtime.version);
-  assert.equal(performance.backendBundle, runtime.bundle);
+  const performanceRuntime=sourceRuntime('isolated-rc/issue99-real-performance.json');
+  assert.equal(performance.backendSourceCommit, performanceRuntime.backendSha);
+  assert.equal(performance.backendVersion, performanceRuntime.version);
+  assert.equal(performance.backendBundle, performanceRuntime.bundle);
   assert.equal(performance.roles.length, 3);
   for (const role of performance.roles) {
     assert.equal(role.samples.length, 15);
