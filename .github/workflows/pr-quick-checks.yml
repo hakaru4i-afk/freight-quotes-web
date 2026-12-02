@@ -2,6 +2,7 @@
 name: PR quick checks
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - '**'
       - '!test/process-history/**'
@@ -13,10 +14,14 @@ concurrency:
   group: pr-quick-linux-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  fast:
-    name: Syntax and fast Node tests
+  fast-parallel:
+    name: Quick checks / ${{ matrix.group }}
     if: >-
       (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'))
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [syntax, procurement, release, regression, legacy]
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -37,7 +42,23 @@ jobs:
           key: ${{ runner.os }}-node24-pr-npm-v1
           restore-keys: |
             ${{ runner.os }}-node24-pr-npm-
+      - name: Classify quick CRM UI or wider change
+        id: scope
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          scope=full
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            scope=$(node scripts/release/task-change-scope.mjs classify "$BASE_SHA" "$HEAD_SHA")
+          fi
+          case "$scope" in lightweight|full) ;; *) exit 1 ;; esac
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+          echo "CRM_QA_SCOPE=$scope"
       - name: Syntax-check only changed JavaScript modules
+        if: matrix.group == 'syntax'
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -56,33 +77,8 @@ jobs:
             count=$((count+1))
           done < /tmp/changed-js.txt
           echo "SYNTAX_PASS: $count changed JavaScript files"
-      - name: Classify quick CRM UI or wider change
-        id: scope
-        shell: bash
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          scope=full
-          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
-            scope=$(node scripts/release/task-change-scope.mjs classify "$BASE_SHA" "$HEAD_SHA")
-          fi
-          case "$scope" in lightweight|full) ;; *) exit 1 ;; esac
-          echo "scope=$scope" >> "$GITHUB_OUTPUT"
-          echo "CRM_QA_SCOPE=$scope"
-      - name: QA workflow and retry regressions
-        run: node --test tests/qa-independent-results.test.mjs tests/fetch-with-retry.test.mjs tests/qa-carrier-fixture.test.mjs
-      - name: Verify the exact-pair QA impact planner and fail-closed receipts
-        run: node --test tests/qa-impact-plan.test.mjs tests/retry-cabinet-matrix.test.mjs
-      - name: Validate release and evidence contracts before acceptance
-        if: steps.scope.outputs.scope == 'full'
-        run: node --test --test-concurrency=2 tests/locked-release.test.mjs tests/locked-staging.test.mjs tests/isolated-qa-acceptance.test.mjs tests/locked-qa-package.test.mjs
-      - name: SH86 targeted carrier workbook and scoring acceptance (offline)
-        if: github.event_name == 'pull_request' && github.head_ref == 'integration/sh86-20261201'
-        run: |
-          node --test tests/sh86-carrier-workbook.test.mjs tests/issue334-carrier-strict-xlsx.test.mjs tests/owner-offer-scoring-r3.test.mjs
       - name: Reject stale generated asset identity before merge
+        if: matrix.group == 'syntax'
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -93,62 +89,19 @@ jobs:
             node scripts/stamp-staging-rc.mjs --check
           fi
       - name: Reject stale reviewed process diagrams before expensive QA
-        run: node scripts/build-process-maps.mjs --check
-      - name: Fast deterministic regressions (no network, browser or deployment)
-        if: steps.scope.outputs.scope == 'full'
+        if: matrix.group == 'syntax'
         run: |
-          node --test --test-concurrency=2 \
-            tests/issue47-late-ui.test.mjs \
-            tests/issue47-task2-csv.test.mjs \
-            tests/issue17-formal-document-ui.test.mjs \
-            tests/issue49-staging-check.test.mjs \
-            tests/map50-owner-km-before-bid.test.mjs \
-            tests/task2-contrast.test.mjs \
-            tests/issue47-owner-optional-reason.test.mjs \
-            tests/owner-ci-release-control.test.mjs \
-            tests/owner-feedback-navigation-archive.test.mjs \
-            tests/feedback-deadline-issue173.test.mjs \
-            tests/carrier-multirow-import.test.mjs \
-            tests/lw-carrier-winner-only-sh71.test.mjs \
-            tests/owner-process-control-ui.test.mjs \
-            tests/owner-offer-status-clarity-sh70.test.mjs \
-            tests/owner-offer-scoring-r3.test.mjs
-      - name: Consolidated legacy candidate VED document and chat regression (offline)
-        if: github.event_name == 'pull_request' && github.head_ref == 'integration/issue94-legacy'
-        run: node --test tests/qa014-017-behavior.test.mjs tests/ved-shared-chat-and-requests.test.mjs
-      - name: Legacy consolidated offline Carrier round and spreadsheet contracts
-        if: github.event_name == 'pull_request' && github.head_ref == 'integration/issue94-legacy'
-        run: node --test --test-concurrency=2 tests/issue47-bid-edit-route.test.mjs tests/issue47-carrier-round-status.test.mjs tests/issue47-carrier-workspace-deadlines.test.mjs tests/issue47-carrier-xlsx.test.mjs tests/issue47-insurance-excel-import.test.mjs tests/issue47-legacy-csv-integrity.test.mjs
-      - name: Legacy consolidated offline Document model and execution
-        if: github.event_name == 'pull_request' && github.head_ref == 'integration/issue94-legacy'
-        run: node --test --test-concurrency=2 tests/issue17-model.test.mjs tests/issue28-document-only.test.mjs tests/owner-permanent-delete.test.mjs tests/owner-pto-review-task-order.test.mjs tests/qa015-016-018-consolidated.test.mjs
-      - name: Legacy consolidated offline Role help and maps
-        if: github.event_name == 'pull_request' && github.head_ref == 'integration/issue94-legacy'
-        run: node --test --test-concurrency=2 tests/current-workspace-help.test.mjs tests/issue47-help-locales.test.mjs tests/lw-ved-faq-20261109.test.mjs tests/role-help-20261111.test.mjs tests/qa014-017-faq-coherence.test.mjs tests/global-view-route.test.mjs tests/map-geocode-fallback.test.mjs tests/zbk-zabaikalsk-geocode.test.mjs tests/owner-cabinet-preview-no-carrier-403.test.mjs tests/lw-pending-tasks-all-roles.test.mjs
-      - name: Legacy consolidated offline Owner lifecycle and process history
-        if: github.event_name == 'pull_request' && github.head_ref == 'integration/issue94-legacy'
-        run: node --test --test-concurrency=2 tests/owner-all-registers-lifecycle.test.mjs tests/owner-answer-filters.test.mjs tests/owner-chatgpt-handoff.test.mjs tests/owner-register-publication.test.mjs tests/owner-workflow-lifecycle.test.mjs tests/process-model-diff.test.mjs tests/qa019-owner-registers-readable.test.mjs
-      - name: Verify Owner administrative execution access (#178)
-        run: node --test tests/owner-administrative-transport.test.mjs
-      - name: Verify transport dashboard mode classification
-        run: node --test tests/lw2-transport-classification.test.mjs
-      - name: Verify role report charts, date handling and localization
-        run: node --test tests/role-report-charts.test.mjs
-      - name: Verify Owner intake action locks and async retries
-        run: node --test tests/owner-register-action-lock-regression.test.mjs
-      - name: Verify feedback archive filters and terminal controls
-        run: node --test tests/feedback-archive-single-filter.test.mjs
-      - name: Verify monotonic production release notifications
-        run: node --test tests/release-banner-monotonic.test.mjs
-      - name: Verify required release notes and history recovery
-        run: node --test tests/release-notes-history.test.mjs
+          node scripts/build-process-maps.mjs --check
+          node --test tests/process-map-extensibility.test.mjs
       - name: Validate generated CSS bundle and asset ordering
+        if: matrix.group == 'syntax'
         run: |
           if [ -f scripts/build-css-bundle.mjs ]; then
             node --check scripts/build-css-bundle.mjs
             node scripts/build-css-bundle.mjs --check
           fi
       - name: Prevent accidental return of heavy PR triggers
+        if: matrix.group == 'syntax'
         run: |
           node --input-type=module <<'JS'
           import {readFileSync} from 'node:fs';
@@ -166,6 +119,91 @@ jobs:
           }
           console.log('HEAVY_PR_TRIGGER_GUARD_PASS; manual/scheduled browser runs only');
           JS
+      - name: Purchasing execution focused regression
+        if: matrix.group == 'procurement'
+        run: node --test tests/purchasing-execution-view.test.mjs
+      - name: Verify Owner administrative execution access (#178)
+        if: matrix.group == 'procurement'
+        run: node --test tests/owner-administrative-transport.test.mjs
+      - name: Verify transport dashboard mode classification
+        if: matrix.group == 'procurement'
+        run: node --test tests/lw2-transport-classification.test.mjs
+      - name: Verify role report charts, date handling and localization
+        if: matrix.group == 'procurement'
+        run: node --test tests/role-report-charts.test.mjs
+      - name: QA workflow and retry regressions
+        if: matrix.group == 'release'
+        run: node --test tests/qa-independent-results.test.mjs tests/fetch-with-retry.test.mjs tests/qa-carrier-fixture.test.mjs
+      - name: Verify the exact-pair QA impact planner and fail-closed receipts
+        if: matrix.group == 'release'
+        run: node --test tests/qa-impact-plan.test.mjs tests/retry-cabinet-matrix.test.mjs
+      - name: Validate release and evidence contracts before acceptance
+        if: matrix.group == 'release' && (steps.scope.outputs.scope == 'full')
+        run: node --test --test-concurrency=2 tests/locked-release.test.mjs tests/locked-staging.test.mjs tests/isolated-qa-acceptance.test.mjs tests/locked-qa-package.test.mjs
+      - name: Verify monotonic production release notifications
+        if: matrix.group == 'release'
+        run: node --test tests/release-banner-monotonic.test.mjs
+      - name: Verify required release notes and history recovery
+        if: matrix.group == 'release'
+        run: node --test tests/release-notes-history.test.mjs
+      - name: Fast deterministic regressions (no network, browser or deployment)
+        if: matrix.group == 'regression' && (steps.scope.outputs.scope == 'full')
+        run: |
+          node --test --test-concurrency=2 \
+            tests/issue47-late-ui.test.mjs \
+            tests/issue47-task2-csv.test.mjs \
+            tests/issue17-formal-document-ui.test.mjs \
+            tests/issue49-staging-check.test.mjs \
+            tests/map50-owner-km-before-bid.test.mjs \
+            tests/task2-contrast.test.mjs \
+            tests/issue47-owner-optional-reason.test.mjs \
+            tests/owner-ci-release-control.test.mjs \
+            tests/owner-feedback-navigation-archive.test.mjs \
+            tests/feedback-deadline-issue173.test.mjs \
+            tests/carrier-multirow-import.test.mjs \
+            tests/lw-carrier-winner-only-sh71.test.mjs \
+            tests/owner-process-control-ui.test.mjs \
+            tests/owner-offer-status-clarity-sh70.test.mjs \
+            tests/owner-offer-scoring-r3.test.mjs
+      - name: Verify Owner intake action locks and async retries
+        if: matrix.group == 'regression'
+        run: node --test tests/owner-register-action-lock-regression.test.mjs
+      - name: Verify feedback archive filters and terminal controls
+        if: matrix.group == 'regression'
+        run: node --test tests/feedback-archive-single-filter.test.mjs
+      - name: SH86 targeted carrier workbook and scoring acceptance (offline)
+        if: matrix.group == 'legacy' && (github.event_name == 'pull_request' && github.head_ref == 'integration/sh86-20261201')
+        run: |
+          node --test tests/sh86-carrier-workbook.test.mjs tests/issue334-carrier-strict-xlsx.test.mjs tests/owner-offer-scoring-r3.test.mjs
+      - name: Consolidated legacy candidate VED document and chat regression (offline)
+        if: matrix.group == 'legacy' && (github.event_name == 'pull_request' && github.head_ref == 'integration/issue94-legacy')
+        run: node --test tests/qa014-017-behavior.test.mjs tests/ved-shared-chat-and-requests.test.mjs
+      - name: Legacy consolidated offline Carrier round and spreadsheet contracts
+        if: matrix.group == 'legacy' && (github.event_name == 'pull_request' && github.head_ref == 'integration/issue94-legacy')
+        run: node --test --test-concurrency=2 tests/issue47-bid-edit-route.test.mjs tests/issue47-carrier-round-status.test.mjs tests/issue47-carrier-workspace-deadlines.test.mjs tests/issue47-carrier-xlsx.test.mjs tests/issue47-insurance-excel-import.test.mjs tests/issue47-legacy-csv-integrity.test.mjs
+      - name: Legacy consolidated offline Document model and execution
+        if: matrix.group == 'legacy' && (github.event_name == 'pull_request' && github.head_ref == 'integration/issue94-legacy')
+        run: node --test --test-concurrency=2 tests/issue17-model.test.mjs tests/issue28-document-only.test.mjs tests/owner-permanent-delete.test.mjs tests/owner-pto-review-task-order.test.mjs tests/qa015-016-018-consolidated.test.mjs
+      - name: Legacy consolidated offline Role help and maps
+        if: matrix.group == 'legacy' && (github.event_name == 'pull_request' && github.head_ref == 'integration/issue94-legacy')
+        run: node --test --test-concurrency=2 tests/current-workspace-help.test.mjs tests/issue47-help-locales.test.mjs tests/lw-ved-faq-20261109.test.mjs tests/role-help-20261111.test.mjs tests/qa014-017-faq-coherence.test.mjs tests/global-view-route.test.mjs tests/map-geocode-fallback.test.mjs tests/zbk-zabaikalsk-geocode.test.mjs tests/owner-cabinet-preview-no-carrier-403.test.mjs tests/lw-pending-tasks-all-roles.test.mjs
+      - name: Legacy consolidated offline Owner lifecycle and process history
+        if: matrix.group == 'legacy' && (github.event_name == 'pull_request' && github.head_ref == 'integration/issue94-legacy')
+        run: node --test --test-concurrency=2 tests/owner-all-registers-lifecycle.test.mjs tests/owner-answer-filters.test.mjs tests/owner-chatgpt-handoff.test.mjs tests/owner-register-publication.test.mjs tests/owner-workflow-lifecycle.test.mjs tests/process-model-diff.test.mjs tests/qa019-owner-registers-readable.test.mjs
+
+  fast:
+    name: Syntax and fast Node tests
+    needs: fast-parallel
+    if: >-
+      always() && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require all independent quick-check groups to pass
+        env:
+          MATRIX_RESULT: ${{ needs.fast-parallel.result }}
+        run: |
+          test "$MATRIX_RESULT" = success
 
   browser-fixture-regression:
     name: Targeted browser fixture regression
@@ -195,18 +233,23 @@ jobs:
           else
             echo "transport=false" >> "$GITHUB_OUTPUT"
           fi
+          if grep -Eq '^test/owner-command-center-20261108\.js$|^tests/owner-transport-browser\.test\.mjs$' /tmp/fixture-diff.txt; then
+            echo "owner_transport=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "owner_transport=false" >> "$GITHUB_OUTPUT"
+          fi
           if grep -Eq '^test/process-editor-20261111\.mjs$|^tests/process-editor-loading\.test\.mjs$|^tests/owner-registers-browser\.test\.mjs$' /tmp/fixture-diff.txt; then
             echo "process_editor=true" >> "$GITHUB_OUTPUT"
           else
             echo "process_editor=false" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        if: steps.changed.outputs.run == 'true' || steps.changed.outputs.transport == 'true' || steps.changed.outputs.process_editor == 'true'
+        if: steps.changed.outputs.run == 'true' || steps.changed.outputs.transport == 'true' || steps.changed.outputs.process_editor == 'true' || steps.changed.outputs.owner_transport == 'true'
         with:
           package-manager-cache: false
           node-version: '24'
       - name: Install existing browser test toolchain
-        if: steps.changed.outputs.run == 'true' || steps.changed.outputs.transport == 'true' || steps.changed.outputs.process_editor == 'true'
+        if: steps.changed.outputs.run == 'true' || steps.changed.outputs.transport == 'true' || steps.changed.outputs.process_editor == 'true' || steps.changed.outputs.owner_transport == 'true'
         run: |
           npm install --no-save --ignore-scripts playwright@1.56.1
           npx playwright install --with-deps chromium
@@ -219,6 +262,9 @@ jobs:
       - name: Verify changed transport dashboard in Chromium
         if: steps.changed.outputs.transport == 'true'
         run: node --test tests/lw2-dashboard-browser.test.mjs
+      - name: Verify Owner transport distribution in Chromium
+        if: steps.changed.outputs.owner_transport == 'true'
+        run: node --test tests/owner-transport-browser.test.mjs
       - name: Verify process editor remount in Chromium
         if: steps.changed.outputs.process_editor == 'true'
         run: node --test tests/process-editor-loading.test.mjs tests/owner-registers-browser.test.mjs

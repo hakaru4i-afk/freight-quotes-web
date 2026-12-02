@@ -5,6 +5,8 @@ import {fileURLToPath} from 'node:url';
 import {project, readLock, readCurrentSite, requireCheck, sha64, targetFunction} from './locked-release.mjs';
 import {assertProductionLinkedAwardSchema,migrateProductionLinkedAwardSchema} from './locked-linked-award-schema.mjs';
 
+import {ensureRfqSchema} from './locked-rfq-schema.mjs';
+
 const host = 'https://' + project + '.supabase.co/functions/v1/';
 
 // Assert the exact business contract on the candidate that will serve production.
@@ -192,6 +194,7 @@ async function publishApi(source, work, resultPath, lock, releaseVersion, token)
   const slug = prepareApi(source, work, lock, releaseVersion);
   verifyEmployeeRoleCatalog(readFileSync(join(work, 'supabase', 'functions', slug, 'index.ts'), 'utf8'));
   const linkedAwardMigration = await migrateProductionLinkedAwardSchema(source, lock, token);
+  const rfqSchema = await ensureRfqSchema(source,lock,'production',token);
   const schemaVersion = await readSchemaVersion(token);
   const linkedAwardSchema = await assertProductionLinkedAwardSchema(source, token);
   const management = 'https://api.supabase.com/v1/projects/' + project + '/functions/';
@@ -230,6 +233,7 @@ async function publishApi(source, work, resultPath, lock, releaseVersion, token)
         'PRODUCTION_API_CHANGED_DURING_READBACK');
       requireCheck(await readSchemaVersion(token) === schemaVersion, 'PRODUCTION_SCHEMA_CHANGED_DURING_DEPLOY');
       proof.schemaVersion = schemaVersion;
+      proof.rfqSchema = rfqSchema;
       proof.linkedAwardSchema = linkedAwardSchema;
       proof.linkedAwardMigration = linkedAwardMigration;
       await verifyLiveAuthContinuity(management,headers,readFileSync(join(work,'supabase','functions',slug,'index.ts'),'utf8'));
