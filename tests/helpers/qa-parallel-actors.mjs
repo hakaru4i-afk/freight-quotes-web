@@ -16,3 +16,12 @@ export async function runActors(actors,run,{concurrency=1}={}){
  if(failures.length)throw new AggregateError(failures.map(r=>r.reason),'QA_ACTOR_EXECUTION_FAILED');
  return results.map(r=>r.value);
 }
+
+// Do not parallelize a mixed-mode or partial-actor run. Unknown browser flags
+// default to serial execution, and no non-published test gains concurrency.
+export function cabinetParallelism(env,phase,actors){
+ const safe=new Set(['QA_BROWSER_MATRIX','QA_BROWSER_PUBLISHED','QA_BROWSER_BACKEND_PROOF_FILE','QA_BROWSER_EVIDENCE_DIR','QA_BROWSER_ACTORS']);
+ if(env.QA_BROWSER_MATRIX!=='true'||env.QA_BROWSER_PUBLISHED!=='true'||phase!=='cabinet-read'||actors.length<2||env.QA_BROWSER_ACTORS)return 1;
+ if(Object.entries(env).some(([key,value])=>value&&((key.startsWith('QA_BROWSER_')&&!safe.has(key))||key.startsWith('QA_NOV14_')||key.startsWith('QA_MAP')||['QA_OWNER_REGISTERS','QA_EXPECT_TASK_FEED','QA_EXPECT_TASK_EXPANSION'].includes(key))))return 1;
+ return 2;
+}
