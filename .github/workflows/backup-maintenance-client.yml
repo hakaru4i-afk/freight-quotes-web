@@ -1,0 +1,22 @@
+name: Backup maintenance client targeted QA
+on:
+  pull_request:
+    paths:
+      - 'test/backup-maintenance-client.js'
+      - 'tests/backup-maintenance-client.test.mjs'
+      - '.github/workflows/backup-maintenance-client.yml'
+permissions:
+  contents: read
+jobs:
+  maintenance-client:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Verify client rejection and preservation contracts
+        run: node --test tests/backup-maintenance-client.test.mjs
+      - name: Verify staging asset identity
+        run: node scripts/stamp-staging-rc.mjs --check
