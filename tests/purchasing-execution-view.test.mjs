@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {purchasingExecutionPath,mountPurchasingExecution} from '../test/purchasing-execution-view.mjs';
+import {purchasingExecutionPath,mountPurchasingExecution,purchasingAssignmentPath,purchasingAssignmentForm,mountPurchasingAssignments} from '../test/purchasing-execution-view.mjs';
 test('combined filters are encoded and keep individual Bitrix identifiers',()=>{
  assert.equal(purchasingExecutionPath(' WS/1 ','5349'),'/api/purchasing-execution?order=WS%2F1&bitrix=5349');
  assert.equal(purchasingExecutionPath('','5348'),'/api/purchasing-execution?bitrix=5348');
@@ -15,6 +15,23 @@ test('purchasing sidebar mounts execution without exposing it to suppliers',()=>
  const app=readFileSync(new URL('../test/app.js',import.meta.url),'utf8');
  const cabinet=app.slice(app.indexOf('function Hm({role:i})'),app.indexOf('var my=en;',app.indexOf('function Hm({role:i})')));
  assert.ok(cabinet.includes('i==="purchasing"&&Ue("workspace.read")&&r("button"'));
- assert.ok(cabinet.includes('c==="purchasing-execution"&&i==="purchasing"&&Ue("workspace.read")'));
- assert.ok(app.includes('m.mountPurchasingExecution(target,{role,'));
+ assert.ok(cabinet.includes('(c==="purchasing-execution"||c==="purchasing-assignments")&&i==="purchasing"&&Ue("workspace.read")'));
+ assert.ok(app.includes('m.mountPurchasingAssignments:m.mountPurchasingExecution)(target,{role,'));
+});
+
+test('supplier assignments use only the scoped purchasing endpoint',()=>{
+ assert.equal(purchasingAssignmentPath(),'/api/purchasing-supplier-orders');
+ assert.equal(purchasingAssignmentPath('id','a/b'),'/api/purchasing-supplier-orders?id=a%2Fb');
+ assert.equal(purchasingAssignmentPath('file','f1'),'/api/purchasing-supplier-orders?file=f1');
+ for(const role of ['owner','supplier','carrier','logistic','designer',undefined])assert.throws(()=>mountPurchasingAssignments(null,{role}),/PURCHASING_CABINET_REQUIRED/);
+});
+test('assignment form keeps idempotency key and rejects invalid files',()=>{
+ const key='00000000-0000-4000-8000-000000000001',file=new File(['synthetic fixture'],'proforma.pdf',{type:'application/pdf'});
+ const data=purchasingAssignmentForm({order:' WS1 ',supplier:'supplier@example.test',requestId:key,file});
+ assert.equal(data.get('action'),'create');assert.equal(data.get('order'),'WS1');assert.equal(data.get('supplier'),'supplier@example.test');assert.equal(data.get('requestId'),key);assert.equal(data.get('file').name,'proforma.pdf');
+ assert.throws(()=>purchasingAssignmentForm({order:'WS1',supplier:'s',requestId:key,file:new File(['x'],'bad.exe')}),/INVALID_ASSIGNMENT/);
+});
+test('purchasing assignments sidebar is gated by purchasing role and workspace permission',()=>{
+ const app=readFileSync(new URL('../test/app.js',import.meta.url),'utf8');
+ assert.ok(app.includes('i==="purchasing"&&Ue("workspace.read")&&r("button",{type:"button","aria-current":c==="purchasing-assignments"'));
 });
