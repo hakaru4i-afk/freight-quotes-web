@@ -27,6 +27,53 @@
         "PREVIOUS_UI_COMPATIBILITY"
       ],
       "review": "Exact QA #82 PDF change, Backend PR #190. Only shared offer/management PDF renderer and report date formatting changed; all other source bytes and staging assets unchanged. Rerun PDF/security, selection, prior UI and performance consumers with full fixture/dependency closure; no recovery of absent final attestation. Explicit owner instruction 02.12.2026 task #339."
+    },
+    {
+      "sourceWorkflowSha": "6959fe5baa75543735a3c79d00d2ac805154f960",
+      "sourceLock": {
+        "frontendSha": "3332079a491d87c4a4a62c53d50a2108beb992bd",
+        "backendSha": "f0408ca3fc89119bac81aeb7c04f768d9af671d0"
+      },
+      "targetLock": {
+        "frontendSha": "3ffe5bdb75e74aee62988899a750e483f83fa1ed",
+        "backendSha": "959a4e2878671add4c914c5838e5fc6f9c78cacc"
+      },
+      "reviewedHarnessSha": "f07ff52a3426df22b7bfc3173d480c900848a891",
+      "sourcePath": "src/transport-application/index.ts",
+      "beforeBlob": "d11845e48d03fd5de249bf81783fdfef8f52758b",
+      "afterBlob": "b58e65fec2f45fd1010738d1bc7c70d93acecc07",
+      "functions": [
+        "offerRenderPdf",
+        "managementReportPdf"
+      ],
+      "invalidated": [
+        "SECURITY",
+        "CABINET_READ",
+        "CABINET_MATRIX",
+        "OWNER_ALIGNMENT",
+        "PRIVATE_DENIALS",
+        "PREVIOUS_UI_COMPATIBILITY"
+      ],
+      "review": "Protected full run 46804452896, attempt 1, exact deployment 65 -> 67. Frontend staging asset hashes identical. Backend shared PDF renderer and report dates, isolated manual-or-owner-scheduled broker authorization, engineering P4 validation only. Manual OIDC sessions must be renewed; repeat cabinet read/matrix, privacy/report PDF with real independent offer PDF text and role denials, engineering alignment/private denials with real P4/P5 validation, compatibility. All actual same-run business joins stay with original source. Retain original audit and shipment performance receipts, neither calls the changed PDF path or creates engineering tasks. New independent PDF probe must bind original immutable order and round; no credit until protected selected retry and compiler pass. Explicit owner authorization #339 02.12.2026.",
+      "scope": "pdf-priority-independent-v1",
+      "additionalFiles": {
+        "src/qa-credential-broker/policy.mjs": [
+          "3184f94fbe3b2304c63871d069ed0071f09fab7f",
+          "52426c6b34b53604c3192fa84388ef05d932924d"
+        ],
+        "src/transport-application/engineering-registers.ts": [
+          "74826690b500561f1ceb37e9391a17ed09571ef6",
+          "7d98f94b495d8d27c67045bb2de39576712e33a4"
+        ],
+        "tests/engineering-registers.test.mjs": [
+          "6a9aa6cf2e818f6b201fcf41bca8d0c2fd859972",
+          "f4955d6b40680dae55eb506692ae92f34e908dab"
+        ],
+        "tests/qa-oidc-policy.test.mjs": [
+          "6ce4f15e33e9c697a9562cf61ff3289cc53865cd",
+          "2301c9a3b1f67a9333016b739bb33ab3d076e2d7"
+        ]
+      }
     }
   ]
 }
