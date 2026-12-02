@@ -809,3 +809,14 @@ test('cumulative CLI reaches the dynamic compiler rather than hanging in circula
   assert.equal(r.status,1,r.stderr);assert.match(r.stderr,/DYNAMIC_CUMULATIVE_HARNESS_CHANGED/);assert.doesNotMatch(r.stderr,/unsettled top-level await/);
  }finally{rmSync(root,{recursive:true,force:true});}
 });
+
+
+test('locked QA readback retries only transient GET failures and never treats HTTP errors as evidence',async()=>{
+ const {request}=await import('../scripts/release/locked-qa-runtime.mjs');
+ let calls=0;const pause=async()=>{};
+ const good=await request('https://example.invalid/health',{}, {read:async(_url,options)=>{assert.equal(options.method,'GET');assert.equal(options.redirect,'error');assert.equal(options.cache,'no-store');return new Response(null,{status:++calls<3?502:200});},pause});
+ assert.equal(good.status,200);assert.equal(calls,3);
+ calls=0;await assert.rejects(request('https://example.invalid/health',{}, {read:async()=>{calls++;return new Response(null,{status:502});},pause}),/LOCKED_QA_HTTP_502/);assert.equal(calls,3);
+ for(const status of [401,403,404,409,546]){calls=0;await assert.rejects(request('https://example.invalid/health',{}, {read:async()=>{calls++;return new Response(null,{status});},pause}),new RegExp('LOCKED_QA_HTTP_'+status));assert.equal(calls,1);}
+ calls=0;const recovered=await request('https://example.invalid/health',{}, {read:async()=>{if(++calls===1)throw new TypeError('fetch failed');return new Response(null,{status:200});},pause});assert.equal(recovered.status,200);assert.equal(calls,2);
+});
