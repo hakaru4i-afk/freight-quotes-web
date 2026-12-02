@@ -1,6 +1,6 @@
 // Cross-revision reuse is deliberately limited to independently attested,
 // byte-identical application runtime and explicitly reviewed test-only changes.
-// A changed API, shared runtime asset, workflow or unknown file requires new QA.
+// An unreviewed API, shared runtime asset, workflow or unknown file requires new QA.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {parseRaw,qaGroupDependencies} from './qa-impact-plan.mjs';
@@ -25,7 +25,7 @@ const safeMetadata=new Set([reviewPath,'release-lock.json','release/release-note
 function backendReview(input,git){
  let doc;
  try{doc=JSON.parse(git('show',input.targetWorkflowSha+':'+reviewPath));}catch{throw Error('REUSE_BACKEND_CHANGED');}
- assert.equal(doc.schemaVersion,1,'REUSE_REVIEW_SCHEMA_INVALID');
+ assert.equal(doc.schemaVersion,1,'REUSE_BACKEND_CHANGED:REUSE_REVIEW_SCHEMA_INVALID');
  assert.ok(Array.isArray(doc.transitions),'REUSE_REVIEW_INVALID');
  const found=doc.transitions.filter(r=>r.sourceWorkflowSha===input.sourceWorkflowSha&&
    r.sourceLock?.frontendSha===input.sourceLock.frontendSha&&r.sourceLock?.backendSha===input.sourceLock.backendSha&&
@@ -37,6 +37,7 @@ function backendReview(input,git){
  assert.ok(Array.isArray(r.functions)&&r.functions.length>0&&new Set(r.functions).size===r.functions.length&&r.functions.every(n=>/^[A-Za-z][A-Za-z0-9_]*$/.test(n)),'REUSE_REVIEW_FUNCTIONS_INVALID');
  assert.ok(Array.isArray(r.invalidated)&&r.invalidated.length>0&&new Set(r.invalidated).size===r.invalidated.length&&r.invalidated.every(n=>Object.hasOwn(qaGroupDependencies,n)),'REUSE_REVIEW_GROUPS_INVALID');
  assert.ok(typeof r.review==='string'&&r.review.length>0,'REUSE_REVIEW_REASON_MISSING');
+ for(const name of ['SECURITY','SELECTION','TENDER_PDF','API_PERFORMANCE','PREVIOUS_UI_COMPATIBILITY'])assert.ok(r.invalidated.includes(name),'REUSE_PDF_DEPENDENCY_MISSING:'+name);
  git('merge-base','--is-ancestor',input.sourceWorkflowSha,r.reviewedHarnessSha);
  for(const entry of diff(git,r.reviewedHarnessSha,input.targetWorkflowSha)){
   assert.ok(safeMetadata.has(entry.path)&&['A','M'].includes(entry.status)&&entry.newMode==='100644'&&(entry.status==='A'||entry.oldMode==='100644'),'REUSE_HARNESS_CHANGED_AFTER_REVIEW:'+entry.path);
