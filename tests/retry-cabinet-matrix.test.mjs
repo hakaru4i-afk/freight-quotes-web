@@ -25,3 +25,12 @@ test('bounded concurrent cabinet execution covers every actor even after one fai
  await assert.rejects(runActors(['owner','owner'],run,{concurrency:2}),/INVALID_ACTOR_SET/);
  await assert.rejects(runActors(matrixActors,run,{concurrency:4}),/INVALID_ACTOR_CONCURRENCY/);
 });
+
+test('only complete published cabinet matrix may run concurrently',async()=>{
+ const {cabinetParallelism}=await import('./helpers/qa-parallel-actors.mjs');
+ const env={QA_BROWSER_MATRIX:'true',QA_BROWSER_PUBLISHED:'true'};
+ assert.equal(cabinetParallelism(env,'cabinet-read',matrixActors),2);
+ for(const extra of [{QA_BROWSER_CREATE:'true'},{QA_BROWSER_ALIGNMENT:'true'},{QA_BROWSER_MATRIX_RETRY:'true'},{QA_BROWSER_ACTORS:'owner'},{QA_NOV14_PHASE:'create'},{QA_MAP_ORDER:'fixture'},{QA_OWNER_REGISTERS:'true'},{QA_EXPECT_TASK_EXPANSION:'true'},{QA_BROWSER_PUBLISHED:'false'},{QA_BROWSER_UNKNOWN:'true'}])assert.equal(cabinetParallelism({...env,...extra},'cabinet-read',matrixActors),1);
+ assert.equal(cabinetParallelism(env,'tracking',matrixActors),1);
+ assert.equal(cabinetParallelism(env,'cabinet-read',['owner']),1);
+});
