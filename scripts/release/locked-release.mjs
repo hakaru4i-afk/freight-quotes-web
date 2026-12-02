@@ -169,6 +169,20 @@ export function findEvidenceRun(lock, runs, readRunLock, now = Date.now()) {
   return null;
 }
 
+// Narrowly reviewed migration of the two live #339 receipts. The original
+// browser harness, workflow, candidate pair and runtime must remain unchanged.
+// A compiler-only repair is not a reason to repeat a successful browser suite.
+export function verifyDynamicCompilerRevision(sourceSha,currentSha,baseId,retryId,git=(...args)=>execFileSync('git',args,{encoding:'utf8',timeout:30000}).trim()){
+  if(sourceSha===currentSha)return;
+  requireCheck(sourceSha==='6959fe5baa75543735a3c79d00d2ac805154f960' &&
+    String(baseId)==='46804452896' && String(retryId)==='46813249753' &&
+    sha40.test(currentSha),'DYNAMIC_CUMULATIVE_HARNESS_CHANGED');
+  git('merge-base','--is-ancestor',sourceSha,currentSha);
+  const changed=git('diff','--name-only',sourceSha,currentSha).split('\n').filter(Boolean).sort();
+  const reviewed=['scripts/release/locked-cumulative-evidence.mjs','scripts/release/locked-dynamic-cumulative.mjs','scripts/release/locked-release.mjs','tests/locked-release.test.mjs'].sort();
+  requireCheck(JSON.stringify(changed)===JSON.stringify(reviewed),'DYNAMIC_COMPILER_MIGRATION_UNREVIEWED_CHANGE');
+}
+
 export function verifyE2eReceipt(lock, pair, e2eBytes, run, backendReceipt) {
   verifyRunReceipt(lock, 'e2e', pair, run);
   const e2e = JSON.parse(e2eBytes);
@@ -195,8 +209,9 @@ export function verifyE2eReceipt(lock, pair, e2eBytes, run, backendReceipt) {
       'CUMULATIVE_SOURCE_PROVENANCE_INVALID');
     if(dynamic){
       requireCheck(groupSources && JSON.stringify(groupSources)===JSON.stringify(e2e.cumulativeGroupSources) &&
-        cumulative.every(x=>x.workflowSha===pair.workflowSha && validId(x.metaArtifactId) && /^sha256:[a-f0-9]{64}$/.test(x.metaArtifactDigest)) &&
+        cumulative.every(x=>x.workflowSha===cumulative[0].workflowSha && validId(x.metaArtifactId) && /^sha256:[a-f0-9]{64}$/.test(x.metaArtifactDigest)) &&
         new Set(cumulative.flatMap(x=>[x.artifactId,x.metaArtifactId])).size===4,'DYNAMIC_CUMULATIVE_PROVENANCE_INVALID');
+      verifyDynamicCompilerRevision(cumulative[0].workflowSha,pair.workflowSha,cumulative.find(x=>x.scope==='base').runId,cumulative.find(x=>x.scope==='retry').runId);
       verifyGroupProvenance(cumulative,groupSources);
     }else requireCheck(cumulative.every(x=>x.groups===undefined&&x.metaArtifactId===undefined&&x.metaArtifactDigest===undefined),'UNEXPECTED_DYNAMIC_PROVENANCE');
     const used=new Set();

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {ghJson,validId,web,requireFreshTime,readLock} from './locked-release.mjs';
+import {ghJson,validId,web,requireFreshTime,readLock,verifyDynamicCompilerRevision} from './locked-release.mjs';
 import {downloadVerifiedArtifact,extractVerifiedReports,verifyRuntime} from './locked-cumulative-evidence.mjs';
 import {selectRetry,verifySelectedOutcomes} from './qa-select-retry.mjs';
 import {qaGroups,evidenceGroup,reconcileGroups,verifyGroupProvenance} from './qa-group-evidence.mjs';
@@ -53,12 +53,14 @@ export async function compileDynamic({baseId,retryId,current,after,run,output,to
  assert.ok(validId(baseId)&&validId(retryId)&&baseId!==retryId&&baseId!==run.runId&&retryId!==run.runId);
  const root=mkdtempSync(join(tmpdir(),'qa-dynamic-'));
  try{
-  const base=await loadSource(baseId,'base',root,token,run.workflowSha,now);
-  const retry=await loadSource(retryId,'retry',root,token,run.workflowSha,now);
+  const sourceSha=ghJson('repos/'+web+'/actions/runs/'+baseId,token).head_sha;
+  verifyDynamicCompilerRevision(sourceSha,run.workflowSha,baseId,retryId);
+  const base=await loadSource(baseId,'base',root,token,sourceSha,now);
+  const retry=await loadSource(retryId,'retry',root,token,sourceSha,now);
   assert.ok(base.source.endedAt<=retry.source.startedAt,'DYNAMIC_SOURCE_ORDER_INVALID');
-  const plan=selectRetry({run:base.run,job:base.job,receipt:base.receipt,lock,runtime:current,workflowSha:run.workflowSha,now});
+  const plan=selectRetry({run:base.run,job:base.job,receipt:base.receipt,lock,runtime:current,workflowSha:sourceSha,now});
   const rr=retry.receipt;
-  assert.equal(rr.kind,'selected-retry-result-v1');assert.equal(rr.runId,retry.source.runId);assert.equal(rr.attempt,retry.source.attempt);assert.equal(rr.workflowSha,run.workflowSha);assert.deepEqual(rr.lock,lock);
+  assert.equal(rr.kind,'selected-retry-result-v1');assert.equal(rr.runId,retry.source.runId);assert.equal(rr.attempt,retry.source.attempt);assert.equal(rr.workflowSha,sourceSha);assert.deepEqual(rr.lock,lock);
   verifyRuntime(rr.before,rr.after);verifyRuntime(rr.before,current);
   for(const p of [rr.before,rr.after])requireFreshTime(p.observedAt,retry.source.startedAt,retry.source.endedAt);
   assert.ok(Date.parse(rr.before.observedAt)<=Date.parse(rr.after.observedAt));

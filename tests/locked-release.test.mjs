@@ -784,3 +784,28 @@ test('release gate requires all dynamic group assignments and exact report origi
  assert.throws(()=>check(cumulativeSources,assignments,[refs[0],{...refs[1],file:'isolated-rc/browser-results-owner-create.json'}]),/DYNAMIC_SCENARIO_GROUP_SOURCE_MISMATCH/);
  assert.throws(()=>check([{...cumulativeSources[0],workflowSha:'f'.repeat(40)},cumulativeSources[1]]),/DYNAMIC_CUMULATIVE_PROVENANCE_INVALID/);
 });
+
+
+test('compiler-only recovery permits exactly the reviewed live source pair and rejects harness changes',async()=>{
+ const {verifyDynamicCompilerRevision}=await import('../scripts/release/locked-release.mjs');
+ const old='6959fe5baa75543735a3c79d00d2ac805154f960',next='d'.repeat(40);
+ const files=['scripts/release/locked-cumulative-evidence.mjs','scripts/release/locked-dynamic-cumulative.mjs','scripts/release/locked-release.mjs','tests/locked-release.test.mjs'];
+ const git=(...args)=>args[0]==='diff'?files.join('\n'):'';
+ assert.doesNotThrow(()=>verifyDynamicCompilerRevision(old,next,'46804452896','46813249753',git));
+ assert.throws(()=>verifyDynamicCompilerRevision(old,next,'123','46813249753',git),/DYNAMIC_CUMULATIVE_HARNESS_CHANGED/);
+ assert.throws(()=>verifyDynamicCompilerRevision(old,next,'46804452896','46813249753',(...a)=>a[0]==='diff'?[...files,'tests/task12-isolated-browser.e2e.mjs'].join('\n'):''),/DYNAMIC_COMPILER_MIGRATION_UNREVIEWED_CHANGE/);
+ assert.throws(()=>verifyDynamicCompilerRevision('f'.repeat(40),next,'46804452896','46813249753',git),/DYNAMIC_CUMULATIVE_HARNESS_CHANGED/);
+});
+
+test('cumulative CLI reaches the dynamic compiler rather than hanging in circular module evaluation',()=>{
+ const root=mkdtempSync(join(tmpdir(),'qa-compiler-cli-'));
+ try{
+  const gh=join(root,'gh');
+  writeFileSync(gh,'#!/bin/sh\ncase "$*" in *"/artifacts?"*) echo \'{"total_count":1,"artifacts":[{"name":"qa-retry-source-attempt-1"}]}\';; *) echo \'{"head_sha":"invalid"}\';; esac\n',{mode:0o755});
+  const before=join(root,'before.json'),after=join(root,'after.json');
+  writeFileSync(before,'{}');writeFileSync(after,'{}');
+  const cli=fileURLToPath(new URL('../scripts/release/locked-cumulative-evidence.mjs',import.meta.url));
+  const r=spawnSync(process.execPath,[cli,before,after,join(root,'out')],{encoding:'utf8',timeout:10000,env:{...process.env,PATH:root+delimiter+process.env.PATH,GH_TOKEN:'mock',GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:web,GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR:'hakaru4i-afk',GITHUB_TRIGGERING_ACTOR:'hakaru4i-afk',GITHUB_RUN_ID:'333',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:'d'.repeat(40),CUMULATIVE_BASE_RUN_ID:'111',CUMULATIVE_RETRY_RUN_ID:'222'}});
+  assert.equal(r.status,1,r.stderr);assert.match(r.stderr,/DYNAMIC_CUMULATIVE_HARNESS_CHANGED/);assert.doesNotMatch(r.stderr,/unsettled top-level await/);
+ }finally{rmSync(root,{recursive:true,force:true});}
+});
