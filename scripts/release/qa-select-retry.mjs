@@ -7,9 +7,9 @@ import {tmpdir} from 'node:os';
 import {ghJson,readLock,validId,web,requireFreshTime} from './locked-release.mjs';
 import {downloadVerifiedArtifact,verifyRuntime} from './locked-cumulative-evidence.mjs';
 import {planGroupRetry,qaGroupDependencies} from './qa-impact-plan.mjs';
-import {verifyReuseGit,verifyReuseRuntime} from './qa-reuse-policy.mjs';
+import {verifyReuseGit,verifyReuseRuntime,verifyReviewedBackendSource} from './qa-reuse-policy.mjs';
 const names=Object.keys(qaGroupDependencies);
-export function selectRetry({run,job,receipt,lock,runtime,workflowSha,now=Date.now(),git}){
+export function selectRetry({run,job,receipt,lock,runtime,workflowSha,now=Date.now(),git,backendGit}){
  assert.ok(validId(run?.id)&&validId(run?.run_attempt),'RETRY_SOURCE_ID_INVALID');
  assert.equal(run.repository?.full_name,web);assert.equal(run.head_repository?.full_name,web);
  assert.equal(run.path,'.github/workflows/isolated-qa-oidc-browser.yml');
@@ -29,7 +29,7 @@ export function selectRetry({run,job,receipt,lock,runtime,workflowSha,now=Date.n
  verifyRuntime(receipt.before,receipt.after);
  let reuse;
  if(run.head_sha===workflowSha){assert.deepEqual(receipt.lock,lock);verifyRuntime(receipt.before,runtime);}
- else{reuse=verifyReuseGit({sourceWorkflowSha:run.head_sha,targetWorkflowSha:workflowSha,sourceLock:receipt.lock,targetLock:lock},git);verifyReuseRuntime(receipt.before,runtime,reuse);}
+ else{reuse=verifyReuseGit({sourceWorkflowSha:run.head_sha,targetWorkflowSha:workflowSha,sourceLock:receipt.lock,targetLock:lock},git);if(reuse.backendReview)verifyReviewedBackendSource(reuse.backendReview,backendGit);verifyReuseRuntime(receipt.before,runtime,reuse);}
  for(const p of [receipt.before,receipt.after])requireFreshTime(p.observedAt,Date.parse(run.run_started_at),Date.parse(run.updated_at));
  assert.ok(Date.parse(receipt.before.observedAt)<=Date.parse(receipt.after.observedAt));
  assert.deepEqual(Object.keys(receipt.outcomes).sort(),names.slice().sort());
