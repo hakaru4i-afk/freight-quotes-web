@@ -128,3 +128,17 @@ test('cabinet-only executes exactly the matrix, preserves cleanup and cannot emi
  assert.ok(verify.includes("env.CABINET_ONLY == 'true'")&&verify.includes('test "$MATRIX_OUTCOME" = success')&&verify.includes('--verify-parallel'));
  assert.ok(workflow.indexOf('name: Verify revocation and remove private runner files')<workflow.indexOf('name: Verify measured parallel cabinet execution'));
 });
+
+test('final Fast Release diagnostic isolates real Owner probe from every business group and release artifact',()=>{
+ const guard="env.FAST_RELEASE_ONLY != 'true'";
+ const probe=blocks.find(b=>b.includes('        id: fast_release_probe\n'));
+ assert.ok(probe?.includes("if: env.FAST_RELEASE_ONLY == 'true'"));
+ for(const b of blocks.filter(b=>b.includes('continue-on-error: true')))assert.ok(b.includes(guard),b.split('\n')[0]);
+ for(const b of blocks.filter(b=>/name: (?:locked-release-evidence-attempt-|qa-retry-source-attempt-|weekly-regression-diagnostic-attempt-)|name: Require every independent acceptance result/.test(b)))assert.ok(b.includes(guard));
+ assert.ok(probe.includes("QA_BROWSER_ACTORS: owner")&&probe.includes("QA_BROWSER_FAST_RELEASE: 'true'")&&probe.includes('owner-ci-release-control.test.mjs')&&probe.includes('owner-portal-release.test.mjs')&&probe.includes('qa-oidc-policy.test.mjs'));
+ const conflict=blocks.find(b=>b.startsWith('name: Reject conflicting diagnostic modes'));
+ assert.ok(conflict.includes("env.FAST_RELEASE_ONLY == 'true'")&&conflict.includes("env.CABINET_ONLY == 'true'"));
+ const final=blocks.find(b=>b.startsWith('name: Confirm final Fast Release diagnostic'));
+ assert.ok(final.includes("test \"$PROBE_OUTCOME\" = success")&&final.includes('FAST_RELEASE_TARGETED_DIAGNOSTIC_PASS_NO_PUBLICATION'));
+ assert.ok(workflow.indexOf('name: Verify revocation and remove private runner files')<workflow.indexOf('name: Confirm final Fast Release diagnostic'));
+});
