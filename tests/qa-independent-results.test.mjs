@@ -115,3 +115,16 @@ test('scheduled QA client rejects wrong actor, environment or workflow; manual-o
  assert.equal(protectedQaEvent({GITHUB_EVENT_NAME:'workflow_dispatch'}),true);
  assert.match(readFileSync('tests/task12-business-api.e2e.mjs','utf8'),/if\(process\.argv\.includes\('--preflight'\)&&process\.env\.GITHUB_EVENT_NAME==='workflow_dispatch'\)await recoverReviewedSecurityFixture\(\)/);
 });
+
+test('cabinet-only executes exactly the matrix, preserves cleanup and cannot emit release or retry evidence',()=>{
+ const guard="env.CABINET_ONLY != 'true'";
+ const matrix=blocks.find(b=>b.includes('        id: cabinet_matrix\n'));
+ assert.ok(matrix&&!matrix.includes(guard));
+ for(const b of blocks.filter(b=>b.includes('continue-on-error: true')&&b!==matrix))assert.ok(b.includes(guard),b.split('\n')[0]);
+ for(const b of blocks.filter(b=>/name: (?:locked-release-evidence-attempt-|qa-retry-source-attempt-|weekly-regression-diagnostic-attempt-)|name: Require every independent acceptance result/.test(b)))assert.ok(b.includes(guard));
+ const conflict=blocks.find(b=>b.startsWith('name: Reject conflicting diagnostic modes'));
+ assert.ok(conflict.includes("env.CABINET_ONLY == 'true'")&&conflict.includes("env.CUMULATIVE_MODE == 'true'")&&conflict.includes("env.RETRY_SOURCE_RUN_ID != ''"));
+ const verify=blocks.find(b=>b.startsWith('name: Verify measured parallel cabinet execution'));
+ assert.ok(verify.includes("env.CABINET_ONLY == 'true'")&&verify.includes('test "$MATRIX_OUTCOME" = success')&&verify.includes('--verify-parallel'));
+ assert.ok(workflow.indexOf('name: Verify revocation and remove private runner files')<workflow.indexOf('name: Verify measured parallel cabinet execution'));
+});
