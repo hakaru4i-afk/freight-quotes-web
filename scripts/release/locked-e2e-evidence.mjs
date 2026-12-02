@@ -634,13 +634,13 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
   });
   assert.equal(scenarios.length, 37);
   assert.equal(new Set(scenarios.map((scenario) => scenario.id)).size, 37);
-  const e2e = {...run, environment: 'isolated-qa', authorized: true, criticalDefects: [], scenarios, ...(cumulative ? {cumulativeSources:cumulative.provenance} : {})};
+  const e2e = {...run, environment: 'isolated-qa', authorized: true, criticalDefects: [], scenarios, ...(cumulative ? {cumulativeSources:cumulative.provenance,...(cumulative.groupSources?{cumulativeGroupSources:cumulative.groupSources}:{})} : {})};
   const report = JSON.stringify(e2e) + '\n';
   return {
     report,
     pair: {
       ...run,
-      ...(cumulative ? {cumulativeSources:cumulative.provenance} : {}),
+      ...(cumulative ? {cumulativeSources:cumulative.provenance,...(cumulative.groupSources?{cumulativeGroupSources:cumulative.groupSources}:{})} : {}),
       generatedAt: new Date(now).toISOString(),
       servedFrontendSha: lock.frontendSha,
       servedApiVerified: true,
