@@ -55,6 +55,7 @@ async function main(){
  if(mode==='finish'){
   const plan=read(join(dir,'selected-retry.json'));verifyRuntime(read(join(dir,'before.json')),read(join(dir,'retry-after.json')));
   verifySelectedOutcomes(plan,envOutcomes());
+  writeFileSync(join(dir,'selected-retry-result.json'),JSON.stringify({kind:'selected-retry-result-v1',runId:process.env.GITHUB_RUN_ID,attempt:process.env.GITHUB_RUN_ATTEMPT,workflowSha:process.env.GITHUB_SHA,lock:readLock(),before:read(join(dir,'before.json')),after:read(join(dir,'retry-after.json')),plan,outcomes:envOutcomes()})+'\n',{flag:'wx',mode:0o600});
   console.log('SELECTED_RETRY_DIAGNOSTIC_PASS',JSON.stringify({retry:plan.retry,carry:plan.carry,releaseApproval:false}));
   return;
  }
