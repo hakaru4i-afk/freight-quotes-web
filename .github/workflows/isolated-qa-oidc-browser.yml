@@ -858,7 +858,7 @@ jobs:
           export QA_MAINTENANCE_READY_FILE="$d/ready.json"
           # The browser process has no database management credential. The
           # same runner process stays alive across the readiness upload.
-          (set +e; node tests/backup-maintenance-authenticated.e2e.mjs; rc=$?; printf '%s\\n' "$rc" > "$d/exit.tmp"; mv "$d/exit.tmp" "$d/exit") </dev/null >"$d/check.log" 2>&1 &
+          (set +e; node tests/backup-maintenance-authenticated.e2e.mjs; rc=$?; printf '%s' "$rc" > "$d/exit.tmp"; mv "$d/exit.tmp" "$d/exit") </dev/null >"$d/check.log" 2>&1 &
           for try in $(seq 1 105); do
             if test -s "$d/ready.json"; then exit 0; fi
             if test -s "$d/exit"; then cat "$d/check.log"; exit 1; fi
