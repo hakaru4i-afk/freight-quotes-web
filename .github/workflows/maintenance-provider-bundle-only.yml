@@ -24,7 +24,7 @@ jobs:
           from pathlib import Path
           text=Path('.github/workflows/maintenance-provider-bundle-only.yml').read_text()
           verify, protected = text.split('\n  provider-bundle-only:\n',1)
-          assert "secrets." not in verify
+          assert ("$" + "{{ secrets.") not in verify
           assert "github.event_name == 'workflow_dispatch'" in protected
           assert "github.ref == 'refs/heads/main'" in protected
           assert "github.actor == 'hakaru4i-afk'" in protected
