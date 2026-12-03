@@ -18,6 +18,7 @@ export const qaFunction = 'freight-api-qa-' + qaRun;
 const maxEvidenceAge = 24 * 60 * 60 * 1000;
 export const backupWorkflow = 'issue29-production-backup-gate.yml';
 export const writerReadinessWorkflow = 'production-maintenance-readiness.yml';
+const portalReleaseWorkflow = 'owner-portal-release.yml';
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 export const sha40 = /^[a-f0-9]{40}$/;
 export const sha64 = /^[a-f0-9]{64}$/;
@@ -452,9 +453,26 @@ export function verifyMaintenanceReceipt(proof, {parent, producer, lock}) {
     m.backendCommit === validateLock(lock).backendSha, 'BACKUP_MAINTENANCE_PROOF_MISSING_OR_WRONG_SCOPE');
 }
 
+export function validateBackupMode(evidence, publish) {
+  requireCheck(!evidence || (publish ? validId(evidence) : evidence === 'capture'), 'RELEASE_BACKUP_MODE_INVALID');
+}
+
+export function verifyBackupCoordinator(run, jobs, {id, workflowSha}) {
+  verifyRun(run, {repo: web, path: portalReleaseWorkflow, id, sha: workflowSha});
+  requireCheck(sha40.test(workflowSha) && run.head_repository?.full_name === web &&
+    run.display_title === 'Portal backup only ' + id && run.actor?.login === 'hakaru4i-afk' &&
+    run.triggering_actor?.login === 'hakaru4i-afk' && validId(run.run_attempt), 'RELEASE_BACKUP_COORDINATOR_UNTRUSTED');
+  requireCheck(Array.isArray(jobs?.jobs) && jobs.total_count === jobs.jobs.length &&
+    ['verify', 'backup'].every(name => jobs.jobs.filter(job => job.name === name && job.run_attempt === run.run_attempt &&
+      job.status === 'completed' && job.conclusion === 'success').length === 1) &&
+    jobs.jobs.every(job => job.name !== 'deploy-pages' || job.conclusion === 'skipped'), 'RELEASE_BACKUP_COORDINATOR_INCOMPLETE');
+}
+
+const dispatchedMain = '/runs?event=workflow_dispatch&branch=main&per_page=100';
+
 async function startWriterReadiness(api, root, parent, workflowSha, lock, pause) {
   const path = root + '/actions/workflows/' + writerReadinessWorkflow;
-  let run = selectReadinessRun(api('WRITER_INVENTORY',path+'/runs?event=workflow_dispatch&branch=main&per_page=100')?.workflow_runs,parent,workflowSha);
+  let run = selectReadinessRun(api('WRITER_INVENTORY',path + dispatchedMain)?.workflow_runs,parent,workflowSha);
   if (run) return run.id;
   const dispatch = api('WRITER_DISPATCH',path+'/dispatches',{
     args:['--method','POST','--input','-'],
@@ -477,8 +495,26 @@ async function startWriterReadiness(api, root, parent, workflowSha, lock, pause)
   throw Error('MAINTENANCE_READINESS_IDENTITY_CHANGED');
 }
 
+async function verifiedBackupReceipt(run, {parent, producer, lock, token, getJobs, getRun}) {
+  requireCheck(run.status === 'completed' && run.conclusion === 'success', 'FRESH_AUTOMATIC_BACKUP_FAILED_OR_TIMED_OUT');
+  const today = new Intl.DateTimeFormat('en-CA', {timeZone: 'Europe/Minsk'});
+  requireFreshTime(run.run_started_at, Date.now() - maxEvidenceAge, Date.now());
+  requireCheck(today.format(new Date(run.run_started_at)) === today.format(new Date()), 'PRODUCTION_BACKUP_NOT_FROM_RELEASE_DAY');
+  const jobs = getJobs(run);
+  const job = jobs.jobs?.find(entry => entry.name === 'capture-and-readback');
+  requireCheck(validId(job?.id), 'BACKUP_CAPTURE_JOB_MISSING');
+  const proof = parseBackupRestoreProof(await downloadBackupJobLog(job.id, token));
+  verifyBackup(run, jobs, proof, {id: run.id, parent});
+  verifyMaintenanceReceipt(proof, {parent, producer, lock});
+  const current = await getRun(run.id);
+  requireCheck(current.run_attempt === run.run_attempt && current.conclusion === 'success', 'RELEASE_BACKUP_ATTEMPT_CHANGED');
+  return {runId: String(run.id), attempt: String(run.run_attempt), ciphertextSha256: proof.ciphertextSha256};
+}
+
 async function dispatchBackup(env, lock) {
-  const parent = env.GITHUB_RUN_ID;
+  const source = env.BACKUP_EVIDENCE;
+  const reuse = validId(source);
+  const parent = reuse ? source : env.GITHUB_RUN_ID;
   const token = env.BACKEND_RELEASE_TOKEN;
   requireCheck(validId(parent), 'INVALID_PARENT_RELEASE_RUN');
   const repository = 'repos/' + backend;
@@ -489,6 +525,29 @@ async function dispatchBackup(env, lock) {
   const pause = () => new Promise(done => setTimeout(done, 15000));
   const deadline = Date.now() + 85 * 60 * 1000;
   const api = (phase,path,opts) => backupGithubJson(phase,path,token,opts);
+  const getRun = id => waitForBackupRunIdentity(
+    runId => api('RUN_READBACK', runPath + runId), {id, parent, workflowSha: trustedWorkflowSha}
+  );
+  const getJobs = run => api('JOB_INVENTORY', runPath + run.id + '/attempts/' + run.run_attempt + '/jobs?per_page=100');
+  const findBackup = () => currentBackupRun(api('RUN_INVENTORY', repository + '/actions/workflows/' + backupWorkflow +
+    dispatchedMain)?.workflow_runs, parent, trustedWorkflowSha);
+  if (reuse) {
+    const portalPath = 'repos/' + web + '/actions/runs/' + source;
+    const portalRun = backupGithubJson('COORDINATOR_RUN', portalPath, env.WEB_TOKEN);
+    requireCheck(validId(portalRun.run_attempt), 'RELEASE_BACKUP_COORDINATOR_UNTRUSTED');
+    const jobs = backupGithubJson('COORDINATOR_JOBS', portalPath + '/attempts/' + portalRun.run_attempt + '/jobs?per_page=100', env.WEB_TOKEN);
+    verifyBackupCoordinator(portalRun, jobs, {id: source, workflowSha: env.GITHUB_SHA});
+    const producer = selectReadinessRun(api('WRITER_INVENTORY', repository + '/actions/workflows/' + writerReadinessWorkflow +
+      dispatchedMain)?.workflow_runs, parent, trustedWorkflowSha);
+    requireCheck(producer?.status === 'completed' && producer.conclusion === 'success', 'RELEASE_BACKUP_COORDINATOR_PROOF_MISSING');
+    const previous = findBackup();
+    requireCheck(previous, 'RELEASE_BACKUP_COORDINATOR_CAPTURE_MISSING');
+    const run = await getRun(previous.id);
+    const receipt = await verifiedBackupReceipt(run, {parent, producer: producer.id, lock, token, getJobs, getRun});
+    const current = backupGithubJson('COORDINATOR_RUN', portalPath, env.WEB_TOKEN);
+    requireCheck(current.run_attempt === portalRun.run_attempt && current.conclusion === 'success', 'RELEASE_BACKUP_COORDINATOR_ATTEMPT_CHANGED');
+    return receipt;
+  }
   // Start the protected job first so the backup can bind its returned ID. Do
   // not wait for proof creation here: it must be fresh when copying begins.
   const producer = await startWriterReadiness(api,repository,parent,trustedWorkflowSha,lock,
@@ -502,13 +561,7 @@ async function dispatchBackup(env, lock) {
     console.log('Backup run ' + result.workflow_run_id + ' queued for release ' + parent + ' using ' + runner);
     return result.workflow_run_id;
   };
-  const getRun = id => waitForBackupRunIdentity(
-    runId => backupGithubJson('RUN_READBACK', runPath + runId, token),
-    {id, parent, workflowSha: trustedWorkflowSha}
-  );
-  const getJobs = run => backupGithubJson('JOB_INVENTORY', runPath + run.id + '/attempts/' + run.run_attempt + '/jobs?per_page=100', token);
-  const previous = currentBackupRun(backupGithubJson('RUN_INVENTORY', repository + '/actions/workflows/' + backupWorkflow +
-    '/runs?event=workflow_dispatch&branch=main&per_page=100', token)?.workflow_runs, parent, trustedWorkflowSha);
+  const previous = findBackup();
   const policy = backupRunnerPolicy(env.RELEASE_BACKUP_RUNNER);
   let runner = previous ? null : policy.initial;
   let id = previous?.id ?? launch(runner);
@@ -534,17 +587,7 @@ async function dispatchBackup(env, lock) {
     await pause();
     run = await getRun(id);
   }
-  requireCheck(run.status === 'completed' && run.conclusion === 'success', 'FRESH_AUTOMATIC_BACKUP_FAILED_OR_TIMED_OUT');
-  const today = new Intl.DateTimeFormat('en-CA', {timeZone: 'Europe/Minsk'});
-  requireFreshTime(run.run_started_at, Date.now() - maxEvidenceAge, Date.now());
-  requireCheck(today.format(new Date(run.run_started_at)) === today.format(new Date()), 'PRODUCTION_BACKUP_NOT_FROM_RELEASE_DAY');
-  const jobs = getJobs(run);
-  const job = jobs.jobs?.find(entry => entry.name === 'capture-and-readback');
-  requireCheck(validId(job?.id), 'BACKUP_CAPTURE_JOB_MISSING');
-  const proof = parseBackupRestoreProof(await downloadBackupJobLog(job.id, token));
-  verifyBackup(run, jobs, proof, {id, parent});
-  verifyMaintenanceReceipt(proof,{parent,producer,lock});
-  return {runId: String(id), attempt: String(run.run_attempt), ciphertextSha256: proof.ciphertextSha256};
+  return verifiedBackupReceipt(run, {parent, producer, lock, token, getJobs, getRun});
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
@@ -552,6 +595,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
     const env = process.env;
     const lock = readLock();
     switch (process.argv[2]) {
+      case 'backup-mode':
+        validateBackupMode(env.BACKUP_EVIDENCE, env.PUBLISH === 'true');
+        break;
       case 'plan': {
         const current = await readCurrentSite();
         requireCheck(current.frontendSourceCommit !== lock.frontendSha || current.backendSourceCommit !== lock.backendSha,

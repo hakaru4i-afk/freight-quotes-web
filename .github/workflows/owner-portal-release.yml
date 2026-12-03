@@ -1,5 +1,5 @@
 name: Owner production release from lock
-run-name: Portal release ${{ inputs.task_id || 'owner-manual' }} / ${{ inputs.request_id || github.run_id }}
+run-name: ${{ inputs.backup_evidence == 'capture' && format('Portal backup only {0}', github.run_id) || format('Portal release {0} / {1}', inputs.task_id || 'owner-manual', inputs.request_id || github.run_id) }}
 on:
   pull_request:
     paths:
@@ -51,6 +51,9 @@ on:
           - mac
           - github
         default: auto
+      backup_evidence:
+        description: Use capture with publish disabled, or provide the verified backup-only portal run ID for publication
+        type: string
       task_id:
         description: Associated CRM task
         type: string
@@ -138,6 +141,7 @@ jobs:
           CRM_REQUEST: ${{ inputs.request_id }}
           APPROVED_WORKFLOW_SHA: ${{ inputs.workflow_sha }}
           PUBLISH: ${{ inputs.publish }}
+          BACKUP_EVIDENCE: ${{ inputs.backup_evidence }}
         shell: bash
         run: |
           set -euo pipefail
@@ -149,6 +153,7 @@ jobs:
             echo '::error::OWNER_CONFIRMED_WORKFLOW_SHA_CHANGED'
             exit 1
           fi
+          node scripts/release/locked-release.mjs backup-mode
           plan="$(node scripts/release/locked-release.mjs plan)"
           frontend="$(jq -er '.frontendSha' <<< "$plan")"
           git merge-base --is-ancestor "$frontend" "$GITHUB_SHA"
@@ -186,10 +191,13 @@ jobs:
 
   backup:
     needs: verify
-    if: inputs.publish
+    if: inputs.publish || inputs.backup_evidence == 'capture'
     # The protected backend workflow remains responsible for verified recovery.
     runs-on: ubuntu-latest
     timeout-minutes: 85
+    permissions:
+      actions: read
+      contents: read
     outputs:
       receipt: ${{ steps.backup.outputs.receipt }}
     steps:
@@ -205,6 +213,8 @@ jobs:
         env:
           BACKEND_RELEASE_TOKEN: ${{ secrets.BACKEND_RELEASE_TOKEN }}
           RELEASE_BACKUP_RUNNER: ${{ inputs.backup_runner || 'auto' }}
+          BACKUP_EVIDENCE: ${{ inputs.backup_evidence }}
+          WEB_TOKEN: ${{ github.token }}
         run: node scripts/release/locked-release.mjs backup
 
   deploy-pages:

@@ -11,6 +11,7 @@ export {readFiles} from './locked-pages-assets.mjs';
 const legacyApi = 'https://' + project + '.supabase.co/functions/v1/freight-api';
 const manifestName = 'production-release-manifest.json';
 const feedbackScript = 'portal-feedback-center-20261107.js';
+const maintenanceScript = 'backup-maintenance-client.js';
 const htmlAssets = html => [...html.matchAll(/(?:src|href)="\.\/([^"?]+\.(?:js|mjs|css))(?:\?[^"]*)?"/g)].map(match => match[1]);
 
 export function validateApiProof(lock, proof, releaseVersion) {
@@ -56,9 +57,23 @@ export function bindPages(files, lock, proof, baseline, currentStatus, publicati
   requireCheck([...html.matchAll(/app\.js\?v=[a-f0-9]{12,40}/g)].length === 1, 'FRONTEND_CACHE_KEY_AMBIGUOUS');
   html = html.replace(/app\.js\?v=[a-f0-9]{12,40}/g, 'app.js?v=' + build)
     .replace(/(portal-release-status-[^"?'\s]+\.js\?v=)[^"'&\s]+/g, '$1' + encodeURIComponent(releaseVersion));
-  const transportCache = /(staging-transport-20261111\.js\?v=)[a-f0-9]{12,40}/g;
+  const transportCache = /(<script src="\.\/staging-transport-20261111\.js\?v=)[a-f0-9]{12,40}("><\/script>)/g;
   requireCheck([...html.matchAll(transportCache)].length === 1, 'PRODUCTION_TRANSPORT_CACHE_KEY_AMBIGUOUS');
-  html = html.replace(transportCache, (_, prefix) => prefix + digest(regionTransport).slice(0, 20));
+  const maintenance = files.get('test/' + maintenanceScript);
+  const stagesMaintenance = htmlAssets(read('test/index.html')).includes(maintenanceScript);
+  requireCheck(Boolean(maintenance) === stagesMaintenance, 'STAGING_MAINTENANCE_CLIENT_BINDING_MISSING');
+  let maintenanceTag = '';
+  if (maintenance) {
+    requireCheck(!htmlAssets(html).includes(maintenanceScript), 'PRODUCTION_MAINTENANCE_CLIENT_BINDING_AMBIGUOUS');
+    const pollPath = "'/api/backup-maintenance'";
+    const client = maintenance.toString('utf8');
+    requireCheck(client.split(pollPath).length === 2, 'STAGING_MAINTENANCE_STATUS_PATH_AMBIGUOUS');
+    const statusUrl = legacyApi.replace(/freight-api$/, () => proof.apiFunction) + '/api/backup-maintenance';
+    const productionClient = Buffer.from(client.replace(pollPath, JSON.stringify(statusUrl)));
+    files.set(maintenanceScript, productionClient);
+    maintenanceTag = '\n<script src="./' + maintenanceScript + '?v=' + digest(productionClient).slice(0, 20) + '"></script>';
+  }
+  html = html.replace(transportCache, (_, prefix, suffix) => prefix + digest(regionTransport).slice(0, 20) + suffix + maintenanceTag);
   const feedback = files.get('test/' + feedbackScript);
   requireCheck(feedback && files.has(feedbackScript), 'REVIEWED_OWNER_FEEDBACK_SCRIPT_MISSING');
   const feedbackCache = /(portal-feedback-center-20261107\.js\?v=)[a-f0-9]{12,40}/g;

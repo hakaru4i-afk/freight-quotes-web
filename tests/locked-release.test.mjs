@@ -5,7 +5,7 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:
 import {delimiter, join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
-import {maintenanceReadinessIdentity, selectReadinessRun, guardBackupInputs, verifyMaintenanceReceipt, writerReadinessWorkflow, approval, backend, backupRunnerPolicy, backupWorkflow, currentBackupRun, digest, downloadBackupJobLog, parseBackupRestoreProof, evidenceWorkflows, findEvidenceRun, nextVersion, project, qaFunction, qaProject, readLock, stagingUrl, targetFunction, validateLock, verifyBackup, verifyCandidateEvidence, verifyE2eReceipt, verifyEvidenceRun, verifyRegressionReceipt, waitingForBackupGuest, waitForBackupRunIdentity, web} from '../scripts/release/locked-release.mjs';
+import {maintenanceReadinessIdentity, selectReadinessRun, guardBackupInputs, verifyMaintenanceReceipt, writerReadinessWorkflow, approval, backend, backupRunnerPolicy, backupWorkflow, currentBackupRun, digest, downloadBackupJobLog, parseBackupRestoreProof, evidenceWorkflows, findEvidenceRun, nextVersion, project, qaFunction, qaProject, readLock, stagingUrl, targetFunction, validateBackupMode, validateLock, verifyBackup, verifyBackupCoordinator, verifyCandidateEvidence, verifyE2eReceipt, verifyEvidenceRun, verifyRegressionReceipt, waitingForBackupGuest, waitForBackupRunIdentity, web} from '../scripts/release/locked-release.mjs';
 import {compileE2e} from '../scripts/release/locked-e2e-evidence.mjs';
 import {verifyScoringBytes,verifyScoringPair,verifyServedScoring} from '../scripts/release/locked-offer-scoring.mjs';
 import {verifyDownloadedPackage,qaPackageFilename,verifyServedAssets} from '../scripts/release/locked-qa-runtime.mjs';
@@ -304,7 +304,8 @@ test('Pages bind the new route while retaining staging and the release history',
     'site-status.json': '{}',
     'release-status.json': '{}',
     'test/app.js': 'staging script',
-    'test/index.html': '<script src="./app.js"></script>',
+    'test/index.html': '<script src="./app.js"></script><script src="./backup-maintenance-client.js?v=fixture"></script>',
+    'test/backup-maintenance-client.js': readFileSync('test/backup-maintenance-client.js', 'utf8'),
     'test/staging-manifest.json': '{}'
   }).map(([name, bytes]) => [name, Buffer.from(bytes)]));
   const history = {release: {version: current}, releases: [{version: current, title: 'Previous'}]};
@@ -332,6 +333,11 @@ test('Pages bind the new route while retaining staging and the release history',
   assert.ok(files.get('app.js').includes(apiFunction));
   assert.ok(files.get('app.js').includes(digest(files.get('staging-api-region.mjs')).slice(0,20)));
   assert.ok(files.get('index.html').includes(digest(files.get('staging-transport-20261111.js')).slice(0,20)));
+  assert.equal(files.get('backup-maintenance-client.js').toString().replace(
+    `"https://${project}.supabase.co/functions/v1/${apiFunction}/api/backup-maintenance"`, "'/api/backup-maintenance'"),
+  files.get('test/backup-maintenance-client.js').toString());
+  assert.equal(manifest.assets['backup-maintenance-client.js'], digest(files.get('backup-maintenance-client.js')));
+  assert.match(files.get('index.html').toString(), /staging-transport[^<]+<\/script>\n<script src="\.\/backup-maintenance-client\.js\?v=[a-f0-9]{20}"><\/script>/);
   assert.equal(files.get('test/app.js').toString(), 'staging script');
   assert.deepEqual(JSON.parse(files.get('site-status.json')).releases[1], history.releases[0]);
   assert.throws(() => assertPreservesEntrypoints(files.get('index.html').toString(), '<script src="./current.js"></script>'),
@@ -869,4 +875,25 @@ test('writer proof and backup are bound to the same parent and candidate', () =>
   assert.doesNotThrow(()=>verifyMaintenanceReceipt({maintenance:accepted},{parent:'80',producer:71,lock}));
   assert.throws(()=>verifyMaintenanceReceipt({maintenance:{...accepted,producerRun:'72'}},{parent:'80',producer:71,lock}),/BACKUP_MAINTENANCE_PROOF_MISSING_OR_WRONG_SCOPE/);
   assert.throws(()=>verifyMaintenanceReceipt({},{parent:'80',producer:71,lock}),/BACKUP_MAINTENANCE_PROOF_MISSING_OR_WRONG_SCOPE/);
+});
+
+test('publication can only reuse a successful backup-only run from the exact trusted Frontend revision', () => {
+  const scope = {id: '71', workflowSha: lock.frontendSha};
+  const owner = {login: 'hakaru4i-afk'};
+  const run = {id: 71, head_sha: scope.workflowSha, display_title: 'Portal backup only 71',
+    repository: {full_name: web}, head_repository: {full_name: web}, path: '.github/workflows/owner-portal-release.yml',
+    head_branch: 'main', event: 'workflow_dispatch', actor: owner, triggering_actor: owner,
+    status: 'completed', conclusion: 'success', run_attempt: 2};
+  const jobs = {total_count: 3, jobs: ['verify', 'backup', 'deploy-pages'].map(name => ({name,
+    run_attempt: 2, status: 'completed', conclusion: name === 'deploy-pages' ? 'skipped' : 'success'}))};
+  assert.doesNotThrow(() => validateBackupMode('', true));
+  assert.doesNotThrow(() => validateBackupMode('capture', false));
+  assert.doesNotThrow(() => validateBackupMode('71', true));
+  assert.throws(() => validateBackupMode('capture', true), /RELEASE_BACKUP_MODE_INVALID/);
+  assert.throws(() => validateBackupMode('71', false), /RELEASE_BACKUP_MODE_INVALID/);
+  assert.doesNotThrow(() => verifyBackupCoordinator(run, jobs, scope));
+  assert.throws(() => verifyBackupCoordinator(run, jobs, {...scope, workflowSha: lock.backendSha}), /RELEASE_PROOF_RUN_MISMATCH/);
+  assert.throws(() => verifyBackupCoordinator({...run, run_attempt: 3}, jobs, scope), /RELEASE_BACKUP_COORDINATOR_INCOMPLETE/);
+  assert.throws(() => verifyBackupCoordinator({...run, display_title: 'Portal release owner-manual / 71'}, jobs, scope), /RELEASE_BACKUP_COORDINATOR_UNTRUSTED/);
+  assert.throws(() => verifyBackupCoordinator(run, {...jobs, jobs: jobs.jobs.map(job => ({...job, conclusion: 'success'}))}, scope), /RELEASE_BACKUP_COORDINATOR_INCOMPLETE/);
 });
