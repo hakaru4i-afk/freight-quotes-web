@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       confirmation:
-        description: Restore the previously verified SH87 production pair; preserve the database and SH88 source
-        type: choice
-        required: true
-        options: ['RESTORE SH87 WITHOUT DATABASE DOWNGRADE']
+        description: 'Подтверждаю возврат SH87 без отката базы данных'
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
   actions: read
@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   backup:
-    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'RESTORE SH87 WITHOUT DATABASE DOWNGRADE'
+    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == true
     runs-on: ubuntu-latest
     timeout-minutes: 90
     outputs:
@@ -48,7 +48,7 @@ jobs:
         run: node scripts/release/locked-release.mjs backup
   restore:
     needs: backup
-    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && needs.backup.result == 'success' && inputs.confirmation == 'RESTORE SH87 WITHOUT DATABASE DOWNGRADE'
+    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && needs.backup.result == 'success' && inputs.confirmation == true
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     environment: github-pages
