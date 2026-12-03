@@ -8,10 +8,10 @@ import {fileURLToPath} from 'node:url';
 import {approval, backend, backupRunnerPolicy, backupWorkflow, currentBackupRun, digest, downloadBackupJobLog, parseBackupRestoreProof, evidenceWorkflows, findEvidenceRun, nextVersion, project, qaFunction, qaProject, readLock, stagingUrl, targetFunction, validateLock, verifyBackup, verifyCandidateEvidence, verifyE2eReceipt, verifyEvidenceRun, verifyRegressionReceipt, waitingForBackupGuest, waitForBackupRunIdentity, web} from '../scripts/release/locked-release.mjs';
 import {compileE2e} from '../scripts/release/locked-e2e-evidence.mjs';
 import {verifyScoringBytes,verifyScoringPair,verifyServedScoring} from '../scripts/release/locked-offer-scoring.mjs';
-import {verifyDownloadedPackage,qaPackageFilename,verifyServedAssets} from '../scripts/release/locked-qa-runtime.mjs';
+import {createStagingPair,stagingPairBytes,verifyDownloadedPackage,qaPackageFilename,verifyServedAssets} from '../scripts/release/locked-qa-runtime.mjs';
 import {readSchemaVersion, verifyApiEvidence, verifyProductionPackage, verifyAuthContinuity} from '../scripts/release/locked-release-api.mjs';
 import {requireReadySchema,assertProductionLinkedAwardSchema,migrationPath,validateMigrationContext,migrateProductionLinkedAwardSchema,reviewedMigrationSql} from '../scripts/release/locked-linked-award-schema.mjs';
-import {assertPreservesEntrypoints, bindPages, publicationRecord, validateApiProof} from '../scripts/release/locked-release-pages.mjs';
+import {assertPreservesEntrypoints, bindAttestedStagingReceipt, bindPages, publicationRecord, validateApiProof} from '../scripts/release/locked-release-pages.mjs';
 
 const lock = {frontendSha: 'a'.repeat(40), backendSha: 'b'.repeat(40)};
 const bundle = 'c'.repeat(64);
@@ -365,7 +365,11 @@ test('the deployment graph puts confirmed backup and API health before publishin
   const deploy = workflow.search(/uses: actions\/deploy-pages@[0-9a-f]{40}\b/);
   const publish = workflow.indexOf('locked-release-api.mjs publish');
   assert.ok(publish >= 0 && publish < deploy);
-  assert.ok(workflow.indexOf('snapshot candidate-web') < workflow.indexOf('locked-release-api.mjs publish'));
+  assert.ok(workflow.includes('snapshot-attested candidate-web'));
+  assert.ok(workflow.indexOf('select-and-attest candidate-web candidate-backend') < workflow.indexOf('snapshot-attested candidate-web'));
+  assert.ok(workflow.indexOf('snapshot-attested candidate-web') < workflow.indexOf('locked-release-api.mjs publish'));
+  assert.ok(workflow.includes('RELEASE_STAGE_PROOF:'));
+
   assert.match(workflow, /failure\(\) && steps.deployment.outcome == 'success' && steps.readback.outcome == 'failure'/);
   assert.match(workflow, /artifact_name: rollback-pages/);
   assert.doesNotMatch(legacy, /actions\/deploy-pages@|^  workflow_dispatch:/m);
@@ -841,4 +845,31 @@ test('RFQ migration scope and catalog checks fail closed',async()=>{
   mkdirSync(join(dir,'src','transport-application'),{recursive:true});writeFileSync(join(dir,'src','transport-application','supplier-rfq.mjs'),'fixture');
   await assert.rejects(ensureRfqSchema(dir,lock,'staging','fixture',{},()=>{throw Error('NETWORK_MUST_NOT_BE_USED')}),/RFQ_PROTECTED_STAGING_REQUIRED/);
  }finally{rmSync(dir,{recursive:true,force:true})}
+});
+
+
+test('release and rollback package preserve the exact attested generated staging receipt, not a reconstructed or stale candidate',()=>{
+ const v='SH-01.30.87 v',id='d'.repeat(20),json=x=>Buffer.from(JSON.stringify(x));
+ const assets={'index.html':Buffer.from('index'),'app.js':Buffer.from('app'),'style.css':Buffer.from('css'),
+  'build-info.json':json({environment:'staging',primaryBusinessVersion:v,stagingAssetBuildId:id,version:id}),
+  'staging-manifest.json':json({environment:'staging',primaryBusinessVersion:v}),
+  'site-status.json':json({environment:'staging',version:id,release:{version:v}}),'release-status.json':json({version:v}),
+  'staging-transport-20261111.js':Buffer.from('LOCKED_STAGING_ISOLATION_V1')};
+ const stage=()=>new Map(Object.entries(assets).map(([name,bytes])=>['test/'+name,bytes]));
+ const deployment={project:qaProject,function:qaFunction,id:apiId,version:54,bundle};
+ const pair=createStagingPair(lock,deployment,assets),bytes=stagingPairBytes(pair);
+ const runtime={...lock,sourceCommit:lock.backendSha,deployment,activeRuntimePair:pair};
+ const rollback=stage(),published=stage();
+ bindAttestedStagingReceipt(rollback,lock,runtime,bytes);
+ bindAttestedStagingReceipt(published,lock,runtime,rollback.get('test/active-runtime-pair.json'));
+ assert.deepEqual(published.get('test/active-runtime-pair.json'),bytes);
+ assert.equal(digest(published.get('test/active-runtime-pair.json')),digest(bytes));
+ assert.throws(()=>bindAttestedStagingReceipt(stage(),lock,runtime,undefined),/RELEASE_STAGING_RECEIPT_MISSING_OR_DRIFTED/);
+ assert.throws(()=>bindAttestedStagingReceipt(stage(),lock,runtime,Buffer.from('{}')),/RELEASE_STAGING_RECEIPT_MISSING_OR_DRIFTED/);
+ assert.throws(()=>bindAttestedStagingReceipt(stage(),lock,{...runtime,backendSha:'f'.repeat(40)},bytes),/RELEASE_STAGING_ATTESTATION_MISMATCH/);
+ assert.throws(()=>bindAttestedStagingReceipt(stage(),lock,{...runtime,deployment:{...deployment,version:55}},bytes),/RELEASE_STAGING_PAIR_MISMATCH/);
+ const drift=stage();drift.set('test/app.js',Buffer.from('unreviewed'));
+ assert.throws(()=>bindAttestedStagingReceipt(drift,lock,runtime,bytes),/RELEASE_STAGING_PAIR_MISMATCH/);
+ const conflicting=stage();conflicting.set('test/active-runtime-pair.json',Buffer.from('{}'));
+ assert.throws(()=>bindAttestedStagingReceipt(conflicting,lock,runtime,bytes),/RELEASE_STAGING_SOURCE_RECEIPT_CONFLICT/);
 });
