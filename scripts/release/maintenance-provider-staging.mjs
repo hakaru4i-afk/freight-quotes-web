@@ -5,11 +5,12 @@ import {setTimeout as delay} from 'node:timers/promises';
 const STEP = 'ibclzdkxiozbzmniiygv'; // Existing isolated QA project; never configurable.
 const API = 'https://api.supabase.com/v1/projects/' + STEP + '/functions';
 const hash = /^[a-f0-9]{64}$/;
-const probeSlug = /^fq-maintenance-probe-[a-f0-9]{16}-[ab]$/;
+const probeSlug = /^fq-maintenance-probe-[a-f0-9]{16}-(?:0[1-9]|1[0-7])$/;
 function requireThat(value, code) { if (!value) throw new Error(code); }
-export async function rehearse({token, fetcher = fetch, wait = delay, suffix = randomBytes(8).toString('hex')}) {
+export async function rehearse({token, fetcher = fetch, wait = delay, suffix = randomBytes(8).toString('hex'), count = 2}) {
   requireThat(typeof token === 'string' && token.length > 0, 'QA_PROVIDER_TOKEN_MISSING');
-  const slugs = ['a','b'].map(s => 'fq-maintenance-probe-' + suffix + '-' + s);
+  requireThat(count === 2 || count === 17, 'QA_PROVIDER_PROBE_COUNT_INVALID');
+  const slugs = Array.from({length:count}, (_,i) => 'fq-maintenance-probe-' + suffix + '-' + String(i+1).padStart(2,'0'));
   requireThat(slugs.every(s => probeSlug.test(s)), 'QA_PROVIDER_BAD_PROBE_NAME');
   async function request(url, method, phase, body, allow404 = false) {
     const headers = {Authorization: 'Bearer ' + token, Accept: 'application/json'};
@@ -50,7 +51,9 @@ export async function rehearse({token, fetcher = fetch, wait = delay, suffix = r
     body.append('metadata', JSON.stringify({name:slug, entrypoint_path:'index.ts', verify_jwt:false}));
     body.append('file', new Blob(['Deno.serve(() => new Response(' + JSON.stringify(value) +
       ', {headers: {"Cache-Control":"no-store"}}));\n']), 'index.ts');
-    return validate(await request(API+'/deploy?slug='+slug+(only?'&bundleOnly=1':''), 'POST', only?'BUNDLE':'CREATE', body),slug);
+    const received = await request(API+'/deploy?slug='+slug+(only?'&bundleOnly=1':''), 'POST', only?'BUNDLE':'CREATE', body);
+    if (!only && received?.slug===slug && typeof received.id==='string' && received.id) owned.set(slug,received.id);
+    return validate(received,slug);
   }
   const original = 'fq-probe-original-' + suffix;
   const protectedValue = 'fq-probe-candidate-' + suffix;
@@ -73,10 +76,16 @@ export async function rehearse({token, fetcher = fetch, wait = delay, suffix = r
   }
   async function swap(current, value) {
     const bundled = [];
-    for (const x of current) {
-      const p = await compile(x.slug,value);
-      requireThat(p.id === x.id && p.version > x.version, 'QA_PROVIDER_NEXT_VERSION_INVALID');
-      bundled.push(p);
+    for (let i=0;i<current.length;i+=4) {
+      // Drain all in-flight compiles before any readback or cleanup.
+      const group = await Promise.allSettled(current.slice(i,i+4).map(async x => {
+        const p = await compile(x.slug,value);
+        requireThat(p.id === x.id && p.version > x.version, 'QA_PROVIDER_NEXT_VERSION_INVALID');
+        return p;
+      }));
+      const failed=group.find(x => x.status==='rejected');
+      if(failed)throw failed.reason;
+      bundled.push(...group.map(x => x.value));
     }
     const pre = await list();
     requireThat(rowsOf(pre,current) && rest(pre)===rest(before), 'QA_PROVIDER_PRE_APPLY_DRIFT');
@@ -125,10 +134,10 @@ export async function rehearse({token, fetcher = fetch, wait = delay, suffix = r
   requireThat(!cleanupError && !final.some(x=>slugs.includes(x.slug) && x.status!=='REMOVED'),'QA_PROVIDER_CLEANUP_FAILED');
   requireThat(rest(final)===rest(before),'QA_PROVIDER_FINAL_SCOPE_DRIFT');
   if (failure) throw failure;
-  return {status:'QA_PROVIDER_BULK_INSTALL_ROLLBACK_PASS',probes:2,verifiedCleanup:true,productionAuthorized:false};
+  return {status:'QA_PROVIDER_BULK_INSTALL_ROLLBACK_PASS',probes:count,verifiedCleanup:true,productionAuthorized:false, existingFunctionsUnchanged:before.length};
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
-  try { console.log(JSON.stringify(await rehearse({token:process.env.SUPABASE_ACCESS_TOKEN}))); }
+  try { console.log(JSON.stringify(await rehearse({token:process.env.SUPABASE_ACCESS_TOKEN,count:Number(process.env.QA_PROVIDER_PROBE_COUNT ?? '2')}))); }
   catch(e) { console.error(/^QA_PROVIDER_[A-Z0-9_]+$/.test(e?.message) ? e.message : 'QA_PROVIDER_UNEXPECTED'); process.exitCode=1; }
 }
