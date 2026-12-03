@@ -1,0 +1,79 @@
+name: Maintenance provider bundle-only verification
+run-name: Maintenance provider bundle-only ${{ github.run_id }}
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/maintenance-provider-bundle-only.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && 'owner-portal-production-release' || format('maintenance-bundle-check-pr-{0}', github.event.pull_request.number) }}
+  cancel-in-progress: false
+jobs:
+  verify-bundle-only-contract:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          text=Path('.github/workflows/maintenance-provider-bundle-only.yml').read_text()
+          verify, protected = text.split('\n  provider-bundle-only:\n',1)
+          assert "secrets." not in verify
+          assert "github.event_name == 'workflow_dispatch'" in protected
+          assert "github.ref == 'refs/heads/main'" in protected
+          assert "github.actor == 'hakaru4i-afk'" in protected
+          assert 'deployment: false' in protected
+          assert 'ref: a2d79dbcb13eb63966f88354361a46d2432a54ac' in protected
+          assert 'node "$GITHUB_WORKSPACE/provider-source/scripts/release/check-maintenance-provider-bundles.mjs"' in protected
+          assert 'actions/deploy-pages' not in protected and 'id-token: write' not in protected
+          PY
+
+  provider-bundle-only:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk'
+    environment:
+      name: github-pages
+      deployment: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          ref: a2d79dbcb13eb63966f88354361a46d2432a54ac
+          path: provider-source
+          token: ${{ secrets.BACKEND_RELEASE_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Fetch pinned CLI and verify the exact compile-only code
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C "$GITHUB_WORKSPACE/provider-source" rev-parse HEAD)" = a2d79dbcb13eb63966f88354361a46d2432a54ac
+          (cd "$GITHUB_WORKSPACE/provider-source"; node --test tests/maintenance-provider-bundles.test.mjs)
+          umask 077
+          mkdir -p "$RUNNER_TEMP/fq-cli"
+          cd "$RUNNER_TEMP/fq-cli"
+          curl --proto '=https' -fLsS --max-time 60 'https://github.com/supabase/cli/releases/download/v2.122.0/supabase_2.122.0_linux_amd64.tar.gz' -o cli.tgz
+          echo '59ed066847b98d7461c60e9109d40cab6b9756177ce06ebb05b51338519f5136  cli.tgz' | sha256sum --check
+          tar -xzf cli.tgz --no-same-owner supabase
+      - name: Resolve verified portal function without using protected credentials
+        id: target
+        shell: bash
+        run: |
+          set -euo pipefail
+          portal="$(curl --proto '=https' -fsS --max-time 20 https://hakaru4i-afk.github.io/freight-quotes-web/production-release-manifest.json | python3 -c 'import json,re,sys; p=json.load(sys.stdin); assert p["environment"]=="production" and p["publicationState"]=="PUBLISHED" and re.fullmatch(r"freight-api-release-[a-f0-9]{31,32}",p["apiFunction"]); print(p["apiFunction"])')"
+          printf 'portal=%s\n' "$portal" >> "$GITHUB_OUTPUT"
+      - name: Compile candidate and rollback bundles without publishing
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          PORTAL_FUNCTION: ${{ steps.target.outputs.portal }}
+        run: node "$GITHUB_WORKSPACE/provider-source/scripts/release/check-maintenance-provider-bundles.mjs" "$RUNNER_TEMP/fq-cli/supabase" "$PORTAL_FUNCTION"
