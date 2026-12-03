@@ -30,3 +30,26 @@ test('unchanged staging and backend-only changes are not flagged as new promotio
   const same=map({'app.js':'old-root','test/app.js':'old-stage'});
   assert.equal(auditPromotion(same,same).changed,0);
 });
+
+test('business process JSON, SVG, maps and other public data assets cannot silently remain stale',()=>{
+  const before=map({'test/business-process-model.json':'old','business-process-model.json':'old','test/processes/cabinet-owner.svg':'old','processes/cabinet-owner.svg':'old','test/global-view/countries.json':'old','global-view/countries.json':'old'});
+  const after=new Map(before);
+  for(const path of ['test/business-process-model.json','test/processes/cabinet-owner.svg','test/global-view/countries.json','test/process-history/20261202/processes/P11.svg','test/global-view/route.wasm','test/global-view/pin.png'])after.set(path,'new');
+  const r=auditPromotion(before,after);
+  assert.equal(r.status,'FAIL');
+  assert.equal(r.failures.filter(f=>f.reason==='STALE_PRODUCTION_RUNTIME').length,3);
+  assert.equal(r.failures.filter(f=>f.reason==='MISSING_PRODUCTION_RUNTIME').length,3);
+  assert.equal(r.changed,6);
+});
+test('only explicit root environment metadata and non-public directories are excluded',()=>{
+  const after=map({'test/build-info.json':'new','test/site-status.json':'new','test/release-status.json':'new','test/staging-manifest.json':'new','test/release-lock.json':'new','test/tests/helper.json':'new','test/processes/manifest.json':'new'});
+  const r=auditPromotion(new Map(),after);
+  assert.deepEqual(r.failures.map(f=>f.root),['processes/manifest.json']);
+});
+test('shared non-code assets can be promoted or removed with the same checks as JavaScript',()=>{
+  const before=map({'test/processes/P08.svg':'old','processes/P08.svg':'old','test/business-process-model.json':'old','business-process-model.json':'old'});
+  const after=map({'test/business-process-model.json':'new','business-process-model.json':'new'});
+  const r=auditPromotion(before,after);
+  assert.equal(r.status,'PASS_STALE_OR_MISSING_GUARD_ONLY');
+  assert.equal(r.promoted.length,2);
+});
