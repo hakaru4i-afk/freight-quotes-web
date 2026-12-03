@@ -1,0 +1,225 @@
+name: Owner controlled SH88 to SH87 recovery
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Restore the previously verified SH87 production pair; preserve the database and SH88 source
+        type: choice
+        required: true
+        options: ['RESTORE SH87 WITHOUT DATABASE DOWNGRADE']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: owner-portal-production-release
+  cancel-in-progress: false
+jobs:
+  backup:
+    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'RESTORE SH87 WITHOUT DATABASE DOWNGRADE'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      receipt: ${{ steps.backup.outputs.receipt }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Confirm exact currently published SH88 before backup
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readCurrentSite,readLock} from './scripts/release/locked-release.mjs';
+          const m=await readCurrentSite(), l=readLock();
+          assert.equal(m.businessVersion,'SH-01.30.88 v');
+          assert.equal(m.frontendSourceCommit,'e1750fb17f61ff8cf5138234f1cb4da5720fea1c');
+          assert.equal(m.backendSourceCommit,'e67ee0a6b4f7fa574fd86ebf5b7d115590684187');
+          assert.equal(l.frontendSha,m.frontendSourceCommit);
+          assert.equal(l.backendSha,m.backendSourceCommit);
+          JS
+      - name: Fresh encrypted production backup and isolated restore proof
+        id: backup
+        env:
+          BACKEND_RELEASE_TOKEN: ${{ secrets.BACKEND_RELEASE_TOKEN }}
+          RELEASE_BACKUP_RUNNER: github
+        run: node scripts/release/locked-release.mjs backup
+  restore:
+    needs: backup
+    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && needs.backup.result == 'success' && inputs.confirmation == 'RESTORE SH87 WITHOUT DATABASE DOWNGRADE'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment: github-pages
+    permissions:
+      contents: read
+      actions: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: e1750fb17f61ff8cf5138234f1cb4da5720fea1c
+          path: candidate-web
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Require exact nonexpired historical recovery artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/"$GITHUB_REPOSITORY"/actions/artifacts/15749867353 |
+            jq -e '.name=="rollback-pages" and .expired==false and .workflow_run.id==47152421460 and .digest=="sha256:a1e764d6a7e1a72591de0b6a0fe87ea2aab178a4e875fad7dcc78463e8f7029c"'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: rollback-pages
+          run-id: 47152421460
+          github-token: ${{ github.token }}
+          path: previous
+      - name: Capture current verified production for emergency fallback
+        run: node scripts/release/locked-release-pages.mjs snapshot candidate-web .current-pages
+      - name: Verify the historical pair, preserve current staging and check both API identities
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          ROLLBACK_BACKUP_RECEIPT: ${{ needs.backup.outputs.receipt }}
+        run: |
+          set -euo pipefail
+          mkdir .restore-pages
+          tar --no-same-owner --no-same-permissions -xf previous/artifact.tar -C .restore-pages
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync,writeFileSync,rmSync,cpSync} from 'node:fs';
+          import {rootInventory,stagingInventory,verifyStagingInventory} from './scripts/release/locked-pages-assets.mjs';
+          import {digest,readCurrentSite} from './scripts/release/locked-release.mjs';
+          import {readSchemaVersion} from './scripts/release/locked-release-api.mjs';
+          const token=process.env.SUPABASE_ACCESS_TOKEN;
+          assert.ok(token,'SUPABASE_RELEASE_CREDENTIAL_UNAVAILABLE');
+          const file='production-release-manifest.json', read=(dir)=>JSON.parse(readFileSync(dir+'/'+file));
+          const current=await readCurrentSite(), captured=read('.current-pages'), old=read('.restore-pages');
+          assert.deepEqual(captured,current);
+          assert.equal(current.businessVersion,'SH-01.30.88 v');
+          assert.equal(current.frontendSourceCommit,'e1750fb17f61ff8cf5138234f1cb4da5720fea1c');
+          assert.equal(current.backendSourceCommit,'e67ee0a6b4f7fa574fd86ebf5b7d115590684187');
+          assert.equal(current.apiFunction,'freight-api-release-b502e2bdcc6052b4401086bf84bd7d67');
+          assert.equal(old.businessVersion,'SH-01.30.87 v');
+          assert.equal(old.frontendSourceCommit,'3ffe5bdb75e74aee62988899a750e483f83fa1ed');
+          assert.equal(old.backendSourceCommit,'959a4e2878671add4c914c5838e5fc6f9c78cacc');
+          assert.equal(old.apiFunction,'freight-api-release-5292bc5de92b71acfa79044715f464c2');
+          for(const k of ['businessVersion','frontendBuild','frontendSourceCommit','backendSourceCommit','apiFunction'])assert.equal(old[k],current.previous[k]);
+          for(const [dir,m] of [['.current-pages',current],['.restore-pages',old]]){
+            for(const [p,h] of rootInventory(m))assert.equal(digest(readFileSync(dir+'/'+p)),h,p);
+          }
+          // Preserve the currently verified staging payload, not an earlier copy.
+          for(const [p,h] of stagingInventory(current))assert.equal(digest(readFileSync('.current-pages/'+p)),h,p);
+          await verifyStagingInventory(current);
+          rmSync('.restore-pages/test',{recursive:true,force:true});
+          cpSync('.current-pages/test','.restore-pages/test',{recursive:true});
+          const project='ooclsrndeygojtofuyte';
+          assert.equal(await readSchemaVersion(token),current.databaseSchemaVersion,'CURRENT_DATABASE_SCHEMA_DRIFT');
+          for(const m of [old,current]){
+            const [meta,health,denied]=await Promise.all([
+              fetch('https://api.supabase.com/v1/projects/'+project+'/functions/'+m.apiFunction,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(20000)}),
+              fetch('https://'+project+'.supabase.co/functions/v1/'+m.apiFunction+'/health',{redirect:'error',signal:AbortSignal.timeout(20000)}),
+              fetch('https://'+project+'.supabase.co/functions/v1/'+m.apiFunction+'/api/owner-register-execution?register=remarks',{redirect:'error',signal:AbortSignal.timeout(20000)})
+            ]);
+            assert.ok(meta.ok&&health.ok);
+            assert.ok([401,403].includes(denied.status),'PRIVATE_ROUTE_NOT_DENIED');
+            const p=await meta.json(), h=await health.json();
+            assert.equal(p.status,'ACTIVE');assert.equal(p.slug,m.apiFunction);
+            assert.equal(p.version,m.backendApiVersion);assert.equal(p.ezbr_sha256,m.backendApiBundleSha256);
+            assert.equal([project,p.id,p.version].join('_'),m.apiDeploymentId);
+            assert.equal(h.ok,true);assert.equal(h.environment,'production');assert.equal(h.projectRef,project);
+            assert.equal(h.deploymentId,m.apiDeploymentId);assert.equal(h.backendSha,m.backendSourceCommit);assert.equal(h.frontendSha,m.frontendSourceCommit);
+          }
+          // The old release's root files and source identity remain byte-for-byte unchanged.
+          // Its original manifest is retained in the trusted source artifact; the live
+          // manifest must honestly describe the preserved staging and additive schema.
+          const backup=JSON.parse(process.env.ROLLBACK_BACKUP_RECEIPT);
+          assert.match(backup.runId,/^[1-9][0-9]*$/);
+          assert.match(backup.attempt,/^[1-9][0-9]*$/);
+          assert.match(backup.ciphertextSha256,/^[a-f0-9]{64}$/);
+          const originalManifestSha256=digest(readFileSync('.restore-pages/'+file));
+          const originalDatabaseSchemaVersion=old.databaseSchemaVersion;
+          const rootAssets=Object.fromEntries(rootInventory(old));
+          old.assets={...rootAssets,...Object.fromEntries(stagingInventory(current))};
+          old.databaseSchemaVersion=current.databaseSchemaVersion;
+          old.rollback={from:current.businessVersion,to:old.businessVersion,runId:process.env.GITHUB_RUN_ID,attempt:process.env.GITHUB_RUN_ATTEMPT,at:new Date().toISOString(),originalManifestSha256,originalDatabaseSchemaVersion,sourceArtifactId:'15749867353',sourceReleaseRun:'47152421460',backup,fromFrontendSha:current.frontendSourceCommit,fromBackendSha:current.backendSourceCommit};
+          writeFileSync('.restore-pages/'+file,JSON.stringify(old,null,2)+'\n');
+          for(const [p,h] of [...rootInventory(old),...stagingInventory(old)])assert.equal(digest(readFileSync('.restore-pages/'+p)),h,p);
+          console.log('SH87_ARTIFACT_AND_API_IDENTITIES_PASS; CURRENT_SCHEMA_AND_STAGING_PRESERVED');
+          JS
+      - name: Install existing pinned browser
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Read-only authenticated SH87 browser against current production database before switching
+        env:
+          SMOKE_OWNER_LOGIN: ${{ secrets.SMOKE_OWNER_LOGIN || secrets.SMOKE_OWNER_EMAIL }}
+          SMOKE_OWNER_PASSWORD: ${{ secrets.SMOKE_OWNER_PASSWORD }}
+        run: node scripts/release/production-authenticated-browser.mjs candidate .restore-pages
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
+        id: fallback_artifact
+        with:
+          name: sh88-recovery-fallback
+          path: .current-pages
+          retention-days: 7
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
+        id: restore_artifact
+        with:
+          name: sh87-recovery-pages
+          path: .restore-pages
+          retention-days: 7
+      - name: Confirm current pair unchanged and exact uploaded artifacts ready
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESTORE_ID: ${{ steps.restore_artifact.outputs.artifact_id }}
+          FALLBACK_ID: ${{ steps.fallback_artifact.outputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          node scripts/release/locked-release-pages.mjs verify-rollback . .current-pages
+          for attempt in {1..12}; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" |
+              jq -e --arg r "$RESTORE_ID" --arg f "$FALLBACK_ID" '
+                any(.artifacts[]; (.id|tostring)==$r and .name=="sh87-recovery-pages" and .expired==false) and
+                any(.artifacts[]; (.id|tostring)==$f and .name=="sh88-recovery-fallback" and .expired==false)
+              ' >/dev/null; then sleep 20; exit 0; fi
+            sleep 10
+          done
+          exit 1
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+        id: deployment
+        with:
+          artifact_name: sh87-recovery-pages
+      - name: Verify restored root, previous API, current staging and authenticated cabinet
+        id: readback
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          node scripts/release/locked-release-pages.mjs verify . .restore-pages
+          node scripts/release/production-authenticated-browser.mjs live .restore-pages
+      - name: Restore SH88 fallback automatically on post-switch validation failure
+        id: fallback
+        if: failure() && steps.deployment.outcome == 'success' && steps.readback.outcome == 'failure'
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+        with:
+          artifact_name: sh88-recovery-fallback
+      - name: Verify fallback
+        if: failure() && steps.fallback.outcome == 'success'
+        run: node scripts/release/locked-release-pages.mjs verify-rollback . .current-pages
+      - name: Revoke temporary authenticated verification session
+        if: always()
+        run: |
+          set -euo pipefail
+          session_dir="$RUNNER_TEMP/freight-prod-smoke-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if [ -f "$session_dir/session" ]; then
+            node scripts/release/production-authenticated-browser.mjs cleanup .restore-pages
+          fi
