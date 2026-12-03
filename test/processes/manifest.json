@@ -1,6 +1,6 @@
 {
   "version": "20261202-logic-20-rfq",
-  "modelSha256": "711b06847ac00f755165749231007efad58b8d39e868b7d713fad921408de7e9",
+  "modelSha256": "ca4a82bb74024fdcf7d9d50ab3a04f5d8168924744a6c20aeb38002ad150d18f",
   "modelSnapshot": {
     "version": "20261202-logic-20-rfq",
     "date": "2026-12-02",
@@ -701,7 +701,7 @@
       ]
     ],
     "reviewedSourceSignatures": {
-      "test/style.css": "0c53b849d5f7856b504a3322ec7e51e7c3e4e46fc883ebf2f468b0dc53f69a4d",
+      "test/style.css": "ac6f9334e6dd7e7073c341ca1c4055f9657f7fc3f165079e8ba2ed8b85a9dbbb",
       "test/task2.css": "acac9a54b070dab22b59c8452bf7f494bc3216eea3abd39f001cc65f70a572ba",
       "test/task2-process-split-20261107.css": "6a56af4c7fa8def2c568a50ec339d4cd8ec0594594a7ea7298f5eb89d43739d0",
       "test/action-layout-hotfix.css": "86974b0594d3dca6530309cdda6c86771078961d1a272066ff5675d75560db11",
@@ -724,7 +724,7 @@
       "test/portal-contrast-accessibility-20261108.css": "de07f084b1964d8394af75b570ff447d0d36446c252c305b2b029423e866a63e",
       "test/offer-edit-modal-readability-20261108.css": "ac402655682dfe32bca0b35b39a55a5dc3b391b16b44b9a226644c0c7369fd65",
       "test/global-view/leaflet.css": "337bfca5cabd03b39815b2700febe2b3b7edf55921c59cd49f88ecb328212303",
-      "test/global-view/view.css": "c0ced415dc9423dd29293321edb3b80815614b86774aca64a35f225273cce53c",
+      "test/global-view/view.css": "e9f007650dd2bc39889206fda46dae2d2fef959e5666424c78dc26f395114809",
       "test/ved-single-workspace-20261108.css": "68837f2b8ae30c0b36f7bb2bba36186e86f7a81f13b1f007871738dbeb7211b7",
       "test/lw-pending-tasks-all-roles-20261109.css": "c24e7e0af2cead92bed054cc4974f59fda88b06696ba48bc0cbdb9fe6d73870f",
       "test/lw-ved-shared-chat-20261109.css": "0fd71ba3f4e67a156c6a89721e4b54f2f616a0757fc46fa174d71cc0a769e3ce",
@@ -781,11 +781,11 @@
       "test/process-model-graph.mjs": "be1ccfe508afbdd452e0f21757d2a170a533cb0e80e58b62246b82203b592e35",
       "test/process-model-diff.mjs": "293721b103336738b0da88d4fb01def7d0766f38589702a52c250fb64afd6621",
       "test/task2-panel.js": "e1603d95b01e5c3513a21f6da76f6afe05fb79d3dbda5f69a03606febdb0ce26",
-      "test/purchasing-execution-view.mjs": "05b056bda4728d7ec04a2ef1fb40e3ca4a55f50faf5423f870b7c3d6ecf8d9ac",
       "test/global-view/route-model.mjs": "c0a49c46be9efc57ad25a1546a7bef0d75ddf49793e0f50f87df9e25e7765843",
       "test/global-view/distance.mjs": "6934e537b926919ba0a6468200dd9c79a3955977d5fdc164e66e7d8b33aaf699",
       "test/global-view/globe.mjs": "d3aa5ff57a198b085355045494b881b48162aa655f2624ede3f28380cf82e22d",
       "test/global-view/map.mjs": "376f5577309672be1e1709b7f2cfaccc4f42dd7c409e3d58cace196297dc775b",
+      "test/purchasing-execution-view.mjs": "05b056bda4728d7ec04a2ef1fb40e3ca4a55f50faf5423f870b7c3d6ecf8d9ac",
       "test/procurement-rfq-view.mjs": "f050ef8da9e84d469ebecba2b005f7afe65365f66fe4cd9da127572d59088a1c"
     },
     "reviewedBackendSourceCommit": "fba3d5a566f931906e834f55b65143b1552f6abb",

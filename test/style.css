@@ -281,3 +281,10 @@ body:has(.cycle-landing){background:#f3f2ed;color:#252636}body:has(.cycle-landin
  .staff-portal[data-cabinet-role="owner"] .tender-card :is(button,input,select,textarea){min-width:0;max-width:100%;box-sizing:border-box}
  .staff-portal[data-cabinet-role="owner"] .tender-card button{white-space:normal;overflow-wrap:anywhere}
 }
+
+/* SH88: keep procurement's read-only details and filters inside the cabinet. */
+[data-section="purchasing-execution"]{min-width:0;overflow-wrap:anywhere}
+[data-section="purchasing-execution"] :is(h2,dd){white-space:normal;overflow-wrap:anywhere}
+[data-section="purchasing-execution"] form{display:flex;flex-wrap:wrap;align-items:end;gap:8px;min-width:0}
+[data-section="purchasing-execution"] form label{display:grid;gap:4px;flex:1 1 11rem;min-width:0;max-width:100%}
+[data-section="purchasing-execution"] form input{width:100%;min-width:0;max-width:100%}
