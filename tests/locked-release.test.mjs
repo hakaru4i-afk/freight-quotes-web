@@ -85,6 +85,12 @@ test('backup preflight reports only a fixed phase and safe GitHub status', t => 
 const path = process.argv[3];
 const [phase, response] = [
   ['MAIN_REF', {object: {sha: '${lock.backendSha}'}}, '/git/ref/heads/main'],
+  ['WRITER_INVENTORY', {workflow_runs: process.env.FIXTURE_BACKUP_PHASE === 'WRITER_DISPATCH' ? [] : [{
+    id:71,head_sha:'${lock.backendSha}',display_title:'Production writer readiness 100',
+    repository:{full_name:'${backend}'},path:'.github/workflows/production-maintenance-readiness.yml',
+    head_branch:'main',event:'workflow_dispatch',actor:{login:'hakaru4i-afk'},status:'in_progress'
+  }]}, '/workflows/production-maintenance-readiness.yml/runs?'],
+  ['WRITER_DISPATCH', {}, '/workflows/production-maintenance-readiness.yml/dispatches'],
   ['RUN_INVENTORY', {workflow_runs: []}, '/runs?'],
   ['DISPATCH', {}, '/dispatches']
 ].find(([, , part]) => path.includes(part)) ?? [];
@@ -107,7 +113,7 @@ if (phase !== process.env.FIXTURE_BACKUP_PHASE) {
       FIXTURE_BACKUP_PHASE: phase, FIXTURE_BACKUP_FAILURE: failure}
   });
   for (const [phase, failure, suffix] of [
-    ['MAIN_REF', '401', 'HTTP_401'], ['RUN_INVENTORY', '403', 'HTTP_403'], ['DISPATCH', '422', 'HTTP_422'],
+    ['MAIN_REF', '401', 'HTTP_401'], ['WRITER_INVENTORY', '403', 'HTTP_403'], ['WRITER_DISPATCH', '422', 'HTTP_422'], ['RUN_INVENTORY', '403', 'HTTP_403'], ['DISPATCH', '422', 'HTTP_422'],
     ['MAIN_REF', 'INVALID_JSON', 'INVALID_JSON'], ['DISPATCH', 'INVALID_JSON', 'INVALID_JSON'],
     ['RUN_INVENTORY', 'COMMAND_FAILED', 'COMMAND_FAILED']
   ]) {
