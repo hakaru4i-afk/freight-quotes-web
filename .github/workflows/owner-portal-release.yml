@@ -160,7 +160,10 @@ jobs:
         with:
           ref: ${{ steps.lock.outputs.frontend }}
           path: candidate-web
+          fetch-depth: 0
           persist-credentials: false
+      - name: Reject stale or missing Production promotion before backup
+        run: node scripts/release/production-promotion-audit.mjs candidate-web
       - name: Check that the immutable frontend includes the staging runtime
         run: node scripts/release/locked-release-pages.mjs preflight candidate-web
       - name: Reject incompatible production API path before backup
@@ -237,6 +240,7 @@ jobs:
         with:
           path: candidate-web
           ref: ${{ needs.verify.outputs.frontend }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -269,6 +273,8 @@ jobs:
           name: rollback-pages
           path: .rollback-pages
           retention-days: 7
+      - name: Recheck Production promotion before deploying API
+        run: node scripts/release/production-promotion-audit.mjs candidate-web
       - name: Publish and verify the immutable API before updating Pages
         env:
           RELEASE_VERSION: ${{ needs.verify.outputs.version }}

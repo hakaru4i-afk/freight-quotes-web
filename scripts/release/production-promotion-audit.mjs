@@ -1,0 +1,63 @@
+// Audit guard for the SH88 incident. Never copies, deploys or changes data.
+// Detects changed staging runtime files missing from, or stale in, the production root.
+// Environment-specific transformations beyond the already reviewed feedback copy
+// need a separate reviewed promotion contract and actual packaged-root browser QA.
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {readCurrentSite,readLock,sha40} from './locked-release.mjs';
+const runtime=/\.(?:js|mjs|css|html)$/i;
+const dirs=new Set(['global-view','processes','process-history']);
+const ignored=/(?:^|\/)(?:node_modules|reports|scripts|tests|docs|config|release|verified)(?:\/|$)/i;
+const reviewedFeedback='portal-feedback-center-20261107.js';
+function publicRuntime(path){
+  const parts=path.split('/');
+  return path.startsWith('test/')&&parts.length>1&&parts.every(p=>p&&p!=='.'&&p!=='..'&&!p.startsWith('.'))&&
+    runtime.test(path)&&!ignored.test(path)&&(parts.length===2||dirs.has(parts[1]));
+}
+export function auditPromotion(before,after){
+  const failures=[],review=[],promoted=[];
+  const files=[...new Set([...before.keys(),...after.keys()])].filter(publicRuntime).sort();
+  for(const path of files){
+    const oldStage=before.get(path),newStage=after.get(path);
+    if(oldStage===newStage)continue;
+    const root=path.slice(5),oldRoot=before.get(root),newRoot=after.get(root);
+    if(!newStage){
+      if(newRoot)failures.push({path,root,reason:'REMOVED_STAGING_RUNTIME_STILL_IN_PRODUCTION'});
+      else promoted.push({path,root,mode:'removed'});
+      continue;
+    }
+    if(!newRoot){failures.push({path,root,reason:'MISSING_PRODUCTION_RUNTIME'});continue;}
+    // bindPages already copies this exact staging asset and updates its cache key.
+    if(root===reviewedFeedback){promoted.push({path,root,mode:'existing-reviewed-package-copy'});continue;}
+    if(newStage===newRoot){promoted.push({path,root,mode:'identical'});continue;}
+    if(oldRoot===newRoot){failures.push({path,root,reason:'STALE_PRODUCTION_RUNTIME'});continue;}
+    // Both versions changed but differ: this check cannot establish semantic parity.
+    review.push({path,root,reason:'DIVERGENT_ENVIRONMENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW'});
+  }
+  return {status:failures.length?'FAIL':'PASS_STALE_OR_MISSING_GUARD_ONLY',changed:failures.length+review.length+promoted.length,failures,review,promoted};
+}
+function git(source,args){return execFileSync('git',['-C',source,...args],{encoding:'utf8',maxBuffer:32*1024*1024});}
+export function tree(source,sha){
+  assert.match(sha,sha40,'INVALID_AUDIT_SHA');
+  const records=git(source,['ls-tree','-r','-z',sha]).split('\0').filter(Boolean),files=new Map();
+  for(const record of records){
+    const m=/^([0-9]+) (blob|commit) ([a-f0-9]{40})\t([\s\S]+)$/.exec(record);
+    assert.ok(m,'INVALID_TREE_RECORD');
+    // Bind file mode too, so symlinks/executable changes do not masquerade as equality.
+    if(m[2]==='blob')files.set(m[4],m[1]+':'+m[3]);
+  }
+  return files;
+}
+if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
+  try{
+    const source=process.argv[2];assert.ok(source,'CANDIDATE_CHECKOUT_REQUIRED');
+    const lock=readLock(),manifest=await readCurrentSite();
+    assert.match(manifest.frontendSourceCommit,sha40,'LIVE_FRONTEND_SOURCE_REQUIRED');
+    assert.equal(git(source,['rev-parse','HEAD']).trim(),lock.frontendSha,'CANDIDATE_SHA_MISMATCH');
+    const report=auditPromotion(tree(source,manifest.frontendSourceCommit),tree(source,lock.frontendSha));
+    console.log(JSON.stringify({live:manifest.businessVersion,baseline:manifest.frontendSourceCommit,candidate:lock.frontendSha,...report},null,2));
+    if(report.failures.length)throw Error('PRODUCTION_PROMOTION_INCOMPLETE');
+  }catch(error){console.error(/^[A-Z0-9_]+$/.test(error?.message||'')?error.message:'PRODUCTION_PROMOTION_AUDIT_FAILED');process.exitCode=1;}
+}
