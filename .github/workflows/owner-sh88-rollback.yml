@@ -18,6 +18,8 @@ jobs:
     if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'RESTORE SH87 WITHOUT DATABASE DOWNGRADE'
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    outputs:
+      receipt: ${{ steps.backup.outputs.receipt }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -39,6 +41,7 @@ jobs:
           assert.equal(l.backendSha,m.backendSourceCommit);
           JS
       - name: Fresh encrypted production backup and isolated restore proof
+        id: backup
         env:
           BACKEND_RELEASE_TOKEN: ${{ secrets.BACKEND_RELEASE_TOKEN }}
           RELEASE_BACKUP_RUNNER: github
@@ -85,13 +88,14 @@ jobs:
       - name: Verify the historical pair, preserve current staging and check both API identities
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          ROLLBACK_BACKUP_RECEIPT: ${{ needs.backup.outputs.receipt }}
         run: |
           set -euo pipefail
           mkdir .restore-pages
           tar --no-same-owner --no-same-permissions -xf previous/artifact.tar -C .restore-pages
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
-          import {readFileSync,rmSync,cpSync} from 'node:fs';
+          import {readFileSync,writeFileSync,rmSync,cpSync} from 'node:fs';
           import {rootInventory,stagingInventory,verifyStagingInventory} from './scripts/release/locked-pages-assets.mjs';
           import {digest,readCurrentSite} from './scripts/release/locked-release.mjs';
           import {readSchemaVersion} from './scripts/release/locked-release-api.mjs';
@@ -134,6 +138,21 @@ jobs:
             assert.equal(h.ok,true);assert.equal(h.environment,'production');assert.equal(h.projectRef,project);
             assert.equal(h.deploymentId,m.apiDeploymentId);assert.equal(h.backendSha,m.backendSourceCommit);assert.equal(h.frontendSha,m.frontendSourceCommit);
           }
+          // The old release's root files and source identity remain byte-for-byte unchanged.
+          // Its original manifest is retained in the trusted source artifact; the live
+          // manifest must honestly describe the preserved staging and additive schema.
+          const backup=JSON.parse(process.env.ROLLBACK_BACKUP_RECEIPT);
+          assert.match(backup.runId,/^[1-9][0-9]*$/);
+          assert.match(backup.attempt,/^[1-9][0-9]*$/);
+          assert.match(backup.ciphertextSha256,/^[a-f0-9]{64}$/);
+          const originalManifestSha256=digest(readFileSync('.restore-pages/'+file));
+          const originalDatabaseSchemaVersion=old.databaseSchemaVersion;
+          const rootAssets=Object.fromEntries(rootInventory(old));
+          old.assets={...rootAssets,...Object.fromEntries(stagingInventory(current))};
+          old.databaseSchemaVersion=current.databaseSchemaVersion;
+          old.rollback={from:current.businessVersion,to:old.businessVersion,runId:process.env.GITHUB_RUN_ID,attempt:process.env.GITHUB_RUN_ATTEMPT,at:new Date().toISOString(),originalManifestSha256,originalDatabaseSchemaVersion,sourceArtifactId:'15749867353',sourceReleaseRun:'47152421460',backup,fromFrontendSha:current.frontendSourceCommit,fromBackendSha:current.backendSourceCommit};
+          writeFileSync('.restore-pages/'+file,JSON.stringify(old,null,2)+'\n');
+          for(const [p,h] of [...rootInventory(old),...stagingInventory(old)])assert.equal(digest(readFileSync('.restore-pages/'+p)),h,p);
           console.log('SH87_ARTIFACT_AND_API_IDENTITIES_PASS; CURRENT_SCHEMA_AND_STAGING_PRESERVED');
           JS
       - name: Install existing pinned browser
@@ -181,23 +200,11 @@ jobs:
           artifact_name: sh87-recovery-pages
       - name: Verify restored root, previous API, current staging and authenticated cabinet
         id: readback
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
           set -euo pipefail
-          for attempt in {1..5}; do
-            if node scripts/release/locked-release-pages.mjs verify-rollback . .restore-pages; then break; fi
-            if [[ "$attempt" == 5 ]]; then exit 1; fi
-            sleep 5
-          done
-          node --input-type=module <<'JS'
-          import assert from 'node:assert/strict';
-          import {readFileSync} from 'node:fs';
-          import {live,stagingInventory} from './scripts/release/locked-pages-assets.mjs';
-          import {digest} from './scripts/release/locked-release.mjs';
-          const m=JSON.parse(readFileSync('.current-pages/production-release-manifest.json'));
-          const entries=stagingInventory(m);
-          let i=0;
-          await Promise.all(Array.from({length:6},async()=>{while(i<entries.length){const [p,h]=entries[i++];assert.equal(digest(await live(p)),h,p);}}));
-          JS
+          node scripts/release/locked-release-pages.mjs verify . .restore-pages
           node scripts/release/production-authenticated-browser.mjs live .restore-pages
       - name: Restore SH88 fallback automatically on post-switch validation failure
         id: fallback
