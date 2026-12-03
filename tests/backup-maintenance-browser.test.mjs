@@ -29,7 +29,7 @@ async function fixture(t){
  const browser=await chromium.launch({headless:true});
  t.after(async()=>{await browser.close();await new Promise(ok=>srv.close(ok))});
  const page=await browser.newPage({viewport:{width:1366,height:900}});
- const posted=[],errors=[],failedRequests=[];let maintenance=true; const accepted=[];
+ const posted=[],errors=[],failedRequests=[];let maintenance=false, pauseOnNextWrite=true; const accepted=[];
  page.on("console",m=>{if(m.type()==="error")errors.push("console: "+m.text().slice(0,300)+" "+m.location().url)});
  page.on("requestfailed",r=>failedRequests.push(r.url()+": "+r.failure()?.errorText));
  page.on("pageerror",e=>errors.push(e.message));
@@ -48,6 +48,7 @@ async function fixture(t){
   if(path.startsWith("/api/requests")&&req.method()==="GET")return respond(200,{request:null});
   if(path==="/api/requests"&&req.method()==="POST"){
    const body=req.postDataJSON();posted.push(body);
+   if(pauseOnNextWrite){maintenance=true;pauseOnNextWrite=false;}
    if(maintenance)return respond(503,{code:"BACKUP_MAINTENANCE",error:"Backup in progress"});
    accepted.push(body);
    if(!body.order||!body.deadline)return respond(400,{error:"QA: missing order/deadline"});
@@ -170,7 +171,7 @@ test("maintenance: real Owner request form retains draft and requires manual ret
 
 test("maintenance: actual Task2 addressed document form retains selected file bytes and does not replay",async(t)=>{
  const modulePath="/test/task2-panel-sidebar-only-20261107.js";
- let maintenance=true;const writes=[],committed=[];
+ let maintenance=false, pauseOnNextWrite=true;const writes=[],committed=[];
  const srv=createServer(async(req,res)=>{
   const u=new URL(req.url,"http://127.0.0.1");
   const json=(status,body,headers={})=>{res.writeHead(status,{"Content-Type":"application/json","Cache-Control":"no-store",...headers});res.end(JSON.stringify(body));};
@@ -182,6 +183,7 @@ test("maintenance: actual Task2 addressed document form retains selected file by
   if(u.pathname==="/api/task2"){
    if(req.method==="POST"){
     const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=Buffer.concat(chunks).toString("utf8");writes.push(body);
+    if(pauseOnNextWrite){maintenance=true;pauseOnNextWrite=false;}
     if(maintenance)return json(503,{code:"BACKUP_MAINTENANCE",error:"Backup in progress"},{"X-Freight-Maintenance":"backup","Retry-After":"15"});
     committed.push(body);return json(200,{ok:true});
    }
@@ -214,4 +216,39 @@ test("maintenance: actual Task2 addressed document form retains selected file by
  await page.waitForFunction(()=>document.querySelector("#t2-alert")?.textContent.includes("Изменения сохранены"),null,{timeout:10000});
  assert.equal(writes.length,2);assert.equal(committed.length,1);assert.match(committed[0],/QA original file bytes/);
  assert.deepEqual(pageErrors,[]);
+});
+
+const entryScreenSource=await readFile(new URL('../test/backup-maintenance-client.js',import.meta.url));
+test('technical work screen blocks login without losing draft, Escape cannot dismiss, access returns', async t=>{
+ let paused=true, submitted=0;
+ const server=createServer((q,r)=>{
+   r.setHeader('Cache-Control','no-store');
+   if(q.url==='/backup-maintenance-client.js'){r.setHeader('Content-Type','text/javascript');return r.end(entryScreenSource);}
+   if(q.url==='/api/backup-maintenance'){r.setHeader('Content-Type','application/json');return r.end(JSON.stringify({protocol:'freight-backup-admission-v1',maintenance:paused}));}
+   if(q.url==='/api/login'){submitted++; return r.end('{}');}
+   r.setHeader('Content-Type','text/html; charset=utf-8');
+   r.end('<!doctype html><html lang="ru"><head><meta name="viewport" content="width=device-width, initial-scale=1"><script src="/backup-maintenance-client.js"></script></head><body><main><form onsubmit="event.preventDefault();fetch(\'/api/login\',{method:\'POST\'});"><input aria-label="Логин" value="Сохранённый черновик"><button>Войти</button></form></main></body></html>');
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const browser=await chromium.launch();
+ t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+ await page.goto('http://127.0.0.1:'+server.address().port);
+ const dlg=page.getByRole('dialog',{name:'Идут технические работы'});
+ await dlg.waitFor({state:'visible'});
+ assert.equal(await page.locator('dialog').evaluate(el=>el.matches(':modal')),true);
+ await page.keyboard.press('Escape');
+ assert.equal(await dlg.isVisible(),true);
+ const button=page.locator('button');
+ await assert.rejects(button.click({timeout:500}),/Timeout|intercepts pointer/);
+ assert.equal(submitted,0);
+ assert.equal(await page.locator('input').inputValue(),'Сохранённый черновик');
+ paused=false;
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await dlg.waitFor({state:'detached'});
+ assert.equal(await page.locator('input').inputValue(),'Сохранённый черновик');
+ const post=page.waitForResponse(r=>r.url().endsWith('/api/login'));
+ await page.getByRole('button',{name:'Войти'}).click();await post;
+ assert.equal(submitted,1);
 });
