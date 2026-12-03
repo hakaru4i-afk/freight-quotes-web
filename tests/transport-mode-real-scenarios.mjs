@@ -17,10 +17,17 @@ export async function transportModeScenarios({page,actor,base,sessions,rec,repor
 }
 
 export async function stableMapScreenshot({page,map,fixture,mode,width,expectedMode,file,points}){
+ // Capture the rendered map, its title and controls. The sibling route
+ // summary can expand independently as its distance/details are updated.
+ const panel=map.locator('.gv-hero');
  const verify=async()=>{
   await page.waitForFunction(({order,mode,expectedMode,width})=>{
    const node=document.querySelector('global-route-view');
-   return innerWidth===width&&document.querySelector('#t2-select')?.value===order&&node?.dataset.mode===mode&&node.routeSnapshot?.mode===expectedMode;
+   if(innerWidth!==width||document.querySelector('#t2-select')?.value!==order||node?.dataset.mode!==mode||node.routeSnapshot?.mode!==expectedMode)return false;
+   const panel=node.querySelector('.gv-hero');
+   const stage=panel?.querySelector(mode==='3d'?'.gv-stage-globe:not([hidden]) > canvas':'.gv-stage-map.leaflet-container:not([hidden]) .leaflet-map-pane');
+   const bounds=stage?.parentElement?.getBoundingClientRect();
+   return panel?.querySelector('.gv-message')?.hidden===true&&!!bounds&&bounds.width>0&&bounds.height>0;
   },{order:fixture.order,mode,expectedMode,width},{timeout:10000});
   const snapshot=await map.evaluate(node=>node.routeSnapshot);
   assert.equal(snapshot.mode,expectedMode);assert.ok(snapshot.stops.length>=2);
@@ -28,7 +35,7 @@ export async function stableMapScreenshot({page,map,fixture,mode,width,expectedM
  };
  for(let attempt=1;attempt<=3;attempt++){
   await verify();
-  try{await map.screenshot({path:file,timeout:10000,animations:'disabled'});}
+  try{await panel.screenshot({path:file,timeout:10000,animations:'disabled'});}
   catch(error){
    const message=String(error.message);
    const detached=message.includes('Element is not attached to the DOM');
