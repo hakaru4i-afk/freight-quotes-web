@@ -17,6 +17,7 @@ export const qaRun = 'rc20261110';
 export const qaFunction = 'freight-api-qa-' + qaRun;
 const maxEvidenceAge = 24 * 60 * 60 * 1000;
 export const backupWorkflow = 'issue29-production-backup-gate.yml';
+export const writerReadinessWorkflow = 'production-maintenance-readiness.yml';
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 export const sha40 = /^[a-f0-9]{40}$/;
 export const sha64 = /^[a-f0-9]{64}$/;
@@ -418,7 +419,65 @@ export function backupRunnerPolicy(value) {
   return {initial: mode === 'github' ? 'github' : 'mac', fallback: mode === 'auto'};
 }
 
-async function dispatchBackup(env) {
+export function maintenanceReadinessIdentity(run, {id, parent, workflowSha}) {
+  return validId(id) && validId(parent) && sha40.test(workflowSha) &&
+    run?.id === Number(id) && run.head_sha === workflowSha &&
+    run.display_title === 'Production writer readiness ' + parent &&
+    run.repository?.full_name === backend &&
+    run.path === '.github/workflows/' + writerReadinessWorkflow &&
+    run.head_branch === 'main' && run.event === 'workflow_dispatch' && run.actor?.login === 'hakaru4i-afk';
+}
+
+export function selectReadinessRun(runs, parent, workflowSha) {
+  requireCheck(Array.isArray(runs), 'MAINTENANCE_READINESS_INVENTORY_MISSING');
+  const matches = runs.filter(r=>r.display_title === 'Production writer readiness ' + parent && r.conclusion !== 'cancelled');
+  requireCheck(matches.length <= 1, 'MAINTENANCE_READINESS_DUPLICATE');
+  if (!matches.length) return null;
+  const [run] = matches;
+  requireCheck(maintenanceReadinessIdentity(run,{id:run.id,parent,workflowSha}), 'MAINTENANCE_READINESS_IDENTITY_CHANGED');
+  requireCheck(run.status !== 'completed' || run.conclusion === 'success', 'MAINTENANCE_READINESS_FAILED');
+  return run;
+}
+
+export function guardBackupInputs(parent, runner, producer, lock) {
+  requireCheck(validId(parent) && validId(producer) && ['mac','github'].includes(runner), 'MAINTENANCE_HANDOFF_INPUT_INVALID');
+  return {operation:'capture', release_run:String(parent), runner,
+    maintenance_producer_run:String(producer), maintenance_backend_sha:validateLock(lock).backendSha};
+}
+
+export function verifyMaintenanceReceipt(proof, {parent, producer, lock}) {
+  const m = proof?.maintenance;
+  requireCheck(m?.captureAndConsistencyProtected === true && m.releasedBeforeRestore === true &&
+    m.releaseRun === String(parent) && m.producerRun === String(producer) &&
+    m.backendCommit === validateLock(lock).backendSha, 'BACKUP_MAINTENANCE_PROOF_MISSING_OR_WRONG_SCOPE');
+}
+
+async function startWriterReadiness(api, root, parent, workflowSha, lock, pause) {
+  const path = root + '/actions/workflows/' + writerReadinessWorkflow;
+  let run = selectReadinessRun(api('WRITER_INVENTORY',path+'/runs?event=workflow_dispatch&branch=main&per_page=100')?.workflow_runs,parent,workflowSha);
+  if (run) return run.id;
+  const dispatch = api('WRITER_DISPATCH',path+'/dispatches',{
+    args:['--method','POST','--input','-'],
+    input:JSON.stringify({ref:'main',return_run_details:true,inputs:{release_run:String(parent),backend_sha:lock.backendSha}})
+  });
+  const id = dispatch?.workflow_run_id;
+  requireCheck(validId(id), 'MAINTENANCE_READINESS_DISPATCH_ID_MISSING');
+  for (let i=0;i<7;i++) {
+    try {
+      run=api('WRITER_READBACK',root+'/actions/runs/'+id);
+    } catch (error) {
+      if (!/HTTP_(404|429|500|502|503|504)$/.test(error.message)) throw error;
+    }
+    if (maintenanceReadinessIdentity(run,{id,parent,workflowSha})) {
+      requireCheck(run.status !== 'completed' || run.conclusion === 'success','MAINTENANCE_READINESS_FAILED');
+      return id;
+    }
+    if (i<6) await pause(5000);
+  }
+  throw Error('MAINTENANCE_READINESS_IDENTITY_CHANGED');
+}
+
+async function dispatchBackup(env, lock) {
   const parent = env.GITHUB_RUN_ID;
   const token = env.BACKEND_RELEASE_TOKEN;
   requireCheck(validId(parent), 'INVALID_PARENT_RELEASE_RUN');
@@ -429,8 +488,13 @@ async function dispatchBackup(env) {
   requireCheck(sha40.test(trustedWorkflowSha), 'BACKUP_WORKFLOW_SHA_UNAVAILABLE');
   const pause = () => new Promise(done => setTimeout(done, 15000));
   const deadline = Date.now() + 85 * 60 * 1000;
+  const api = (phase,path,opts) => backupGithubJson(phase,path,token,opts);
+  // Start the protected job first so the backup can bind its returned ID. Do
+  // not wait for proof creation here: it must be fresh when copying begins.
+  const producer = await startWriterReadiness(api,repository,parent,trustedWorkflowSha,lock,
+    ms => new Promise(done=>setTimeout(done,ms)));
   const launch = runner => {
-    const request = {ref: 'main', return_run_details: true, inputs: {operation: 'capture', release_run: parent, runner}};
+    const request = {ref:'main',return_run_details:true,inputs:guardBackupInputs(parent,runner,producer,lock)};
     const result = backupGithubJson('DISPATCH', repository + '/actions/workflows/' + backupWorkflow + '/dispatches', token, {
       args: ['--method', 'POST', '--input', '-'], input: JSON.stringify(request)
     });
@@ -479,6 +543,7 @@ async function dispatchBackup(env) {
   requireCheck(validId(job?.id), 'BACKUP_CAPTURE_JOB_MISSING');
   const proof = parseBackupRestoreProof(await downloadBackupJobLog(job.id, token));
   verifyBackup(run, jobs, proof, {id, parent});
+  verifyMaintenanceReceipt(proof,{parent,producer,lock});
   return {runId: String(id), attempt: String(run.run_attempt), ciphertextSha256: proof.ciphertextSha256};
 }
 
@@ -499,7 +564,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
         console.log(JSON.stringify(fetchEvidence(lock, env)));
         break;
       case 'backup': {
-        const receipt = JSON.stringify(await dispatchBackup(env));
+        const receipt = JSON.stringify(await dispatchBackup(env, lock));
         if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, 'receipt=' + receipt + '\n');
         console.log(receipt);
         break;

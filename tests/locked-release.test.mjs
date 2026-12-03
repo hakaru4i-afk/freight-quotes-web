@@ -5,7 +5,7 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:
 import {delimiter, join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
-import {approval, backend, backupRunnerPolicy, backupWorkflow, currentBackupRun, digest, downloadBackupJobLog, parseBackupRestoreProof, evidenceWorkflows, findEvidenceRun, nextVersion, project, qaFunction, qaProject, readLock, stagingUrl, targetFunction, validateLock, verifyBackup, verifyCandidateEvidence, verifyE2eReceipt, verifyEvidenceRun, verifyRegressionReceipt, waitingForBackupGuest, waitForBackupRunIdentity, web} from '../scripts/release/locked-release.mjs';
+import {maintenanceReadinessIdentity, selectReadinessRun, guardBackupInputs, verifyMaintenanceReceipt, writerReadinessWorkflow, approval, backend, backupRunnerPolicy, backupWorkflow, currentBackupRun, digest, downloadBackupJobLog, parseBackupRestoreProof, evidenceWorkflows, findEvidenceRun, nextVersion, project, qaFunction, qaProject, readLock, stagingUrl, targetFunction, validateLock, verifyBackup, verifyCandidateEvidence, verifyE2eReceipt, verifyEvidenceRun, verifyRegressionReceipt, waitingForBackupGuest, waitForBackupRunIdentity, web} from '../scripts/release/locked-release.mjs';
 import {compileE2e} from '../scripts/release/locked-e2e-evidence.mjs';
 import {verifyScoringBytes,verifyScoringPair,verifyServedScoring} from '../scripts/release/locked-offer-scoring.mjs';
 import {verifyDownloadedPackage,qaPackageFilename,verifyServedAssets} from '../scripts/release/locked-qa-runtime.mjs';
@@ -841,4 +841,26 @@ test('RFQ migration scope and catalog checks fail closed',async()=>{
   mkdirSync(join(dir,'src','transport-application'),{recursive:true});writeFileSync(join(dir,'src','transport-application','supplier-rfq.mjs'),'fixture');
   await assert.rejects(ensureRfqSchema(dir,lock,'staging','fixture',{},()=>{throw Error('NETWORK_MUST_NOT_BE_USED')}),/RFQ_PROTECTED_STAGING_REQUIRED/);
  }finally{rmSync(dir,{recursive:true,force:true})}
+});
+
+test('writer proof and backup are bound to the same parent and candidate', () => {
+  const lock=validateLock({frontendSha:'a'.repeat(40),backendSha:'b'.repeat(40)});
+  const workflowSha='c'.repeat(40);
+  const run={id:71,head_sha:workflowSha,display_title:'Production writer readiness 80',
+    repository:{full_name:backend},path:'.github/workflows/'+writerReadinessWorkflow,head_branch:'main',
+    event:'workflow_dispatch',actor:{login:'hakaru4i-afk'},status:'in_progress'};
+  assert.equal(maintenanceReadinessIdentity(run,{id:'71',parent:'80',workflowSha}),true);
+  assert.equal(selectReadinessRun([run],'80',workflowSha).id,71);
+  assert.equal(selectReadinessRun([run],'81',workflowSha),null);
+  assert.throws(()=>selectReadinessRun([run,{...run,id:72}],'80',workflowSha),/MAINTENANCE_READINESS_DUPLICATE/);
+  assert.throws(()=>selectReadinessRun([{...run,head_sha:'d'.repeat(40)}],'80',workflowSha),/MAINTENANCE_READINESS_IDENTITY_CHANGED/);
+  assert.throws(()=>selectReadinessRun([{...run,status:'completed',conclusion:'failure'}],'80',workflowSha),/MAINTENANCE_READINESS_FAILED/);
+  assert.deepEqual(guardBackupInputs('80','github',71,lock),{
+    operation:'capture',release_run:'80',runner:'github',maintenance_producer_run:'71',maintenance_backend_sha:lock.backendSha});
+  assert.throws(()=>guardBackupInputs('80','github',null,lock),/MAINTENANCE_HANDOFF_INPUT_INVALID/);
+  const accepted={captureAndConsistencyProtected:true,releasedBeforeRestore:true,
+    releaseRun:'80',producerRun:'71',backendCommit:lock.backendSha};
+  assert.doesNotThrow(()=>verifyMaintenanceReceipt({maintenance:accepted},{parent:'80',producer:71,lock}));
+  assert.throws(()=>verifyMaintenanceReceipt({maintenance:{...accepted,producerRun:'72'}},{parent:'80',producer:71,lock}),/BACKUP_MAINTENANCE_PROOF_MISSING_OR_WRONG_SCOPE/);
+  assert.throws(()=>verifyMaintenanceReceipt({},{parent:'80',producer:71,lock}),/BACKUP_MAINTENANCE_PROOF_MISSING_OR_WRONG_SCOPE/);
 });
