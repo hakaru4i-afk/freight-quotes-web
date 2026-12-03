@@ -7,14 +7,18 @@ import {execFileSync} from 'node:child_process';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {readCurrentSite,readLock,sha40} from './locked-release.mjs';
-const runtime=/\.(?:js|mjs|css|html)$/i;
+// Match the publishable asset extensions in locked-pages-assets.mjs.
+const runtime=/\.(?:js|mjs|css|html|json|svg|webp|png|jpe?g|gif|ico|wasm|gz|woff2?|ttf|otf|txt)$/i;
+// Environment-specific metadata is generated or explicitly isolated by bindPages;
+// these are not shared business assets. Do not exempt arbitrary JSON or SVG.
+const environmentMetadata=new Set(['build-info.json','release-status.json','site-status.json','staging-manifest.json','production-release-manifest.json','release-lock.json']);
 const dirs=new Set(['global-view','processes','process-history']);
 const ignored=/(?:^|\/)(?:node_modules|reports|scripts|tests|docs|config|release|verified)(?:\/|$)/i;
 const reviewedFeedback='portal-feedback-center-20261107.js';
 function publicRuntime(path){
   const parts=path.split('/');
   return path.startsWith('test/')&&parts.length>1&&parts.every(p=>p&&p!=='.'&&p!=='..'&&!p.startsWith('.'))&&
-    runtime.test(path)&&!ignored.test(path)&&(parts.length===2||dirs.has(parts[1]));
+    runtime.test(path)&&!ignored.test(path)&&!environmentMetadata.has(path.slice(5))&&(parts.length===2||dirs.has(parts[1]));
 }
 export function auditPromotion(before,after){
   const failures=[],review=[],promoted=[];
