@@ -11,9 +11,9 @@ test('SH88-type regression: stale root and new missing modules fail the prefligh
   assert.equal(r.failures.filter(f=>f.reason==='MISSING_PRODUCTION_RUNTIME').length,2);
   assert.equal(r.changed,4);
 });
-test('identical promotion passes; environment-specific differences remain explicit review items',()=>{
+test('identical promotion passes; unverified divergent runtime blocks promotion',()=>{
   const r=auditPromotion(map({'app.js':'prod-v1','test/app.js':'stage-v1','global-view/map.mjs':'v1','test/global-view/map.mjs':'v1'}),map({'app.js':'prod-v2','test/app.js':'stage-v2','global-view/map.mjs':'v2','test/global-view/map.mjs':'v2'}));
-  assert.equal(r.status,'PASS_STALE_OR_MISSING_GUARD_ONLY');
+  assert.equal(r.status,'BLOCKED_DIVERGENT_RUNTIME');
   assert.deepEqual(r.review.map(x=>x.root),['app.js']);
   assert.deepEqual(r.promoted.map(x=>x.root),['global-view/map.mjs']);
 });
@@ -52,4 +52,17 @@ test('shared non-code assets can be promoted or removed with the same checks as 
   const r=auditPromotion(before,after);
   assert.equal(r.status,'PASS_STALE_OR_MISSING_GUARD_ONLY');
   assert.equal(r.promoted.length,2);
+});
+
+
+test('changing both copies to unrelated bytes is not a successful promotion',()=>{
+  const r=auditPromotion(map({'test/module.js':'old','module.js':'old'}),map({'test/module.js':'new-feature','module.js':'unrelated-change'}));
+  assert.equal(r.status,'BLOCKED_DIVERGENT_RUNTIME');
+  assert.equal(r.failures.length,0);
+  assert.equal(r.review[0].reason,'DIVERGENT_ENVIRONMENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW');
+});
+test('an identical shared runtime change remains eligible for the narrow guard',()=>{
+  const r=auditPromotion(map({'test/module.js':'old','module.js':'old'}),map({'test/module.js':'new','module.js':'new'}));
+  assert.equal(r.status,'PASS_STALE_OR_MISSING_GUARD_ONLY');
+  assert.equal(r.review.length,0);
 });
