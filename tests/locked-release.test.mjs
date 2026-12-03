@@ -5,7 +5,7 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:
 import {delimiter, join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
-import {approval, backend, backupRunnerPolicy, backupWorkflow, currentBackupRun, digest, downloadBackupJobLog, parseBackupRestoreProof, evidenceWorkflows, findEvidenceRun, nextVersion, project, qaFunction, qaProject, readLock, stagingUrl, targetFunction, validateLock, verifyBackup, verifyCandidateEvidence, verifyE2eReceipt, verifyEvidenceRun, verifyRegressionReceipt, waitingForBackupGuest, waitForBackupRunIdentity, web} from '../scripts/release/locked-release.mjs';
+import {maintenanceReadinessIdentity, selectReadinessRun, guardBackupInputs, verifyMaintenanceReceipt, writerReadinessWorkflow, approval, backend, backupRunnerPolicy, backupWorkflow, currentBackupRun, digest, downloadBackupJobLog, parseBackupRestoreProof, evidenceWorkflows, findEvidenceRun, nextVersion, project, qaFunction, qaProject, readLock, stagingUrl, targetFunction, validateBackupMode, validateLock, verifyBackup, verifyBackupCoordinator, verifyCandidateEvidence, verifyE2eReceipt, verifyEvidenceRun, verifyRegressionReceipt, waitingForBackupGuest, waitForBackupRunIdentity, web} from '../scripts/release/locked-release.mjs';
 import {compileE2e} from '../scripts/release/locked-e2e-evidence.mjs';
 import {verifyScoringBytes,verifyScoringPair,verifyServedScoring} from '../scripts/release/locked-offer-scoring.mjs';
 import {verifyDownloadedPackage,qaPackageFilename,verifyServedAssets} from '../scripts/release/locked-qa-runtime.mjs';
@@ -85,6 +85,12 @@ test('backup preflight reports only a fixed phase and safe GitHub status', t => 
 const path = process.argv[3];
 const [phase, response] = [
   ['MAIN_REF', {object: {sha: '${lock.backendSha}'}}, '/git/ref/heads/main'],
+  ['WRITER_INVENTORY', {workflow_runs: process.env.FIXTURE_BACKUP_PHASE === 'WRITER_DISPATCH' ? [] : [{
+    id:71,head_sha:'${lock.backendSha}',display_title:'Production writer readiness 100',
+    repository:{full_name:'${backend}'},path:'.github/workflows/production-maintenance-readiness.yml',
+    head_branch:'main',event:'workflow_dispatch',actor:{login:'hakaru4i-afk'},status:'in_progress'
+  }]}, '/workflows/production-maintenance-readiness.yml/runs?'],
+  ['WRITER_DISPATCH', {}, '/workflows/production-maintenance-readiness.yml/dispatches'],
   ['RUN_INVENTORY', {workflow_runs: []}, '/runs?'],
   ['DISPATCH', {}, '/dispatches']
 ].find(([, , part]) => path.includes(part)) ?? [];
@@ -107,7 +113,7 @@ if (phase !== process.env.FIXTURE_BACKUP_PHASE) {
       FIXTURE_BACKUP_PHASE: phase, FIXTURE_BACKUP_FAILURE: failure}
   });
   for (const [phase, failure, suffix] of [
-    ['MAIN_REF', '401', 'HTTP_401'], ['RUN_INVENTORY', '403', 'HTTP_403'], ['DISPATCH', '422', 'HTTP_422'],
+    ['MAIN_REF', '401', 'HTTP_401'], ['WRITER_INVENTORY', '403', 'HTTP_403'], ['WRITER_DISPATCH', '422', 'HTTP_422'], ['RUN_INVENTORY', '403', 'HTTP_403'], ['DISPATCH', '422', 'HTTP_422'],
     ['MAIN_REF', 'INVALID_JSON', 'INVALID_JSON'], ['DISPATCH', 'INVALID_JSON', 'INVALID_JSON'],
     ['RUN_INVENTORY', 'COMMAND_FAILED', 'COMMAND_FAILED']
   ]) {
@@ -298,7 +304,8 @@ test('Pages bind the new route while retaining staging and the release history',
     'site-status.json': '{}',
     'release-status.json': '{}',
     'test/app.js': 'staging script',
-    'test/index.html': '<script src="./app.js"></script>',
+    'test/index.html': '<script src="./app.js"></script><script src="./backup-maintenance-client.js?v=fixture"></script>',
+    'test/backup-maintenance-client.js': readFileSync('test/backup-maintenance-client.js', 'utf8'),
     'test/staging-manifest.json': '{}'
   }).map(([name, bytes]) => [name, Buffer.from(bytes)]));
   const history = {release: {version: current}, releases: [{version: current, title: 'Previous'}]};
@@ -326,6 +333,11 @@ test('Pages bind the new route while retaining staging and the release history',
   assert.ok(files.get('app.js').includes(apiFunction));
   assert.ok(files.get('app.js').includes(digest(files.get('staging-api-region.mjs')).slice(0,20)));
   assert.ok(files.get('index.html').includes(digest(files.get('staging-transport-20261111.js')).slice(0,20)));
+  assert.equal(files.get('backup-maintenance-client.js').toString().replace(
+    `"https://${project}.supabase.co/functions/v1/${apiFunction}/api/backup-maintenance"`, "'/api/backup-maintenance'"),
+  files.get('test/backup-maintenance-client.js').toString());
+  assert.equal(manifest.assets['backup-maintenance-client.js'], digest(files.get('backup-maintenance-client.js')));
+  assert.match(files.get('index.html').toString(), /staging-transport[^<]+<\/script>\n<script src="\.\/backup-maintenance-client\.js\?v=[a-f0-9]{20}"><\/script>/);
   assert.equal(files.get('test/app.js').toString(), 'staging script');
   assert.deepEqual(JSON.parse(files.get('site-status.json')).releases[1], history.releases[0]);
   assert.throws(() => assertPreservesEntrypoints(files.get('index.html').toString(), '<script src="./current.js"></script>'),
@@ -841,4 +853,47 @@ test('RFQ migration scope and catalog checks fail closed',async()=>{
   mkdirSync(join(dir,'src','transport-application'),{recursive:true});writeFileSync(join(dir,'src','transport-application','supplier-rfq.mjs'),'fixture');
   await assert.rejects(ensureRfqSchema(dir,lock,'staging','fixture',{},()=>{throw Error('NETWORK_MUST_NOT_BE_USED')}),/RFQ_PROTECTED_STAGING_REQUIRED/);
  }finally{rmSync(dir,{recursive:true,force:true})}
+});
+
+test('writer proof and backup are bound to the same parent and candidate', () => {
+  const lock=validateLock({frontendSha:'a'.repeat(40),backendSha:'b'.repeat(40)});
+  const workflowSha='c'.repeat(40);
+  const run={id:71,head_sha:workflowSha,display_title:'Production writer readiness 80',
+    repository:{full_name:backend},path:'.github/workflows/'+writerReadinessWorkflow,head_branch:'main',
+    event:'workflow_dispatch',actor:{login:'hakaru4i-afk'},status:'in_progress'};
+  assert.equal(maintenanceReadinessIdentity(run,{id:'71',parent:'80',workflowSha}),true);
+  assert.equal(selectReadinessRun([run],'80',workflowSha).id,71);
+  assert.equal(selectReadinessRun([run],'81',workflowSha),null);
+  assert.throws(()=>selectReadinessRun([run,{...run,id:72}],'80',workflowSha),/MAINTENANCE_READINESS_DUPLICATE/);
+  assert.throws(()=>selectReadinessRun([{...run,head_sha:'d'.repeat(40)}],'80',workflowSha),/MAINTENANCE_READINESS_IDENTITY_CHANGED/);
+  assert.throws(()=>selectReadinessRun([{...run,status:'completed',conclusion:'failure'}],'80',workflowSha),/MAINTENANCE_READINESS_FAILED/);
+  assert.deepEqual(guardBackupInputs('80','github',71,lock),{
+    operation:'capture',release_run:'80',runner:'github',maintenance_producer_run:'71',maintenance_backend_sha:lock.backendSha});
+  assert.throws(()=>guardBackupInputs('80','github',null,lock),/MAINTENANCE_HANDOFF_INPUT_INVALID/);
+  const accepted={captureAndConsistencyProtected:true,releasedBeforeRestore:true,
+    releaseRun:'80',producerRun:'71',backendCommit:lock.backendSha};
+  assert.doesNotThrow(()=>verifyMaintenanceReceipt({maintenance:accepted},{parent:'80',producer:71,lock}));
+  assert.throws(()=>verifyMaintenanceReceipt({maintenance:{...accepted,producerRun:'72'}},{parent:'80',producer:71,lock}),/BACKUP_MAINTENANCE_PROOF_MISSING_OR_WRONG_SCOPE/);
+  assert.throws(()=>verifyMaintenanceReceipt({},{parent:'80',producer:71,lock}),/BACKUP_MAINTENANCE_PROOF_MISSING_OR_WRONG_SCOPE/);
+});
+
+test('publication can only reuse a successful backup-only run from the exact trusted Frontend revision', () => {
+  const scope = {id: '71', workflowSha: lock.frontendSha};
+  const owner = {login: 'hakaru4i-afk'};
+  const run = {id: 71, head_sha: scope.workflowSha, display_title: 'Portal backup only 71',
+    repository: {full_name: web}, head_repository: {full_name: web}, path: '.github/workflows/owner-portal-release.yml',
+    head_branch: 'main', event: 'workflow_dispatch', actor: owner, triggering_actor: owner,
+    status: 'completed', conclusion: 'success', run_attempt: 2};
+  const jobs = {total_count: 3, jobs: ['verify', 'backup', 'deploy-pages'].map(name => ({name,
+    run_attempt: 2, status: 'completed', conclusion: name === 'deploy-pages' ? 'skipped' : 'success'}))};
+  assert.doesNotThrow(() => validateBackupMode('', true));
+  assert.doesNotThrow(() => validateBackupMode('capture', false));
+  assert.doesNotThrow(() => validateBackupMode('71', true));
+  assert.throws(() => validateBackupMode('capture', true), /RELEASE_BACKUP_MODE_INVALID/);
+  assert.throws(() => validateBackupMode('71', false), /RELEASE_BACKUP_MODE_INVALID/);
+  assert.doesNotThrow(() => verifyBackupCoordinator(run, jobs, scope));
+  assert.throws(() => verifyBackupCoordinator(run, jobs, {...scope, workflowSha: lock.backendSha}), /RELEASE_PROOF_RUN_MISMATCH/);
+  assert.throws(() => verifyBackupCoordinator({...run, run_attempt: 3}, jobs, scope), /RELEASE_BACKUP_COORDINATOR_INCOMPLETE/);
+  assert.throws(() => verifyBackupCoordinator({...run, display_title: 'Portal release owner-manual / 71'}, jobs, scope), /RELEASE_BACKUP_COORDINATOR_UNTRUSTED/);
+  assert.throws(() => verifyBackupCoordinator(run, {...jobs, jobs: jobs.jobs.map(job => ({...job, conclusion: 'success'}))}, scope), /RELEASE_BACKUP_COORDINATOR_INCOMPLETE/);
 });
