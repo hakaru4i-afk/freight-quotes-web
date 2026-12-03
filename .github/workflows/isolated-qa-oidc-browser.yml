@@ -849,10 +849,45 @@ jobs:
       - name: Verify real QA sessions and role identities
         id: qa_auth
         run: node tests/task12-ci-auth.mjs
-      - name: Run authenticated cabinet rehearsal against isolated stage
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: node tests/backup-maintenance-authenticated.e2e.mjs
+      - name: Prepare authenticated cabinet and bounded wait for test-side lease
+        run: |
+          set -euo pipefail
+          d="/tmp/fq-maintenance-$GITHUB_RUN_ID"
+          mkdir -m 700 "$d"
+          echo "QA_MAINTENANCE_DIR=$d" >> "$GITHUB_ENV"
+          export QA_MAINTENANCE_READY_FILE="$d/ready.json"
+          # The browser process has no database management credential. The
+          # same runner process stays alive across the readiness upload.
+          (set +e; node tests/backup-maintenance-authenticated.e2e.mjs; rc=$?; printf '%s\\n' "$rc" > "$d/exit.tmp"; mv "$d/exit.tmp" "$d/exit") </dev/null >"$d/check.log" 2>&1 &
+          for try in $(seq 1 105); do
+            if test -s "$d/ready.json"; then exit 0; fi
+            if test -s "$d/exit"; then cat "$d/check.log"; exit 1; fi
+            sleep 1
+          done
+          cat "$d/check.log"
+          exit 1
+      - name: Publish isolated lease readiness without secrets
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: isolated-maintenance-ready-attempt-${{ github.run_attempt }}
+          path: ${{ env.QA_MAINTENANCE_DIR }}/ready.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Read authenticated rehearsal result after the isolated lease
+        if: always() && env.QA_MAINTENANCE_DIR != ''
+        run: |
+          set -euo pipefail
+          d="$QA_MAINTENANCE_DIR"
+          for try in $(seq 1 270); do
+            if test -s "$d/exit"; then
+              cat "$d/check.log"
+              test "$(cat "$d/exit")" = 0
+              exit
+            fi
+            sleep 1
+          done
+          cat "$d/check.log"
+          exit 1
       - name: Revoke sessions before protected broker cleanup
         if: always()
         run: node tests/task12-ci-auth.mjs --logout --defer-cleanup
