@@ -4,6 +4,10 @@ on:
     - cron: '35 5 * * 1' # Monday 08:35 Minsk; diagnostic only
   workflow_dispatch:
     inputs:
+      maintenance_only:
+        description: 'Authenticated maintenance rehearsal on isolated staging only; never release evidence'
+        type: boolean
+        default: false
       fast_release_only:
         description: 'Final Fast Release diagnostic: weekly broker, owner release guard and real polling (no production publication)'
         type: boolean
@@ -61,7 +65,7 @@ permissions:
   id-token: write
 jobs:
   real-qa:
-    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk') || github.event_name == 'schedule')
+    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && !inputs.maintenance_only && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk') || github.event_name == 'schedule')
     environment: isolated-qa
     # The isolated credentials broker requires a GitHub-hosted OIDC identity.
     runs-on: ubuntu-24.04 # Playwright 1.56.1 supports Ubuntu 24.04; avoid rolling image incompatibility
@@ -758,3 +762,105 @@ jobs:
           node scripts/release/locked-qa-runtime.mjs attest candidate-web candidate-backend "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/fast-release-after.json"
           node --input-type=module -e 'import assert from "node:assert/strict";import {readFileSync} from "node:fs";const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};assert.deepEqual(read(process.argv[1]),read(process.argv[2]));' "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/fast-release-after.json"
           echo FAST_RELEASE_TARGETED_DIAGNOSTIC_PASS_NO_PUBLICATION
+
+
+  maintenance-rehearsal:
+    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.maintenance_only && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk'
+    environment: isolated-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      QA_SESSIONS_FILE: /tmp/freight-ci-qa/sessions.json
+    steps:
+      - name: Reject mixed maintenance and release diagnostic inputs
+        run: |
+          node --input-type=module -e 'import {readFileSync} from "node:fs";const inputs=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs;if(Object.entries(inputs??{}).some(([k,v])=>k!=="maintenance_only"&&![false,"false","",null].includes(v)))process.exit(1);'
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - name: Resolve the immutable candidate from the trusted main lock
+        id: lock
+        run: |
+          node --input-type=module <<'JS' >> "$GITHUB_OUTPUT"
+          import {readLock} from './scripts/release/locked-release.mjs';
+          const lock = readLock();
+          console.log('frontend=' + lock.frontendSha);
+          console.log('backend=' + lock.backendSha);
+          JS
+          frontend=$(node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; console.log(readLock().frontendSha)')
+          git merge-base --is-ancestor "$frontend" "$GITHUB_SHA"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ steps.lock.outputs.frontend }}
+          path: candidate-web
+          persist-credentials: false
+      - name: Fail early on malformed browser scenarios before runtime attestation or QA sessions
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in tests/*.e2e.mjs tests/task12-ci-*.mjs scripts/release/locked-*.mjs; do
+            test -f "$file"
+            node --check "$file"
+          done
+      - name: Verify main-only QA environment before private checkout
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tests/task12-ci-environment-policy.mjs
+      - name: Verify read-only backend credential for exact source
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          BACKEND_QA_READ_TOKEN: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+        run: node scripts/release/check-qa-credentials.mjs e2e
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          ref: ${{ steps.lock.outputs.backend }}
+          path: candidate-backend
+          token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the live staging assets and deployed isolated API before opening sessions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          output=$(mktemp -d)
+          node scripts/release/locked-qa-runtime.mjs select-and-attest candidate-web candidate-backend \
+            "$output/staging-proof.json" "$output/before.json"
+          rm -rf reports
+          {
+            echo "LOCKED_QA_DIR=$output"
+            echo "QA_LOCKED_FRONTEND_DIR=$GITHUB_WORKSPACE/candidate-web"
+            echo "QA_BROWSER_BACKEND_PROOF_FILE=$output/before.json"
+          } >> "$GITHUB_ENV"
+      - name: Install pinned headless browser before issuing sessions
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.56.1
+          node --test tests/backup-maintenance-authenticated.test.mjs
+          npx playwright install --with-deps chromium --only-shell
+      - name: Issue scoped synthetic QA credentials through GitHub OIDC
+        run: node tests/task12-ci-oidc-bindings.mjs
+      - name: Verify real QA sessions and role identities
+        id: qa_auth
+        run: node tests/task12-ci-auth.mjs
+      - name: Run authenticated cabinet rehearsal against isolated stage
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node tests/backup-maintenance-authenticated.e2e.mjs
+      - name: Revoke sessions before protected broker cleanup
+        if: always()
+        run: node tests/task12-ci-auth.mjs --logout --defer-cleanup
+      - name: Close issued synthetic QA credentials and revoke their sessions
+        if: always()
+        run: node tests/task12-ci-oidc-bindings.mjs --finish
+      - name: Verify revocation and remove private runner files
+        if: always()
+        env:
+          QA_EXPECT_ALL_SESSIONS: ${{ steps.qa_auth.outcome == 'success' }}
+        run: node tests/task12-ci-auth.mjs --verify-revoked
