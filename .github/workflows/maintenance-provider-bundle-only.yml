@@ -1,10 +1,19 @@
 name: Maintenance provider bundle-only verification
-run-name: Maintenance provider bundle-only ${{ github.run_id }}
+run-name: Maintenance provider ${{ inputs.mode || 'compile-only' }} ${{ github.run_id }}
 on:
   pull_request:
     paths:
       - '.github/workflows/maintenance-provider-bundle-only.yml'
+      - 'scripts/release/maintenance-provider-staging*.mjs'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Compile without publishing, or rehearse with temporary QA functions
+        type: choice
+        options:
+          - compile-only
+          - staging-only
+        default: compile-only
 permissions:
   contents: read
 concurrency:
@@ -33,9 +42,14 @@ jobs:
           assert 'node "$GITHUB_WORKSPACE/provider-source/scripts/release/check-maintenance-provider-bundles.mjs"' in protected
           assert 'actions/deploy-pages' not in protected and 'id-token: write' not in protected
           PY
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: node --test scripts/release/maintenance-provider-staging.test.mjs
 
   provider-bundle-only:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && inputs.mode == 'compile-only'
     environment:
       name: github-pages
       deployment: false
@@ -77,3 +91,25 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           PORTAL_FUNCTION: ${{ steps.target.outputs.portal }}
         run: node "$GITHUB_WORKSPACE/provider-source/scripts/release/check-maintenance-provider-bundles.mjs" "$RUNNER_TEMP/fq-cli/supabase" "$PORTAL_FUNCTION"
+
+  provider-staging-only:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && inputs.mode == 'staging-only'
+    environment:
+      name: github-pages
+      deployment: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify the QA-only install and rollback contract
+        run: node --test scripts/release/maintenance-provider-staging.test.mjs
+      - name: Atomically install and roll back two isolated QA probes
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/release/maintenance-provider-staging.mjs
