@@ -93,9 +93,9 @@ jobs:
         run: node "$GITHUB_WORKSPACE/provider-source/scripts/release/check-maintenance-provider-bundles.mjs" "$RUNNER_TEMP/fq-cli/supabase" "$PORTAL_FUNCTION"
 
   provider-staging-only:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && inputs.mode == 'staging-only'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.mode == 'staging-only'
     environment:
-      name: github-pages
+      name: isolated-qa
       deployment: false
     runs-on: ubuntu-latest
     timeout-minutes: 8
