@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
 import {protectedContext, readinessReceipt} from './backup-maintenance-authenticated.e2e.mjs';
 
 const env = {GITHUB_ACTIONS:'true',GITHUB_EVENT_NAME:'workflow_dispatch',
@@ -21,4 +23,17 @@ test('readiness cannot name a different project, a production pair or invalid so
  assert.equal(receipt.project,pair.apiProject);
  for(const [k,v] of [['environment','production'],['productionAuthorized',true],['apiProject','another'],['frontendSha','main']])
    assert.throws(()=>readinessReceipt(env,{...pair,[k]:v}));
+});
+
+test('GitHub wrapper writes an exact numeric exit status, preserving failures', () => {
+ const workflow=readFileSync(new URL('../.github/workflows/isolated-qa-oidc-browser.yml',import.meta.url),'utf8');
+ const writer=workflow.split('\n').find(line=>line.includes('> "$d/exit.tmp"'));
+ assert.ok(writer);
+ const format=writer.match(/printf '([^']+)' "\$rc" > "\$d\/exit\.tmp"/)?.[1];
+ assert.equal(format,'%s');
+ for(const code of [0,1,124]){
+   const r=spawnSync('bash',['-c','printf "$1" "$2"','_',format,String(code)],{encoding:'utf8'});
+   assert.equal(r.status,0);
+   assert.equal(r.stdout,String(code));
+ }
 });
