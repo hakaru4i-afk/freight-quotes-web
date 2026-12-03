@@ -64,3 +64,19 @@ test('rejects a provider denial without retrying and still cleans both probes',a
 test('cannot return success if a temporary function was not cleaned',async()=>{
   await assert.rejects(run(provider('cleanup-failure')), /QA_PROVIDER_CLEANUP_FAILED/);
 });
+
+test('staging-scale sends exactly 17 dedicated functions in each atomic operation',async()=>{
+  const p=provider(), out=await rehearse({token:'fake',fetcher:p.fetcher,wait:async()=>{},suffix:'1234567890abcdef',count:17});
+  assert.equal(out.probes,17);
+  assert.equal(out.existingFunctionsUnchanged,1);
+  assert.equal(out.verifiedCleanup,true);
+  assert.equal(p.calls.filter(x=>x[0]==='PUT').length,2);
+  assert.equal(p.calls.filter(x=>x[0]==='POST').length,51);
+  assert.equal(p.calls.filter(x=>x[0]==='DELETE').length,17);
+  assert.deepEqual([...p.live.keys()],['existing-qa']);
+});
+test('refuses arbitrary counts before provider contact',async()=>{
+  const p=provider();
+  await assert.rejects(rehearse({token:'fake',fetcher:p.fetcher,count:99}),/QA_PROVIDER_PROBE_COUNT_INVALID/);
+  assert.deepEqual(p.calls,[]);
+});
