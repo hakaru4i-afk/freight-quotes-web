@@ -4,12 +4,14 @@ import {join} from 'node:path';
 import {checkoutSha} from './locked-evidence-run.mjs';
 import {digest, qaFunction, qaProject, qaRun, requireCheck, sha64} from './locked-release.mjs';
 
+import {requiresRfqSchema,attachIsolatedRfqHealth} from './locked-rfq-schema.mjs';
+
 const esbuildVersion = '0.25.12';
 const buildFlags = [
   '--bundle', '--minify', '--charset=utf8', '--format=esm', '--target=es2022',
   '--external:npm:*', '--external:https:*', '--external:jsr:*', '--external:node:*'
 ];
-const recipeSha256 = digest(readFileSync(new URL(import.meta.url)));
+const recipeSha256 = digest(Buffer.concat([readFileSync(new URL(import.meta.url)),readFileSync(new URL('./locked-rfq-schema.mjs',import.meta.url))]));
 
 function apiSourceFiles(directory) {
   return readdirSync(directory, {withFileTypes: true})
@@ -29,7 +31,8 @@ export function qaInputSha256(source, lock) {
     target: [qaProject, qaFunction, qaRun], files}));
 }
 
-export function verifyQaPackageProof(proof, lock, inputSha256) {
+export function verifyQaPackageProof(proof, lock, inputSha256, rfqRequired) {
+  if(rfqRequired!==undefined)requireCheck(proof?.rfqSchemaRequired===rfqRequired,'RFQ_QA_PROOF_REQUIREMENT_MISMATCH');
   requireCheck(proof?.sourceCommit === lock.backendSha && proof.qaInputSha256 === inputSha256 &&
     sha64.test(inputSha256) && sha64.test(proof.entrySha256) && sha64.test(proof.configSha256),
   'LOCKED_QA_PACKAGE_MISMATCH');
@@ -80,6 +83,7 @@ function prepareQaApi(source, out, lock) {
   replace('var QA_RUN = "";', 'var QA_RUN = "' + qaRun + '";');
   code = code.replaceAll('freight.', 'freight_qa_' + qaRun + '.');
   code = isolateQaTransactions(code);
+  if(requiresRfqSchema(source))code=attachIsolatedRfqHealth(code);
   replace('service: "freight-quotes", release: SOURCE_BUILD,', 'service: "freight-quotes", release: SOURCE_BUILD,' +
     ' backendSha: ' + JSON.stringify(lock.backendSha) + ', deploymentId: Deno.env.get("DENO_DEPLOYMENT_ID"),');
   writeFileSync(entry, code);
@@ -97,7 +101,7 @@ export function buildQaApi(source, out, lock) {
   execFileSync('npm', ['exec', '--yes', '--package=esbuild@' + esbuildVersion, '--', 'esbuild',
     join(input, 'index.ts'), ...buildFlags, '--outfile=' + join(out, 'index.ts')], {env, stdio: 'inherit'});
   copyFileSync(join(input, 'deno.json'), join(out, 'deno.json'));
-  const proof = {sourceCommit: lock.backendSha, qaInputSha256: inputSha256,
+  const proof = {sourceCommit: lock.backendSha, qaInputSha256: inputSha256, rfqSchemaRequired:requiresRfqSchema(source),
     entrySha256: digest(readFileSync(join(out, 'index.ts'))),
     configSha256: digest(readFileSync(join(out, 'deno.json')))};
   return proof;

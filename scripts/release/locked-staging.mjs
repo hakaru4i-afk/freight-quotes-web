@@ -9,7 +9,7 @@ import {attestQaApi,attestRuntime,verifyDownloadedPackage,createStagingPair,stag
 import {buildQaApi,qaInputSha256,verifyQaPackageProof} from './locked-qa-package.mjs';
 import {findStagingProof} from './locked-qa-provenance.mjs';
 
-import {ensureRfqSchema} from './locked-rfq-schema.mjs';
+import {requiresRfqSchema,reviewedRfqSql,validateRfqStagingContext} from './locked-rfq-schema.mjs';
 
 const manifestName='production-release-manifest.json';
 export async function packageStage(candidate,out,receipt,lock){
@@ -68,13 +68,18 @@ export async function deployQa(api,lock,proof,token){
 }
 
 async function prepareStagingApi(source,api,receipt,lock,env) {
- const rfqSchema=await ensureRfqSchema(source,lock,'staging',env.SUPABASE_ACCESS_TOKEN,env);
+ const rfqRequired=requiresRfqSchema(source);
+ if(rfqRequired){validateRfqStagingContext(lock,env);reviewedRfqSql(source,'staging');}
+ // The QA credential is deliberately limited to Edge deployments. The approved QA migration
+ // is applied separately; exact deployed bytes and a fixed restricted-role read-only check
+ // must prove the live schema before staging Pages can be touched.
  const input=qaInputSha256(source,lock);
  const prior=findStagingProof(lock,input,env.GH_TOKEN,{requireFrontend:false});
  let proof, deployment;
  if(prior) {
   try {
    // Staging can attest a new provider identity if it independently serves the exact same package.
+   verifyQaPackageProof(prior.package,lock,input,rfqRequired);
    deployment=await attestQaApi(lock,prior.package,env.SUPABASE_ACCESS_TOKEN);
    await verifyAnonymousDenial();
    proof=prior.package;
@@ -88,7 +93,7 @@ async function prepareStagingApi(source,api,receipt,lock,env) {
   proof=buildQaApi(source,api,lock);
   deployment=await deployQa(api,lock,proof,env.SUPABASE_ACCESS_TOKEN);
  }
- writeFileSync(receipt,JSON.stringify({...runReceipt(lock,'qa-staging'),package:proof,deployment,rfqSchema})+'\n',{flag:'wx',mode:0o600});
+ writeFileSync(receipt,JSON.stringify({...runReceipt(lock,'qa-staging'),package:proof,deployment,rfqSchema:{required:rfqRequired,verified:rfqRequired,mode:'isolated-runtime'}})+'\n',{flag:'wx',mode:0o600});
 }
 
 function writeStagingPair(frontend,pages,receipt,lock) {
@@ -104,7 +109,7 @@ async function verifyStagingApi(frontend,source,receipt,output,lock,env) {
  const build=readJson(receipt);
  const run=runReceipt(lock,'qa-staging');
  requireCheck(Object.entries(run).every(([key,value])=>build[key]===value),'QA_STAGING_BUILD_ATTEMPT_MISMATCH');
- const proof=verifyQaPackageProof(build.package,lock,qaInputSha256(source,lock));
+ const proof=verifyQaPackageProof(build.package,lock,qaInputSha256(source,lock),requiresRfqSchema(source));
  const runtime=await attestRuntime(lock,frontend,proof,env.SUPABASE_ACCESS_TOKEN,build.deployment);
  writeFileSync(output,JSON.stringify({...runtime,...run,package:proof,generatedAt:runtime.observedAt})+'\n',{flag:'wx',mode:0o600});
 }
