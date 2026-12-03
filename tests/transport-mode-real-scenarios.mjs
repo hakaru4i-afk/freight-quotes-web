@@ -30,8 +30,11 @@ export async function stableMapScreenshot({page,map,fixture,mode,width,expectedM
   await verify();
   try{await map.screenshot({path:file,timeout:10000,animations:'disabled'});}
   catch(error){
-   if(attempt===3||!String(error.message).includes('Element is not attached to the DOM'))throw error;
-   console.log('QA_MAP_SCREENSHOT_REATTACH',fixture.tag,mode,width,attempt);
+   const message=String(error.message);
+   const detached=message.includes('Element is not attached to the DOM');
+   const settling=error.name==='TimeoutError'&&message.includes('taking element screenshot')&&message.includes('waiting for element to be stable');
+   if(attempt===3||(!detached&&!settling))throw error;
+   console.log(detached?'QA_MAP_SCREENSHOT_REATTACH':'QA_MAP_SCREENSHOT_SETTLING_RETRY',fixture.tag,mode,width,attempt);
    continue;
   }
   await verify();
