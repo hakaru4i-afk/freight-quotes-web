@@ -1,6 +1,6 @@
 {
   "environment": "staging",
-  "version": "fa16a063d45aaf47eb5e",
+  "version": "9fc30605292750a25924",
   "releaseVersion": "SH-01.30.59 v",
   "ownerReleaseVersion": "OW-01.30.52 v",
   "releaseNotice": "release-status.json",
@@ -27,7 +27,7 @@
   "stagingPatch": "SH-01.30.50 v candidate: canonical archives, cooperation and process drafts; RELEASE_BLOCKED. Full acceptance remains open.",
   "patchSourceBranch": "fix/issue47-complete-staging",
   "patchSourceCommit": "5a7b3bce66565dfc9de76e3fb746e4a8d2d89986",
-  "servedAppBlobSha": "a786b39567f3bc7b73ca97a6b8dbbdede69151af",
+  "servedAppBlobSha": "15da6b0a1f561104c9987c2530e4869a43d0ee25",
   "sourceHashNote": "Original Task1 bundle provenance retained. The staging API deployment and served asset hashes are recorded separately.",
   "task2Complete": false,
   "task2": {
@@ -71,8 +71,8 @@
     },
     "frontendCandidateComponents": {
       "app.js": {
-        "gitBlob": "a786b39567f3bc7b73ca97a6b8dbbdede69151af",
-        "sha256": "f64c3b68d94176a1885e5321551c062b388501e2be6403c4fad625344fe78878"
+        "gitBlob": "15da6b0a1f561104c9987c2530e4869a43d0ee25",
+        "sha256": "6f73bd9d6667ed217d5ea1412ed0ab49eaa17a8112a3f22855d3a1c552bcb64e"
       },
       "task2-panel.js": {
         "gitBlob": "ac771cfa54fde0eca85cf9fd47a569396cbb32a2",
@@ -87,8 +87,8 @@
         "sha256": "a40954e7d5cd36ce7d9fd055529e6a37bdf343e81c428e431c61890fe81268d2"
       },
       "lw-pending-tasks-all-roles-20261109.js": {
-        "gitBlob": "00a87e924c73f29845e2732654c6085dfc48b3b9",
-        "sha256": "9d57ec33fcece1cc39ad4b2d786ebc709bea9078b0a0f1b6d8125643392eb3fd"
+        "gitBlob": "01e73772e4a8379df8d0a6122884be76101d200e",
+        "sha256": "1dd681f96133f360837f30034f3648d6a15fb50eaf2f9f26847971b690853dea"
       }
     },
     "helpLocales": {
@@ -592,12 +592,12 @@
     "blobSha": "516d6ad7209f653e66a4ebeb5c1c63a8148e383f",
     "status": "CANDIDATE_SPA_MOUNT_FIX"
   },
-  "stagingAssetBuildId": "fa16a063d45aaf47eb5e",
+  "stagingAssetBuildId": "9fc30605292750a25924",
   "currentAssetSha256": {
     "action-layout-hotfix.css": "86974b0594d3dca6530309cdda6c86771078961d1a272066ff5675d75560db11",
     "alignment-help-20261111.js": "279833eb3a91385bd2df8f0410f3ddf8038dcd6ceb8733abcaefcee5cacc3672",
     "alignment-role-help.json": "e58fafaf4fa0ffb268167650e0d50a5c649bb3066548e9c6662de8a13f8297a3",
-    "app.js": "f64c3b68d94176a1885e5321551c062b388501e2be6403c4fad625344fe78878",
+    "app.js": "6f73bd9d6667ed217d5ea1412ed0ab49eaa17a8112a3f22855d3a1c552bcb64e",
     "backup-maintenance-client.js": "4b26d89e125451e3aa1afa11fd98c7b2ca0deba26cadcb18238b21eac4e13594",
     "carrier-acceptance-workflow-20261107.css": "929353a9a86ca9128a9b99c51240112c26e73d39dc7741fb206d08c9d5ea53e3",
     "carrier-acceptance-workflow-20261107.js": "686b4ba2b95d92fa7807c8ba388d5bb6ddbe3332da4b966405d0a86994054a91",
@@ -624,7 +624,7 @@
     "lw-contrast-canonical-20261111.css": "dcd5721152755d126102aaf34e1ec2c8d895620b16f7da59cbf5ee64c8f55129",
     "lw-hover-safe-20261108.css": "da00cd35149a1346fdd5c20e573224ee6258c0bbbded287bf609431b8575ef46",
     "lw-pending-tasks-all-roles-20261109.css": "c24e7e0af2cead92bed054cc4974f59fda88b06696ba48bc0cbdb9fe6d73870f",
-    "lw-pending-tasks-all-roles-20261109.js": "9d57ec33fcece1cc39ad4b2d786ebc709bea9078b0a0f1b6d8125643392eb3fd",
+    "lw-pending-tasks-all-roles-20261109.js": "1dd681f96133f360837f30034f3648d6a15fb50eaf2f9f26847971b690853dea",
     "lw-premium-landing-20261108.css": "de01f810439d74c037303f938d1b53a86702c5ba3b09794c77aff8eda46dc6d0",
     "lw-premium-landing-20261108.js": "1c01094e1c60d867c74941de420097719a81aec6f8ec76a3eb36f4d2e96789ce",
     "lw-public-cooperation-20261108.css": "3d84bda6b1cbb3ccbff46ed8113cd627a91b01a39bb16332f3b6184253c3dc1a",
@@ -710,7 +710,7 @@
   "sourceCommitKind": "HISTORICAL_ORIGINAL_BUNDLE",
   "sourceHashKind": "HISTORICAL_ORIGINAL_BUNDLE",
   "builtAtKind": "HISTORICAL_ORIGINAL_BUNDLE_BUILD",
-  "assetBuildRecordedAt": "2026-12-04T05:35:01.204Z",
+  "assetBuildRecordedAt": "2026-12-04T05:38:54.795Z",
   "processModelVersion": "20261202-logic-20-rfq",
   "mapGeocode01": {
     "issue": 50,

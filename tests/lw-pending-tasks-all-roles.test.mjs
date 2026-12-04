@@ -86,8 +86,10 @@ test("carrier sees awards awaiting acceptance and assigned container document ta
   ],bids:[{round_id:"R2",order_code:"TEST-BID",decision:"pending"}]}
  });
  const result=await api.loadRole("carrier");
- assert.equal(result.tasks.length,3);
- assert.deepEqual(new Set(result.tasks.map(t=>t.id)),new Set(["take:TEST-WON","carrier:container-1","invite:new"]));
+ assert.equal(result.tasks.length,2);
+ assert.deepEqual(new Set(result.tasks.map(t=>t.id)),new Set(["take:TEST-WON","carrier:container-1"]));
+ assert.ok(!api.hits.includes("/api/carrier"));
+ assert.ok(!api.hits.includes("/api/pending-tasks"));
 });
 
 test("one compact read finds assignments beyond the old 32-shipment limit without loading cards",async()=>{
@@ -169,4 +171,16 @@ test("pending-work banner mounts on every role home, including VED child and dar
   if(q.state.supported) assert.match(mounted.innerHTML,/href="#approved-shipments"/);
   else assert.match(mounted.innerHTML,/не подключён источник/);
  }
+});
+
+test("carrier execution inbox fails closed when award-scoped projection is unavailable",async()=>{
+ const api=harness({...noSession,"/api/carrier":{notifications:[{id:"unawarded",order_code:"OTHER",is_current:1}]},"/api/pending-tasks":{items:[{id:"foreign",assigned_role:"carrier",task_type:"container_number",status:"open"}]}});
+ const result=await api.loadRole("carrier");
+ assert.equal(result.tasks.length,0);
+ assert.ok(result.errors.length>0);
+ assert.ok(!api.hits.includes("/api/carrier"));
+ assert.ok(!api.hits.includes("/api/pending-tasks"));
+});
+test("carrier execution inbox uses identical code in root and staging",()=>{
+ assert.equal(fs.readFileSync(new URL("../lw-pending-tasks-all-roles-20261109.js",import.meta.url),"utf8"),code);
 });

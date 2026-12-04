@@ -1,6 +1,6 @@
 {
   "version": "20261202-logic-20-rfq",
-  "modelSha256": "05679e602e3ca038a1bce5af2d359817723ecbe7c3ed54ae465df54afc51e28a",
+  "modelSha256": "5c109ae406420f49f04c3b9705404bfa82cfbeb4537afc97d6eef4b11b070dec",
   "modelSnapshot": {
     "version": "20261202-logic-20-rfq",
     "date": "2026-12-02",
@@ -766,7 +766,7 @@
       "test/role-help-20261111.js": "87c1d1b6d09b144c40ea56901b960be4b60c51c23e493b6d57187eaa5df61efa",
       "test/global-view/view.mjs": "7bf5e66ce016c64e0b42bbf313b98c5ac625f4688b1fe69d4f0e0f80b338e2fa",
       "test/ved-single-workspace-20261108.js": "09bbd40d9b5c65701e9b90f828859813a8e39a34c5673e2c5738f10d88929a26",
-      "test/lw-pending-tasks-all-roles-20261109.js": "9d57ec33fcece1cc39ad4b2d786ebc709bea9078b0a0f1b6d8125643392eb3fd",
+      "test/lw-pending-tasks-all-roles-20261109.js": "1dd681f96133f360837f30034f3648d6a15fb50eaf2f9f26847971b690853dea",
       "test/lw-ved-shared-chat-20261109.js": "419f60f90760abd9c2aa22bc7096254584b70cf1f92972cb73c348ec2dbcd90f",
       "test/process-editor-20261111.mjs": "83e0e0714f451d41c47106efae0c2e2ed4398be32f4a508bc094e1d2b50567cf",
       "test/alignment-help-20261111.js": "279833eb3a91385bd2df8f0410f3ddf8038dcd6ceb8733abcaefcee5cacc3672",
