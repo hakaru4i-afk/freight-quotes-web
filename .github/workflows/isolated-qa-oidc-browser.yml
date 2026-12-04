@@ -141,11 +141,13 @@ jobs:
         with:
           ref: ${{ steps.lock.outputs.frontend }}
           path: candidate-web
+          fetch-depth: 0
           persist-credentials: false
       - name: Fail early on malformed browser scenarios before runtime attestation or QA sessions
         shell: bash
         run: |
           set -euo pipefail
+          node --test tests/qa-dependency-planner.test.mjs tests/qa-impact-plan.test.mjs
           for file in tests/*.e2e.mjs tests/task12-ci-*.mjs scripts/release/locked-*.mjs; do
             test -f "$file"
             node --check "$file"
@@ -167,6 +169,20 @@ jobs:
           token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Compute exact-pair test scope before live QA credentials
+        run: |
+          node --input-type=module <<'JS'
+          import {readCurrentSite,readLock} from './scripts/release/locked-release.mjs';
+          import {planProtectedScope,planLiveQaGroups} from './scripts/release/qa-impact-plan.mjs';
+          import {appendFileSync} from 'node:fs';
+          let manifest;
+          try{manifest=await readCurrentSite();}catch{console.log('QA_SCOPE_PRODUCTION_BASELINE_UNAVAILABLE');}
+          const plan=planProtectedScope({manifest,lock:readLock(),frontendDir:'candidate-web',backendDir:'candidate-backend',weekly:process.env.WEEKLY_REGRESSION==='true'});
+          const graph=planLiveQaGroups();
+          console.log('QA_AUTOMATIC_SCOPE',JSON.stringify(plan));
+          console.log('QA_DEPENDENCY_PLAN',JSON.stringify(graph));
+          if(process.env.GITHUB_STEP_SUMMARY)appendFileSync(process.env.GITHUB_STEP_SUMMARY,'## Automatically determined QA scope\n- Recommended: '+plan.mode+'\n- Protected execution: '+plan.effectiveMode+' (existing gate retained)\n- Groups: '+graph.total+'\n- Reasons: '+(plan.reasons||[]).join(', ')+'\n');
+          JS
       - name: Verify the live staging assets and deployed isolated API before opening sessions
         env:
           GH_TOKEN: ${{ github.token }}
