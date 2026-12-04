@@ -1,0 +1,26 @@
+# Unified QA migration — 2026-12-05
+
+Status: implementation in progress; no production authorization.
+
+Scope: all old, deferred and newly accepted tasks across both Freight Quotes repositories. Existing task identifiers and frozen candidate pairs are preserved. Previously passed checks are historical evidence, not automatic acceptance under the replacement system.
+
+## Current main findings
+
+- Frontend isolated-qa-oidc-browser.yml (957 lines) runs the primary live scenarios as steps of one real-qa job. A dependency-aware schedule is needed, with explicit isolation of credentials, data, files and reports.
+- The Backend release-stabilization.yml manual regression, backup-safety and schema-transition jobs all target freight-mac-qa. The protected locked-backend-regression.yml already has hosted independent jobs; retain existing trusted execution paths and avoid redundant checks.
+- Frontend release-stabilization.yml already runs two regression jobs in parallel; preserve coverage and evidence contracts.
+- In isolated-qa-oidc-browser.yml the BUSINESS_API step invokes two commands without visibly setting mode_ready, tender_ready or audit_ready step outputs, while three following steps require them. Trace the called scripts and real run logs before classifying this as a confirmed defect.
+- owner-portal-release.yml requires verify, backup and staging re-attestation; these are protected release gates, not candidates for removal.
+
+## Migration acceptance
+
+1. Read the current approved regulation and map exact A–G definitions and task registry IDs to required checks. Unclassified or unmapped tasks cannot receive acceptance.
+2. Inventory all required legacy checks in both repositories. Preserve identifiers, coverage, historical candidates and evidence. Do not equate fewer jobs with fewer tests.
+3. Build a dependency and shared-resource graph for each plan. Parallelize only independent isolated groups; preserve stateful chains and performance isolation. Never share mutable browser sessions, request IDs, report paths or fixture namespaces across concurrent jobs without verified safety.
+4. Bind evidence to exact frontend/backend SHA, plan version, check ID and relevant fixture/environment identity. Retry failed, missing and blocked checks plus invalidated dependent checks. Reuse only independently verified, still applicable success evidence. New candidate changes require impact revalidation.
+5. Report exact success/failure/skipped/cancelled/blocked/missing counts and elapsed time. Required skipped or missing checks block full acceptance. Diagnostic runs do not issue release approval.
+6. Connect the common planner to actual Backend and Frontend jobs and a single protected dispatch route with automatic inputs. Preserve credential boundaries, staging/production isolation, owner approval, backup and rollback. No new keys or runners.
+7. Prove behavior on a deferred task and a new test task in isolation before enabling the new route. No production publication as part of this migration.
+8. Resume deferred updates only after the new system itself passes acceptance and the Owner authorizes resumption.
+
+The first implementation is a pure dependency/resource planner with unit tests. It does not yet execute workflows, authenticate evidence or authorize release. Default maxParallel=4 is a provisional implementation limit, not a change to the regulation; choose real capacity after isolation and timing measurements.
