@@ -83,7 +83,32 @@ test('failed retry receipt does not trigger a second missing-file error',()=>{
 });
 test('NOV14 failure remains a mandatory release blocker and independent tests continue',()=>{assert.equal(run({...good,QA_RESULT_NOV14:'failure'}).status,1);assert.equal(run({...good,QA_RESULT_NOV14:'skipped'}).status,0);assert.match(run({...good,QA_RESULT_NOV14:'skipped'}).stdout,/QA_ACCEPTANCE_INCOMPLETE_NO_RELEASE_EVIDENCE/);const missing={...good};delete missing.QA_RESULT_NOV14;assert.equal(run(missing).status,0);assert.match(run(missing).stdout,/QA_ACCEPTANCE_INCOMPLETE_NO_RELEASE_EVIDENCE/);for(const id of checks.filter(id=>id!=='carrier_preflight')){const step=blocks.find(b=>b.includes('        id: '+id+'\n'));assert.ok(step.includes('QA_RESULT_'+id.toUpperCase()+'=success'),id);assert.ok(step.includes('QA_RESULT_'+id.toUpperCase()+'=failure'),id);}});
 
-test('QA scenario conditions do not depend on prior step outcomes; explicit winner guard prevents broad actor fallback',()=>{for(const id of checks){const step=blocks.find(b=>b.includes('        id: '+id+'\n'));assert.doesNotMatch(step,/&& steps\.\w+\.outcome == 'success'/);}assert.ok(workflow.includes('QA_FIXTURE_MISSING_WINNER'));});
+test('QA scenario conditions enforce exactly the existing dependency graph; independent groups remain independent',async()=>{
+ const {qaGroupDependencies}=await import('../scripts/release/qa-impact-plan.mjs');
+ for(const [name,deps] of Object.entries(qaGroupDependencies)){
+  const id=name.toLowerCase(),step=blocks.find(b=>b.includes('        id: '+id+'\n'));
+  assert.ok(step,id);
+  const condition=step.match(/^        if: (.+)$/m)?.[1];
+  assert.ok(condition,id);
+  const observed=[...condition.matchAll(/steps\.(\w+)\.outcome == 'success'/g)].map(m=>m[1]).sort();
+  assert.deepEqual(observed,deps.map(d=>d.toLowerCase()).sort(),id);
+ }
+ const audit=blocks.find(b=>b.includes('        id: site_audit\n'));
+ assert.ok(audit.includes("(env.RETRY_SOURCE_RUN_ID != '' || steps.security.outcome == 'success')"));
+ assert.ok(workflow.includes('QA_FIXTURE_MISSING_WINNER'));
+});
+test('failed fixture prerequisite is reported as BLOCKED rather than a new independent failure',()=>{
+ const r=spawnSync(process.execPath,['--input-type=module','-e',diagnosticSource],{encoding:'utf8',env:{...good,RETRY_SOURCE_RUN_ID:'',QA_RESULT_REQUEST_CREATE:'failure',QA_RESULT_BID_CSV:'skipped',QA_RESULT_BID_XLSX:'skipped'}});
+ assert.equal(r.status,0,r.stderr);
+ const line=r.stdout.split('\n').find(l=>l.startsWith('QA_DEPENDENCY_REPORT '));
+ assert.ok(line,r.stdout);
+ const report=JSON.parse(line.slice('QA_DEPENDENCY_REPORT '.length));
+ assert.equal(report.results.REQUEST_CREATE,'failure');
+ assert.equal(report.results.BID_CSV,'blocked');
+ assert.equal(report.results.BID_XLSX,'blocked');
+ assert.equal(report.results.CABINET_MATRIX,'success');
+ assert.equal(report.complete,false);
+});
 
 test('fixture-dependent scenarios run only with verified evidence and unrelated scenarios remain independent',()=>{for(const [id,output] of [['mode_matrix','mode_ready'],['tender_pdf','tender_ready'],['site_audit','audit_ready']]){const step=blocks.find(b=>b.includes('        id: '+id+'\n'));assert.ok(step.includes("steps.business_api.outputs."+output+" == 'true'"),id);}for(const id of checks.filter(id=>!['mode_matrix','tender_pdf','site_audit'].includes(id))){const step=blocks.find(b=>b.includes('        id: '+id+'\n'));assert.doesNotMatch(step,/steps\.business_api\.outputs/);}});
 test('cumulative acceptance is isolated from diagnostic modes, requires protected evidence and does not open sessions',()=>{
