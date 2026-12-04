@@ -1,0 +1,56 @@
+name: P0 carrier workspace recovery (isolated SH87 hotfix)
+on:
+  push:
+    branches: [hotfix/p0-carrier-workspace-20261204]
+    paths:
+      - app.js
+      - test/app.js
+      - release/p0-carrier-workspace-recovery-20261204.mjs
+      - .github/workflows/p0-carrier-workspace-recovery-20261204.yml
+permissions:
+  contents: read
+concurrency:
+  group: p0-carrier-workspace-recovery-hotfix
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/hotfix/p0-carrier-workspace-20261204'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - name: Confirm exact SH87 base and P0 scope
+        run: |
+          set -euo pipefail
+          base=3ffe5bdb75e74aee62988899a750e483f83fa1ed
+          git merge-base --is-ancestor "$base" HEAD
+          git diff --check "$base"...HEAD
+          git diff --name-only "$base"...HEAD | while IFS= read -r file; do
+            case "$file" in
+              app.js|test/app.js|release/p0-carrier-workspace-recovery-20261204.mjs|.github/workflows/p0-carrier-workspace-recovery-20261204.yml) ;;
+              *) echo "Unexpected P0 file: $file"; exit 1;;
+            esac
+          done
+      - name: Verify recovered carrier logic on exact hotfix commit
+        run: |
+          set -euo pipefail
+          node --check app.js
+          node --check test/app.js
+          node release/p0-carrier-workspace-recovery-20261204.mjs
+      - name: Regenerate and verify candidate metadata without publication
+        run: |
+          set -euo pipefail
+          node scripts/stamp-staging-rc.mjs --write
+          node scripts/build-process-maps.mjs --record-reviewed-sources
+          node scripts/stamp-staging-rc.mjs --check
+          node scripts/build-process-maps.mjs --check
+          git diff --check
+          git diff --stat
+          echo "Candidate metadata generated in temporary checkout only. Production remains unchanged."
