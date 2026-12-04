@@ -61,13 +61,17 @@ function carrierStats(){
  return {total:nums.length,average:Math.round(nums.reduce((a,b)=>a+b,0)/nums.length),high:nums.filter(n=>n>=76).length,mid:nums.filter(n=>n>=51&&n<=75).length,low:nums.filter(n=>n<=50).length};
 }
 function typeOf(row){
- const raw=[row.transport,row.transport_type,row.mode,row.vehicle_type,row.transport_mode].map(v=>String(v||"")).join(" ").toLowerCase();
- if(/multimodal|мульт|смешан/.test(raw))return "multi";
- if(/rail|train|ж\/д|железн|поезд/.test(raw))return "rail";
- if(/sea|ship|marine|мор|судно|кораб/.test(raw))return "sea";
- if(/air|plane|авиа|самол/.test(raw))return "air";
- if(/truck|road|авто|машин|фур/.test(raw))return "road";
- return "other";
+ const raw=[row.transport,row.transport_type,row.mode,row.vehicle_type,row.transport_mode].map(v=>String(v||"")).join(" ").normalize("NFKC").trim();
+ // Same accepted RU/EN/ZH tokens as the existing transport dashboard.
+ const matches=[
+  ["road",/(?:^|[^\p{L}])(?:авто[\p{L}]*|фура|фуры|truck(?:ing)?|road|car|automobile)(?:$|[^\p{L}])|公路|汽车|汽車/iu],
+  ["rail",/(?:^|[^\p{L}])(?:ж\s*[\/.\-–—]?\s*д\.?|железнодор[\p{L}]*|rail(?:way|road)?|train|поезд[\p{L}]*)(?:$|[^\p{L}])|铁路|鐵路/iu],
+  ["sea",/(?:^|[^\p{L}])(?:море|морем|морск[\p{L}]*|sea|ocean|ship|vessel|судно)(?:$|[^\p{L}])|海运|海運/iu],
+  ["air",/(?:^|[^\p{L}])(?:авиа[\p{L}]*|air(?:freight|cargo|way|line)?|flight|самол[её]т[\p{L}]*)(?:$|[^\p{L}])|航空|空运|空運/iu],
+  ["multi",/(?:^|[^\p{L}])(?:мульт[\p{L}]*|multi(?:modal)?|смешан[\p{L}]*|intermodal)(?:$|[^\p{L}])|多式联运|多式聯運/iu]
+ ].filter(([,pattern])=>pattern.test(raw));
+ if(matches.some(([key])=>key==="multi")||matches.length>1)return "multi";
+ return matches[0]?.[0]||"other";
 }
 function transportStats(){
  const ships=cleanShipments();if(!ships)return null;
