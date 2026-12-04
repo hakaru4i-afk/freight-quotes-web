@@ -38,6 +38,7 @@ const isolatedStagingOnly=new Map([
 // A changed identity needs review. This does not replace locked-pair QA, approval,
 // or the authenticated packaged-production browser check before Pages switches.
 const reviewedEnvironmentPairs=new Map([
+  ["test/app.js",{"stage":"100644:6f62f1b8700d8fa8854d4a1c6cd45d05b9f9a776","root":"100644:80195e3c246354d8ae0437ca07d22a9a6e1d58b1","reason":"Exact shared business code after normalizing only regional import, API configuration, build ID and environment marker; score explanation now identical"}],
   ["test/staging-api-region.mjs",{"stage":"100644:dddfda1ae62a0a71b4908ba700f1b8752dbad783","root":"100644:5941092eb7e37133f8081c3c0c2b22164950707b","reason":"Separate project allowlists and immutable production API route; both pin Frankfurt"}],
   ["test/staging-transport-20261111.js",{"stage":"100644:aed9e2bf7d549d2699d75091fdef520722f9783f","root":"100644:afd02831dc58f889c2b69e04c173741e20d175ba","reason":"Staging blocks production and shared data and routes only to isolated QA; production preserves immutable release endpoint"}],
   ["test/carrier-cta-hotfix.js",{"stage":"100644:947c1769b3606b4e2c81117329f8e4821b4e18b7","root":"100644:2c33a7068e0393199592ee76d321dc6366d081b3","reason":"Remove staging-only pathname guard in production"}],

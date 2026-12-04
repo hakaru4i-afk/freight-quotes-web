@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {auditPromotion} from '../scripts/release/production-promotion-audit.mjs';
 const map=obj=>new Map(Object.entries(obj));
 test('SH88-type regression: stale root and new missing modules fail the preflight',()=>{
-  const before=map({'app.js':'old-root','test/app.js':'old-stage','owner-command-center-20261108.js':'old','test/owner-command-center-20261108.js':'old'});
-  const after=map({'app.js':'old-root','test/app.js':'new-stage','owner-command-center-20261108.js':'old','test/owner-command-center-20261108.js':'fixed','test/procurement-rfq-view.mjs':'new','test/purchasing-execution-view.mjs':'new','test/tests/helper.mjs':'test-only'});
+  const before=map({'example-app.js':'old-root','test/example-app.js':'old-stage','owner-command-center-20261108.js':'old','test/owner-command-center-20261108.js':'old'});
+  const after=map({'example-app.js':'old-root','test/example-app.js':'new-stage','owner-command-center-20261108.js':'old','test/owner-command-center-20261108.js':'fixed','test/procurement-rfq-view.mjs':'new','test/purchasing-execution-view.mjs':'new','test/tests/helper.mjs':'test-only'});
   const r=auditPromotion(before,after);
   assert.equal(r.status,'FAIL');
   assert.equal(r.failures.filter(f=>f.reason==='STALE_PRODUCTION_RUNTIME').length,2);
@@ -12,9 +12,9 @@ test('SH88-type regression: stale root and new missing modules fail the prefligh
   assert.equal(r.changed,4);
 });
 test('identical promotion passes; unverified divergent runtime blocks promotion',()=>{
-  const r=auditPromotion(map({'app.js':'prod-v1','test/app.js':'stage-v1','global-view/map.mjs':'v1','test/global-view/map.mjs':'v1'}),map({'app.js':'prod-v2','test/app.js':'stage-v2','global-view/map.mjs':'v2','test/global-view/map.mjs':'v2'}));
+  const r=auditPromotion(map({'example-app.js':'prod-v1','test/example-app.js':'stage-v1','global-view/map.mjs':'v1','test/global-view/map.mjs':'v1'}),map({'example-app.js':'prod-v2','test/example-app.js':'stage-v2','global-view/map.mjs':'v2','test/global-view/map.mjs':'v2'}));
   assert.equal(r.status,'BLOCKED_DIVERGENT_RUNTIME');
-  assert.deepEqual(r.review.map(x=>x.root),['app.js']);
+  assert.deepEqual(r.review.map(x=>x.root),['example-app.js']);
   assert.deepEqual(r.promoted.map(x=>x.root),['global-view/map.mjs']);
 });
 test('existing reviewed feedback packaging is recognized, but no other staging-only runtime is exempt',()=>{
@@ -27,13 +27,13 @@ test('deleted staging runtime must not silently remain in the root',()=>{
   assert.equal(r.failures[0].reason,'REMOVED_STAGING_RUNTIME_STILL_IN_PRODUCTION');
 });
 test('inherited divergent runtime cannot pass a later unrelated release',()=>{
-  const same=map({'app.js':'old-root','test/app.js':'old-stage'});
+  const same=map({'example-app.js':'old-root','test/example-app.js':'old-stage'});
   const r=auditPromotion(same,same);
   assert.equal(r.status,'BLOCKED_DIVERGENT_RUNTIME');
-  assert.deepEqual(r.review.map(x=>[x.root,x.reason]),[['app.js','INHERITED_DIVERGENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW']]);
+  assert.deepEqual(r.review.map(x=>[x.root,x.reason]),[['example-app.js','INHERITED_DIVERGENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW']]);
 });
 test('identical unchanged assets and explicit reviewed feedback do not create spurious blockers',()=>{
-  const same=map({'app.js':'same','test/app.js':'same','portal-feedback-center-20261107.js':'root','test/portal-feedback-center-20261107.js':'stage'});
+  const same=map({'example-app.js':'same','test/example-app.js':'same','portal-feedback-center-20261107.js':'root','test/portal-feedback-center-20261107.js':'stage'});
   assert.equal(auditPromotion(same,same).changed,0);
 });
 
@@ -82,22 +82,22 @@ test('root-only changes or deletion cannot silently break an identical shared ru
  assert.deepEqual(r.review.map(x=>[x.root,x.reason]),[['module.js','ROOT_ONLY_CHANGE_BREAKS_SHARED_RUNTIME_PARITY']]);
 });
 test('previously divergent pairs cannot silently change only the root; feedback copy is explicit',()=>{
- const before=map({'test/app.js':'stage','app.js':'prod','test/portal-feedback-center-20261107.js':'same','portal-feedback-center-20261107.js':'same'});
- const after=new Map(before);after.set('app.js','new-prod');after.set('portal-feedback-center-20261107.js','new-root');
+ const before=map({'test/example-app.js':'stage','example-app.js':'prod','test/portal-feedback-center-20261107.js':'same','portal-feedback-center-20261107.js':'same'});
+ const after=new Map(before);after.set('example-app.js','new-prod');after.set('portal-feedback-center-20261107.js','new-root');
  const r=auditPromotion(before,after);
  assert.equal(r.status,'BLOCKED_DIVERGENT_RUNTIME');
- assert.deepEqual(r.review.map(x=>x.root),['app.js']);
+ assert.deepEqual(r.review.map(x=>x.root),['example-app.js']);
  assert.equal(r.promoted[0].mode,'existing-reviewed-package-copy');
 });
 test('inherited missing root cannot pass a later unrelated release',()=>{
- const same=map({'test/new-feature.mjs':'new','test/app.js':'stage','app.js':'prod'});
+ const same=map({'test/new-feature.mjs':'new','test/example-app.js':'stage','example-app.js':'prod'});
  const r=auditPromotion(same,same);
  assert.equal(r.status,'FAIL');
  assert.deepEqual(r.failures.map(x=>[x.root,x.reason]),[['new-feature.mjs','MISSING_PRODUCTION_RUNTIME']]);
 });
 test('deleting previously divergent root or the required feedback target is blocked',()=>{
- const before=map({'test/app.js':'stage','app.js':'prod','test/portal-feedback-center-20261107.js':'stage','portal-feedback-center-20261107.js':'prod'});
- const after=new Map(before);after.delete('app.js');after.delete('portal-feedback-center-20261107.js');
+ const before=map({'test/example-app.js':'stage','example-app.js':'prod','test/portal-feedback-center-20261107.js':'stage','portal-feedback-center-20261107.js':'prod'});
+ const after=new Map(before);after.delete('example-app.js');after.delete('portal-feedback-center-20261107.js');
  const r=auditPromotion(before,after);
  assert.equal(r.status,'FAIL');
  assert.equal(r.failures.length,2);
@@ -132,8 +132,11 @@ test('prepared production app preserves the approved environment wiring and scor
  for(const name of ['procurement-rfq-view.mjs','purchasing-execution-view.mjs'])assert.ok(root.includes('./'+name+'?v='));
  assert.ok(root.includes('c.statusExplanation&&r("p",{className:"offer-scoring-note",children:c.statusExplanation})'));
  const normalize=s=>s.replace(/import \{stagingRegionalUrl\} from "[^"]+";/,'REGION_IMPORT').replace(/var ey="https:\/\/[^"]+",Un="[^"]+",ad="[^"]+";window\.freightPreviewKey=ad;var id="[^"]+"/,'ENVIRONMENT_WIRING').replace(/currentVersion:"[a-f0-9]{20}"/,'BUILD_MARKER').replace(/environment:"(?:staging|production)"/g,'ENVIRONMENT_MARKER');
- const stageWithScore=stage.replace('r("p",{children:"Категория: "+c.category})','r("p",{children:"Условия ставки: "+c.category}),c.statusExplanation&&r("p",{className:"offer-scoring-note",children:c.statusExplanation})');
- assert.equal(normalize(root),normalize(stageWithScore));
+ assert.ok(stage.includes('c.statusExplanation&&r("p",{className:"offer-scoring-note",children:c.statusExplanation})'));
+ assert.equal(normalize(root),normalize(stage));
+ const exact=map({'test/app.js':'100644:'+hashEnvironmentBlob('sha1').update('blob '+Buffer.byteLength(stage)+'\0').update(stage).digest('hex'),'app.js':'100644:'+hashEnvironmentBlob('sha1').update('blob '+Buffer.byteLength(root)+'\0').update(root).digest('hex')});
+ assert.equal(auditPromotion(exact,exact).environmentReviewed.length,1);
+ const changed=new Map(exact);changed.set('test/app.js','100644:'+'f'.repeat(40));assert.notEqual(auditPromotion(exact,changed).status,'PASS_STALE_OR_MISSING_GUARD_ONLY');
 });
 
 test('shared Task2 translations and Minsk deadline formatting are identical in both candidates',()=>{
