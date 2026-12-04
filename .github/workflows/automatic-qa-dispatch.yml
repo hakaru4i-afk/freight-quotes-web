@@ -3,7 +3,6 @@ on:
   push:
     branches: [ci/automatic-qa-dispatch]
     paths:
-      - '.github/workflows/automatic-qa-dispatch.yml'
       - 'ci/automatic-qa-request.json'
 permissions:
   contents: read
@@ -15,9 +14,9 @@ jobs:
   dispatch:
     if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/ci/automatic-qa-dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
-      - name: Dispatch allowlisted source CI only; never release
+      - name: Validate exact candidate and dispatch or retry only approved source CI
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -26,53 +25,78 @@ jobs:
           repo="$GITHUB_REPOSITORY"
           api="repos/$repo"
           request="$RUNNER_TEMP/qa-request.json"
-          # First install runs a smoke test on this branch. Later requests
-          # are data only, read at the exact immutable triggering commit.
-          if gh api "$api/contents/ci/automatic-qa-request.json?ref=$GITHUB_SHA" --jq .content > "$request.b64" 2>"$RUNNER_TEMP/request-error"; then
-            base64 -d "$request.b64" > "$request"
-          elif grep -q 'HTTP 404' "$RUNNER_TEMP/request-error"; then
-            jq -n --arg ref "$GITHUB_REF_NAME" --arg sha "$GITHUB_SHA" '{branch:$ref,sha:$sha,workflow:"actions-runtime-policy.yml"}' > "$request"
-          else
-            cat "$RUNNER_TEMP/request-error" >&2
-            exit 1
-          fi
-          jq -e 'type == "object" and (keys == ["branch","sha","workflow"]) and ([.[] | type == "string"] | all)' "$request" >/dev/null
+          gh api "$api/contents/ci/automatic-qa-request.json?ref=$GITHUB_SHA" --jq .content | base64 -d > "$request"
+          jq -e 'type == "object" and ((keys - ["branch","sha","workflow","workflows","retryFailed"]) | length == 0) and (.branch|type=="string") and (.sha|type=="string") and ((has("workflow") and (has("workflows")|not) and (.workflow|type=="string")) or (has("workflows") and (has("workflow")|not) and (.workflows|type=="array" and length>=1 and length<=16 and all(.[];type=="string") and (unique|length)==length))) and ((has("retryFailed")|not) or (.retryFailed|type=="boolean"))' "$request" >/dev/null
           branch=$(jq -r .branch "$request")
           sha=$(jq -r .sha "$request")
-          workflow=$(jq -r .workflow "$request")
+          retry=$(jq -r '.retryFailed // false' "$request")
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
           [[ "$branch" =~ ^(audit|fix|owner-task|ci)/[A-Za-z0-9][A-Za-z0-9._/-]{0,150}$ ]]
           [[ "$branch" != *..* && "$branch" != *//* ]]
-          case "$workflow" in
-            pr-quick-checks.yml|actions-runtime-policy.yml|map-autogeocode-regression.yml|map50-owner-initial-km.yml|owner-acceptance-regression.yml|owner-three-registers-stage1.yml|qa-publication-security.yml|issue47-i18n.yml|staging-alignment.yml) ;;
-            *) echo "::error::QA_WORKFLOW_NOT_ALLOWLISTED"; exit 1 ;;
-          esac
-          # No main, protected environment, production, backup or release dispatch.
           head=$(gh api "$api/git/ref/heads/$branch" --jq .object.sha)
           test "$head" = "$sha" || { echo "::error::QA_REQUEST_STALE_HEAD"; exit 1; }
-          # Reject a changed target workflow definition; only the trusted main
-          # version of these read-only hosted source checks can be dispatched.
-          trusted=$(gh api "$api/contents/.github/workflows/$workflow?ref=main" --jq .sha)
-          candidate=$(gh api "$api/contents/.github/workflows/$workflow?ref=$sha" --jq .sha)
-          test "$trusted" = "$candidate" || { echo "::error::QA_WORKFLOW_CHANGED"; exit 1; }
-          runs="$api/actions/workflows/$workflow/runs"
-          existing=$(gh api -X GET "$runs" -f head_sha="$sha" -f event=workflow_dispatch --jq '[.workflow_runs[] | select(.conclusion == "success" or .status == "queued" or .status == "in_progress" or .status == "waiting" or .status == "requested")][0].id // empty')
-          if [ -n "$existing" ]; then
-            echo "QA_ALREADY_DISPATCHED $existing $sha"
-            echo "Existing run: https://github.com/$repo/actions/runs/$existing" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          response=$(gh api -X POST "$api/actions/workflows/$workflow/dispatches" -H 'X-GitHub-Api-Version: 2026-03-10' -f ref="$branch")
-          id=$(jq -er '.workflow_run_id | numbers' <<< "$response")
-          for attempt in 1 2 3 4 5; do
-            if run=$(gh api "$api/actions/runs/$id"); then
-              test "$(jq -r .head_sha <<< "$run")" = "$sha" || { echo "::error::QA_DISPATCH_HEAD_MISMATCH"; exit 1; }
-              test "$(jq -r .event <<< "$run")" = workflow_dispatch
-              echo "QA_DISPATCH_ACCEPTED $id $sha $workflow"
-              echo "CI-only run: https://github.com/$repo/actions/runs/$id" >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-            sleep 2
+          mapfile -t workflows < <(jq -r '(.workflows // [.workflow])[]' "$request")
+          for workflow in "${workflows[@]}"; do
+            case "$workflow" in
+              pr-quick-checks.yml|actions-runtime-policy.yml|map-autogeocode-regression.yml|map50-owner-initial-km.yml|owner-acceptance-regression.yml|owner-three-registers-stage1.yml|qa-publication-security.yml|issue47-i18n.yml|staging-alignment.yml) ;;
+              *) echo "::error::QA_WORKFLOW_NOT_ALLOWLISTED"; exit 1 ;;
+            esac
+            trusted=$(gh api "$api/contents/.github/workflows/$workflow?ref=main" --jq .sha)
+            candidate=$(gh api "$api/contents/.github/workflows/$workflow?ref=$sha" --jq .sha)
+            test "$trusted" = "$candidate" || { echo "::error::QA_WORKFLOW_CHANGED:$workflow"; exit 1; }
           done
-          echo "::error::QA_DISPATCH_UNVERIFIED"
-          exit 1
+          failures=0
+          printf 'Candidate: %s (%s)\n\n| Workflow | Action | Run |\n|---|---|---|\n' "$sha" "$branch" >> "$GITHUB_STEP_SUMMARY"
+          report(){
+            printf '| %s | %s | %s |\n' "$1" "$2" "$3" >> "$GITHUB_STEP_SUMMARY"
+            echo "QA_$2 $1 $3 $sha"
+          }
+          for workflow in "${workflows[@]}"; do
+            runs="$api/actions/workflows/$workflow/runs"
+            inventory=$(gh api -X GET "$runs" -f head_sha="$sha" -f event=workflow_dispatch -f per_page=100)
+            existing=$(jq -r --arg sha "$sha" '[.workflow_runs[] | select(.head_sha == $sha and (.conclusion == "success" or .status == "queued" or .status == "in_progress" or .status == "waiting" or .status == "requested"))][0].id // empty' <<< "$inventory")
+            if [ -n "$existing" ]; then
+              report "$workflow" ALREADY_DISPATCHED "$existing"
+              continue
+            fi
+            prior=$(jq -r --arg sha "$sha" '[.workflow_runs[] | select(.head_sha == $sha and .status=="completed")][0].id // empty' <<< "$inventory")
+            if [ -n "$prior" ]; then
+              state=$(gh api "$api/actions/runs/$prior")
+              if [ "$retry" = true ] && [ "$(jq -r .conclusion <<< "$state")" = failure ] && [ "$(jq -r .run_attempt <<< "$state")" = 1 ]; then
+                if gh api -X POST "$api/actions/runs/$prior/rerun-failed-jobs" >/dev/null; then
+                  report "$workflow" FAILED_JOBS_RETRIED "$prior"
+                else
+                  report "$workflow" RETRY_REJECTED "$prior"
+                  failures=$((failures+1))
+                fi
+              else
+                report "$workflow" PREVIOUS_NONPASS "$prior"
+                failures=$((failures+1))
+              fi
+              continue
+            fi
+            head=$(gh api "$api/git/ref/heads/$branch" --jq .object.sha)
+            test "$head" = "$sha" || { echo "::error::QA_REQUEST_STALE_HEAD"; exit 1; }
+            if ! response=$(gh api -X POST "$api/actions/workflows/$workflow/dispatches" -H 'X-GitHub-Api-Version: 2026-03-10' -f ref="$branch"); then
+              report "$workflow" DISPATCH_REJECTED -
+              failures=$((failures+1))
+              continue
+            fi
+            id=$(jq -er '.workflow_run_id | numbers' <<< "$response")
+            verified=false
+            for attempt in 1 2 3 4 5; do
+              if run=$(gh api "$api/actions/runs/$id"); then
+                test "$(jq -r .head_sha <<< "$run")" = "$sha" || { echo "::error::QA_DISPATCH_HEAD_MISMATCH"; exit 1; }
+                test "$(jq -r .event <<< "$run")" = workflow_dispatch
+                report "$workflow" DISPATCH_ACCEPTED "$id"
+                verified=true
+                break
+              fi
+              sleep 2
+            done
+            if [ "$verified" != true ]; then
+              report "$workflow" DISPATCH_UNVERIFIED "$id"
+              failures=$((failures+1))
+            fi
+          done
+          test "$failures" -eq 0
