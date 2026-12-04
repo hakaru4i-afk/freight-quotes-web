@@ -334,3 +334,32 @@ test('protected QA inventory accepts unique real job and only skipped maintenanc
  for(const jobs of [[real,real],[maintenance],[real,{...maintenance,conclusion:'success'}],[real,{...maintenance,name:'unknown'}],[real,maintenance,maintenance]])assert.throws(()=>selectRealQaJob({total_count:jobs.length,jobs}));
  assert.throws(()=>selectRealQaJob({total_count:3,jobs:[real,maintenance]}),/INVENTORY_INCOMPLETE/);
 });
+
+import {planProtectedScope} from '../scripts/release/qa-impact-plan.mjs';
+test('protected scope uses both exact candidate diffs and retains the full release gate',()=>{
+ const manifest={environment:'production',publicationState:'PUBLISHED',frontendSourceCommit:a,backendSourceCommit:c};
+ const lock={frontendSha:b,backendSha:d},calls=[];
+ const p=planProtectedScope({manifest,lock,frontendDir:'web',backendDir:'api',read:(dir,base,head)=>{
+  calls.push([dir,base,head]);
+  return [edit(dir==='web'?'lw-ved-shared-chat-20261109.js':'src/transport-application/geocoding.mjs')];
+ }});
+ assert.deepEqual(calls,[['web',a,b],['api',c,d]]);
+ assert.equal(p.mode,'TARGETED');assert.equal(p.effectiveMode,'FULL');assert.equal(p.releaseAuthorized,false);
+ assert.ok(p.components.includes('ved-chat')&&p.components.includes('geo'));
+});
+test('unknown production baseline, unavailable history and weekly QA never reduce the required scope',()=>{
+ const manifest={environment:'production',publicationState:'PUBLISHED',frontendSourceCommit:a,backendSourceCommit:c};
+ const lock={frontendSha:b,backendSha:d};
+ for(const options of [
+  {manifest:null},
+  {manifest:{...manifest,publicationState:'CANDIDATE'}},
+  {manifest,read:()=>{throw Error('missing history')}},
+  {manifest,read:()=>[]}
+ ]){
+  const p=planProtectedScope({lock,...options});
+  assert.equal(p.mode,'FULL');assert.equal(p.effectiveMode,'FULL');assert.ok(p.required.includes('full:37'));
+ }
+ const p=planProtectedScope({manifest,lock,weekly:true,read:()=>[edit('app.js')]});
+ assert.equal(p.mode,'FULL');assert.ok(p.reasons.includes('weekly-full'));
+ assert.throws(()=>planProtectedScope({manifest,lock:{frontendSha:'invalid'}}),/INVALID_EXACT_PAIR/);
+});
