@@ -236,9 +236,11 @@ test('FQ-R01 migration is required only by the award-scoped API and live schema 
  assert.throws(()=>reviewedFqR01Sql(work),/FQ_R01_MIGRATION_NOT_REVIEWED/);
  assert.throws(()=>validateFqR01Staging(work,lock,{}),/RFQ_PROTECTED_STAGING_REQUIRED/);
  const query=fqR01Catalog();assert.match(query,/freight_qa_rc20261110/);assert.doesNotMatch(query,/freight\./);
+ for(const token of ['shipment_bookings_legacy_number_uidx','shipment_bookings_registration_round_uidx','guard_booking_registration_scope','booking_ready','NOT p.prosecdef'])assert.ok(query.includes(token),token);
  const transformed=attachIsolatedFqR01Health('Deno.serve(async (incoming) => { return {service: "freight-quotes", release: SOURCE_BUILD, other:true}; });');
  assert.match(transformed,/SET LOCAL ROLE freight_qa_rc20261110_runner/);
  assert.match(transformed,/fqR01SchemaReady: await qaFqR01SchemaReady/);
+ assert.match(transformed,/r.booking_ready===true/);
  assert.throws(()=>attachIsolatedFqR01Health(transformed),/FQ_R01_UNREVIEWED_HEALTH_TRANSFORM/);
  const required={...proof,fqR01SchemaRequired:true};
  assert.throws(()=>verifyQaPackageProof(proof,lock,input,undefined,true),/FQ_R01_QA_PROOF_REQUIREMENT_MISMATCH/);
