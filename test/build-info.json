@@ -71,8 +71,8 @@
     },
     "frontendCandidateComponents": {
       "app.js": {
-        "gitBlob": "6f62f1b8700d8fa8854d4a1c6cd45d05b9f9a776",
-        "sha256": "a9670b42169efff541065ef902182fcd278fd374b99ea4adac7e521a82225d5a"
+        "gitBlob": "74b392b99f6f4aa7ef255eeb3b3972ae4d39f799",
+        "sha256": "c54926ba9cde57c5be8b53f726fae1f8da3b789e77d40d0e458b96ba8e9f3232"
       },
       "task2-panel.js": {
         "gitBlob": "ac771cfa54fde0eca85cf9fd47a569396cbb32a2",

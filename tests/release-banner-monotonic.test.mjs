@@ -12,12 +12,12 @@ function metadata(n){
  receipt:{environment:'production',publicationState:'PUBLISHED',businessVersion:v,frontendBuild:hash,frontendSourceCommit:fe,backendSourceCommit:be,apiFunction:api}};
 }
 async function render(loaded,meta){
- const root={hidden:true,innerHTML:'',dataset:{},classList:{toggle(){}},setAttribute(){},addEventListener(){}};
- const document={currentScript:{src:'https://example.com/freight-quotes-web/portal-release-status-20261117.js?v='+encodeURIComponent(loaded)},documentElement:{lang:'ru'},readyState:'complete',body:{append(){}},createElement(){return root},querySelector(){return true},addEventListener(){}};
- const fetch=async url=>{const path=new URL(url).pathname;const body=path.endsWith('/release-status.json')?meta.status:path.endsWith('/build-info.json')?meta.build:meta.receipt;return {ok:true,json:async()=>body};};
+ const roots=[];const make=()=>({hidden:true,innerHTML:'',dataset:{},classList:{toggle(){}},setAttribute(){},addEventListener(){},replaceChildren(){this.innerHTML=''}});
+ const document={currentScript:{src:'https://example.com/freight-quotes-web/portal-release-status-20261117.js?v='+encodeURIComponent(loaded)},documentElement:{lang:'ru'},readyState:'complete',body:{append(...x){roots.push(...x)}},createElement:make,querySelector(){return true},addEventListener(){}};
+ const fetch=async url=>{const path=new URL(url,'https://example.com').pathname;const body=path.endsWith('/release-status.json')?meta.status:path.endsWith('/build-info.json')?meta.build:path.endsWith('/production-release-manifest.json')?meta.receipt:{ok:true,owner:true,items:[]};return {ok:true,json:async()=>body};};
  vm.runInNewContext(source,{window:{},document,URL,fetch,MutationObserver:class{observe(){}},setInterval(){},requestAnimationFrame(){},location:{reload(){throw Error('unexpected reload')}}});
  await new Promise(resolve=>setImmediate(resolve));
- return root;
+ assert.equal(roots.length,2);return roots[0];
 }
 test('older complete metadata never offers a downgrade',async()=>{
  const r=await render(version(75),metadata(74));
@@ -65,7 +65,7 @@ test('staging banner refuses stale or divergent metadata and preserves separate 
  async function renderStage(m,loaded='',appKey=key){
   const roots=[];const make=()=>({hidden:true,innerHTML:'',dataset:{},classList:{toggle(){}},setAttribute(){},addEventListener(){},replaceChildren(){this.innerHTML=''}});
   const document={currentScript:{src:'https://example.com/freight-quotes-web/test/portal-release-status-20261117.js?v='+encodeURIComponent(loaded||'hash')},documentElement:{lang:'ru'},readyState:'complete',body:{append(...x){roots.push(...x)}},createElement:make,querySelector(s){return s.startsWith('script[')?{src:'https://example.com/freight-quotes-web/test/app.js?v='+appKey}:true},addEventListener(){}};
-  const fetch=async url=>{const path=new URL(url,'https://example.com').pathname;const body=path.endsWith('/release-status.json')?m.status:path.endsWith('/build-info.json')?m.build:path.endsWith('/staging-manifest.json')?m.stage:path.endsWith('/active-runtime-pair.json')?m.receipt:path.endsWith('/health')?m.health:{ok:true,items:[]};return {ok:true,json:async()=>body};};
+  const fetch=async url=>{const path=new URL(url,'https://example.com').pathname;const body=path.endsWith('/release-status.json')?m.status:path.endsWith('/build-info.json')?m.build:path.endsWith('/staging-manifest.json')?m.stage:path.endsWith('/active-runtime-pair.json')?m.receipt:path.endsWith('/health')?m.health:{ok:true,owner:true,items:[]};return {ok:true,json:async()=>body};};
   vm.runInNewContext(stageSource,{window:{},document,URL,fetch,MutationObserver:class{observe(){}},setInterval(){},requestAnimationFrame(){},location:{reload(){throw Error('unexpected reload')}}});
   await new Promise(resolve=>setImmediate(resolve));assert.equal(roots.length,2);return roots[0];
  }
