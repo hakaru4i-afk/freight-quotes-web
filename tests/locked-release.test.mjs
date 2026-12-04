@@ -354,13 +354,25 @@ test('the deployment graph puts confirmed backup and API health before publishin
   assert.doesNotMatch(privacy,/runs-on: \[self-hosted/);
   assert.match(workflow, /mac-route-smoke:[\s\S]*?runs-on: ubuntu-24\.04-arm/);
   assert.match(workflow, /verify:\n    if: [^\n]+\n    runs-on: [^\n]+inputs\.release_runner/);
-  assert.match(workflow, /deploy-pages:\n    needs: \[verify, backup\]\n    if: [^\n]+\n    runs-on: [^\n]+inputs\.release_runner/);
+  assert.match(workflow, /deploy-pages:\n    needs: \[verify, backup, attest-staging\]\n    if: [^\n]+\n    runs-on: [^\n]+inputs\.release_runner/);
   // The coordinator must not occupy the only Mac runner while awaiting backend offline-safety.
-  const backupJob = workflow.split('\n  backup:\n')[1].split('\n  deploy-pages:')[0];
+  const backupJob = workflow.split('\n  backup:\n')[1].split('\n  attest-staging:')[0];
   assert.match(backupJob, /runs-on: ubuntu-latest/);
   assert.doesNotMatch(backupJob, /self-hosted|Check native Mac release toolchain/);
   assert.match(workflow, /release-tests:\n    if: github.event_name == 'pull_request'\n    runs-on: ubuntu-latest/);
-  assert.match(workflow, /needs: \[verify, backup\]/);
+  const attestation=workflow.split('\n  attest-staging:\n')[1].split('\n  deploy-pages:')[0];
+  assert.match(attestation,/needs: \[verify, backup\]/);
+  assert.match(attestation,/environment: isolated-qa/);
+  assert.match(attestation,/github.event_name == 'workflow_dispatch'/);
+  assert.match(attestation,/github.ref == 'refs\/heads\/main'/);
+  assert.match(attestation,/secrets\.BACKEND_QA_READ_TOKEN/);
+  assert.doesNotMatch(attestation,/BACKEND_RELEASE_TOKEN|pages: write|id-token: write/);
+  assert.match(attestation,/select-and-attest candidate-web candidate-backend/);
+  assert.match(attestation,/steps\.attest\.outputs\.receipt/);
+  assert.match(production,/needs\.attest-staging\.result == 'success'/);
+  assert.match(production,/needs\.attest-staging\.outputs\.receipt/);
+  assert.match(production,/RELEASE_STAGING_RECEIPT_MISSING_OR_STALE/);
+  assert.doesNotMatch(production,/select-and-attest|BACKEND_QA_READ_TOKEN/);
   assert.match(workflow, /verify:\n    if: .*github.actor == 'hakaru4i-afk'.*github.ref == 'refs\/heads\/main'.*workflow_dispatch/);
   assert.match(workflow, /if: inputs.publish\n[\s\S]*?node scripts\/release\/locked-release.mjs evidence/);
   assert.match(workflow, /needs\.backup\.result == 'success'/);
