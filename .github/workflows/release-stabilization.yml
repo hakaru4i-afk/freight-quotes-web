@@ -139,6 +139,16 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-node24-playwright-1.56.1-v2
       - run: npm install --no-save playwright@1.56.1
       - run: npx playwright install --with-deps chromium
+      - name: Prepare immutable historical P0 promotion fixture
+        run: |
+          set -euo pipefail
+          if test -f tests/p0-carrier-promotion.test.mjs; then
+            p0=$(node --input-type=module -e 'import {p0Frontend} from "./scripts/release/p0-carrier-promotion.mjs"; console.log(p0Frontend)')
+            test "$p0" = e39e3a0a710bee04a649e06932148426f3cc2a6a
+            git merge-base --is-ancestor "$p0" HEAD
+            git worktree add --detach candidate-web "$p0"
+            test "$(git -C candidate-web rev-parse HEAD)" = "$p0"
+          fi
       - name: Run every frontend test file, including live browser and security regressions
         env:
           LOCKED_FRONTEND_SHA: ${{ needs.lock.outputs.frontend }}
