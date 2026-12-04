@@ -66,3 +66,17 @@ test('an identical shared runtime change remains eligible for the narrow guard',
   assert.equal(r.status,'PASS_STALE_OR_MISSING_GUARD_ONLY');
   assert.equal(r.review.length,0);
 });
+
+
+test('root-only changes or deletion cannot silently break an identical shared runtime pair',()=>{
+ const before=map({'test/module.js':'same','module.js':'same','test/global-view/pin.svg':'old','global-view/pin.svg':'old'});
+ const after=new Map(before);after.set('module.js','new');after.delete('global-view/pin.svg');
+ const r=auditPromotion(before,after);assert.equal(r.status,'FAIL');
+ assert.deepEqual(r.failures.map(x=>[x.root,x.reason]),[['global-view/pin.svg','MISSING_PRODUCTION_RUNTIME']]);
+ assert.deepEqual(r.review.map(x=>[x.root,x.reason]),[['module.js','ROOT_ONLY_CHANGE_BREAKS_SHARED_RUNTIME_PARITY']]);
+});
+test('historical divergent files and the existing feedback package copy remain outside the root-only parity guard',()=>{
+ const before=map({'test/app.js':'stage','app.js':'prod','test/portal-feedback-center-20261107.js':'same','portal-feedback-center-20261107.js':'same'});
+ const after=new Map(before);after.set('app.js','new-prod');after.set('portal-feedback-center-20261107.js','new-root');
+ assert.equal(auditPromotion(before,after).changed,0);
+});

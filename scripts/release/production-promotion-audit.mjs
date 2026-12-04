@@ -25,8 +25,16 @@ export function auditPromotion(before,after){
   const files=[...new Set([...before.keys(),...after.keys()])].filter(publicRuntime).sort();
   for(const path of files){
     const oldStage=before.get(path),newStage=after.get(path);
-    if(oldStage===newStage)continue;
     const root=path.slice(5),oldRoot=before.get(root),newRoot=after.get(root);
+    if(oldStage===newStage){
+      // A root-only change must not break an already proven byte-identical pair.
+      // Previously divergent environment-specific assets stay outside this narrow guard.
+      if(oldStage&&oldRoot===oldStage&&newRoot!==newStage&&root!==reviewedFeedback){
+        if(!newRoot)failures.push({path,root,reason:'MISSING_PRODUCTION_RUNTIME'});
+        else review.push({path,root,reason:'ROOT_ONLY_CHANGE_BREAKS_SHARED_RUNTIME_PARITY'});
+      }
+      continue;
+    }
     if(!newStage){
       if(newRoot)failures.push({path,root,reason:'REMOVED_STAGING_RUNTIME_STILL_IN_PRODUCTION'});
       else promoted.push({path,root,mode:'removed'});
