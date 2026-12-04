@@ -341,6 +341,9 @@ test('the deployment graph puts confirmed backup and API health before publishin
   assert.match(workflow, /fromJSON\('\["self-hosted","macOS","ARM64","freight-mac-qa"\]'\)/);
   assert.match(workflow, /RELEASE_BACKUP_RUNNER: /);
   assert.match(workflow,/cancel-in-progress: \$\{\{ github.event_name == 'pull_request' \}\}/);
+  const verification=workflow.split('\n  verify:\n')[1].split('\n  backup:\n')[0];
+  assert.match(verification,/fromJSON\('\["ubuntu-24\.04"\]'\)/);
+  assert.doesNotMatch(verification,/ubuntu-latest/);
   const production=workflow.split('\n  deploy-pages:')[1];
   assert.match(production,/fromJSON\('\["ubuntu-24\.04"\]'\)/);
   assert.match(legacy,/cancel-in-progress: true/);
