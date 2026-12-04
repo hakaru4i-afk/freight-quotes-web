@@ -222,9 +222,63 @@ jobs:
           RELEASE_BACKUP_RUNNER: ${{ inputs.backup_runner || 'auto' }}
         run: node scripts/release/locked-release.mjs backup
 
-  deploy-pages:
+  attest-staging:
     needs: [verify, backup]
-    if: github.ref == 'refs/heads/main' && inputs.publish && needs.verify.result == 'success' && needs.backup.result == 'success'
+    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish && needs.verify.result == 'success' && needs.backup.result == 'success'
+    environment: isolated-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      receipt: ${{ steps.attest.outputs.receipt }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - name: Verify main-only QA environment before private checkout
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tests/task12-ci-environment-policy.mjs
+      - name: Verify read-only backend credential for exact source
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          BACKEND_QA_READ_TOKEN: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+        run: node scripts/release/check-qa-credentials.mjs e2e
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          path: candidate-web
+          ref: ${{ needs.verify.outputs.frontend }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          path: candidate-backend
+          ref: ${{ needs.verify.outputs.backend }}
+          token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Independently re-attest the active staging pair before production publication
+        id: attest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          node scripts/release/locked-qa-runtime.mjs select-and-attest candidate-web candidate-backend "$RUNNER_TEMP/release-staging-package.json" "$RUNNER_TEMP/release-staging-before.json"
+          printf 'receipt=%s\n' "$(jq -ce . "$RUNNER_TEMP/release-staging-before.json")" >> "$GITHUB_OUTPUT"
+
+  deploy-pages:
+    needs: [verify, backup, attest-staging]
+    if: github.ref == 'refs/heads/main' && inputs.publish && needs.verify.result == 'success' && needs.backup.result == 'success' && needs.attest-staging.result == 'success'
     runs-on: ${{ inputs.release_runner == 'mac' && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || fromJSON('["ubuntu-24.04"]') }}
     timeout-minutes: 32
     environment:
@@ -278,14 +332,13 @@ jobs:
       - name: Reject divergent score formula in exact Frontend and API before publication
         run: node scripts/release/locked-offer-scoring.mjs candidate-web candidate-backend
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-      - name: Independently re-attest the active staging pair before production publication
+      - name: Require the fresh isolated-qa receipt for this protected release
         env:
-          GH_TOKEN: ${{ github.token }}
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          STAGE_RUNTIME: ${{ needs.attest-staging.outputs.receipt }}
         run: |
           set -euo pipefail
           umask 077
-          node scripts/release/locked-qa-runtime.mjs select-and-attest candidate-web candidate-backend "$RUNNER_TEMP/release-staging-package.json" "$RUNNER_TEMP/release-staging-before.json"
+          node --input-type=module -e 'import {readLock,requireCheck} from "./scripts/release/locked-release.mjs"; import {writeFileSync} from "node:fs"; const r=JSON.parse(process.env.STAGE_RUNTIME||"null"), lock=readLock(); const age=Date.now()-Date.parse(r?.observedAt); requireCheck(r?.frontendSha===lock.frontendSha && r?.backendSha===lock.backendSha && Number.isFinite(age) && age>=0 && age<=600000,"RELEASE_STAGING_RECEIPT_MISSING_OR_STALE"); writeFileSync(process.argv[1],JSON.stringify(r)+"\n",{flag:"wx",mode:0o600});' "$RUNNER_TEMP/release-staging-before.json"
       - name: Preserve the verified production root and current candidate staging
         run: node scripts/release/locked-release-pages.mjs snapshot-attested candidate-web .rollback-pages "$RUNNER_TEMP/release-staging-before.json"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
