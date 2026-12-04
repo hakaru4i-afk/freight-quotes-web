@@ -175,3 +175,35 @@ test('canonical source aliases match the served modules independently in each en
  for(const prefix of ['', 'test/'])for(const [canonical,served] of aliases)assert.equal(read(prefix+canonical),read(prefix+served),prefix+canonical);
  assert.equal(read('smart-import-v1.mjs'),read('test/smart-import-v1.mjs'));
 });
+
+
+import {createHash as hashEnvironmentBlob} from 'node:crypto';
+test('exact source-reviewed environment transformations retain isolation and reject changed bytes',()=>{
+ const read=name=>readCandidateSource(new URL('../'+name,import.meta.url),'utf8');
+ const id=s=>{const b=Buffer.from(s);return '100644:'+hashEnvironmentBlob('sha1').update('blob '+b.length+'\0').update(b).digest('hex')};
+ const cases=[
+ ['carrier-cta-hotfix.js',s=>s.replace('  if (!location.pathname.includes("/test/")) return;\n','  \n')],
+ ...['late-bid-staging-3ff2c9ab03f5.js','late-bid-staging.js'].map(n=>[n,s=>s.replace('if(!location.pathname.includes("/test/"))return;\n','\n')]),
+ ['lw-public-cooperation-20261108.js',s=>s.replaceAll('freight-staging-cooperation-operation','freight-production-cooperation-operation')],
+ ['owner-command-center-20261108.js',s=>s.replace('Записи из действующей тестовой базы','Записи из действующей рабочей базы').replace('Открыть переключатель кабинетов в тестовой среде','Открыть переключатель кабинетов').replace('● Тестовая среда','● Рабочая среда').replace('Все действия выполняются в тестовой среде','Все действия выполняются в рабочей среде')],
+ ...['task2-panel-sidebar-only-20261107.js','task2-panel.js'].map(n=>[n,s=>s.replace('const stagingReg=n=>n?(String(n).startsWith("TEST-")?String(n):"TEST-"+String(n)):"";','const stagingReg=n=>n?String(n):"";')]),
+ ['backup-maintenance-client.js',s=>s.replace('candidate only. No draft payloads stored, no automatic replay.','production candidate. Poll through the current app API router, which binds the immutable release endpoint. No automatic replay.').replace('const r=await original(','const r=await w.fetch(')]
+ ];
+ for(const [name,transform] of cases){
+  const stage=read('test/'+name),root=read(name),expected=transform(stage);
+  assert.notEqual(expected,stage,name);
+  assert.equal(root,expected,name);
+  const exact=map({['test/'+name]:id(stage),[name]:id(root)});
+  const ok=auditPromotion(exact,exact);
+  assert.equal(ok.status,'PASS_STALE_OR_MISSING_GUARD_ONLY',name);
+  assert.equal(ok.environmentReviewed.length,1,name);
+  const unexpected=new Map(exact);unexpected.set(name,id(root+'\n// unexpected'));
+  assert.equal(auditPromotion(exact,unexpected).status,'BLOCKED_DIVERGENT_RUNTIME',name);
+  assert.equal(auditPromotion(unexpected,unexpected).status,'BLOCKED_DIVERGENT_RUNTIME',name);
+  const copied=new Map(exact);copied.set(name,id(stage));
+  assert.equal(auditPromotion(exact,copied).status,'BLOCKED_DIVERGENT_RUNTIME',name);
+  const missing=new Map(exact);missing.delete(name);
+  assert.equal(auditPromotion(exact,missing).status,'FAIL',name);
+  assert.equal(auditPromotion(exact,new Map()).status,'FAIL',name);
+ }
+});

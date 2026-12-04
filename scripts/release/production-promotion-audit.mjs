@@ -27,13 +27,26 @@ const isolatedStagingOnly=new Map([
   ["test/qa-status.mjs",{identity:"100644:3dfe48c55ab12357f9d18d61804a3bcfe08d61e0",reason:"Reader explicitly requires staging status data"}],
   ["test/qa-status.css",{identity:"100644:6c778d9f9224a5d6cf6fbcce33277acb7c72a13c",reason:"Styles for the isolated QA status page"}],
 ]);
+// Exact source-reviewed environment transformations; never a wildcard exemption.
+// A changed identity needs review. This does not replace locked-pair QA, approval,
+// or the authenticated packaged-production browser check before Pages switches.
+const reviewedEnvironmentPairs=new Map([
+  ["test/carrier-cta-hotfix.js",{"stage":"100644:947c1769b3606b4e2c81117329f8e4821b4e18b7","root":"100644:2c33a7068e0393199592ee76d321dc6366d081b3","reason":"Remove staging-only pathname guard in production"}],
+  ["test/late-bid-staging-3ff2c9ab03f5.js",{"stage":"100644:447b037d674dc38b2d2608a95a4e014501322ecf","root":"100644:c543f00ff9d716dd90cf7e4ea2e7fbc988020346","reason":"Remove staging-only pathname guard in production"}],
+  ["test/late-bid-staging.js",{"stage":"100644:447b037d674dc38b2d2608a95a4e014501322ecf","root":"100644:c543f00ff9d716dd90cf7e4ea2e7fbc988020346","reason":"Canonical late-bid alias follows served module"}],
+  ["test/lw-public-cooperation-20261108.js",{"stage":"100644:46eab927308a2ac0eaf8066e1e19694bc3b26887","root":"100644:18d97e203db7a23585a3362e876b433d7355d914","reason":"Isolate idempotency session storage by environment"}],
+  ["test/owner-command-center-20261108.js",{"stage":"100644:b7bfce34ad463baef4fbb91f420f06011ea2afaf","root":"100644:67f507f9b74031100b7df0dd297afa106f92fc80","reason":"Four environment-specific interface labels"}],
+  ["test/task2-panel-sidebar-only-20261107.js",{"stage":"100644:ac771cfa54fde0eca85cf9fd47a569396cbb32a2","root":"100644:15bd3dabc0606f9dcecd78859231d4f214e34b8d","reason":"Never prefix production registration numbers with TEST-"}],
+  ["test/task2-panel.js",{"stage":"100644:ac771cfa54fde0eca85cf9fd47a569396cbb32a2","root":"100644:15bd3dabc0606f9dcecd78859231d4f214e34b8d","reason":"Canonical Task2 alias follows served module"}],
+  ["test/backup-maintenance-client.js",{"stage":"100644:ce8d04e3f2705795e28c2024c33983736ccbd41a","root":"100644:59952dc60905c825345a58ba373a2ff80df18ccb","reason":"Production maintenance poll follows the versioned API router"}],
+]);
 function publicRuntime(path){
   const parts=path.split('/');
   return path.startsWith('test/')&&parts.length>1&&parts.every(p=>p&&p!=='.'&&p!=='..'&&!p.startsWith('.'))&&
     runtime.test(path)&&!ignored.test(path)&&!environmentMetadata.has(path.slice(5))&&(parts.length===2||dirs.has(parts[1]));
 }
 export function auditPromotion(before,after){
-  const failures=[],review=[],promoted=[],isolated=[];
+  const failures=[],review=[],promoted=[],isolated=[],environmentReviewed=[];
   const files=[...new Set([...before.keys(),...after.keys(),...isolatedStagingOnly.keys()])].filter(publicRuntime).sort();
   for(const path of files){
     const oldStage=before.get(path),newStage=after.get(path);
@@ -43,6 +56,21 @@ export function auditPromotion(before,after){
       if(newRoot)failures.push({path,root,reason:'ISOLATED_STAGING_ASSET_IN_PRODUCTION'});
       else if(newStage&&newStage!==isolation.identity)review.push({path,root,reason:'ISOLATED_STAGING_ASSET_CHANGED_REVIEW_REQUIRED'});
       else if(newStage)isolated.push({path,root,reason:isolation.reason,identity:isolation.identity});
+      continue;
+    }
+    const contract=reviewedEnvironmentPairs.get(path);
+    if(contract&&newStage&&newRoot){
+      if(newStage===contract.stage&&newRoot===contract.root){
+        environmentReviewed.push({path,root,reason:contract.reason,stageIdentity:contract.stage,rootIdentity:contract.root});
+        continue;
+      }
+      if(newStage===newRoot){
+        review.push({path,root,reason:'ENVIRONMENT_TRANSFORMATION_CHANGED_REVIEW_REQUIRED'});
+        continue;
+      }
+    }
+    if(contract&&(oldStage||oldRoot)&&!newStage&&!newRoot){
+      failures.push({path,root,reason:'REVIEWED_ENVIRONMENT_RUNTIME_REMOVED'});
       continue;
     }
     if(oldStage===newStage){
@@ -73,7 +101,7 @@ export function auditPromotion(before,after){
     // block promotion. A changed root hash alone is not functional parity.
     review.push({path,root,reason:'DIVERGENT_ENVIRONMENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW'});
   }
-  return {status:failures.length?'FAIL':review.length?'BLOCKED_DIVERGENT_RUNTIME':'PASS_STALE_OR_MISSING_GUARD_ONLY',changed:failures.length+review.length+promoted.length,failures,review,promoted,isolated};
+  return {status:failures.length?'FAIL':review.length?'BLOCKED_DIVERGENT_RUNTIME':'PASS_STALE_OR_MISSING_GUARD_ONLY',changed:failures.length+review.length+promoted.length,failures,review,promoted,isolated,environmentReviewed};
 }
 function git(source,args){return execFileSync('git',['-C',source,...args],{encoding:'utf8',maxBuffer:32*1024*1024});}
 export function tree(source,sha){
