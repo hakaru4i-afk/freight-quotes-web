@@ -26,8 +26,14 @@ test('deleted staging runtime must not silently remain in the root',()=>{
   const r=auditPromotion(map({'global-view/map.mjs':'old','test/global-view/map.mjs':'old'}),map({'global-view/map.mjs':'old'}));
   assert.equal(r.failures[0].reason,'REMOVED_STAGING_RUNTIME_STILL_IN_PRODUCTION');
 });
-test('unchanged staging and backend-only changes are not flagged as new promotion defects',()=>{
+test('inherited divergent runtime cannot pass a later unrelated release',()=>{
   const same=map({'app.js':'old-root','test/app.js':'old-stage'});
+  const r=auditPromotion(same,same);
+  assert.equal(r.status,'BLOCKED_DIVERGENT_RUNTIME');
+  assert.deepEqual(r.review.map(x=>[x.root,x.reason]),[['app.js','INHERITED_DIVERGENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW']]);
+});
+test('identical unchanged assets and explicit reviewed feedback do not create spurious blockers',()=>{
+  const same=map({'app.js':'same','test/app.js':'same','portal-feedback-center-20261107.js':'root','test/portal-feedback-center-20261107.js':'stage'});
   assert.equal(auditPromotion(same,same).changed,0);
 });
 
@@ -119,4 +125,14 @@ test('prepared production app preserves the approved environment wiring and scor
  const normalize=s=>s.replace(/import \{stagingRegionalUrl\} from "[^"]+";/,'REGION_IMPORT').replace(/var ey="https:\/\/[^"]+",Un="[^"]+",ad="[^"]+";window\.freightPreviewKey=ad;var id="[^"]+"/,'ENVIRONMENT_WIRING').replace(/currentVersion:"[a-f0-9]{20}"/,'BUILD_MARKER').replace(/environment:"(?:staging|production)"/g,'ENVIRONMENT_MARKER');
  const stageWithScore=stage.replace('r("p",{children:"Категория: "+c.category})','r("p",{children:"Условия ставки: "+c.category}),c.statusExplanation&&r("p",{className:"offer-scoring-note",children:c.statusExplanation})');
  assert.equal(normalize(root),normalize(stageWithScore));
+});
+
+test('shared Task2 translations and Minsk deadline formatting are identical in both candidates',()=>{
+ const read=name=>readCandidateSource(new URL('../'+name,import.meta.url),'utf8');
+ assert.equal(read('task2-i18n.js'),read('test/task2-i18n.js'));
+ assert.match(read('task2-i18n.js'),/Europe\/Minsk/);
+ assert.match(read('task2-i18n.js'),/time\[data-t2-deadline\]/);
+ const key=page=>page.match(/task2-i18n\.js\?v=([a-f0-9]+)/)?.[1];
+ assert.ok(key(read('index.html')));
+ assert.equal(key(read('index.html')),key(read('test/index.html')));
 });

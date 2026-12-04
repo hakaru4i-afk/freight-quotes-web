@@ -35,6 +35,8 @@ export function auditPromotion(before,after){
         if(root===reviewedFeedback)promoted.push({path,root,mode:'existing-reviewed-package-copy'});
         else if(newRoot===newStage)promoted.push({path,root,mode:'identical'});
         else review.push({path,root,reason:'ROOT_ONLY_CHANGE_BREAKS_SHARED_RUNTIME_PARITY'});
+      }else if(newStage&&newRoot!==newStage&&root!==reviewedFeedback){
+        review.push({path,root,reason:'INHERITED_DIVERGENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW'});
       }
       continue;
     }
