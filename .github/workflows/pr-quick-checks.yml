@@ -223,6 +223,7 @@ jobs:
           test "$MATRIX_RESULT" = success
 
   browser-fixture-regression:
+    needs: qa-orchestrator-preflight
     name: Targeted browser fixture regression
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'
     runs-on: ubuntu-24.04
