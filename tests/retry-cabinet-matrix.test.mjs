@@ -54,3 +54,13 @@ test('complete published cabinet smoke is parallel and mixed or partial modes ca
    assert.equal(cabinetParallelism({...env,...extra},'cabinet-smoke',matrixActors),1);
  assert.equal(cabinetParallelism(env,'cabinet-smoke',matrixActors.slice(1)),1);
 });
+
+test('private denial actors use independent contexts only after the Owner fixture; no mixed or Owner mutation mode',async()=>{
+ const {cabinetParallelism}=await import('./helpers/qa-parallel-actors.mjs');
+ const actors=matrixActors.slice(1);
+ const env={QA_BROWSER_PRIVATE_DENIALS:'true',QA_BROWSER_ALIGNMENT:'true',QA_BROWSER_PUBLISHED:'true',QA_BROWSER_ACTORS:actors.join(',')};
+ assert.equal(cabinetParallelism(env,'alignment',actors),2);
+ assert.equal(cabinetParallelism({...env,QA_BROWSER_ACTORS:matrixActors.join(',')},'alignment',matrixActors),1);
+ for(const extra of [{QA_BROWSER_MATRIX:'true'},{QA_BROWSER_CREATE:'true'},{QA_NOV14_PHASE:'create'},{QA_BROWSER_PRIVATE_DENIALS:'false'},{QA_BROWSER_ALIGNMENT:'false'}])assert.equal(cabinetParallelism({...env,...extra},'alignment',actors),1);
+ assert.equal(cabinetParallelism(env,'alignment',actors.slice(1)),1);
+});

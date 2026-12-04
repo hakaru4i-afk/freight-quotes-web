@@ -200,10 +200,16 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: Select required retry groups from verified full-run receipt
         id: select_retry
-        if: env.RETRY_SOURCE_RUN_ID != ''
+        if: env.RETRY_SOURCE_RUN_ID != '' || (env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/release/qa-select-retry.mjs select "$LOCKED_QA_DIR"
+        run: |
+          set -euo pipefail
+          if [ -n "$RETRY_SOURCE_RUN_ID" ]; then
+            node scripts/release/qa-select-retry.mjs select "$LOCKED_QA_DIR"
+          else
+            node scripts/release/qa-select-retry.mjs auto "$LOCKED_QA_DIR"
+          fi
       - name: Validate cumulative inputs without opening QA sessions
         if: env.CUMULATIVE_MODE == 'true'
         run: |
@@ -466,6 +472,7 @@ jobs:
         env:
           QA_BROWSER_ACTORS: carrierA,carrierB,ved,logistic,supplier,supplierB,designer,content,purchasing,certification
           QA_BROWSER_ALIGNMENT: 'true'
+          QA_BROWSER_PRIVATE_DENIALS: 'true'
         run: |
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_PRIVATE_DENIALS=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_PRIVATE_DENIALS=failure" >> "$GITHUB_ENV"; fi' EXIT
           node tests/task12-isolated-browser.e2e.mjs

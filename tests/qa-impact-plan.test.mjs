@@ -364,3 +364,39 @@ test('unknown production baseline, unavailable history and weekly QA never reduc
  assert.equal(p.mode,'FULL');assert.ok(p.reasons.includes('weekly-full'));
  assert.throws(()=>planProtectedScope({manifest,lock:{frontendSha:'invalid'}}),/INVALID_EXACT_PAIR/);
 });
+
+import {chooseAutomaticQa,eligibleAutoRun} from '../scripts/release/qa-select-retry.mjs';
+test('automatic button selects only a verified exact failed run, and then the original successful retry',async()=>{
+ const identity={workflowSha:c,currentRunId:'99999',now:time};
+ const old={...run,id:12345};
+ const later={...run,id:12346,conclusion:'success',run_started_at:iso(-500),updated_at:iso(-100)};
+ const plan={...planGroupRetry({...all(),CABINET_MATRIX:'failure'},verified),sourceRunId:'12345',sourceAttempt:'1',workflowSha:c,artifactId:'123',artifactDigest:'sha256:abc'};
+ const source={name:'qa-retry-source-attempt-1'};
+ const selected={name:'qa-selected-retry-attempt-1'};
+ const inventory=artifacts=>({total_count:artifacts.length,artifacts});
+ const loadPlan=async id=>{assert.equal(id,'12345');return plan;};
+ const completed={kind:'selected-retry-result-v1',runId:'12346',attempt:'1',workflowSha:c,plan,outcomes:Object.fromEntries(names.map(n=>[n,plan.retry.includes(n)?'success':'skipped']))};
+ const discover=(runs,inspect,loadCompletedRetry=async()=>completed)=>chooseAutomaticQa({runs,identity,inspect,loadPlan,loadCompletedRetry});
+ assert.equal(eligibleAutoRun(old,identity),true);
+ assert.equal((await discover([old],async()=>inventory([source]))).action,'RETRY');
+ const merge=await discover([old,later],async r=>inventory(r.id===later.id?[selected]:[source]));
+ assert.deepEqual(merge,{action:'CUMULATIVE',baseId:'12345',retryId:'12346',releaseAuthorized:false});
+ const bad=await discover([old,later],async r=>inventory(r.id===later.id?[selected]:[source]),async()=>({...completed,attempt:'2'}));
+ assert.equal(bad.action,'FULL');
+ for(const change of [{head_sha:d},{head_branch:'feature'},{actor:{login:'foreign'}},{run_started_at:iso(-90000000)},{id:99999}]){
+  assert.equal(eligibleAutoRun({...old,...change},identity),false);
+  assert.equal((await discover([{...old,...change}],async()=>{throw Error('must not inspect');})).action,'FULL');
+ }
+ assert.equal((await discover([old],async()=>inventory([source,source]))).action,'FULL');
+ assert.equal((await discover([old],async()=>inventory([source]),async()=>{throw Error('untrusted');})).releaseAuthorized,false);
+ const fallback=await chooseAutomaticQa({runs:[old],identity,inspect:async()=>inventory([source]),loadPlan:async()=>{throw Error('runtime changed');}});
+ assert.equal(fallback.action,'FULL');
+ const accepted={...later};
+ assert.equal((await discover([old,accepted],async r=>inventory(r.id===accepted.id?[{name:'locked-release-evidence-attempt-1'}]:[source]))).action,'FULL');
+});
+test('default protected workflow chooses scope without numeric inputs before issuing credentials',()=>{
+ const workflow=readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
+ assert.match(workflow,/qa-select-retry\.mjs auto "\$LOCKED_QA_DIR"/);
+ assert.ok(workflow.indexOf('qa-select-retry.mjs auto')<workflow.indexOf('node tests/task12-ci-oidc-bindings.mjs'));
+ assert.match(workflow,/QA_BROWSER_PRIVATE_DENIALS: 'true'/);
+});
