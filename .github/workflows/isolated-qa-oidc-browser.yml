@@ -147,7 +147,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node --test tests/qa-dependency-planner.test.mjs tests/qa-impact-plan.test.mjs
+          node --test tests/qa-dependency-planner.test.mjs tests/qa-impact-plan.test.mjs tests/qa-orchestration-rehearsal.test.mjs
           for file in tests/*.e2e.mjs tests/task12-ci-*.mjs scripts/release/locked-*.mjs; do
             test -f "$file"
             node --check "$file"

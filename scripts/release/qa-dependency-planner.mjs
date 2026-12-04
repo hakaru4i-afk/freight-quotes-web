@@ -74,10 +74,11 @@ export function reportChecks(checks, outcomes) {
 // Execute ready checks as soon as their own prerequisites and resources permit.
 // A slow unrelated check does not impose a wave barrier. This is a local
 // executor only: callers must prove isolation and bind results to trusted runs.
-export async function executeChecks(checks,runCheck,{maxParallel=4}={}){
-  planChecks(checks,{maxParallel});
+export async function executeChecks(checks,runCheck,{maxParallel=4,reusableSuccesses=[]}={}){
+  const plan=planChecks(checks,{maxParallel,reusableSuccesses});
   if(typeof runCheck!=='function')throw Error('QA_EXECUTOR_REQUIRED');
-  const states=new Map(checks.map(c=>[c.id,'pending']));
+  const reused=new Set(plan.reused);
+  const states=new Map(checks.map(c=>[c.id,reused.has(c.id)?'success':'pending']));
   const active=new Map(),held=new Set(),timings={};
   const started=performance.now();
   function launch(check){
@@ -118,5 +119,5 @@ export async function executeChecks(checks,runCheck,{maxParallel=4}={}){
     timings[result.id]={startedMs:Math.round(result.start),finishedMs:Math.round(result.end)};
   }
   const report=reportChecks(checks,Object.fromEntries(states));
-  return {...report,timings,elapsedMs:Math.round(performance.now()-started),releaseAuthorized:false};
+  return {...report,reused:[...reused],timings,elapsedMs:Math.round(performance.now()-started),releaseAuthorized:false};
 }
