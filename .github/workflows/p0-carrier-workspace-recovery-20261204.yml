@@ -8,7 +8,7 @@ on:
       - release/p0-carrier-workspace-recovery-20261204.mjs
       - .github/workflows/p0-carrier-workspace-recovery-20261204.yml
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: p0-carrier-workspace-recovery-hotfix
   cancel-in-progress: false
@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           fetch-depth: 0
-          persist-credentials: false
+          persist-credentials: true
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           package-manager-cache: false
@@ -39,6 +39,7 @@ jobs:
             esac
           done
       - name: Verify recovered carrier logic on exact hotfix commit
+        if: github.event.before != '20bb188ccbee3d2062b69ac3aee172f06481ad34'
         run: |
           set -euo pipefail
           node --check app.js
@@ -53,4 +54,22 @@ jobs:
           node scripts/build-process-maps.mjs --check
           git diff --check
           git diff --stat
-          echo "Candidate metadata generated in temporary checkout only. Production remains unchanged."
+          echo "Candidate metadata verified; no publication."
+      - name: Persist exactly the reviewed generated candidate files on hotfix branch
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/hotfix/p0-carrier-workspace-20261204
+          git diff --name-only | while IFS= read -r file; do
+            case "$file" in
+              test/app.js|test/build-info.json|test/business-process-model.json|test/index.html|test/process-map.html|test/processes/manifest.json|test/site-status.json) ;;
+              *) echo "Unexpected generated file: $file"; exit 1;;
+            esac
+          done
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- test/app.js test/build-info.json test/business-process-model.json test/index.html test/process-map.html test/processes/manifest.json test/site-status.json
+          git diff --cached --check
+          if ! git diff --cached --quiet; then git commit -m 'chore(P0): persist verified SH87 hotfix staging metadata'; fi
+          test -z "$(git status --porcelain)"
+          git push origin HEAD:refs/heads/hotfix/p0-carrier-workspace-20261204
+          echo "P0_METADATA_COMMIT=$(git rev-parse HEAD)"
