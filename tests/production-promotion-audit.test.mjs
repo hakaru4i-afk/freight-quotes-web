@@ -103,3 +103,20 @@ test('root-only repair to identical bytes is accepted, not misclassified as dive
  assert.equal(r.status,'PASS_STALE_OR_MISSING_GUARD_ONLY');
  assert.equal(r.promoted.length,2);
 });
+
+
+// Candidate source check only: does not constitute protected browser acceptance.
+import {readFileSync as readCandidateSource} from 'node:fs';
+test('prepared production app preserves the approved environment wiring and score explanation',()=>{
+ const read=name=>readCandidateSource(new URL('../'+name,import.meta.url),'utf8');
+ const root=read('app.js'),stage=read('test/app.js'),info=JSON.parse(read('build-info.json'));
+ assert.ok(read('index.html').includes('./app.js?v='+info.build));
+ assert.ok(root.includes('https://'+info.projectRef+'.supabase.co/functions/v1/freight-api'));
+ assert.ok(!root.includes('ibclzdkxiozbzmniiygv')&&!root.includes('freight-staging-'));
+ for(const name of ['procurement-rfq-view.mjs','purchasing-execution-view.mjs','backup-maintenance-client.js'])assert.equal(read(name),read('test/'+name));
+ for(const name of ['procurement-rfq-view.mjs','purchasing-execution-view.mjs'])assert.ok(root.includes('./'+name+'?v='));
+ assert.ok(root.includes('c.statusExplanation&&r("p",{className:"offer-scoring-note",children:c.statusExplanation})'));
+ const normalize=s=>s.replace(/import \\{stagingRegionalUrl\\} from "[^"]+";/,'REGION_IMPORT').replace(/var ey="https:\\/\\/[^"]+",Un="[^"]+",ad="[^"]+";window\\.freightPreviewKey=ad;var id="[^"]+"/,'ENVIRONMENT_WIRING').replace(/currentVersion:"[a-f0-9]{20}"/,'BUILD_MARKER').replace(/environment:"(?:staging|production)"/g,'ENVIRONMENT_MARKER');
+ const stageWithScore=stage.replace('r("p",{children:"Категория: "+c.category})','r("p",{children:"Условия ставки: "+c.category}),c.statusExplanation&&r("p",{className:"offer-scoring-note",children:c.statusExplanation})');
+ assert.equal(normalize(root),normalize(stageWithScore));
+});
