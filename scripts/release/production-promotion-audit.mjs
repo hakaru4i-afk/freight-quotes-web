@@ -54,7 +54,7 @@ function publicRuntime(path){
 }
 export function auditPromotion(before,after){
   const failures=[],review=[],promoted=[],isolated=[],environmentReviewed=[];
-  const files=[...new Set([...before.keys(),...after.keys(),...isolatedStagingOnly.keys()])].filter(publicRuntime).sort();
+  const files=[...new Set([...before.keys(),...after.keys(),...isolatedStagingOnly.keys(),...reviewedEnvironmentPairs.keys()])].filter(publicRuntime).sort();
   for(const path of files){
     const oldStage=before.get(path),newStage=after.get(path);
     const root=path.slice(5),oldRoot=before.get(root),newRoot=after.get(root);
@@ -62,6 +62,7 @@ export function auditPromotion(before,after){
     if(isolation){
       if(newRoot)failures.push({path,root,reason:'ISOLATED_STAGING_ASSET_IN_PRODUCTION'});
       else if(newStage&&newStage!==isolation.identity)review.push({path,root,reason:'ISOLATED_STAGING_ASSET_CHANGED_REVIEW_REQUIRED'});
+      else if(oldStage&&!newStage)review.push({path,root,reason:'ISOLATED_STAGING_ASSET_REMOVED_REVIEW_REQUIRED'});
       else if(newStage)isolated.push({path,root,reason:isolation.reason,identity:isolation.identity});
       continue;
     }
@@ -75,6 +76,10 @@ export function auditPromotion(before,after){
         review.push({path,root,reason:'ENVIRONMENT_TRANSFORMATION_CHANGED_REVIEW_REQUIRED'});
         continue;
       }
+    }
+    if(contract&&!newStage&&newRoot){
+      failures.push({path,root,reason:'REVIEWED_ENVIRONMENT_STAGING_RUNTIME_MISSING'});
+      continue;
     }
     if(contract&&(oldStage||oldRoot)&&!newStage&&!newRoot){
       failures.push({path,root,reason:'REVIEWED_ENVIRONMENT_RUNTIME_REMOVED'});

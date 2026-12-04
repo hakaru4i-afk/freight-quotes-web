@@ -268,3 +268,21 @@ test('supplier card rejects delayed responses and stale mutation refreshes in bo
   const d=G('d');supplierSelection.current.seq++;supplierSelection.current.id='';pending[3].resolve(response('d','2026-12-06'));await d;assert.equal(state.card,null);
  }
 });
+
+
+test('removing a pinned historical staging asset requires explicit review',()=>{
+ const p='test/qa-status.html',identity='100644:4f502fc18350d93d76590bc604fbd06877f161ba';
+ const r=auditPromotion(map({[p]:identity}),new Map());
+ assert.equal(r.status,'BLOCKED_DIVERGENT_RUNTIME');
+ assert.equal(r.review[0].reason,'ISOLATED_STAGING_ASSET_REMOVED_REVIEW_REQUIRED');
+});
+test('reviewed environment runtime cannot survive solely in production, including inherited orphan',()=>{
+ const p='test/carrier-cta-hotfix.js',root='carrier-cta-hotfix.js';
+ const production=map({[root]:'100644:2c33a7068e0393199592ee76d321dc6366d081b3'});
+ const full=map({[p]:'100644:947c1769b3606b4e2c81117329f8e4821b4e18b7',[root]:production.get(root)});
+ for(const before of [full,production,new Map()]){
+  const r=auditPromotion(before,production);
+  assert.equal(r.status,'FAIL');
+  assert.equal(r.failures[0].reason,'REVIEWED_ENVIRONMENT_STAGING_RUNTIME_MISSING');
+ }
+});
