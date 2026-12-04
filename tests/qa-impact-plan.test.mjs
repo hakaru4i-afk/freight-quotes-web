@@ -69,7 +69,7 @@ test('unverified identity, changed harness or absent outcome always requires ful
 });
 
 
-import {selectRetry,verifySelectedOutcomes,pendingRetryCheckpoint} from '../scripts/release/qa-select-retry.mjs';
+import {selectRetry,verifySelectedOutcomes,pendingRetryCheckpoint,selectRealQaJob} from '../scripts/release/qa-select-retry.mjs';
 import {readFileSync} from 'node:fs';
 const owner='hakaru4i-afk',repo=owner+'/freight-quotes-web';
 const time=Date.parse('2026-12-02T03:10:00Z'),iso=x=>new Date(time+x).toISOString();
@@ -324,4 +324,13 @@ test('independent recovery probes bind original order and round and current runt
  assert.throws(()=>verifyReviewedProbes({...input,security:{...security,reviewedOfferPdf:{...security.reviewedOfferPdf,round:'f'.repeat(36)}}}));
  assert.throws(()=>verifyReviewedProbes({...input,alignment:{...alignment,roles:[{...alignment.roles[0],priorityValidation:undefined}]}}));
  assert.throws(()=>verifyReviewedProbes({...input,security:{...security,runtime:{...retry.runtime,version:49}}}));
+});
+
+test('protected QA inventory accepts unique real job and only skipped maintenance',()=>{
+ const real={name:'real-qa',status:'completed',conclusion:'failure'};
+ const maintenance={name:'maintenance-rehearsal',status:'completed',conclusion:'skipped'};
+ assert.equal(selectRealQaJob({total_count:2,jobs:[maintenance,real]}),real);
+ assert.equal(selectRealQaJob({total_count:1,jobs:[real]}),real);
+ for(const jobs of [[real,real],[maintenance],[real,{...maintenance,conclusion:'success'}],[real,{...maintenance,name:'unknown'}],[real,maintenance,maintenance]])assert.throws(()=>selectRealQaJob({total_count:jobs.length,jobs}));
+ assert.throws(()=>selectRealQaJob({total_count:3,jobs:[real,maintenance]}),/INVENTORY_INCOMPLETE/);
 });
