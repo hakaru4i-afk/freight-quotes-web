@@ -1,4 +1,4 @@
-import { calculateMapDistances } from './distance.mjs?v=438a021ecb1d';
+import { calculateMapDistances } from './distance.mjs?v=f01de2a3f735';
 import { modes, placeIndex, routeModel } from './route-model.mjs?v=488c84583238';
 
 const node = (tag, className, text) => {

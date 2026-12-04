@@ -104,3 +104,22 @@ test('IM-2026-000264 rail mode never uses road router or geographical lower boun
  assert.equal(result.totalKm,null);assert.equal(result.geodesicMinimum,false);assert.equal(result.status,'unavailable');
  assert.equal(result.reason,'RAIL_DISTANCE_SOURCE_REQUIRED');assert.ok(result.legs.every(l=>l.km===null));
 });
+
+
+test('incomplete routes never display a completed zero or partial-route total',async()=>{
+ const {calculateMapDistances}=await import('../test/global-view/distance.mjs');
+ const {calculateMapDistances:production}=await import('../global-view/distance.mjs');
+ const p={label:'Located',position:{lat:53,lng:27}};
+ for(const calculate of [calculateMapDistances,production]){
+  let calls=0;const fetchImpl=async()=>{calls++;throw Error('must not fetch incomplete route');};
+  for(const route of [{mode:'road',stops:[]},{mode:'unknown',stops:[p]},{mode:'road',missingEndpoints:true,stops:[p,{label:'Other',position:{lat:52,lng:26}}]}]){
+   const r=await calculate(route,{fetchImpl});assert.equal(r.status,'unavailable');assert.equal(r.totalKm,null);assert.equal(r.reason,'ROUTE_ENDPOINTS_MISSING');
+  }
+  assert.equal(calls,0);
+ }
+});
+test('out-of-range coordinates never reach the router or become a valid distance',async()=>{
+ const {calculateMapDistances}=await import('../test/global-view/distance.mjs');
+ let calls=0;const result=await calculateMapDistances({mode:'road',stops:[{label:'Bad latitude',position:{lat:95,lng:20}},{label:'Valid',position:{lat:52,lng:26}}]}, {fetchImpl:async()=>{calls++;throw Error('must not fetch invalid coordinates');}});
+ assert.equal(result.totalKm,null);assert.equal(result.legs[0].reason,'COORDINATES_MISSING');assert.equal(calls,0);
+});

@@ -779,7 +779,7 @@
     "test/process-model-diff.mjs": "293721b103336738b0da88d4fb01def7d0766f38589702a52c250fb64afd6621",
     "test/task2-panel.js": "e1603d95b01e5c3513a21f6da76f6afe05fb79d3dbda5f69a03606febdb0ce26",
     "test/global-view/route-model.mjs": "c0a49c46be9efc57ad25a1546a7bef0d75ddf49793e0f50f87df9e25e7765843",
-    "test/global-view/distance.mjs": "6934e537b926919ba0a6468200dd9c79a3955977d5fdc164e66e7d8b33aaf699",
+    "test/global-view/distance.mjs": "a323c17c9a7be936d7e907e415ee38299123b64f5dd2a7de1870631e6d8fa29f",
     "test/global-view/globe.mjs": "d3aa5ff57a198b085355045494b881b48162aa655f2624ede3f28380cf82e22d",
     "test/global-view/map.mjs": "376f5577309672be1e1709b7f2cfaccc4f42dd7c409e3d58cace196297dc775b",
     "test/purchasing-execution-view.mjs": "05b056bda4728d7ec04a2ef1fb40e3ca4a55f50faf5423f870b7c3d6ecf8d9ac",
