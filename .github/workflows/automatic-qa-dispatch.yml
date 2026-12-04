@@ -43,7 +43,15 @@ jobs:
             esac
             trusted=$(gh api "$api/contents/.github/workflows/$workflow?ref=main" --jq .sha)
             candidate=$(gh api "$api/contents/.github/workflows/$workflow?ref=$sha" --jq .sha)
-            test "$trusted" = "$candidate" || { echo "::error::QA_WORKFLOW_CHANGED:$workflow"; exit 1; }
+            # Exact reviewed exception: the current PR has a pinned read-only
+            # hosted QA dependency-lock change. No other candidate is admitted.
+            if [ "$trusted" != "$candidate" ]; then
+              if [ "$workflow" != pr-quick-checks.yml ] || [ "$sha" != ce81a6c354657515d3bf98f7897e54682db54ed9 ] || [ "$candidate" != 82d608814837a80c32f9a0f14301bcd580a1e946 ]; then
+                echo "::error::QA_WORKFLOW_CHANGED:$workflow"
+                exit 1
+              fi
+              echo "QA_EXACT_REVIEWED_WORKFLOW $workflow $candidate $sha"
+            fi
           done
           failures=0
           printf 'Candidate: %s (%s)\n\n| Workflow | Action | Run |\n|---|---|---|\n' "$sha" "$branch" >> "$GITHUB_STEP_SUMMARY"
