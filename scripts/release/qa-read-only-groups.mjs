@@ -37,7 +37,7 @@ export async function executeReadOnlyGroups(run){
  const graph=Object.keys(groups).map(id=>({id,needs:[],resources:['browser-context:'+id,'receipt:'+groups[id].file]}));
  const result=await executeChecks(graph,run,{maxParallel:2});
  const [a,b]=Object.keys(groups).map(id=>result.timings[id]);
- assert.ok(a&&b&&Math.min(a.finishedMs,b.finishedMs)>=Math.max(a.startedMs,b.startedMs),'QA_READ_ONLY_GROUP_OVERLAP_REQUIRED');
+ assert.ok(a&&b&&Math.min(a.finishedMs,b.finishedMs)>Math.max(a.startedMs,b.startedMs),'QA_READ_ONLY_GROUP_OVERLAP_REQUIRED');
  return {...result,scope:'READ_ONLY_GROUPS',releaseAuthorized:false};
 }
 async function main(){
