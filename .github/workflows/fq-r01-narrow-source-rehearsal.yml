@@ -1,0 +1,35 @@
+name: FQ-R01 isolated frontend source checks
+on:
+  push:
+    branches: ['candidate/fq-r01-sh88-only']
+permissions:
+  contents: read
+concurrency:
+  group: fq-r01-narrow-web-source-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify preserved SH88 bundle and syntax in both environments
+        run: |
+          test "$(git rev-parse HEAD:app.js)" = a3a2cb6315aca0215933529ed505d6d454ee9121
+          git show e39e3a0a710bee04a649e06932148426f3cc2a6a:test/app.js > /tmp/fq-sh88-app.js
+          node --input-type=module -e 'import assert from "node:assert/strict"; import {readFileSync as r} from "node:fs"; const norm=s=>s.replace(/currentVersion:"[a-f0-9]{20}"/g,"currentVersion:BUILD_ID"); assert.equal(norm(r("test/app.js","utf8")),norm(r("/tmp/fq-sh88-app.js","utf8")));'
+          for f in app.js test/app.js task2-panel.js task2-panel-sidebar-only-20261107.js test/task2-panel.js test/task2-panel-sidebar-only-20261107.js task2-i18n.js test/task2-i18n.js; do node --check "$f"; done
+          cmp task2-panel.js task2-panel-sidebar-only-20261107.js
+          cmp test/task2-panel.js test/task2-panel-sidebar-only-20261107.js
+      - name: Check assignment history and staging source digests
+        run: |
+          node --test tests/fq-r01-owner-history.test.mjs
+          node scripts/stamp-staging-rc.mjs
+          node scripts/build-process-maps.mjs --check
