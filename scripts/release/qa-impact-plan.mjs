@@ -1,6 +1,7 @@
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
+import {planChecks} from './qa-dependency-planner.mjs';
 
 // Planning only: never a substitute for the protected release gate.
 export const ROLES=['owner','logistic','carrier','supplier','designer','content','purchasing','certification'];
@@ -165,4 +166,22 @@ export function planGroupRetry(outcomes,{sameRuntime=false,samePair=false,sameHa
  // the new execution. Any unsuccessful replay still blocks acceptance.
  if([...retry].some(n=>qaGroupDependencies[n].includes('CARRIER_PREFLIGHT')))retry.add('CARRIER_PREFLIGHT');
  return {mode:retry.size===names.length?'FULL':retry.size?'TARGETED':'NONE',retry:names.filter(n=>retry.has(n)),carry:names.filter(n=>!retry.has(n)),reason:retry.size?(failed.length||invalidatedGroups.length?'failed-or-invalidated-with-fixture-closure':'explicit-read-only-validation-probe'):'all-passed',releaseAuthorized:false};
+}
+
+// v1.9 migration: use the existing protected QA graph as the single source.
+// The current E2E harness shares a staging deployment, sessions and scratch
+// state. Until isolation is established, schedule its groups conservatively.
+// An explicitly supplied resource inventory is planning input only; it is
+// NOT a runtime isolation proof or release evidence.
+export function planLiveQaGroups({resourcesByGroup,maxParallel=4}={}){
+ const names=Object.keys(qaGroupDependencies);
+ if(resourcesByGroup!==undefined){
+  if(!resourcesByGroup||typeof resourcesByGroup!=='object'||Array.isArray(resourcesByGroup)||
+     Object.keys(resourcesByGroup).sort().join(',')!==names.slice().sort().join(','))throw Error('QA_GROUP_RESOURCE_COVERAGE_MISMATCH');
+ }
+ const checks=names.map(id=>({id,needs:qaGroupDependencies[id],
+  resources:resourcesByGroup===undefined?['shared-live-qa-state']:resourcesByGroup[id]}));
+ const schedule=planChecks(checks,{maxParallel});
+ return {version:1,mode:resourcesByGroup===undefined?'TRANSITION_SHARED_STATE':'PROPOSED_ISOLATED_PLAN',
+  total:names.length,checks,schedule,releaseAuthorized:false,executionAuthorized:false};
 }
