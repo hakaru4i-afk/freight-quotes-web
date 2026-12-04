@@ -9,6 +9,17 @@ import {downloadVerifiedArtifact,verifyRuntime} from './locked-cumulative-eviden
 import {planGroupRetry,qaGroupDependencies} from './qa-impact-plan.mjs';
 import {verifyReuseGit,verifyReuseRuntime,verifyReviewedBackendSource} from './qa-reuse-policy.mjs';
 const names=Object.keys(qaGroupDependencies);
+// A protected full/retry workflow has one real QA job and may have exactly
+// one skipped maintenance-only job. Reject any other job or active maintenance.
+export function selectRealQaJob(inventory){
+ assert.ok(Array.isArray(inventory.jobs),'RETRY_JOB_INVENTORY_INVALID');
+ assert.equal(inventory.total_count,inventory.jobs.length,'RETRY_JOB_INVENTORY_INCOMPLETE');
+ const real=inventory.jobs.filter(j=>j.name==='real-qa');
+ const auxiliary=inventory.jobs.filter(j=>j.name!=='real-qa');
+ assert.equal(real.length,1,'RETRY_REAL_JOB_NOT_UNIQUE');
+ assert.ok(auxiliary.length<=1&&auxiliary.every(j=>j.name==='maintenance-rehearsal'&&j.status==='completed'&&j.conclusion==='skipped'),'RETRY_UNEXPECTED_AUXILIARY_JOB');
+ return real[0];
+}
 export function selectRetry({run,job,receipt,lock,runtime,workflowSha,now=Date.now(),git,backendGit}){
  assert.ok(validId(run?.id)&&validId(run?.run_attempt),'RETRY_SOURCE_ID_INVALID');
  assert.equal(run.repository?.full_name,web);assert.equal(run.head_repository?.full_name,web);
@@ -85,7 +96,7 @@ async function main(){
  const base='repos/'+web+'/actions/runs/'+id,run=ghJson(base,token);
  assert.equal(run.id,Number(id));
  const jobs=ghJson(base+'/attempts/'+run.run_attempt+'/jobs?per_page=100',token);
- assert.equal(jobs.total_count,jobs.jobs.length);assert.equal(jobs.jobs.length,1);
+ const job=selectRealQaJob(jobs);
  const inventory=ghJson(base+'/artifacts?per_page=100',token);
  assert.equal(inventory.total_count,inventory.artifacts.length);
  const found=inventory.artifacts.filter(a=>a.name==='qa-retry-source-attempt-'+run.run_attempt);
@@ -98,7 +109,7 @@ async function main(){
   const entries=execFileSync('unzip',['-Z1',zip],{encoding:'utf8',timeout:30000,maxBuffer:65536}).trim().split(/\r?\n/);
   assert.deepEqual(entries,['full-retry-source.json']);
   const receipt=JSON.parse(execFileSync('unzip',['-p',zip,'full-retry-source.json'],{encoding:'utf8',timeout:30000,maxBuffer:1024*1024}));
-  const plan=selectRetry({run,job:jobs.jobs[0],receipt,lock:readLock(),runtime:read(join(dir,'before.json')),workflowSha:process.env.GITHUB_SHA});
+  const plan=selectRetry({run,job,receipt,lock:readLock(),runtime:read(join(dir,'before.json')),workflowSha:process.env.GITHUB_SHA});
   const latest=ghJson(base,token);assert.equal(latest.run_attempt,run.run_attempt);assert.equal(latest.conclusion,run.conclusion);
   assert.ok(plan.retry.length,'NO_FAILED_GROUPS_TO_RETRY');
   writeFileSync(join(dir,'selected-retry.json'),JSON.stringify({...plan,artifactId:String(artifact.id),artifactDigest:artifact.digest})+'\n',{flag:'wx',mode:0o600});
