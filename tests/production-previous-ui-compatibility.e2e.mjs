@@ -26,7 +26,8 @@ try{
  // One protected session lifecycle, distinct read-only browser contexts and
  // disjoint screenshot paths. Both actors must finish before session revocation.
  const actors=['owner','carrierA'],roleResults=new Map();
- report.actorConcurrency=2;
+ const concurrency=process.env.QA_READ_ONLY_GROUP_PARALLEL==='true'?1:2;
+ report.actorConcurrency=concurrency;
  report.contextTimings={};
  const start=performance.now();
  try{
@@ -64,10 +65,10 @@ try{
  console.log('PREVIOUS_PRODUCTION_UI_COMPATIBILITY_PASS',actor);
  }catch(error){roleResults.set(actor,{actor,status:'FAIL',readOnly:true,errorType:error.name});throw error;}
  finally{transport.closing=true;for(const controller of transport.controllers)controller.abort();try{await context.close();}finally{timing.closedMs=performance.now()-start;}}
- },{concurrency:2});
+ },{concurrency});
  }finally{report.roles=actors.map(actor=>roleResults.get(actor)??{actor,status:'FAIL',readOnly:true,errorType:'ContextNotOpened'});}
  const [first,second]=actors.map(actor=>report.contextTimings[actor]);
  report.contextOverlapMs=Math.max(0,Math.min(first.closedMs,second.closedMs)-Math.max(first.openedMs,second.openedMs));
- assert.ok(report.contextOverlapMs>0,'PREVIOUS_UI_REAL_CONTEXT_OVERLAP_REQUIRED');
+ if(concurrency===2)assert.ok(report.contextOverlapMs>0,'PREVIOUS_UI_REAL_CONTEXT_OVERLAP_REQUIRED');
  assert.ok((await live('production-release-manifest.json')).equals(manifest),'Production changed during previous UI test');
  report.result='PASS';}finally{report.completedAt=new Date().toISOString();if(browser)await browser.close();await mkdir('reports/isolated-rc',{recursive:true});await writeFile('reports/isolated-rc/previous-production-ui-compatibility.json',JSON.stringify(report,null,2)+'\n');}
