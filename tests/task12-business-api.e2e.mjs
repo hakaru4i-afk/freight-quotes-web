@@ -139,7 +139,75 @@ async function recoverReviewedSecurityFixture(){
   console.log('QA_REVIEWED_SECURITY_PENALTY_VOIDED',actor,confirmed.policy.score);
  }
 }
-if(process.argv.includes('--preflight')||process.argv.includes('--refresh-fixtures')){
+if(process.argv.includes('--fq-r01-only')){
+ assert.equal(process.env.GITHUB_ACTIONS,'true');
+ assert.equal(process.env.GITHUB_EVENT_NAME,'workflow_dispatch');
+ assert.equal(process.env.GITHUB_WORKFLOW_REF,'hakaru4i-afk/freight-quotes-web/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main');
+ assert.equal(runtime?.function,'freight-api-qa-rc20261110');
+ assert.equal(runtime?.frontendSha,'fb34bbec2993d0683da3a995a7faebe01603729d');
+ assert.equal(runtime?.backendSha,'7d531d61e97628dd6ff84edd4afc2bdd6216a97e');
+ const order=makeOrder('FQ-R01');
+ const deadline=()=>new Date(Date.now()+3*60000+3*3600000).toISOString().slice(0,16);
+ const registry=async round=>ok(await call('owner','/api/registry?kind=request&id='+encodeURIComponent(round)));
+ const snapshot=async actor=>ok(await call(actor,'/api/task2?order='+encodeURIComponent(order)));
+ const quote=async(actor,round,amount)=>{
+  const v=variant(amount);
+  ok(await call(actor,'/api/quote',{order,carrier:'Synthetic '+actor,contact:'Synthetic QA',consent:true,variants:[v]}));
+  const bid=ok(await call('owner','/api/data')).bids.find(b=>b.round_id===round&&b.request_id===v.requestId);
+  assert.ok(bid);assert.equal(Number(bid.late),0);
+  ok(await call('owner','/api/review',{id:bid.id,decision:'accepted'}));
+  const accepted=ok(await call('owner','/api/data')).bids.find(b=>b.id===bid.id);
+  assert.equal(accepted.decision,'accepted');return accepted;
+ };
+ const steps=[];const pass=name=>{steps.push({name,status:'PASS'});console.log('FQ_R01_PASS',name);};
+ let phase='fixture';
+ try{
+  for(const actor of carriers)await prepareTenderCarrier({actor,login:actors[actor].login,runtime,env:process.env,call});
+  await verifyFixturePolicies();pass(phase);
+  phase='first_round_two_accepted_bids';
+  const first=await create(order,logistics,deadline()),a=await quote('carrierA',first.round,1400),b=await quote('carrierB',first.round,1650);
+  const reg=await registry(first.round);
+  const noticeA=reg.recipients.find(n=>n.recipient===actors.carrierA.login);
+  assert.ok(noticeA);assert.equal(reg.bids.filter(x=>x.decision==='accepted').length,2);
+  assert.notEqual(a.id,b.id);pass(phase);
+  phase='first_winner_takes_and_tracks';
+  await confirmSelection(order,first.round,{id:noticeA.id,bidId:a.id,requestId:randomUUID(),revision:0,reason:'',expected:a});
+  ok(await call('carrierA','/api/task2',{order,action:'take'}));
+  ok(await call('carrierA','/api/task2',{order,action:'actual_departure',date:'2026-11-02T06:00:00+03:00'}));
+  const marker='FQ-R01 synthetic private A '+randomUUID();
+  ok(await call('carrierA','/api/task2',{order,action:'save',fields:{location:'Brest, Belarus',location_date:'2026-11-13T06:00:00+03:00',location_comment:marker}}));
+  const old=await snapshot('carrierA');assert.equal(old.state.award_id,noticeA.id);assert.ok(old.state.actual_departure);assert.ok(old.points.length);assert.ok(JSON.stringify(old.points).includes(marker));
+  assert.equal((await call('carrierB','/api/task2?order='+order)).status,403);pass(phase);
+  phase='failure_exclusion_and_single_sl_penalty';
+  const failure={kind:'request',id:first.round,awardId:noticeA.id,action:'failure',failureStage:'after',reason:'Synthetic FQ-R01 failed after acceptance'};
+  ok(await call('owner','/api/registry',failure));ok(await call('owner','/api/registry',failure));
+  const failed=await registry(first.round);const f=failed.failures.filter(x=>x.carrier_login===actors.carrierA.login);assert.equal(f.length,1);assert.equal(f[0].reason,failure.reason);assert.ok(failed.exclusions.some(x=>x.carrier_login===actors.carrierA.login&&x.failure_id===f[0].id));
+  const ledger=ok(await call('owner','/api/service-level?login='+encodeURIComponent(actors.carrierA.login)));
+  const penalties=ledger.events.filter(e=>e.order_code===order&&e.event_key==='failure:'+f[0].id);assert.equal(penalties.length,1);assert.equal(Number(penalties[0].requested_delta),-20);pass(phase);
+  phase='second_round_only_b';
+  const second=ok(await call('owner','/api/requests',{order,sourceRound:first.round,summary:fixtureSummary,deadline:deadline(),bitrixTask:'910001,910002',logistics}));
+  assert.notEqual(second.round,first.round);assert.equal(second.recipients,1);
+  const next=await registry(second.round);assert.deepEqual(next.recipients.map(x=>x.recipient),[actors.carrierB.login]);assert.ok(next.history.some(x=>x.source_id===first.round&&x.target_id===second.round));
+  const secondBid=await quote('carrierB',second.round,1500),noticeB=next.recipients[0];pass(phase);
+  phase='second_winner_takes_http_200';
+  await confirmSelection(order,second.round,{id:noticeB.id,bidId:secondBid.id,requestId:randomUUID(),revision:0,reason:'',expected:secondBid});
+  ok(await call('carrierB','/api/task2',{order,action:'take'}));ok(await call('carrierB','/api/task2',{order,action:'take'}));
+  const current=await snapshot('carrierB');assert.equal(current.state.award_id,noticeB.id);assert.equal(current.state.status,'in_progress');assert.ok(!current.state.actual_departure);pass(phase);
+  phase='role_isolation_and_owner_history';
+  assert.ok(!Object.hasOwn(current,'assignmentHistory'));assert.ok(!Object.hasOwn(current,'assignmentArchive'));
+  assert.ok(!JSON.stringify(current).includes(marker));assert.equal(current.points.length,0);
+  for(const key of ['tasks','plans','points','containers','acts','events'])assert.ok(current[key].every(x=>x.award_id===noticeB.id),key);
+  assert.equal((await call('carrierA','/api/task2?order='+order)).status,403);
+  assert.equal((await call('carrierA','/api/task2',{order,action:'take'})).status,403);
+  const owner=await snapshot('owner');assert.equal(owner.state.award_id,noticeB.id);assert.ok(owner.assignmentHistory.some(x=>x.award_id===noticeA.id&&x.actual_departure));assert.ok(owner.assignmentArchive.points.some(x=>x.award_id===noticeA.id&&JSON.stringify(x).includes(marker)));assert.ok(owner.events.some(x=>x.award_id===noticeA.id));assert.ok(owner.events.some(x=>x.award_id===noticeB.id));pass(phase);
+  report.result='PASS';
+ }catch(error){
+  steps.push({name:phase,status:'FAIL',type:error.code||error.name,actual:typeof error.actual==='number'?error.actual:undefined,expected:typeof error.expected==='number'?error.expected:undefined,http:error.context});console.log('FQ_R01_FAIL',phase,JSON.stringify(steps.at(-1)));report.result='FAIL';process.exitCode=1;
+ }finally{
+  report.mode='FQ_R01_AUTHENTICATED_API_ONLY';report.releaseApproval=false;report.order=order;report.checks=steps;report.completedAt=new Date().toISOString();
+  await mkdir('reports/isolated-rc',{recursive:true});await writeFile('reports/isolated-rc/fq-r01-acceptance.json',JSON.stringify(report,null,2)+'\n');
+ }
+}else if(process.argv.includes('--preflight')||process.argv.includes('--refresh-fixtures')){
  if(process.argv.includes('--preflight')&&process.env.GITHUB_EVENT_NAME==='workflow_dispatch')await recoverReviewedSecurityFixture();
  for(const actor of carriers){
   const result=await prepareTenderCarrier({actor,login:actors[actor].login,runtime,env:process.env,call});
