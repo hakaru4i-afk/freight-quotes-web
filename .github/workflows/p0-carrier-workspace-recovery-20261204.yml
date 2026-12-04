@@ -33,12 +33,13 @@ jobs:
           node scripts/build-process-maps.mjs --record-reviewed-sources
           node scripts/stamp-staging-rc.mjs --check
           node scripts/build-process-maps.mjs --check
-          node release/p0-carrier-workspace-recovery-20261204.mjs
+          node release/p0-carrier-workspace-recovery-20261204.mjs --review-pair
+          node --test tests/production-promotion-audit.test.mjs
           node --test tests/issue47-carrier-workspace-deadlines.test.mjs tests/issue47-carrier-round-status.test.mjs
           git diff --check
           git diff --name-only | while IFS= read -r file; do
             case "$file" in
-              test/app.js|test/index.html|test/build-info.json|test/site-status.json|test/business-process-model.json|test/process-map.html|test/business-process-current.drawio|test/business-process-current.svg|test/processes/*|test/process-history/*|test/process-editor-20261111.mjs|test/process-model-diff.mjs|test/global-view/*.mjs) ;;
+              app.js|scripts/release/production-promotion-audit.mjs|test/app.js|test/index.html|test/build-info.json|test/site-status.json|test/business-process-model.json|test/process-map.html|test/business-process-current.drawio|test/business-process-current.svg|test/processes/*|test/process-history/*|test/process-editor-20261111.mjs|test/process-model-diff.mjs|test/global-view/*.mjs) ;;
               *) echo "Unexpected generated file: $file"; exit 1;;
             esac
           done
@@ -48,7 +49,7 @@ jobs:
           test "$GITHUB_REF" = refs/heads/audit/sh87-remaining-defects-batch
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -- test
+          git add -- test app.js scripts/release/production-promotion-audit.mjs
           git diff --cached --check
           if ! git diff --cached --quiet; then git commit -m 'fix(carrier): preserve authorized requests when dashboard projection is incomplete'; fi
           test -z "$(git status --porcelain)"
