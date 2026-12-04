@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os';
 import {pathToFileURL} from 'node:url';
 import {readLock,readCurrentSite} from './locked-release.mjs';
 const project='ooclsrndeygojtofuyte',api='https://api.supabase.com/v1/projects/'+project+'/functions';
-const backendSha='b19d1d0a358ddc0ff5b2ab7f672830c863c2555c',frontendSha='fb34bbec2993d0683da3a995a7faebe01603729d';
+const backendSha='fcde6f8915a788dc0548bcd013c6d0b120ec5b62',frontendSha='1ea6e81aa2557fe165af13d353891d4c124fdcdf';
 const validSlug=/^(?:freight-api(?:-release-[a-f0-9]{31,32})?|freight-geo-import)$/;
 const need=(ok,code)=>{if(!ok)throw Error(code);};
 export function inventory(value){
@@ -64,8 +64,8 @@ function downloader(cli,workspace){
  };
 }
 async function main(){
- const [cli,dir,...extra]=process.argv.slice(2),env=process.env;
- need(cli&&dir&&!extra.length&&env.GITHUB_ACTIONS==='true'&&env.GITHUB_REPOSITORY==='hakaru4i-afk/freight-quotes-web'&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_ACTOR==='hakaru4i-afk'&&env.GITHUB_TRIGGERING_ACTOR==='hakaru4i-afk'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_JOB==='fq-r01-provider-prepare','FQ_R01_PROTECTED_COMPILE_REQUIRED');
+ const [cli,dir,compilerDir,...extra]=process.argv.slice(2),env=process.env;
+ need(cli&&dir&&compilerDir&&!extra.length&&env.GITHUB_ACTIONS==='true'&&env.GITHUB_REPOSITORY==='hakaru4i-afk/freight-quotes-web'&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_ACTOR==='hakaru4i-afk'&&env.GITHUB_TRIGGERING_ACTOR==='hakaru4i-afk'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_JOB==='fq-r01-provider-prepare','FQ_R01_PROTECTED_COMPILE_REQUIRED');
  const lock=readLock();need(lock.backendSha===backendSha&&lock.frontendSha===frontendSha,'FQ_R01_PREPARE_LOCK_MISMATCH');
  const source=resolve(dir),git=(...args)=>execFileSync('git',['-C',source,...args],{encoding:'utf8'}).trim();
  need(git('rev-parse','HEAD')===backendSha&&git('status','--porcelain')==='','FQ_R01_PREPARE_SOURCE_MISMATCH');
@@ -73,7 +73,10 @@ async function main(){
  const current=await readCurrentSite();
  need(validSlug.test(current.apiFunction??'')&&current.apiFunction!=='freight-geo-import','FQ_R01_PORTAL_FUNCTION_INVALID');
  const {legacyCutoverPlan}=await import(pathToFileURL(join(source,'scripts/release/fq-r01-legacy-cutover.mjs')).href);
- const {bundleOnly}=await import(pathToFileURL(join(source,'scripts/release/check-maintenance-provider-bundles.mjs')).href);
+ const compiler=resolve(compilerDir);
+ const compilerGit=(...args)=>execFileSync('git',['-C',compiler,...args],{encoding:'utf8'}).trim();
+ need(compilerGit('rev-parse','HEAD')==='a2d79dbcb13eb63966f88354361a46d2432a54ac'&&compilerGit('status','--porcelain')==='','FQ_R01_COMPILER_SOURCE_MISMATCH');
+ const {bundleOnly}=await import(pathToFileURL(join(compiler,'scripts/release/check-maintenance-provider-bundles.mjs')).href);
  const list=async()=>{const r=await fetch(api,{method:'GET',headers:{Authorization:'Bearer '+token,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(60000)});need(r.ok,'FQ_R01_PROVIDER_LIST_HTTP_'+r.status);return r.json();};
  process.umask(0o077);
  const temp=mkdtempSync(join(tmpdir(),'fq-r01-compile-only-'));

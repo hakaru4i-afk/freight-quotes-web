@@ -1,7 +1,10 @@
 # FQ-R01 production cutover — BLOCKED pending protected transition
-Дата: 04.12.2026. Runtime lock: frontend `fb34bbec2993d0683da3a995a7faebe01603729d`, backend `b19d1d0a358ddc0ff5b2ab7f672830c863c2555c`.
+Дата: 04.12.2026. Runtime lock: frontend `1ea6e81aa2557fe165af13d353891d4c124fdcdf`, backend `fcde6f8915a788dc0548bcd013c6d0b120ec5b62`.
 
-## Verified acceptance
+## Previous broad candidate acceptance — historical only
+The following three receipts belong to the superseded pair `fb34bbec2993d0683da3a995a7faebe01603729d` / `b19d1d0a358ddc0ff5b2ab7f672830c863c2555c`. They are not release evidence for the narrow pair. New protected evidence is mandatory.
+
+## Historical evidence
 - Authenticated cumulative E2E: run 47412248459, 37/37, protected receipt.
 - Frontend: run 47414409344, both regression jobs successful.
 - Backend: run 47417471915, regression, backup-safety and schema-transition successful.

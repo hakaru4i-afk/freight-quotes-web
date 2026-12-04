@@ -128,7 +128,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          ref: fb34bbec2993d0683da3a995a7faebe01603729d
+          ref: 1ea6e81aa2557fe165af13d353891d4c124fdcdf
           path: candidate-web
           fetch-depth: 0
           persist-credentials: false
@@ -156,8 +156,15 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: hakaru4i-afk/freight-quotes
-          ref: b19d1d0a358ddc0ff5b2ab7f672830c863c2555c
+          ref: fcde6f8915a788dc0548bcd013c6d0b120ec5b62
           path: provider-source
+          token: ${{ secrets.BACKEND_RELEASE_TOKEN }}
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          ref: a2d79dbcb13eb63966f88354361a46d2432a54ac
+          path: provider-compiler
           token: ${{ secrets.BACKEND_RELEASE_TOKEN }}
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -166,7 +173,9 @@ jobs:
           package-manager-cache: false
       - name: Verify exact candidate and compile-only harness
         run: |
-          test "$(git -C provider-source rev-parse HEAD)" = b19d1d0a358ddc0ff5b2ab7f672830c863c2555c
+          test "$(git -C provider-source rev-parse HEAD)" = fcde6f8915a788dc0548bcd013c6d0b120ec5b62
+          test "$(git -C provider-compiler rev-parse HEAD)" = a2d79dbcb13eb63966f88354361a46d2432a54ac
+          (cd provider-compiler; node --test tests/maintenance-provider-bundles.test.mjs)
           node --test scripts/release/maintenance-provider-fq-r01.test.mjs
           (cd provider-source; node --test tests/fq-r01-legacy-fence.test.mjs)
       - name: Fetch existing pinned compile-only downloader
@@ -182,4 +191,4 @@ jobs:
       - name: Compile every current legacy API fence and rollback without installation
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: node scripts/release/maintenance-provider-fq-r01.mjs "$RUNNER_TEMP/fq-cli/supabase" provider-source
+        run: node scripts/release/maintenance-provider-fq-r01.mjs "$RUNNER_TEMP/fq-cli/supabase" provider-source provider-compiler
