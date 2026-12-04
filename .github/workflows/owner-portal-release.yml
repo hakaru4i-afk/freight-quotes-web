@@ -164,6 +164,18 @@ jobs:
           persist-credentials: false
       - name: Reject stale or missing Production promotion before backup
         run: node scripts/release/production-promotion-audit.mjs candidate-web
+      - name: Verify the exact P0 generated root and carrier browser before backup
+        if: inputs.publish && steps.lock.outputs.frontend == 'e39e3a0a710bee04a649e06932148426f3cc2a6a'
+        run: |
+          set -euo pipefail
+          node tests/p0-carrier-promotion.test.mjs candidate-web
+          npm install --no-save --ignore-scripts playwright@1.56.1
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            npx playwright install --with-deps chromium
+          else
+            npx playwright install chromium
+          fi
+          node tests/p0-carrier-root-browser.mjs candidate-web
       - name: Check that the immutable frontend includes the staging runtime
         run: node scripts/release/locked-release-pages.mjs preflight candidate-web
       - name: Reject incompatible production API path before backup

@@ -4,6 +4,7 @@ import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {digest, nextVersion, project, readCurrentSite, readLock, requireCheck, sha40, sha64, site, targetFunction, validId} from './locked-release.mjs';
 import {readSchemaVersion} from './locked-release-api.mjs';
+import {isP0,promoteP0Root} from './p0-carrier-promotion.mjs';
 import {readReleaseNotes, releaseNotesFor, restoreReleaseHistory} from './locked-release-notes.mjs';
 import {readFiles, captureRoot, rootInventory, stagingFiles, verifyStagingInventory, live} from './locked-pages-assets.mjs';
 import {createStagingPair, stagingPairBytes, stagingPairFile} from './locked-qa-runtime.mjs';
@@ -50,6 +51,10 @@ export function publicationRecord(proof, actions, evidence, backup) {
 }
 
 export function bindPages(files, lock, proof, baseline, currentStatus, publication, now = new Date(), notes) {
+  if(isP0(lock)){
+    const promoted=promoteP0Root(files,lock,baseline);
+    for(const [name,bytes] of promoted)if(!files.get(name)?.equals(bytes))files.set(name,bytes);
+  }
   const releaseVersion = nextVersion(baseline.businessVersion);
   validateApiProof(lock, proof, releaseVersion);
   requireCheck(currentStatus?.release?.version === baseline.businessVersion && Array.isArray(currentStatus.releases),
