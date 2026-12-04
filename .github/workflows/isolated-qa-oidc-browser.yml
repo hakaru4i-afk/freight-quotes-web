@@ -1,9 +1,14 @@
 name: Isolated QA browser with GitHub OIDC
+run-name: ${{ inputs.qa_request != '' && format('Locked QA {0}', inputs.qa_request) || 'Isolated QA browser with GitHub OIDC' }}
 on:
   schedule:
     - cron: '35 5 * * 1' # Monday 08:35 Minsk; diagnostic only
   workflow_dispatch:
     inputs:
+      qa_request:
+        description: 'Optional server-issued exact Owner QA request; leave empty for normal manual QA'
+        type: string
+        default: ''
       fq_r01_only:
         description: 'FQ-R01 only: isolated authenticated carrier replacement and history; no release evidence'
         type: boolean
@@ -119,6 +124,20 @@ jobs:
         with:
           package-manager-cache: false
           node-version: '24'
+      - name: Validate exact Owner QA dispatch before credentials
+        if: github.event_name == 'workflow_dispatch' && inputs.qa_request != ''
+        env:
+          QA_REQUEST: ${{ inputs.qa_request }}
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          const value=process.env.QA_REQUEST;
+          assert.match(value,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}:[a-f0-9]{40}$/i);
+          assert.equal(value.split(':')[1],process.env.GITHUB_SHA,'QA_REQUEST_WORKFLOW_CHANGED');
+          const inputs=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs;
+          assert.ok(Object.entries(inputs??{}).every(([key,v])=>key==='qa_request'||[false,'false','',null].includes(v)),'QA_REQUEST_MIXED_DIAGNOSTIC_MODE');
+          JS
       - name: Reject conflicting diagnostic modes
         if: (((env.REMAINING_ONLY == 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '') || (env.RETRY_FAILED_CHAIN == 'true' && (env.REMAINING_ONLY == 'true' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '')) || (env.RETRY_SOURCE_RUN_ID != '' && (env.CUMULATIVE_MODE == 'true' || env.RETRY_FAILED_CHAIN == 'true' || env.REMAINING_ONLY == 'true' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''))) || (env.CABINET_ONLY == 'true' && (env.CUMULATIVE_MODE == 'true' || env.REMAINING_ONLY == 'true' || env.RETRY_FAILED_CHAIN == 'true' || env.RETRY_SOURCE_RUN_ID != '' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''))) || (env.FAST_RELEASE_ONLY == 'true' && (env.CABINET_ONLY == 'true' || env.CUMULATIVE_MODE == 'true' || env.REMAINING_ONLY == 'true' || env.RETRY_FAILED_CHAIN == 'true' || env.RETRY_SOURCE_RUN_ID != '' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''))
         run: exit 1
