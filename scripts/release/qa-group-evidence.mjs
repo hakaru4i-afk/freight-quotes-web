@@ -12,6 +12,7 @@ export function evidenceGroup(file){
   'isolated-rc/issue99-real-performance.json':'API_PERFORMANCE',
   'isolated-rc/previous-production-ui-compatibility.json':'PREVIOUS_UI_COMPATIBILITY',
   'isolated-rc/browser-results-all-cabinet-read.json':'CABINET_MATRIX',
+  'isolated-rc/browser-results-all-cabinet-smoke.json':'CABINET_READ',
   'isolated-rc/browser-results-owner-alignment.json':'OWNER_ALIGNMENT',
   'isolated-rc/browser-results-owner-cabinet-read.json':'TENDER_PDF',
   'isolated-rc/business-fixture-preflight.json':'CARRIER_PREFLIGHT'
