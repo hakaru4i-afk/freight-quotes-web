@@ -1,4 +1,4 @@
-/* Backup maintenance — candidate only. No draft payloads stored, no automatic replay. */
+/* Backup maintenance — production candidate. Poll through the current app API router, which binds the immutable release endpoint. No automatic replay. */
 (()=>{
  'use strict';
  const w=window,d=document,original=w.fetch.bind(w),PROTOCOL='freight-backup-admission-v1';
@@ -57,7 +57,7 @@
   if(inFlight)return;inFlight=true;
   const atStart=rejections;
   try{
-   const r=await original('/api/backup-maintenance',{method:'GET',cache:'no-store',signal:AbortSignal.timeout(5000)});
+   const r=await w.fetch('/api/backup-maintenance',{method:'GET',cache:'no-store',signal:AbortSignal.timeout(5000)});
    if(!r.ok)return;const x=await r.json();
    if(x.protocol===PROTOCOL&&typeof x.maintenance==='boolean'&&atStart===rejections)setState(x.maintenance);
   }catch{}finally{inFlight=false;render();}
