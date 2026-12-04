@@ -139,7 +139,7 @@ test('owner polling reads fresh release status, drops stale responses and never 
  const source=stage.slice(stage.indexOf('async function refreshReleaseProgress()'),stage.indexOf('async function runGithubHandoff'));
  const pending=[],renders=[];
  const a={id:'task-a',status:'release'},b={id:'task-b',status:'release'};
- const ctx={data:{owner:true,items:[a,b]},selected:a.id,publishedTask:{taskId:'',evidence:null},releaseRun:{},releaseProgressRequest:0,issue173Published:()=>false,api:'/api/portal-feedback',render:()=>renders.push(true),
+ const ctx={data:{owner:true,items:[a,b]},selected:a.id,publishedTask:{taskId:'',evidence:null},releaseRun:{},releaseProgressRequest:0,refreshLockedQa:async()=>{},issue173Published:()=>false,api:'/api/portal-feedback',render:()=>renders.push(true),
  fetch:(url,options)=>new Promise(resolve=>pending.push({url,options,resolve}))};
  runInNewContext(source+'globalThis.refresh=refreshReleaseProgress;',ctx);
  const old=ctx.refresh();
@@ -178,4 +178,35 @@ test('progress counts reject incomplete totals instead of falsely displaying 100
  assert.match(html,/5\/12/);assert.match(html,/SKIP 2/);assert.match(html,/RUNNING 2/);assert.match(html,/value="5" max="12"/);
  assert.equal(ctx.markup({...base,total:5},'QA'),'');
  assert.equal(ctx.markup({...base,pass:12},'QA'),'');
+});
+
+test('QA button exercises real handlers and rejects stale, unauthorized and unverified outcomes',async()=>{
+ const functions=stage.slice(stage.indexOf('async function refreshLockedQa()'),stage.indexOf('async function refreshReleaseProgress()'));
+ const eligibility=stage.slice(stage.indexOf('function qaEligible('),stage.indexOf('function lockedQaMarkup('));
+ const item={id:'task-a',status:'release'},other={id:'task-b',status:'release'};
+ const done={decision:'accepted',checksPassed:true};
+ for(const scenario of ['queued','duplicate','non-owner','not-ready','unknown','false-publication','changed-task']){
+  const calls=[],requests=[];
+  const ctx={data:{owner:scenario!=='non-owner',items:[item,other]},selected:item.id,
+   executionByFeedback:new Map([[item.id,scenario==='not-ready'?{...done,checksPassed:false}:done],[other.id,done]]),
+   lockedQa:{taskId:item.id,status:scenario==='duplicate'?'queued':scenario==='unknown'?'unknown':'not_started'},lockedQaSeq:0,busy:false,error:'',
+   render:()=>{},t:()=>({error:'Error'}),api:'/api/portal-feedback',
+   apiCall:async(method,body)=>{
+    calls.push(JSON.parse(JSON.stringify(body)));assert.equal(method,'post');
+    if(scenario==='changed-task')ctx.selected=other.id;
+    return {qa:{taskId:item.id,status:'queued',releaseAuthorized:scenario==='false-publication'}};
+   },
+   fetch:async(url,options)=>{
+    requests.push(url);assert.equal(options.cache,'no-store');
+    return {ok:true,json:async()=>({ok:true,qa:{taskId:ctx.selected,status:'queued',releaseAuthorized:false}})};
+   }};
+  runInNewContext(eligibility+functions+'globalThis.start=startLockedQa;globalThis.refresh=refreshLockedQa;',ctx);
+  await ctx.start(item);await new Promise(resolve=>setImmediate(resolve));
+  if(['duplicate','non-owner','not-ready','unknown'].includes(scenario)){assert.equal(calls.length,0);continue;}
+  assert.deepEqual(calls,[{action:'start_locked_qa',id:item.id,expectedStatus:'release'}]);
+  assert.equal(ctx.busy,false);
+  if(scenario==='false-publication')assert.match(ctx.error,/QA_DISPATCH_UNVERIFIED/);
+  if(scenario==='changed-task')assert.equal(ctx.lockedQa.taskId,other.id);
+  assert.notEqual(ctx.lockedQa.status,'published');
+ }
 });
