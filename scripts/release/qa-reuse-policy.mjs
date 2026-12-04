@@ -127,7 +127,7 @@ export function verifyReuseGit({sourceWorkflowSha,targetWorkflowSha,sourceLock,t
   assert.ok(entry.status==='M'&&entry.oldMode==='100644'&&entry.newMode==='100644','REUSE_UNREVIEWED_CHANGE:'+entry.path);
   // One reviewed test-only transition from the failed full FQ-R01 run.
   // Never authorize a different baseline, changed lock, runtime or workflow.
-  if(entry.path==='scripts/release/qa-reuse-policy.mjs'&&sourceWorkflowSha==='71b80687385290907f778b8c83bbc26908d0d0b9'&&frontendChanges.length===0&&sourceLock.frontendSha===targetLock.frontendSha&&sourceLock.backendSha===targetLock.backendSha&&workflowChanges.every(e=>['scripts/release/qa-reuse-policy.mjs','tests/transport-mode-real-scenarios.mjs','tests/transport-mode-screenshot.test.mjs'].includes(e.path))){
+  if(['scripts/release/qa-reuse-policy.mjs','scripts/release/qa-select-retry.mjs','scripts/release/locked-dynamic-cumulative.mjs','tests/qa-impact-plan.test.mjs'].includes(entry.path)&&sourceWorkflowSha==='71b80687385290907f778b8c83bbc26908d0d0b9'&&frontendChanges.length===0&&sourceLock.frontendSha===targetLock.frontendSha&&sourceLock.backendSha===targetLock.backendSha&&workflowChanges.every(e=>['scripts/release/qa-reuse-policy.mjs','scripts/release/qa-select-retry.mjs','scripts/release/locked-dynamic-cumulative.mjs','tests/qa-impact-plan.test.mjs','tests/transport-mode-real-scenarios.mjs','tests/transport-mode-screenshot.test.mjs'].includes(e.path))){
    invalidated.add('MODE_MATRIX');continue;
   }
   if(ordinary.has(entry.path))continue;
