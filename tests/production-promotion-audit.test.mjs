@@ -167,3 +167,11 @@ test('reviewed staging-only diagnostics are identity-pinned and must never leak 
  const rootOnly=auditPromotion(new Map(),map({[root]:identity}));assert.equal(rootOnly.status,'FAIL');
  const unknown=auditPromotion(new Map(),map({'test/qa-other.js':'unknown'}));assert.equal(unknown.status,'FAIL');
 });
+
+
+test('canonical source aliases match the served modules independently in each environment',()=>{
+ const read=name=>readCandidateSource(new URL('../'+name,import.meta.url),'utf8');
+ const aliases=[["late-bid-staging.js","late-bid-staging-3ff2c9ab03f5.js"],["task2-guidance.js","task2-guidance-42dc6ccc8a20.js"],["task2-panel.js","task2-panel-sidebar-only-20261107.js"],["transport-application-editor.mjs","transport-application-editor-988bd096ea69.mjs"],["transport-application-model.mjs","transport-application-model-caba71ebd9c1.mjs"]];
+ for(const prefix of ['', 'test/'])for(const [canonical,served] of aliases)assert.equal(read(prefix+canonical),read(prefix+served),prefix+canonical);
+ assert.equal(read('smart-import-v1.mjs'),read('test/smart-import-v1.mjs'));
+});
