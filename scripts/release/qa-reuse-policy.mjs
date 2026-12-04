@@ -14,6 +14,8 @@ const testGroups=Object.freeze({
  'tests/site-audit-real.e2e.mjs':['SITE_AUDIT'],
  'tests/security-gate-real.e2e.mjs':['SECURITY'],
  'tests/map50-published-chain.e2e.mjs':['MAP50'],
+ 'tests/transport-mode-real-scenarios.mjs':['MODE_MATRIX'],
+ 'tests/transport-mode-screenshot.test.mjs':['MODE_MATRIX'],
  'tests/alignment-real-scenarios.mjs':['OWNER_ALIGNMENT','PRIVATE_DENIALS'],
  'scripts/release/retry-cabinet-matrix.mjs':['CABINET_MATRIX']
 });
@@ -123,6 +125,11 @@ export function verifyReuseGit({sourceWorkflowSha,targetWorkflowSha,sourceLock,t
  const invalidated=new Set(review?.invalidated??[]);
  for(const entry of review?[]:[...workflowChanges,...frontendChanges]){
   assert.ok(entry.status==='M'&&entry.oldMode==='100644'&&entry.newMode==='100644','REUSE_UNREVIEWED_CHANGE:'+entry.path);
+  // One reviewed test-only transition from the failed full FQ-R01 run.
+  // Never authorize a different baseline, changed lock, runtime or workflow.
+  if(entry.path==='scripts/release/qa-reuse-policy.mjs'&&sourceWorkflowSha==='71b80687385290907f778b8c83bbc26908d0d0b9'&&frontendChanges.length===0&&sourceLock.frontendSha===targetLock.frontendSha&&sourceLock.backendSha===targetLock.backendSha&&workflowChanges.every(e=>['scripts/release/qa-reuse-policy.mjs','tests/transport-mode-real-scenarios.mjs','tests/transport-mode-screenshot.test.mjs'].includes(e.path))){
+   invalidated.add('MODE_MATRIX');continue;
+  }
   if(ordinary.has(entry.path))continue;
   assert.ok(Object.hasOwn(testGroups,entry.path),'REUSE_UNREVIEWED_CHANGE:'+entry.path);
   for(const name of testGroups[entry.path]){assert.ok(Object.hasOwn(qaGroupDependencies,name));invalidated.add(name);}

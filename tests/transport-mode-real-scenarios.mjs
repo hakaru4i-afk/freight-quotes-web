@@ -33,18 +33,31 @@ export async function stableMapScreenshot({page,map,fixture,mode,width,expectedM
   assert.equal(snapshot.mode,expectedMode);assert.ok(snapshot.stops.length>=2);
   for(const point of points){const marker=snapshot.markers.find(x=>x.pointId===point.id);if(marker){assert.equal(point.geocode?.status,'resolved');assert.equal(marker.lat,point.geocode.lat);assert.equal(marker.lng,point.geocode.lon);}}
  };
+ // The live WebGL panel may keep changing its layout even when the map is
+ // fully rendered. Capture the real page region, not a locator action that
+ // waits for a stationary element. Check the visible stage and panel bounds
+ // both before and after the capture; never accept an absent or wrong map.
+ const geometry=()=>panel.evaluate((el,mode)=>{
+  const stage=el.querySelector(mode==='3d'?'.gv-stage-globe:not([hidden]) > canvas':'.gv-stage-map.leaflet-container:not([hidden]) .leaflet-map-pane')?.parentElement;
+  const r=el.getBoundingClientRect(),s=stage?.getBoundingClientRect();
+  if(!el.isConnected||!s||r.width<=0||r.height<=0||s.width<=0||s.height<=0||s.left<r.left-1||s.right>r.right+1||s.top<r.top-1||s.bottom>r.bottom+1)throw Error('QA_MAP_CAPTURE_INVALID_GEOMETRY');
+  const x=Math.floor(r.left+scrollX),y=Math.floor(r.top+scrollY),right=Math.ceil(r.right+scrollX),bottom=Math.ceil(r.bottom+scrollY);
+  if(x<0||y<0||right>document.documentElement.scrollWidth+1||bottom>document.documentElement.scrollHeight+1)throw Error('QA_MAP_CAPTURE_OUTSIDE_DOCUMENT');
+  return {x,y,width:right-x,height:bottom-y};
+ },mode);
  for(let attempt=1;attempt<=3;attempt++){
   await verify();
-  try{await panel.screenshot({path:file,timeout:10000,animations:'disabled'});}
-  catch(error){
-   const message=String(error.message);
-   const detached=message.includes('Element is not attached to the DOM');
-   const settling=error.name==='TimeoutError'&&message.includes('taking element screenshot')&&message.includes('waiting for element to be stable');
-   if(attempt===3||(!detached&&!settling))throw error;
-   console.log(detached?'QA_MAP_SCREENSHOT_REATTACH':'QA_MAP_SCREENSHOT_SETTLING_RETRY',fixture.tag,mode,width,attempt);
-   continue;
+  try{
+   const clip=await geometry();
+   await page.screenshot({path:file,clip,fullPage:true,timeout:10000,animations:'disabled'});
+   await verify();
+   const after=await geometry();
+   if(Object.keys(clip).every(k=>Math.abs(clip[k]-after[k])<=2))return;
+   if(attempt===3)throw Error('QA_MAP_CAPTURE_GEOMETRY_CHANGED');
+   console.log('QA_MAP_CAPTURE_GEOMETRY_RETRY',fixture.tag,mode,width,attempt);
+  }catch(error){
+   if(attempt===3||!String(error.message).includes('Element is not attached to the DOM'))throw error;
+   console.log('QA_MAP_SCREENSHOT_REATTACH',fixture.tag,mode,width,attempt);
   }
-  await verify();
-  return;
  }
 }
