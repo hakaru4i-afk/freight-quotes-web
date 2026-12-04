@@ -75,8 +75,31 @@ test('root-only changes or deletion cannot silently break an identical shared ru
  assert.deepEqual(r.failures.map(x=>[x.root,x.reason]),[['global-view/pin.svg','MISSING_PRODUCTION_RUNTIME']]);
  assert.deepEqual(r.review.map(x=>[x.root,x.reason]),[['module.js','ROOT_ONLY_CHANGE_BREAKS_SHARED_RUNTIME_PARITY']]);
 });
-test('historical divergent files and the existing feedback package copy remain outside the root-only parity guard',()=>{
+test('previously divergent pairs cannot silently change only the root; feedback copy is explicit',()=>{
  const before=map({'test/app.js':'stage','app.js':'prod','test/portal-feedback-center-20261107.js':'same','portal-feedback-center-20261107.js':'same'});
  const after=new Map(before);after.set('app.js','new-prod');after.set('portal-feedback-center-20261107.js','new-root');
- assert.equal(auditPromotion(before,after).changed,0);
+ const r=auditPromotion(before,after);
+ assert.equal(r.status,'BLOCKED_DIVERGENT_RUNTIME');
+ assert.deepEqual(r.review.map(x=>x.root),['app.js']);
+ assert.equal(r.promoted[0].mode,'existing-reviewed-package-copy');
+});
+test('inherited missing root cannot pass a later unrelated release',()=>{
+ const same=map({'test/new-feature.mjs':'new','test/app.js':'stage','app.js':'prod'});
+ const r=auditPromotion(same,same);
+ assert.equal(r.status,'FAIL');
+ assert.deepEqual(r.failures.map(x=>[x.root,x.reason]),[['new-feature.mjs','MISSING_PRODUCTION_RUNTIME']]);
+});
+test('deleting previously divergent root or the required feedback target is blocked',()=>{
+ const before=map({'test/app.js':'stage','app.js':'prod','test/portal-feedback-center-20261107.js':'stage','portal-feedback-center-20261107.js':'prod'});
+ const after=new Map(before);after.delete('app.js');after.delete('portal-feedback-center-20261107.js');
+ const r=auditPromotion(before,after);
+ assert.equal(r.status,'FAIL');
+ assert.equal(r.failures.length,2);
+});
+test('root-only repair to identical bytes is accepted, not misclassified as divergence',()=>{
+ const before=map({'test/module.js':'stage','module.js':'prod','test/new.js':'new'});
+ const after=new Map(before);after.set('module.js','stage');after.set('new.js','new');
+ const r=auditPromotion(before,after);
+ assert.equal(r.status,'PASS_STALE_OR_MISSING_GUARD_ONLY');
+ assert.equal(r.promoted.length,2);
 });

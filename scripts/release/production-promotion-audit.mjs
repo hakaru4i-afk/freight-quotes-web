@@ -27,10 +27,13 @@ export function auditPromotion(before,after){
     const oldStage=before.get(path),newStage=after.get(path);
     const root=path.slice(5),oldRoot=before.get(root),newRoot=after.get(root);
     if(oldStage===newStage){
-      // A root-only change must not break an already proven byte-identical pair.
-      // Previously divergent environment-specific assets stay outside this narrow guard.
-      if(oldStage&&oldRoot===oldStage&&newRoot!==newStage&&root!==reviewedFeedback){
-        if(!newRoot)failures.push({path,root,reason:'MISSING_PRODUCTION_RUNTIME'});
+      // An unchanged staging file is not proof of a complete production package.
+      // Reject inherited missing roots and new root-only changes, even when the
+      // baseline was already divergent. An exact repair is eligible for promotion.
+      if(newStage&&!newRoot)failures.push({path,root,reason:'MISSING_PRODUCTION_RUNTIME'});
+      else if(newStage&&oldRoot!==newRoot){
+        if(root===reviewedFeedback)promoted.push({path,root,mode:'existing-reviewed-package-copy'});
+        else if(newRoot===newStage)promoted.push({path,root,mode:'identical'});
         else review.push({path,root,reason:'ROOT_ONLY_CHANGE_BREAKS_SHARED_RUNTIME_PARITY'});
       }
       continue;
