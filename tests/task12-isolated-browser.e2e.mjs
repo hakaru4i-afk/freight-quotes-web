@@ -84,8 +84,10 @@ async function closeContext(context){
 const actors=(process.env.QA_BROWSER_ACTORS||'owner,carrierA,carrierB,ved,logistic,supplier,supplierB,designer,content,purchasing,certification').split(',');
 // Parallelize the independent locale/layout matrix only. Keep mutation chains
 // and all other diagnostics sequential. Each actor owns its context and files.
-const actorConcurrency=cabinetParallelism(process.env,phase,actors);
-if(phase==='cabinet-smoke')assert.equal(actorConcurrency,2,'QA_SMOKE_REVIEWED_MODE_REQUIRED');
+const reviewedConcurrency=cabinetParallelism(process.env,phase,actors);
+if(phase==='cabinet-smoke')assert.equal(reviewedConcurrency,2,'QA_SMOKE_REVIEWED_MODE_REQUIRED');
+// Two independent read-only groups share a two-context total budget.
+const actorConcurrency=phase==='cabinet-smoke'&&process.env.QA_READ_ONLY_GROUP_PARALLEL==='true'?1:reviewedConcurrency;
 console.log('QA_ACTOR_CONCURRENCY',actorConcurrency,actors.length);
 try{await runActors(actors,async actor=>{
  const rec={actor,status:'RUNNING',viewports:[]};report.roles.push(rec);
