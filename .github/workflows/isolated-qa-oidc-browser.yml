@@ -296,6 +296,8 @@ jobs:
         id: cabinet_read
         continue-on-error: true
         if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'CABINET_READ')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
+        env:
+          QA_BROWSER_SMOKE: 'true'
         run: |
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_CABINET_READ=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_CABINET_READ=failure" >> "$GITHUB_ENV"; fi' EXIT
           node tests/task12-isolated-browser.e2e.mjs
