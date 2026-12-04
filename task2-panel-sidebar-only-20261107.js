@@ -174,6 +174,7 @@
      readonly("Статус исполнения",x.status==="completed"?"Завершено":!started?"Ожидает принятия":"В работе")+'</div>';
    if(!started){
      html+='<div class="t2-empty"><h3>Ожидается принятие перевозки</h3><p>Выбранный перевозчик должен сначала нажать «Взять в работу» в разделе «Мои заявки».</p>'+(d.role==="owner"?'<button class="t2-btn" type="button" data-t2-action="take">Взять перевозку в работу как Владелец</button>':carrier?'<a class="t2-btn" href="#carrier-orders">Перейти в «Мои заявки»</a>':'Ожидается действие победившего перевозчика.')+'</div>';
+     html+=renderAssignmentHistory(d);
    }else{
      html+='<div class="t2-process-banner"><div><strong>Перевозка принята в работу.</strong><span>Доступны этапы, трекинг, документы, сообщения и закрытие перевозки.</span></div></div>';
      if(state.role==="owner"&&!d.tasks?.some(t=>t.task_type==="pto_review"))html+='<details><summary>Проверка ВЭД при недоступном километраже</summary><p>Только при документированной невозможности расчёта. Дата и пользователь записываются сервером. Проверка ВЭД остаётся обязательной.</p><form data-t2-form="manual_pto_review"><label>Причина<textarea name="reason" required minlength="20" maxlength="1500"></textarea></label><label>Основание: документ или ссылка на подтверждение<textarea name="evidence" required minlength="10" maxlength="1500"></textarea></label><button class="t2-btn" type="submit">Запустить единственную проверку ВЭД</button></form></details>';
@@ -194,6 +195,36 @@
      if(state.busy&&!button.disabled){button.dataset.t2BusyDisabled="true";button.disabled=true;}
      else if(!state.busy&&button.dataset.t2BusyDisabled){button.disabled=false;delete button.dataset.t2BusyDisabled;}
    }
+ }
+ function renderAssignmentHistory(d){
+   if(d.role!=="owner")return "";
+   const archive=d.assignmentArchive||{},current=String(d.shipment?.award_id||"");
+   const history=(Array.isArray(d.assignmentHistory)?d.assignmentHistory:[]).filter(row=>String(row.award_id||"")!==current);
+   const sections=[
+     ["tasks","Задачи",row=>[row.task_type,row.status,row.description,row.assigned_login,fmt(row.created_at)]],
+     ["plans","Плановые даты",row=>[fmt(row.planned_departure),row.reason,row.created_by,fmt(row.recorded_at)]],
+     ["points","Контрольные точки",row=>[row.location_text,fmt(row.observed_at),row.remaining_km==null?null:String(row.remaining_km)+" км"]],
+     ["containers","Контейнеры",row=>[row.container_no,row.created_by,fmt(row.recorded_at)]],
+     ["acts","Акты",row=>[row.transport,row.state,row.data?.description,row.actor,fmt(row.created_at)]],
+     ["routes","Маршруты",row=>[row.last_location,row.total_km==null?null:String(row.total_km)+" км",row.remaining_km==null?null:String(row.remaining_km)+" км",row.source,fmt(row.updated_at)]],
+     ["docs","Документы",row=>[row.name,row.category,row.actor,fmt(row.created)]]
+   ];
+   const rows=key=>Array.isArray(archive[key])?archive[key]:[];
+   const groupKey=row=>String(row.award_id||"");
+   const ids=new Set(history.map(groupKey));
+   for(const [key] of sections)for(const row of rows(key))if(groupKey(row)!==current||!current)ids.add(groupKey(row));
+   if(!ids.size)return "";
+   const line=values=>'<div class="t2-item"><span>'+values.filter(v=>v!==null&&v!==undefined&&v!=="").map(esc).join(" · ")+'</span></div>';
+   let html='<section class="t2-stage" data-t2-assignment-history><h3>История предыдущих назначений</h3><p class="t2-muted">Только просмотр. Данные предыдущих перевозчиков не относятся к текущему исполнению.</p>';
+   for(const id of ids){
+     const record=history.find(row=>groupKey(row)===id);
+     html+='<details class="t2-stack"><summary>'+esc(record?.carrier_login||id||"Назначение не установлено")+'</summary>';
+     if(id)html+=readonly("Идентификатор назначения",id);
+     if(record)html+='<div class="t2-facts">'+readonly("Статус исполнения",record.status)+readonly("Исходная плановая дата выхода",fmt(record.original_departure))+readonly("Фактическая дата выхода",fmt(record.actual_departure))+readonly("Дата изменения",fmt(record.changed_at))+'</div>';
+     for(const [key,label,format] of sections){const items=rows(key).filter(row=>groupKey(row)===id);if(items.length)html+='<h4>'+esc(label)+'</h4>'+items.map(row=>line(format(row))).join("");}
+     html+='</details>';
+   }
+   return html+'</section>';
  }
  function departurePlans(detail){return (detail?.plans||[]).filter(p=>!p.is_baseline);}
  function renderTab(d,carrier,staff){
@@ -423,7 +454,7 @@
      return html;
    }
    if(state.tab==="history"){
-     return '<h3>Журнал действий</h3><div class="t2-stack">'+(d.events||[]).map(e=>'<div class="t2-item"><span>'+esc(e.action)+' · '+esc(e.actor)+' <small>('+esc(e.role)+')</small></span><small>'+fmt(e.created_at)+'</small></div>').join("")+'</div>';
+     return renderAssignmentHistory(d)+'<h3>Журнал действий</h3><div class="t2-stack">'+(d.events||[]).map(e=>'<div class="t2-item"><span>'+esc(e.action)+' · '+esc(e.actor)+' <small>('+esc(e.role)+')</small>'+(d.role==="owner"&&e.award_id?'<br><small>'+esc(e.award_id)+'</small>':"")+'</span><small>'+fmt(e.created_at)+'</small></div>').join("")+'</div>';
    }
    return "";
  }

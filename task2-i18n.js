@@ -2,6 +2,10 @@
 (function(){
 "use strict";
 const dict={
+"История предыдущих назначений":["Previous assignment history","历史承运分配"],
+"Только просмотр. Данные предыдущих перевозчиков не относятся к текущему исполнению.":["Read only. Previous carrier data does not belong to the current shipment execution.","仅供查看。之前承运商的数据不属于当前运输执行。"],
+"Назначение не установлено":["Assignment unknown","未确定分配"],
+"Идентификатор назначения":["Assignment identifier","分配编号"],
 "Претензия по перевозке":["Shipment claim", "运输索赔"],
 "Обстоятельства претензии":["Claim circumstances", "索赔情况"],
 "Открыть претензию":["Open claim", "发起索赔"],
