@@ -51,7 +51,7 @@ export function planChecks(checks, { reusableSuccesses = [], maxParallel = 4 } =
 // This is a completeness report, not release authorization.
 export function reportChecks(checks, outcomes) {
   planChecks(checks);
-  const allowed=new Set(['success','failure','skipped','cancelled','blocked']);
+  const allowed=new Set(['success','failure','skipped','cancelled','blocked','invalidated','running','pending']);
   const ids=new Set(checks.map(c=>c.id));
   if (!outcomes || typeof outcomes !== 'object' || Array.isArray(outcomes)) throw Error('QA_INVALID_OUTCOMES');
   for (const [id,status] of Object.entries(outcomes)) if (!ids.has(id) || !allowed.has(status)) throw Error('QA_INVALID_OUTCOME:'+id);
@@ -60,11 +60,13 @@ export function reportChecks(checks, outcomes) {
   function resolve(id) {
     if (resolved.has(id)) return resolved.get(id);
     const raw=Object.hasOwn(outcomes,id)?outcomes[id]:'missing';
-    const blocked=byId.get(id).needs.some(dep=>resolve(dep)!=='success');
-    const status=blocked && (raw==='success'||raw==='missing'||raw==='skipped')?'blocked':raw;
+    const dependencies=byId.get(id).needs.map(resolve);
+    const blocked=dependencies.some(s=>['failure','skipped','cancelled','blocked','invalidated','missing'].includes(s));
+    const waiting=dependencies.some(s=>s==='running'||s==='pending');
+    const status=blocked && ['success','missing','skipped','pending','running'].includes(raw)?'blocked':waiting&&['success','missing','skipped','running'].includes(raw)?'pending':raw;
     resolved.set(id,status); return status;
   }
   const results=Object.fromEntries(checks.map(c=>[c.id,resolve(c.id)]));
-  const counts=Object.fromEntries(['success','failure','skipped','cancelled','blocked','missing'].map(s=>[s,Object.values(results).filter(v=>v===s).length]));
+  const counts=Object.fromEntries(['success','failure','skipped','cancelled','blocked','missing','invalidated','running','pending'].map(s=>[s,Object.values(results).filter(v=>v===s).length]));
   return {total:checks.length,counts,results,complete:counts.success===checks.length};
 }
