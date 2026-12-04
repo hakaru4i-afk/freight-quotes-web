@@ -64,6 +64,16 @@ jobs:
       - name: Install Chromium
         if: steps.scope.outputs.scope == 'full'
         run: npx playwright install --with-deps chromium
+      # The P0 regression validates the immutable released source, not the current PR.
+      # Materialize that exact candidate just as its dedicated workflow does.
+      - name: Checkout exact P0 promotion test fixture
+        if: steps.scope.outputs.scope == 'full'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: e39e3a0a710bee04a649e06932148426f3cc2a6a
+          path: candidate-web
+          fetch-depth: 0
+          persist-credentials: false
       - name: Run source and local browser regressions, fail closed
         if: steps.scope.outputs.scope == 'full'
         shell: bash
