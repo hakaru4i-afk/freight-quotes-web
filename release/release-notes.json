@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "next": {
     "version": "SH-01.30.89 v",
-    "frontendSha": "fb34bbec2993d0683da3a995a7faebe01603729d",
-    "backendSha": "b19d1d0a358ddc0ff5b2ab7f672830c863c2555c",
+    "frontendSha": "1ea6e81aa2557fe165af13d353891d4c124fdcdf",
+    "backendSha": "fcde6f8915a788dc0548bcd013c6d0b120ec5b62",
     "title": "FQ-R01 — разграничение перевозок при повторном выборе перевозчика",
     "changes": [
       "История перевозки, события, акты и маршруты привязаны к конкретному назначению перевозчика; данные прежних назначений сохраняются.",
