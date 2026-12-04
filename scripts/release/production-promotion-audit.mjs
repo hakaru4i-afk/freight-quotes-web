@@ -15,17 +15,36 @@ const environmentMetadata=new Set(['build-info.json','release-status.json','site
 const dirs=new Set(['global-view','processes','process-history']);
 const ignored=/(?:^|\/)(?:node_modules|reports|scripts|tests|docs|config|release|verified)(?:\/|$)/i;
 const reviewedFeedback='portal-feedback-center-20261107.js';
+// Explicitly reviewed diagnostic/history files, not business-runtime assets.
+// A changed blob or appearance in the production root requires a new review.
+const isolatedStagingOnly=new Map([
+  ["test/development-work-items-20261107.json",{identity:"100644:db0fed47fd2e90686cea341ccbde2ed27ca152a6",reason:"Historical staging-only work register; not current production records"}],
+  ["test/task2-candidate.json",{identity:"100644:54f4089747c70e54ffad0753682176147277296b",reason:"Historical not-published candidate receipt"}],
+  ["test/global-view/qa.html",{identity:"100644:87207ecc24305a67eed2cc4946a0588207befc34",reason:"Synthetic map fixture using isolated staging CSP"}],
+  ["test/qa-environment-info.json",{identity:"100644:bc786aae2c5c3b1101d679dd362f10bde15885b6",reason:"Historical isolated QA environment inventory"}],
+  ["test/qa-public-status.json",{identity:"100644:f9ca4978c219be2eff2e9d8a983d7c95f98d4169",reason:"Redacted staging QA status data"}],
+  ["test/qa-status.html",{identity:"100644:4f502fc18350d93d76590bc604fbd06877f161ba",reason:"Staging-only redacted QA status page"}],
+  ["test/qa-status.mjs",{identity:"100644:3dfe48c55ab12357f9d18d61804a3bcfe08d61e0",reason:"Reader explicitly requires staging status data"}],
+  ["test/qa-status.css",{identity:"100644:6c778d9f9224a5d6cf6fbcce33277acb7c72a13c",reason:"Styles for the isolated QA status page"}],
+]);
 function publicRuntime(path){
   const parts=path.split('/');
   return path.startsWith('test/')&&parts.length>1&&parts.every(p=>p&&p!=='.'&&p!=='..'&&!p.startsWith('.'))&&
     runtime.test(path)&&!ignored.test(path)&&!environmentMetadata.has(path.slice(5))&&(parts.length===2||dirs.has(parts[1]));
 }
 export function auditPromotion(before,after){
-  const failures=[],review=[],promoted=[];
-  const files=[...new Set([...before.keys(),...after.keys()])].filter(publicRuntime).sort();
+  const failures=[],review=[],promoted=[],isolated=[];
+  const files=[...new Set([...before.keys(),...after.keys(),...isolatedStagingOnly.keys()])].filter(publicRuntime).sort();
   for(const path of files){
     const oldStage=before.get(path),newStage=after.get(path);
     const root=path.slice(5),oldRoot=before.get(root),newRoot=after.get(root);
+    const isolation=isolatedStagingOnly.get(path);
+    if(isolation){
+      if(newRoot)failures.push({path,root,reason:'ISOLATED_STAGING_ASSET_IN_PRODUCTION'});
+      else if(newStage&&newStage!==isolation.identity)review.push({path,root,reason:'ISOLATED_STAGING_ASSET_CHANGED_REVIEW_REQUIRED'});
+      else if(newStage)isolated.push({path,root,reason:isolation.reason,identity:isolation.identity});
+      continue;
+    }
     if(oldStage===newStage){
       // An unchanged staging file is not proof of a complete production package.
       // Reject inherited missing roots and new root-only changes, even when the
@@ -54,7 +73,7 @@ export function auditPromotion(before,after){
     // block promotion. A changed root hash alone is not functional parity.
     review.push({path,root,reason:'DIVERGENT_ENVIRONMENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW'});
   }
-  return {status:failures.length?'FAIL':review.length?'BLOCKED_DIVERGENT_RUNTIME':'PASS_STALE_OR_MISSING_GUARD_ONLY',changed:failures.length+review.length+promoted.length,failures,review,promoted};
+  return {status:failures.length?'FAIL':review.length?'BLOCKED_DIVERGENT_RUNTIME':'PASS_STALE_OR_MISSING_GUARD_ONLY',changed:failures.length+review.length+promoted.length,failures,review,promoted,isolated};
 }
 function git(source,args){return execFileSync('git',['-C',source,...args],{encoding:'utf8',maxBuffer:32*1024*1024});}
 export function tree(source,sha){

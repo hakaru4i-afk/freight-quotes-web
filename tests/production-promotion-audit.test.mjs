@@ -156,3 +156,14 @@ test('production candidate shares reviewed help, chat labels and weekly tracking
  assert.match(read('task2-panel-sidebar-only-20261107.js'),/data-t2-weekly-summary/);
  assert.match(read('task2-panel-sidebar-only-20261107.js'),/supplier_order_number/);
 });
+
+
+test('reviewed staging-only diagnostics are identity-pinned and must never leak to Production',()=>{
+ const path='test/qa-status.html',root='qa-status.html',identity='100644:4f502fc18350d93d76590bc604fbd06877f161ba';
+ const staged=map({[path]:identity});
+ const ok=auditPromotion(staged,staged);assert.equal(ok.failures.length,0);assert.equal(ok.isolated.length,1);
+ const changed=auditPromotion(staged,map({[path]:'100644:'+'f'.repeat(40)}));assert.equal(changed.status,'BLOCKED_DIVERGENT_RUNTIME');assert.equal(changed.review[0].reason,'ISOLATED_STAGING_ASSET_CHANGED_REVIEW_REQUIRED');
+ const leaked=auditPromotion(staged,map({[path]:identity,[root]:identity}));assert.equal(leaked.status,'FAIL');assert.equal(leaked.failures[0].reason,'ISOLATED_STAGING_ASSET_IN_PRODUCTION');
+ const rootOnly=auditPromotion(new Map(),map({[root]:identity}));assert.equal(rootOnly.status,'FAIL');
+ const unknown=auditPromotion(new Map(),map({'test/qa-other.js':'unknown'}));assert.equal(unknown.status,'FAIL');
+});
