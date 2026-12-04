@@ -122,10 +122,44 @@ test('two actual read-only group entrypoints schedule independently and keep one
 test('read-only grouped receipt must match exact candidate runtime and complete role list',()=>{
  const runtime={frontendSha:'a'.repeat(40),function:'qa-function',version:7,bundle:'b'.repeat(64),sourceCommit:'c'.repeat(40)};
  const identity={runId:'12',attempt:'1',runtime};
- const smoke={runId:'12',runAttempt:'1',frontendSha:runtime.frontendSha,actorConcurrency:1,scenario:'cabinet-smoke',mocks:false,transport:'TLS_VERIFIED_REAL_HTTP',sourceTreeDirty:false,backendFunction:runtime.function,backendVersion:runtime.version,backendBundle:runtime.bundle,backendSourceCommit:runtime.sourceCommit,roles:readOnlyGroups.CABINET_READ.actors.map(actor=>({actor,status:'PASS',contextOpenedMs:1,contextClosedMs:2}))};
+ const smoke={runId:'12',runAttempt:'1',frontendSha:runtime.frontendSha,actorConcurrency:1,scenario:'cabinet-smoke',mocks:false,transport:'TLS_VERIFIED_REAL_HTTP',sourceTreeDirty:false,reviewedGroup:'CABINET_READ',calls:[{method:'GET',status:200}],backendFunction:runtime.function,backendVersion:runtime.version,backendBundle:runtime.bundle,backendSourceCommit:runtime.sourceCommit,roles:readOnlyGroups.CABINET_READ.actors.map(actor=>({actor,status:'PASS',contextOpenedMs:1,contextClosedMs:2}))};
  assert.equal(verifyReadOnlyReceipt('CABINET_READ',smoke,identity),true);
  for(const bad of [{...smoke,runAttempt:'2'},{...smoke,backendBundle:'x'},{...smoke,roles:smoke.roles.slice(1)},{...smoke,actorConcurrency:2}])assert.throws(()=>verifyReadOnlyReceipt('CABINET_READ',bad,identity));
  const previous={runId:'12',runAttempt:'1',frontendSha:runtime.frontendSha,actorConcurrency:1,runtime,result:'PASS',productionApiAccessed:false,productionWrites:false,roles:readOnlyGroups.PREVIOUS_UI_COMPATIBILITY.actors.map(actor=>({actor,status:'PASS',readOnly:true})),calls:[{method:'GET'}]};
  assert.equal(verifyReadOnlyReceipt('PREVIOUS_UI_COMPATIBILITY',previous,identity),true);
  for(const bad of [{...previous,productionWrites:true},{...previous,calls:[{method:'POST'}]},{...previous,runtime:{...runtime,version:8}}])assert.throws(()=>verifyReadOnlyReceipt('PREVIOUS_UI_COMPATIBILITY',bad,identity));
+});
+
+import {reviewedGroupOperation,businessReadScope} from './helpers/qa-reviewed-browser-scope.mjs';
+import {businessGroups,verifyBusinessReadReceipt} from '../scripts/release/qa-read-only-groups.mjs';
+test('concurrent business readers have separate exact fixtures and no unreviewed mutations',async()=>{
+ const runtime={frontendSha:'a'.repeat(40),sourceCommit:'b'.repeat(40),function:'qa-function',version:7,bundle:'c'.repeat(64)};
+ const runId='12',runAttempt='1',identity={runId,runAttempt,runtime};
+ const modeOrders=['AIR','MULTI','SEA'].map(tag=>'QA-CI-12-'+tag+'-ABCDEF12'),tenderOrder='QA-CI-12-TENDER-ABCDEF12';
+ const scope={modeOrders,tenderOrder};
+ const data={result:'PASS',...identity,environment:'isolated-qa',productionDataUsed:false,checks:[
+  {id:'sea_air_multimodal_shipments_retain_actual_tracking_without_guessed_coordinates',status:'PASS',evidence:{shipments:modeOrders.map((order,i)=>({order,tag:['AIR','MULTI','SEA'][i]}))}},
+  {id:'competitive_tender_step_final_protocol_and_role_guard',status:'PASS',evidence:{order:tenderOrder}}
+ ]};
+ assert.deepEqual(businessReadScope(data,identity),scope);
+ assert.throws(()=>businessReadScope({...data,result:'FAIL'},identity));
+ for(const group of ['CABINET_READ','MODE_MATRIX','TENDER_PDF']){
+  assert.equal(reviewedGroupOperation(group,{method:'GET',path:'/api/task2'}),'read');
+  assert.equal(reviewedGroupOperation(group,{method:'POST',path:'/api/site-events'}),'suppress');
+  assert.equal(reviewedGroupOperation(group,{method:'POST',path:'/api/requests',body:{}}),'deny');
+  assert.equal(reviewedGroupOperation(group,{method:'POST',path:'/api/task2',body:{action:'geocode_route',order:tenderOrder},modeOrders}),'deny');
+ }
+ assert.equal(reviewedGroupOperation('MODE_MATRIX',{method:'POST',path:'/api/task2',body:{action:'geocode_route',order:modeOrders[0]},modeOrders}),'scoped-geocode');
+ assert.equal(reviewedGroupOperation('TENDER_PDF',{method:'POST',path:'/api/task2',body:{action:'geocode_route',order:modeOrders[0]},modeOrders}),'deny');
+ assert.equal(reviewedGroupOperation('MODE_MATRIX',{method:'POST',path:'/api/route-distance',body:{action:'geocode_points',addresses:['a']}}),'cache');
+ assert.equal(reviewedGroupOperation('TENDER_PDF',{method:'POST',path:'/api/route-distance',body:{action:'geocode_points',addresses:['a']}}),'suppress');
+ const report={runId,runAttempt,frontendSha:runtime.frontendSha,backendSourceCommit:runtime.sourceCommit,backendFunction:runtime.function,backendVersion:runtime.version,backendBundle:runtime.bundle,transport:'TLS_VERIFIED_REAL_HTTP',mocks:false,sourceTreeDirty:false,immutableSource:true,actorConcurrency:1,calls:[{method:'GET',status:200}]};
+ const mode={...report,reviewedGroup:'MODE_MATRIX',reviewedFixtureOrders:modeOrders,scenario:'mode-matrix',roles:[{actor:'carrierA',status:'PASS',modeMatrix:modeOrders.map(order=>({order,reloadPreserved:true,noGuessedCoordinates:true,screenshots:[1,2,3,4]}))}]};
+ const tender={...report,reviewedGroup:'TENDER_PDF',reviewedFixtureOrders:[tenderOrder],scenario:'cabinet-read',roles:[{actor:'owner',status:'PASS',tenderPdf:{status:'PASS',order:tenderOrder,serverValuesVerifiedInPdf:true}}]};
+ for(const [id,receipt] of [['MODE_MATRIX',mode],['TENDER_PDF',tender]]){
+  assert.equal(verifyBusinessReadReceipt(id,receipt,{runId,attempt:runAttempt,runtime,scope}),true);
+  assert.throws(()=>verifyBusinessReadReceipt(id,{...receipt,calls:[...receipt.calls,{method:'POST',path:'/api/requests'}]},{runId,attempt:runAttempt,runtime,scope}));
+ }
+ const outcome=await executeReadOnlyGroups(async ({id})=>{await new Promise(r=>setTimeout(r,20));return id==='TENDER_PDF'?'failure':'success';},businessGroups);
+ assert.deepEqual(outcome.results,{MODE_MATRIX:'success',TENDER_PDF:'failure'});
 });

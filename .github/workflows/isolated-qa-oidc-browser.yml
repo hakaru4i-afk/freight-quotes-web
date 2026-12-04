@@ -524,17 +524,30 @@ jobs:
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_BUSINESS_API=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_BUSINESS_API=failure" >> "$GITHUB_ENV"; fi' EXIT
           node tests/task12-business-api.e2e.mjs --refresh-fixtures
           node tests/task12-business-api.e2e.mjs
+      - name: Run independent transport mode and tender PDF browser groups
+        id: business_read_groups
+        if: env.CUMULATIVE_MODE != 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.RETRY_SOURCE_RUN_ID == '' && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true' && steps.business_api.outcome == 'success' && steps.business_api.outputs.mode_ready == 'true' && steps.business_api.outputs.tender_ready == 'true'
+        run: node scripts/release/qa-read-only-groups.mjs business-read
       - name: Verify sea air and multimodal tracking through published Carrier UI
         id: mode_matrix
         if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.business_api.outputs.mode_ready == 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'MODE_MATRIX')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true') && steps.business_api.outcome == 'success'
         continue-on-error: true
         env:
+          PARALLEL_GROUP_JOB_STATUS: ${{ steps.business_read_groups.outcome }}
+          PARALLEL_GROUP_OUTCOME: ${{ steps.business_read_groups.outputs.mode_matrix }}
           QA_BROWSER_ACTORS: carrierA
           QA_BROWSER_MODE_MATRIX: 'true'
           QA_MAP50: 'true'
         run: |
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_MODE_MATRIX=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_MODE_MATRIX=failure" >> "$GITHUB_ENV"; fi' EXIT
-          node tests/task12-isolated-browser.e2e.mjs
+          if [ "$PARALLEL_GROUP_JOB_STATUS" = success ]; then
+            test "$PARALLEL_GROUP_OUTCOME" = success
+          elif [ "$PARALLEL_GROUP_JOB_STATUS" = skipped ]; then
+            node tests/task12-isolated-browser.e2e.mjs
+          else
+            echo '::error::QA_BUSINESS_READ_ORCHESTRATION_INCOMPLETE'
+            exit 1
+          fi
       - name: Verify previous production UI against candidate API using read-only QA sessions
         if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'PREVIOUS_UI_COMPATIBILITY')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
         id: previous_ui_compatibility
@@ -557,11 +570,20 @@ jobs:
         if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.business_api.outputs.tender_ready == 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'TENDER_PDF')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true') && steps.business_api.outcome == 'success'
         continue-on-error: true
         env:
+          PARALLEL_GROUP_JOB_STATUS: ${{ steps.business_read_groups.outcome }}
+          PARALLEL_GROUP_OUTCOME: ${{ steps.business_read_groups.outputs.tender_pdf }}
           QA_BROWSER_ACTORS: owner
           QA_BROWSER_TENDER: 'true'
         run: |
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_TENDER_PDF=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_TENDER_PDF=failure" >> "$GITHUB_ENV"; fi' EXIT
-          node tests/task12-isolated-browser.e2e.mjs
+          if [ "$PARALLEL_GROUP_JOB_STATUS" = success ]; then
+            test "$PARALLEL_GROUP_OUTCOME" = success
+          elif [ "$PARALLEL_GROUP_JOB_STATUS" = skipped ]; then
+            node tests/task12-isolated-browser.e2e.mjs
+          else
+            echo '::error::QA_BUSINESS_READ_ORCHESTRATION_INCOMPLETE'
+            exit 1
+          fi
       - name: Verify actual audit records for every QA cabinet and business operations
         if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.business_api.outputs.audit_ready == 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'SITE_AUDIT')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true') && steps.request_create.outcome == 'success' && steps.bid_csv.outcome == 'success' && steps.bid_xlsx.outcome == 'success' && steps.selection.outcome == 'success' && steps.carrier_accept.outcome == 'success' && steps.carrier_track.outcome == 'success' && steps.ved_work.outcome == 'success' && steps.logistic_document.outcome == 'success' && steps.ved_verify.outcome == 'success' && steps.logistic_security.outcome == 'success' && steps.map50.outcome == 'success' && steps.business_api.outcome == 'success' && steps.mode_matrix.outcome == 'success' && steps.tender_pdf.outcome == 'success' && (env.RETRY_SOURCE_RUN_ID != '' || steps.security.outcome == 'success')
         id: site_audit

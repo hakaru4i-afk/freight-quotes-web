@@ -3,6 +3,7 @@ import {routeLifetime} from './helpers/route-lifetime.mjs';
 import{map50Scenario}from'./map50-real-scenario.mjs';
 import{addressedLogisticScenario}from'./addressed-logistic-real-scenario.mjs';
 import {runActors,cabinetParallelism} from './helpers/qa-parallel-actors.mjs';
+import {businessReadScope,reviewedGroupOperation} from './helpers/qa-reviewed-browser-scope.mjs';
 import {cabinetMatrix} from "./alignment-cabinet-matrix.mjs";
 import {alignmentScenarios} from "./alignment-real-scenarios.mjs";
 import {fixtureOrder,requireBusinessFixture,tenderCheck,browserRuntimeReceipt,isolatedHealthRequest,verifyBrowserHealth} from './helpers/isolated-qa-acceptance.mjs';
@@ -88,6 +89,23 @@ const reviewedConcurrency=cabinetParallelism(process.env,phase,actors);
 if(phase==='cabinet-smoke')assert.equal(reviewedConcurrency,2,'QA_SMOKE_REVIEWED_MODE_REQUIRED');
 // Two independent read-only groups share a two-context total budget.
 const actorConcurrency=phase==='cabinet-smoke'&&process.env.QA_READ_ONLY_GROUP_PARALLEL==='true'?1:reviewedConcurrency;
+const reviewedGroup=process.env.QA_REVIEWED_BROWSER_GROUP||(phase==='cabinet-smoke'?'CABINET_READ':null);
+let modeOrders=[];
+if(reviewedGroup){
+ if(reviewedGroup==='CABINET_READ')assert.equal(phase,'cabinet-smoke');
+ else{
+  assert.ok(['MODE_MATRIX','TENDER_PDF'].includes(reviewedGroup));
+  assert.deepEqual(actors,reviewedGroup==='MODE_MATRIX'?['carrierA']:['owner']);
+  assert.equal(phase,reviewedGroup==='MODE_MATRIX'?'mode-matrix':'cabinet-read');
+  if(reviewedGroup==='TENDER_PDF')assert.equal(process.env.QA_BROWSER_TENDER,'true');
+  const scope=businessReadScope(JSON.parse(await readFile(evidenceDir+'/business-api-real.json','utf8')),{runId:report.runId,runAttempt:report.runAttempt,runtime});
+  modeOrders=scope.modeOrders;
+  report.reviewedFixtureOrders=reviewedGroup==='MODE_MATRIX'?modeOrders:[scope.tenderOrder];
+ }
+ report.reviewedGroup=reviewedGroup;
+ report.suppressedWrites=0;
+}
+
 console.log('QA_ACTOR_CONCURRENCY',actorConcurrency,actors.length);
 try{await runActors(actors,async actor=>{
  const rec={actor,status:'RUNNING',viewports:[]};report.roles.push(rec);
@@ -103,9 +121,17 @@ try{await runActors(actors,async actor=>{
   const apiPath=path?.startsWith('/api/')?path:null;
   if(apiPath){
    if(req.method()==='OPTIONS'){await route.fulfill({status:204,headers:{'access-control-allow-origin':origin,'access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS','access-control-allow-credentials':'true'}});return;}
+   let operation;
+   if(reviewedGroup){
+    let body;
+    if(req.method()==='POST'){try{body=req.postDataJSON();}catch{}}
+    operation=reviewedGroupOperation(reviewedGroup,{method:req.method(),path,body,modeOrders});
+    if(operation==='suppress'){report.suppressedWrites++;await route.abort('blockedbyclient');return;}
+    if(operation==='deny')throw Error('QA_UNREVIEWED_GROUP_MUTATION:'+reviewedGroup+':'+req.method()+':'+path);
+   }
    const start=Date.now(),headers={...req.headers(),origin:'https://hakaru4i-afk.github.io'};delete headers.host;delete headers['content-length'];
    let r;try{r=await fetchWithRetry(base+path+url.search,{method:req.method(),headers,body:['GET','HEAD'].includes(req.method())?undefined:req.postDataBuffer()});}catch(error){report.calls.push({actor,path,method:req.method(),status:null,durationMs:Date.now()-start,error:'REAL_HTTP_TRANSPORT_FAILED'});await route.abort('timedout');return;}
-   const body=Buffer.from(await r.arrayBuffer());const chatOperation=path==='/api/chats'&&req.method()==='POST'&&req.headers()['content-type']?.includes('multipart/form-data')?'send':undefined;report.calls.push({actor,path,method:req.method(),status:r.status,requestId:r.headers.get('x-freight-request-id'),durationMs:Date.now()-start,requestedRegion:url.searchParams.get('forceFunctionRegion'),actualRegion:r.headers.get('x-sb-edge-region'),...(chatOperation?{chatOperation}:{})});
+   const body=Buffer.from(await r.arrayBuffer());const chatOperation=path==='/api/chats'&&req.method()==='POST'&&req.headers()['content-type']?.includes('multipart/form-data')?'send':undefined;report.calls.push({actor,path,method:req.method(),status:r.status,requestId:r.headers.get('x-freight-request-id'),durationMs:Date.now()-start,requestedRegion:url.searchParams.get('forceFunctionRegion'),actualRegion:r.headers.get('x-sb-edge-region'),...(chatOperation?{chatOperation}:{}),...(operation?{reviewedOperation:operation}:{})});
    const out=Object.fromEntries(r.headers);delete out['content-encoding'];delete out['content-length'];out['access-control-allow-origin']=origin;out['access-control-allow-credentials']='true';
    await route.fulfill({status:r.status,headers:out,body});return;
   }
