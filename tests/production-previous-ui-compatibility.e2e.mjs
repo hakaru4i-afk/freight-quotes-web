@@ -1,4 +1,5 @@
 import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
+import {runActors} from './helpers/qa-parallel-actors.mjs';
 // Read-only real QA sessions in the currently published production frontend.
 // Every API request goes to the isolated QA function; production gets asset GETs only.
 import{chromium}from'playwright';import{readFile,writeFile,mkdir}from'node:fs/promises';import{createHash}from'node:crypto';import assert from'node:assert/strict';
@@ -22,8 +23,17 @@ try{
  report.productionManifestSha256=createHash('sha256').update(manifest).digest('hex');
  report.verifiedRootAssetCount=published.size;
  browser=await chromium.launch({headless:true});
- for(const actor of['owner','carrierA']){
+ // One protected session lifecycle, distinct read-only browser contexts and
+ // disjoint screenshot paths. Both actors must finish before session revocation.
+ const actors=['owner','carrierA'],roleResults=new Map();
+ report.actorConcurrency=2;
+ report.contextTimings={};
+ const start=performance.now();
+ try{
+ await runActors(actors,async actor=>{
  const context=await browser.newContext({viewport:{width:1440,height:900}}),errors=[],transport={closing:false,controllers:new Set()};
+ const timing=report.contextTimings[actor]={openedMs:performance.now()-start};
+ try{
  await context.addInitScript(token=>{if(/^https?:$/.test(location.protocol))localStorage.setItem('freight-session-persistent-v1',token);},sessions[actor]);
  await context.route('**/*',async route=>{
   const controller=new AbortController();transport.controllers.add(controller);
@@ -50,6 +60,14 @@ try{
  const screenshot='reports/isolated-rc/'+actor+'-previous-production-compatibility.png';await page.screenshot({path:screenshot});
  const dataResponse=await mandatoryData;if(dataResponse.error)throw dataResponse.error;assert.equal(dataResponse.status(),200);assert.equal((report.transportErrors||[]).filter(e=>e.actor===actor).length,0);
  assert.ok(report.calls.some(c=>c.actor===actor&&c.path==='/api/session'&&c.status===200));assert.equal(report.calls.filter(c=>c.actor===actor&&(c.blockedMutation||c.status>=500)).length,0,'Previous UI unexpected mutation or unresolved server failure');assert.deepEqual(errors,[]);assert.equal(await page.getByText('Не удалось открыть раздел',{exact:true}).count(),0);
- report.roles.push({actor,status:'PASS',readOnly:true,screenshot,sha256:createHash('sha256').update(await readFile(screenshot)).digest('hex')});transport.closing=true;for(const controller of transport.controllers)controller.abort();await context.close();console.log('PREVIOUS_PRODUCTION_UI_COMPATIBILITY_PASS',actor);
-}assert.ok((await live('production-release-manifest.json')).equals(manifest),'Production changed during previous UI test');
+ roleResults.set(actor,{actor,status:'PASS',readOnly:true,screenshot,sha256:createHash('sha256').update(await readFile(screenshot)).digest('hex')});
+ console.log('PREVIOUS_PRODUCTION_UI_COMPATIBILITY_PASS',actor);
+ }catch(error){roleResults.set(actor,{actor,status:'FAIL',readOnly:true,errorType:error.name});throw error;}
+ finally{transport.closing=true;for(const controller of transport.controllers)controller.abort();try{await context.close();}finally{timing.closedMs=performance.now()-start;}}
+ },{concurrency:2});
+ }finally{report.roles=actors.map(actor=>roleResults.get(actor)??{actor,status:'FAIL',readOnly:true,errorType:'ContextNotOpened'});}
+ const [first,second]=actors.map(actor=>report.contextTimings[actor]);
+ report.contextOverlapMs=Math.max(0,Math.min(first.closedMs,second.closedMs)-Math.max(first.openedMs,second.openedMs));
+ assert.ok(report.contextOverlapMs>0,'PREVIOUS_UI_REAL_CONTEXT_OVERLAP_REQUIRED');
+ assert.ok((await live('production-release-manifest.json')).equals(manifest),'Production changed during previous UI test');
  report.result='PASS';}finally{report.completedAt=new Date().toISOString();if(browser)await browser.close();await mkdir('reports/isolated-rc',{recursive:true});await writeFile('reports/isolated-rc/previous-production-ui-compatibility.json',JSON.stringify(report,null,2)+'\n');}
