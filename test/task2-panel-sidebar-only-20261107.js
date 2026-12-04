@@ -272,7 +272,7 @@
        const options=choices.length?choices.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.description||"Запрос")+'</option>').join("")+'<option value="">Не относится к запросу</option>':'<option value="">Общие документы перевозки</option>';
        return '<form class="t2-form t2-doc-form" data-t2-form="upload">'+
          '<input type="hidden" name="category" value="'+key+'">'+
-         '<label class="t2-field"><span>Выберите файлы</span><input type="file" name="files" multiple required><small>PDF, Excel, Word, фото; до 10 МБ на файл</small></label>'+
+         '<label class="t2-field"><span>Выберите файлы</span><input type="file" name="files" multiple required><small>PDF, Excel, Word, фото — до 10 МБ; ZIP, RAR, 7z — до 50 МБ</small></label>'+
          (choices.length?'<label class="t2-field"><span>Ответ на запрос</span><select name="taskId">'+options+'</select></label>':"")+
          '<button class="t2-btn" type="submit">Загрузить в этот раздел</button></form>';
      };
