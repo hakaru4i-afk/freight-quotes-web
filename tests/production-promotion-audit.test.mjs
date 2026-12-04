@@ -119,7 +119,16 @@ test('prepared production app preserves the approved environment wiring and scor
  assert.ok(read('index.html').includes('./app.js?v='+info.build));
  assert.ok(root.includes('https://'+info.projectRef+'.supabase.co/functions/v1/freight-api'));
  assert.ok(!root.includes('ibclzdkxiozbzmniiygv')&&!root.includes('freight-staging-'));
- for(const name of ['procurement-rfq-view.mjs','purchasing-execution-view.mjs','backup-maintenance-client.js'])assert.equal(read(name),read('test/'+name));
+ for(const name of ['procurement-rfq-view.mjs','purchasing-execution-view.mjs'])assert.equal(read(name),read('test/'+name));
+ // The production maintenance poll must follow the installed immutable API router.
+ const stageBackup=read('test/backup-maintenance-client.js');
+ const expectedBackup=stageBackup.replace('candidate only. No draft payloads stored, no automatic replay.','production candidate. Poll through the current app API router, which binds the immutable release endpoint. No automatic replay.').replace('const r=await original(', 'const r=await w.fetch(');
+ assert.notEqual(expectedBackup,stageBackup);
+ assert.equal(read('backup-maintenance-client.js'),expectedBackup);
+ const rootHtml=read('index.html');
+ assert.ok(rootHtml.includes('backup-maintenance-client.js?v='));
+ assert.ok(rootHtml.indexOf('staging-transport-20261111.js')<rootHtml.indexOf('backup-maintenance-client.js'));
+ assert.ok(rootHtml.indexOf('backup-maintenance-client.js')<rootHtml.indexOf('app.js?v='));
  for(const name of ['procurement-rfq-view.mjs','purchasing-execution-view.mjs'])assert.ok(root.includes('./'+name+'?v='));
  assert.ok(root.includes('c.statusExplanation&&r("p",{className:"offer-scoring-note",children:c.statusExplanation})'));
  const normalize=s=>s.replace(/import \{stagingRegionalUrl\} from "[^"]+";/,'REGION_IMPORT').replace(/var ey="https:\/\/[^"]+",Un="[^"]+",ad="[^"]+";window\.freightPreviewKey=ad;var id="[^"]+"/,'ENVIRONMENT_WIRING').replace(/currentVersion:"[a-f0-9]{20}"/,'BUILD_MARKER').replace(/environment:"(?:staging|production)"/g,'ENVIRONMENT_MARKER');
