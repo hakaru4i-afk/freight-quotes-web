@@ -1,4 +1,4 @@
-import {diffProcessModels} from './process-model-diff.mjs?v=c87921ee8071';
+import {diffProcessModels} from './process-model-diff.mjs?v=0d22e29756a9';
 /* OW-01.30.48 v. Draft editor over the complete approved process model. */
 import {processEdges} from './process-model-graph.mjs?v=6896a20d3f03';
 const ns='http://www.w3.org/2000/svg';

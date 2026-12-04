@@ -776,7 +776,7 @@
     "test/index.html": "833f469fbae79e48bc60df5f64336de9596d12ec887bbe7330bfc3da3980734f",
     "test/offer-scoring.mjs": "d9ce418884b1372b1b863752f1e336ff48f90f7b614adbeb5424189d3d92867d",
     "test/process-model-graph.mjs": "be1ccfe508afbdd452e0f21757d2a170a533cb0e80e58b62246b82203b592e35",
-    "test/process-model-diff.mjs": "293721b103336738b0da88d4fb01def7d0766f38589702a52c250fb64afd6621",
+    "test/process-model-diff.mjs": "48aa539a7ed88eca279c7b79c010a2ea8cf58b7242ffca40cb710e9000f064e0",
     "test/task2-panel.js": "e1603d95b01e5c3513a21f6da76f6afe05fb79d3dbda5f69a03606febdb0ce26",
     "test/global-view/route-model.mjs": "c0a49c46be9efc57ad25a1546a7bef0d75ddf49793e0f50f87df9e25e7765843",
     "test/global-view/distance.mjs": "a323c17c9a7be936d7e907e415ee38299123b64f5dd2a7de1870631e6d8fa29f",
