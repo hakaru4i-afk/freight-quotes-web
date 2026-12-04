@@ -70,3 +70,53 @@ export function reportChecks(checks, outcomes) {
   const counts=Object.fromEntries(['success','failure','skipped','cancelled','blocked','missing','invalidated','running','pending'].map(s=>[s,Object.values(results).filter(v=>v===s).length]));
   return {total:checks.length,counts,results,complete:counts.success===checks.length};
 }
+
+// Execute ready checks as soon as their own prerequisites and resources permit.
+// A slow unrelated check does not impose a wave barrier. This is a local
+// executor only: callers must prove isolation and bind results to trusted runs.
+export async function executeChecks(checks,runCheck,{maxParallel=4}={}){
+  planChecks(checks,{maxParallel});
+  if(typeof runCheck!=='function')throw Error('QA_EXECUTOR_REQUIRED');
+  const states=new Map(checks.map(c=>[c.id,'pending']));
+  const active=new Map(),held=new Set(),timings={};
+  const started=performance.now();
+  function launch(check){
+    states.set(check.id,'running');
+    for(const resource of check.resources)held.add(resource);
+    const start=performance.now()-started;
+    const task=Promise.resolve().then(()=>runCheck(check)).then(
+      result=>result==='success'?'success':'failure',
+      ()=> 'failure'
+    ).then(status=>({id:check.id,status,start,end:performance.now()-started}));
+    active.set(check.id,task);
+  }
+  while([...states.values()].some(s=>s==='pending'||s==='running')){
+    let changed;
+    do{
+      changed=false;
+      for(const check of checks){
+        if(states.get(check.id)!=='pending')continue;
+        if(check.needs.some(dep=>['failure','blocked'].includes(states.get(dep)))){
+          states.set(check.id,'blocked');changed=true;
+        }
+      }
+    }while(changed);
+    for(const check of checks){
+      if(active.size>=maxParallel)break;
+      if(states.get(check.id)!=='pending'||!check.needs.every(dep=>states.get(dep)==='success')||check.resources.some(resource=>held.has(resource)))continue;
+      launch(check);
+    }
+    if(!active.size){
+      if([...states.values()].includes('pending'))throw Error('QA_EXECUTION_DEADLOCK');
+      break;
+    }
+    const result=await Promise.race(active.values());
+    const check=checks.find(c=>c.id===result.id);
+    active.delete(result.id);
+    for(const resource of check.resources)held.delete(resource);
+    states.set(result.id,result.status);
+    timings[result.id]={startedMs:Math.round(result.start),finishedMs:Math.round(result.end)};
+  }
+  const report=reportChecks(checks,Object.fromEntries(states));
+  return {...report,timings,elapsedMs:Math.round(performance.now()-started),releaseAuthorized:false};
+}
