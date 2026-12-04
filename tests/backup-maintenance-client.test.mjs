@@ -4,11 +4,11 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const source=readFileSync(new URL('../test/backup-maintenance-client.js',import.meta.url),'utf8');
 const blocked=()=>new Response(JSON.stringify({code:'BACKUP_MAINTENANCE',error:'ru'}),{status:503,headers:{'X-Freight-Maintenance':'backup'}});
-function fixture(lang){
+function fixture(lang,clientSource=source){
  const calls=[],listeners={},body={children:[],appendChild(x){this.children.push(x);}},document={body,readyState:'loading',hidden:false,documentElement:{lang},createElement(){return {style:{},children:[],textContent:'',open:false,setAttribute(){},append(...children){this.children.push(...children);},addEventListener(){},showModal(){this.open=true;},close(){this.open=false;},focus(){},remove(){body.children=body.children.filter(x=>x!==this);}}},addEventListener(n,f){listeners[n]=f;}};
  let next=blocked();
  const window={localStorage:{getItem:()=>lang},fetch:async(input,init)=>{calls.push({input,init});return next;},addEventListener(n,f){listeners[n]=f;},setInterval(){}};
- vm.runInNewContext(source,{window,document,location:{href:'https://hakaru4i-afk.github.io/freight-quotes-web/test/',origin:'https://hakaru4i-afk.github.io'},Request,Response,Headers,URL,AbortSignal,Error});
+ vm.runInNewContext(clientSource,{window,document,location:{href:'https://hakaru4i-afk.github.io/freight-quotes-web/test/',origin:'https://hakaru4i-afk.github.io'},Request,Response,Headers,URL,AbortSignal,Error});
  return {window,body,calls,listeners,setNext(r){next=r;}};
 }
 for(const [lang,expected] of [['ru','Создаётся'],['en','Backup snapshot'],['zh','正在创建']]){
@@ -46,4 +46,21 @@ test('a stale idle poll cannot hide a newly confirmed maintenance banner', async
  await f.listeners.focus();
  assert.equal(f.body.children.length,0);
  assert.deepEqual(f.calls.map(x=>x.init?.method),['GET','POST','GET']);
+});
+
+
+test('production client is loaded before app and polls through the installed versioned API router',async()=>{
+ const root=readFileSync(new URL('../backup-maintenance-client.js',import.meta.url),'utf8');
+ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+ assert.ok(html.indexOf('staging-transport-20261111.js')<html.indexOf('backup-maintenance-client.js'));
+ assert.ok(html.indexOf('backup-maintenance-client.js')<html.indexOf('app.js?v='));
+ const f=fixture('en',root),wrapped=f.window.fetch.bind(f.window);
+ const api='https://ooclsrndeygojtofuyte.supabase.co/functions/v1/freight-api-release-'+'a'.repeat(32);
+ f.window.fetch=(input,init)=>wrapped(typeof input==='string'&&input.startsWith('/api/')?api+input:input,init);
+ await assert.rejects(f.window.fetch('/api/quote',{method:'POST'}),e=>e.code==='BACKUP_MAINTENANCE');
+ assert.equal(f.body.children.length,1);
+ f.setNext(new Response(JSON.stringify({protocol:'freight-backup-admission-v1',maintenance:false})));
+ await f.listeners.focus();
+ assert.equal(f.body.children.length,0);
+ assert.deepEqual(f.calls.map(x=>x.input),[api+'/api/quote',api+'/api/backup-maintenance']);
 });

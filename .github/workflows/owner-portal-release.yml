@@ -305,11 +305,11 @@ jobs:
         run: node scripts/release/production-route-contract.mjs .release-pages package
       - name: Install pinned browser for production smoke
         run: |
-          npm install --no-save --ignore-scripts playwright@1.56.1
+          bash scripts/ci/install-qa-dependencies.sh
           if [[ "$RUNNER_OS" == Linux ]]; then
-            npx playwright install --with-deps chromium
+            ./node_modules/.bin/playwright install --with-deps chromium
           else
-            npx playwright install chromium
+            ./node_modules/.bin/playwright install chromium
           fi
       - name: Verify direct Owner API login and headless candidate cabinet before switching live Pages
         env:

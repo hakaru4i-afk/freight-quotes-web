@@ -1,6 +1,6 @@
 {
-  "version": "20261202-logic-20-rfq",
-  "date": "2026-12-02",
+  "version": "20261204-logic-21-audit-sync",
+  "date": "2026-12-04",
   "releaseStatus": "RELEASE_BLOCKED",
   "roles": {
     "owner": "Владелец",
@@ -735,11 +735,11 @@
     "test/portal-release-status-20261117.css": "935bd66cf987466b04e6ef07a9f3089be393fb5b4d8c13529ef9a9e5f2c1bdfb",
     "test/owner-audit-explanations-20261117.css": "e708b7dcc33f1bd01f36f5ed521c3baf21b150ac7fdf34f7d6ce46e84418ce3c",
     "test/offer-score-methodology-20261117.css": "1259329b2bf82d72279ef2df24bcdd8b6013fd2b9bac2348fa001c48a887d25e",
-    "test/owner-register-task-actions-20261121.css": "f8300e1eb786dd9592629508df7703621a87aff066ba78231637307726e26984",
     "test/lw-hover-safe-20261108.css": "da00cd35149a1346fdd5c20e573224ee6258c0bbbded287bf609431b8575ef46",
-    "test/app.js": "1c9ac763a6fa1972ef1fe46d9ddc57bcf40d38671f23d4b9fa044cebf3491c1e",
+    "test/owner-register-task-actions-20261121.css": "f8300e1eb786dd9592629508df7703621a87aff066ba78231637307726e26984",
+    "test/app.js": "ac8925c9e36da960418a4a8e7c3b93532419b10f6609a58d7a21af76beff6054",
     "test/late-bid-staging-3ff2c9ab03f5.js": "a40954e7d5cd36ce7d9fd055529e6a37bdf343e81c428e431c61890fe81268d2",
-    "test/task2-panel-sidebar-only-20261107.js": "e1603d95b01e5c3513a21f6da76f6afe05fb79d3dbda5f69a03606febdb0ce26",
+    "test/task2-panel-sidebar-only-20261107.js": "72ef96d7126e534a6ae2892f3de1edd70a1d246bea62c90f217e6cef12c4127b",
     "test/task2-i18n.js": "1214b7571b2c1cbb2011cd131e4bee52db62948c8327bed06ebed4cd1993c0e5",
     "test/task2-help-i18n.js": "60198419ce308e0f3f9fd778a1f7deab341e446e1a15694cf74c86e137e8d605",
     "test/task2-guidance-42dc6ccc8a20.js": "25135c8dc74b165f5dca54bcf3a6de8d36157961248280a197b5a5fa6b836ed3",
@@ -763,30 +763,31 @@
     "test/role-help-20261111.js": "87c1d1b6d09b144c40ea56901b960be4b60c51c23e493b6d57187eaa5df61efa",
     "test/global-view/view.mjs": "7bf5e66ce016c64e0b42bbf313b98c5ac625f4688b1fe69d4f0e0f80b338e2fa",
     "test/ved-single-workspace-20261108.js": "09bbd40d9b5c65701e9b90f828859813a8e39a34c5673e2c5738f10d88929a26",
-    "test/lw-pending-tasks-all-roles-20261109.js": "9d57ec33fcece1cc39ad4b2d786ebc709bea9078b0a0f1b6d8125643392eb3fd",
-    "test/lw-ved-shared-chat-20261109.js": "419f60f90760abd9c2aa22bc7096254584b70cf1f92972cb73c348ec2dbcd90f",
+    "test/lw-pending-tasks-all-roles-20261109.js": "1dd681f96133f360837f30034f3648d6a15fb50eaf2f9f26847971b690853dea",
+    "test/lw-ved-shared-chat-20261109.js": "5a6f20dcd6707d9f2944d8d67b8e8709c86f3da575389aeecb9f250a23a2b830",
     "test/process-editor-20261111.mjs": "83e0e0714f451d41c47106efae0c2e2ed4398be32f4a508bc094e1d2b50567cf",
     "test/alignment-help-20261111.js": "279833eb3a91385bd2df8f0410f3ddf8038dcd6ceb8733abcaefcee5cacc3672",
     "test/public-support-20261115.js": "c755a3d31b512622dbac161347b9ea7c5edb9cd85108538b910b12967ce3ed44",
     "test/owner-ui-unification-20261117.js": "ed87c855828b3630d29df40a3498dbcd90224a06d9129a39337b809f503e4aa3",
     "test/owner-team-users-20261117.js": "61a2159ce5e986be3df70155f073ffb3a5064dbf312d2c324f4ec7c33fb48fbb",
-    "test/portal-release-status-20261117.js": "5a205907ff23b8279a2fde24f2b26c619c8e662920b810cedb74fcd29bc2fab5",
+    "test/portal-release-status-20261117.js": "547cc9e493856dffeb3e84ec0f02f8946e16578f1b3f546c4e9b84f63ed9f6d7",
     "test/owner-audit-explanations-20261117.mjs": "6dd7f42cc84d524692123f2544f42b03a61591effd253d43498416cf06e1a8f9",
     "test/offer-score-methodology-20261117.js": "f9c6988fabd6b11f75094e565f9b1b5c029e4e4afa69c61e52f83eac4db3bb48",
-    "test/index.html": "833f469fbae79e48bc60df5f64336de9596d12ec887bbe7330bfc3da3980734f",
+    "test/owner-answer-filters-20261124.js": "16929f6bc4a6730d0a2d3011231248f9a9358e25c2ef8e74a08443e49e33cc8f",
+    "test/index.html": "5dbadee000e886bf0ff5fc70eafc3bb1fdfdc280448d6ad2ff93ef788378aed1",
     "test/offer-scoring.mjs": "d9ce418884b1372b1b863752f1e336ff48f90f7b614adbeb5424189d3d92867d",
     "test/process-model-graph.mjs": "be1ccfe508afbdd452e0f21757d2a170a533cb0e80e58b62246b82203b592e35",
-    "test/process-model-diff.mjs": "293721b103336738b0da88d4fb01def7d0766f38589702a52c250fb64afd6621",
-    "test/task2-panel.js": "e1603d95b01e5c3513a21f6da76f6afe05fb79d3dbda5f69a03606febdb0ce26",
+    "test/process-model-diff.mjs": "48aa539a7ed88eca279c7b79c010a2ea8cf58b7242ffca40cb710e9000f064e0",
+    "test/task2-panel.js": "72ef96d7126e534a6ae2892f3de1edd70a1d246bea62c90f217e6cef12c4127b",
     "test/global-view/route-model.mjs": "c0a49c46be9efc57ad25a1546a7bef0d75ddf49793e0f50f87df9e25e7765843",
-    "test/global-view/distance.mjs": "6934e537b926919ba0a6468200dd9c79a3955977d5fdc164e66e7d8b33aaf699",
+    "test/global-view/distance.mjs": "a323c17c9a7be936d7e907e415ee38299123b64f5dd2a7de1870631e6d8fa29f",
     "test/global-view/globe.mjs": "d3aa5ff57a198b085355045494b881b48162aa655f2624ede3f28380cf82e22d",
     "test/global-view/map.mjs": "376f5577309672be1e1709b7f2cfaccc4f42dd7c409e3d58cace196297dc775b",
     "test/purchasing-execution-view.mjs": "05b056bda4728d7ec04a2ef1fb40e3ca4a55f50faf5423f870b7c3d6ecf8d9ac",
     "test/procurement-rfq-view.mjs": "f050ef8da9e84d469ebecba2b005f7afe65365f66fe4cd9da127572d59088a1c"
   },
   "reviewedBackendSourceCommit": "fba3d5a566f931906e834f55b65143b1552f6abb",
-  "previousVersion": "20261202-logic-19-proc02",
+  "previousVersion": "20261202-logic-20-rfq",
   "technicalContext": "Кандидат FE PR129 / backend PR102, source bec4fa5596a32cfdba01253388f3039ad5ebdd42. Проверены 276 backend tests и PostgreSQL; UI Owner/Carrier и RU/EN/ZH проверены отдельно. Это не hosted authenticated E2E. Published FE main1e1e4fb, production API46, staging API115, QA44; source binding shared115 не подтверждён. Полная приёмка и публикация остаются RELEASE_BLOCKED. 28.11: процесс P03 — кандидат #94, Backend e1c1ea3; защищённая приёмка и финальная связка не подтверждены.",
   "registeredSources": {
     "test/purchasing-execution-view.mjs": [
@@ -794,6 +795,11 @@
     ],
     "test/procurement-rfq-view.mjs": [
       "P11"
+    ],
+    "test/owner-answer-filters-20261124.js": [
+      "P02",
+      "P03",
+      "P10"
     ]
   }
 }

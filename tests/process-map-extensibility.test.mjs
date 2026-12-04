@@ -45,3 +45,16 @@ test('a registered local module is included in the checksum inventory',()=>{
  const m=clone();m.registeredSources={'test/role-report-charts.mjs':['P09']};
  assert.match(sourceSignatures(m)['test/role-report-charts.mjs'],/^[a-f0-9]{64}$/);
 });
+
+
+test('generated process maps honor explicit editor transitions instead of inventing sequential edges',()=>{
+ const m=extended(),p=m.processes.at(-1);
+ p.edges=[{from:'P99-2',to:'P99-1',condition:'Вернуть на уточнение'}];
+ let files=outputs(m);
+ assert.match(files.get('test/processes/P99.svg'),/Вернуть на уточнение/);
+ assert.doesNotMatch(files.get('test/processes/P99.svg'),/Условия шага выполнены/);
+ assert.match(files.get('test/business-process-current.drawio'),/source="P99-2" target="P99-1"/);
+ p.edges=[];files=outputs(m);assert.doesNotMatch(files.get('test/processes/P99.svg'),/marker-end=/);
+ p.edges=[{from:'P99-2',to:'P99-unknown',condition:'invalid'}];assert.throws(()=>validate(m),/Invalid process edge/);
+ p.edges=null;assert.throws(()=>validate(m),/Invalid process edge list/);
+});

@@ -33,13 +33,13 @@ jobs:
         with:
           package-manager-cache: false
           node-version: '24'
-      # No package-lock exists in this static-site repository. Cache npm downloads
-      # by the pinned Node/Playwright toolchain; never cache mutable node_modules.
+      # QA lockfiles are private CI assets, not published Pages files.
+      # Cache downloads by Node and the exact dependency lock; never cache node_modules.
       - name: Cache npm downloads
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/.npm
-          key: ${{ runner.os }}-node24-pr-npm-v1
+          key: ${{ runner.os }}-node24-pr-npm-${{ hashFiles('.github/qa-dependencies/package-lock.json') }}
           restore-keys: |
             ${{ runner.os }}-node24-pr-npm-
       - name: Classify quick CRM UI or wider change
@@ -92,7 +92,10 @@ jobs:
         if: matrix.group == 'syntax'
         run: |
           node scripts/build-process-maps.mjs --check
-          node --test tests/process-map-extensibility.test.mjs
+          node --test tests/process-map-extensibility.test.mjs tests/process-model-diff.test.mjs
+      - name: Audit locked browser toolchain dependencies
+        if: matrix.group == 'syntax'
+        run: npm audit --prefix .github/qa-dependencies --include=dev --audit-level=high
       - name: Validate generated CSS bundle and asset ordering
         if: matrix.group == 'syntax'
         run: |
@@ -189,7 +192,7 @@ jobs:
         run: node --test --test-concurrency=2 tests/current-workspace-help.test.mjs tests/issue47-help-locales.test.mjs tests/lw-ved-faq-20261109.test.mjs tests/role-help-20261111.test.mjs tests/qa014-017-faq-coherence.test.mjs tests/global-view-route.test.mjs tests/map-geocode-fallback.test.mjs tests/zbk-zabaikalsk-geocode.test.mjs tests/owner-cabinet-preview-no-carrier-403.test.mjs tests/lw-pending-tasks-all-roles.test.mjs
       - name: Legacy consolidated offline Owner lifecycle and process history
         if: matrix.group == 'legacy' && (github.event_name == 'pull_request' && github.head_ref == 'integration/issue94-legacy')
-        run: node --test --test-concurrency=2 tests/owner-all-registers-lifecycle.test.mjs tests/owner-answer-filters.test.mjs tests/owner-chatgpt-handoff.test.mjs tests/owner-register-publication.test.mjs tests/owner-workflow-lifecycle.test.mjs tests/process-model-diff.test.mjs tests/qa019-owner-registers-readable.test.mjs
+        run: node --test --test-concurrency=2 tests/owner-all-registers-lifecycle.test.mjs tests/owner-answer-filters.test.mjs tests/owner-chatgpt-handoff.test.mjs tests/owner-register-publication.test.mjs tests/owner-workflow-lifecycle.test.mjs tests/qa019-owner-registers-readable.test.mjs
 
   fast:
     name: Syntax and fast Node tests
@@ -251,8 +254,8 @@ jobs:
       - name: Install existing browser test toolchain
         if: steps.changed.outputs.run == 'true' || steps.changed.outputs.transport == 'true' || steps.changed.outputs.process_editor == 'true' || steps.changed.outputs.owner_transport == 'true'
         run: |
-          npm install --no-save --ignore-scripts playwright@1.56.1
-          npx playwright install --with-deps chromium
+          bash scripts/ci/install-qa-dependencies.sh
+          ./node_modules/.bin/playwright install --with-deps chromium
       - name: Run three affected browser files with unchanged assertions
         if: steps.changed.outputs.run == 'true'
         run: |

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
+import {createHash} from 'node:crypto';
 
 const paths=[
  'portal-feedback-center-20261107.js',
@@ -28,17 +29,21 @@ function probe(script=source){
  return context.__probe;
 }
 
-test('published bytes match the approved release and staging retains the Issue #173 behavior',()=>{
- const published=readFileSync(paths[0],'utf8');
- assert.equal(readFileSync(paths[2],'utf8'),published,paths[2]);
- const stage=probe(readFileSync(paths[1],'utf8'));
- assert.equal(stage.requestStatus({status:'release',release_date:'2026-11-22'}),'Выпуск');
- assert.equal(stage.deadlineState({status:'in_progress',release_date:'2026-11-22'},{}),'Просрочено');
+test('historic published bytes match the immutable receipt; both new candidate environments retain Issue #173 behavior',()=>{
+ const archived=readFileSync(paths[2],'utf8');
  const manifest=JSON.parse(readFileSync('production-release-manifest.json','utf8'));
- if(manifest.businessVersion==='SH-01.30.64 v')assert.equal(source,published,'SH64 must include the approved Issue 173 asset');
+ // The committed manifest is a historical publication receipt, not a claim that
+ // the current PR working tree has already been published.
+ assert.equal(createHash('sha256').update(archived).digest('hex'),manifest.assets[paths[0]],'historic release asset must match its receipt');
+ if(manifest.businessVersion==='SH-01.30.64 v')assert.equal(source,archived,'SH64 must include the approved Issue 173 asset');
  else{
   assert.match(manifest.businessVersion,/^SH-01\.30\.(?:6[5-9]|[7-9][0-9]) v$/);
-  assert.notEqual(source,published,'Later reviewed releases preserve historic SH64 evidence separately');
+  assert.notEqual(source,archived,'Later reviewed releases preserve historic SH64 evidence separately');
+ }
+ for(const path of paths.slice(0,2)){
+  const candidate=probe(readFileSync(path,'utf8'));
+  assert.equal(candidate.requestStatus({status:'release',release_date:'2026-11-22'}),'Выпуск',path);
+  assert.equal(candidate.deadlineState({status:'in_progress',release_date:'2026-11-22'},{}),'Просрочено',path);
  }
 });
 

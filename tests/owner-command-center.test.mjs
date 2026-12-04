@@ -69,3 +69,12 @@ test("Owner transport: winner mode RU/EN/ZH, mixed modes, unknowns",()=>{
  const selected=[...Array.from({length:33},()=>({transport:"ЖД"})),...Array.from({length:3},()=>({transport:"Авто"}))];
  assert.deepEqual(selected.reduce((out,row)=>(out[typeOf(row)]++,out),{rail:0,road:0,other:0}),{rail:33,road:3,other:0});
 });
+
+
+test("production candidate Owner dashboard matches staging except explicit environment labels",()=>{
+ const root=readFileSync("owner-command-center-20261108.js","utf8");
+ const staged=js.replace("действующей тестовой базы","действующей рабочей базы").replace("Открыть переключатель кабинетов в тестовой среде","Открыть переключатель кабинетов").replace("● Тестовая среда","● Рабочая среда").replace("Все действия выполняются в тестовой среде","Все действия выполняются в рабочей среде");
+ assert.equal(root,staged);
+ assert.equal(readFileSync("owner-command-center-20261108.css","utf8"),css);
+ execFileSync(process.execPath,["--check","owner-command-center-20261108.js"]);
+});

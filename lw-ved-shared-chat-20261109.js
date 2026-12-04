@@ -107,6 +107,8 @@ async function init(root){
 }
 let scanScheduled=false;
 const PAGE_ID="lw-ved-chat-page";
+const chatTitle=()=>/^zh/i.test(document.documentElement.lang)?"询价聊天":
+ /^en/i.test(document.documentElement.lang)?"Shipment chats":"Чаты по заявкам";
 function vedCabinet(){
  if(document.querySelector('.cabinet-app[data-addressed-logistic="true"]'))return null;
  return [...document.querySelectorAll(".cabinet-app")].find(c=>
@@ -120,10 +122,12 @@ function setupPage(){
  const cabinet=vedCabinet();if(!cabinet)return;
  const nav=cabinet.querySelector(".cabinet-sidebar nav");
  if(nav&&!nav.querySelector('a[href="#chats"]')){
-  const link=document.createElement("a");link.href="#chats";link.textContent="Чаты по заявкам";link.className="lw-ved-chat-menu-link";
+  const link=document.createElement("a");link.href="#chats";link.textContent=chatTitle();link.className="lw-ved-chat-menu-link";
   const after=nav.querySelector('a[href="#approved-shipments"]');
   if(after)after.insertAdjacentElement("afterend",link);else nav.append(link);
  }
+ const chatLink=nav?.querySelector('.lw-ved-chat-menu-link');
+ if(chatLink&&chatLink.textContent!==chatTitle())chatLink.textContent=chatTitle();
  const home=cabinet.querySelector('.cabinet-panel[data-section="overview"]');
  if(!home)return;
  let page=cabinet.querySelector("#"+PAGE_ID);
@@ -135,6 +139,8 @@ function setupPage(){
    '<div class="lw-ved-chat-mount" data-lw-ved-chat-order=""></div>';
   home.parentElement.append(page);
  }
+ const heading=page.querySelector('.lw-ved-chat-page-heading h2');
+ if(heading&&heading.textContent!==chatTitle())heading.textContent=chatTitle();
  const current=location.hash==="#chats";
  cabinet.classList.toggle("lw-ved-chat-active",current);
  if(current&&(!pageListLoaded||Date.now()-pageListLoaded>60000)&&!pageBusy)loadPageChats(page);
@@ -204,8 +210,8 @@ document.addEventListener("submit",async ev=>{
  if(!root?.dataset.vedChatId||form.hidden){notify(root,"Переписка ещё не открыта. Повторите через кнопку «Обновить».",true);return;}
  const body=trim(form.querySelector('[name="body"]').value),files=Array.from(form.querySelector('[name="files"]').files||[]);
  if(!body&&!files.length){notify(root,"Напишите сообщение или прикрепите файл.",true);return;}
- if(files.length>5||files.some(f=>f.size>10*1024*1024)||files.reduce((n,f)=>n+f.size,0)>20*1024*1024){
-  notify(root,"Не более 5 файлов: до 10 МБ каждый и 20 МБ всего.",true);return;
+ if(files.length>5||files.some(f=>f.size>(/\.(zip|rar|7z)$/i.test(f.name)?50:10)*1024*1024)||files.reduce((n,f)=>n+f.size,0)>(files.some(f=>/\.(zip|rar|7z)$/i.test(f.name))?50:20)*1024*1024){
+  notify(root,"Не более 5 файлов: архивы до 50 МБ, остальные до 10 МБ; всего до 50 МБ с архивом, иначе 20 МБ.",true);return;
  }
  const button=form.querySelector("[data-vc-submit]");button.disabled=true;button.textContent="Отправляем…";
  try{
@@ -229,6 +235,7 @@ document.addEventListener("keydown",e=>{
  }
 });
 new MutationObserver(schedule).observe(document.getElementById("root")||document.documentElement,{childList:true,subtree:true});
+new MutationObserver(schedule).observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
 document.addEventListener("DOMContentLoaded",schedule);
 window.addEventListener("hashchange",()=>{pageListLoaded=0;schedule();});
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&active?.isConnected)refresh(active);});

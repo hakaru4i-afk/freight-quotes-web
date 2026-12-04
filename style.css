@@ -266,3 +266,25 @@ body:has(.cycle-landing){background:#f3f2ed;color:#252636}body:has(.cycle-landin
  .carrier-portal .overview-card .workload-rows>a{flex-wrap:wrap}
  .carrier-portal .overview-card .workload-rows time{width:100%;text-align:left;padding-left:20px}
 }
+
+/* #94: narrow Owner tender cards without clipping bid history or changing tender logic. */
+@media(max-width:750px){
+ .staff-portal[data-cabinet-role="owner"] .cabinet-panel[data-section="tender-hub"],
+ .staff-portal[data-cabinet-role="owner"] .tender-hub{min-width:0;max-width:100%;box-sizing:border-box}
+ .staff-portal[data-cabinet-role="owner"] .tender-list{min-width:0;grid-template-columns:minmax(0,1fr)}
+ .staff-portal[data-cabinet-role="owner"] .tender-card{min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+ .staff-portal[data-cabinet-role="owner"] .tender-card .bar{flex-wrap:wrap}
+ .staff-portal[data-cabinet-role="owner"] .tender-card .bar>*{min-width:0;max-width:100%}
+ .staff-portal[data-cabinet-role="owner"] .tender-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .staff-portal[data-cabinet-role="owner"] .tender-card .grid{grid-template-columns:minmax(0,1fr)}
+ .staff-portal[data-cabinet-role="owner"] .tender-card :is(.table-scroll,.tablewrap){min-width:0;max-width:100%;overflow-x:auto}
+ .staff-portal[data-cabinet-role="owner"] .tender-card :is(button,input,select,textarea){min-width:0;max-width:100%;box-sizing:border-box}
+ .staff-portal[data-cabinet-role="owner"] .tender-card button{white-space:normal;overflow-wrap:anywhere}
+}
+
+/* SH88: keep procurement's read-only details and filters inside the cabinet. */
+[data-section="purchasing-execution"]{min-width:0;overflow-wrap:anywhere}
+[data-section="purchasing-execution"] :is(h2,dd){white-space:normal;overflow-wrap:anywhere}
+[data-section="purchasing-execution"] form{display:flex;flex-wrap:wrap;align-items:end;gap:8px;min-width:0}
+[data-section="purchasing-execution"] form label{display:grid;gap:4px;flex:1 1 11rem;min-width:0;max-width:100%}
+[data-section="purchasing-execution"] form input{width:100%;min-width:0;max-width:100%}

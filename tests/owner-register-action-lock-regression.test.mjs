@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {runInNewContext} from 'node:vm';
 const paths=['owner-register-task-actions-20261121.js','test/owner-register-task-actions-20261121.js'];
 const make=tag=>({tag,children:[],dataset:{},style:{},classList:{toggle(){}},disabled:false,hidden:false,setAttribute(){},append(...children){this.children.push(...children)},focus(){}});
@@ -49,4 +50,9 @@ test('Owner candidate advanced actions and existing integration diagnostics',()=
  }
 });
 
-test('Owner production snapshot is preserved until protected promotion',()=>assert.equal(readFileSync('portal-feedback-center-20261107.js','utf8'),readFileSync('release/owner-portal-feedback-center-20261122.js','utf8')));
+test('Owner production snapshot matches historical receipt; current candidates agree',()=>{
+ const manifest=JSON.parse(readFileSync('production-release-manifest.json','utf8'));
+ const archived=readFileSync('release/owner-portal-feedback-center-20261122.js');
+ assert.equal(createHash('sha256').update(archived).digest('hex'),manifest.assets['portal-feedback-center-20261107.js']);
+ assert.equal(readFileSync('portal-feedback-center-20261107.js','utf8'),readFileSync('test/portal-feedback-center-20261107.js','utf8'));
+});

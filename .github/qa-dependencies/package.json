@@ -1,0 +1,8 @@
+{
+  "name": "freight-quotes-browser-qa",
+  "private": true,
+  "devDependencies": {
+    "axe-core": "4.10.2",
+    "playwright": "1.56.1"
+  }
+}

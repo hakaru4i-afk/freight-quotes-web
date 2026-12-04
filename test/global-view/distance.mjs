@@ -1,7 +1,7 @@
 // Staging-only route distances. OSRM public demo is NOT a production SLA.
 // Distances are measured on the road network; no straight-line substitute.
 const ROUTER='https://router.project-osrm.org';
-const valid=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lng);
+const valid=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&Math.abs(p.lat)<=90&&Math.abs(p.lng)<=180;
 const geoKm=(a,b)=>{const r=Math.PI/180,dLat=(b.lat-a.lat)*r,dLon=(b.lng-a.lng)*r;
  const h=Math.sin(dLat/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dLon/2)**2;
  return 6371*2*Math.asin(Math.min(1,Math.sqrt(h)));
@@ -17,6 +17,9 @@ export async function calculateMapDistances(route,{signal,fetchImpl=fetch}={}){
    knownKm:0,estimated:true,geodesicMinimum:minimumKm!==null,source:'Geographical lower bound, not a transport route',
    legs:legs.map((x,i)=>({...x,km:allLocated?Math.round(geoKm(stops[i].position,stops[i+1].position)*10)/10:null,estimated:true,reason})),
    calculatedAt:new Date().toISOString()});
+ // A missing endpoint or fewer than two distinct ordered stops is not a calculated route.
+ if(route.missingEndpoints||stops.length<2)return {status:'unavailable',totalKm:null,knownKm:0,estimated:false,geodesicMinimum:false,
+   source:null,reason:'ROUTE_ENDPOINTS_MISSING',legs:legs.map(x=>({...x,reason:'ROUTE_ENDPOINTS_MISSING'})),calculatedAt:new Date().toISOString()};
  // No carrier yet: try a provisional road-network route. Other modes never use an automobile router.
  // A rail distance must come from the rail network / verified carrier evidence.
  // Do not display a straight line or automobile route as railway mileage.
