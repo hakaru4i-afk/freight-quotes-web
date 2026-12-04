@@ -17,10 +17,9 @@ test('identical promotion passes; unverified divergent runtime blocks promotion'
   assert.deepEqual(r.review.map(x=>x.root),['example-app.js']);
   assert.deepEqual(r.promoted.map(x=>x.root),['global-view/map.mjs']);
 });
-test('existing reviewed feedback packaging is recognized, but no other staging-only runtime is exempt',()=>{
+test('feedback packaging cannot conceal a stale production source or missing module',()=>{
   const r=auditPromotion(map({'portal-feedback-center-20261107.js':'old','test/portal-feedback-center-20261107.js':'old'}),map({'portal-feedback-center-20261107.js':'old','test/portal-feedback-center-20261107.js':'new','test/new.js':'new'}));
-  assert.equal(r.promoted[0].mode,'existing-reviewed-package-copy');
-  assert.deepEqual(r.failures.map(x=>x.root),['new.js']);
+  assert.deepEqual(r.failures.map(x=>x.root),['new.js','portal-feedback-center-20261107.js']);
 });
 test('deleted staging runtime must not silently remain in the root',()=>{
   const r=auditPromotion(map({'global-view/map.mjs':'old','test/global-view/map.mjs':'old'}),map({'global-view/map.mjs':'old'}));
@@ -32,8 +31,8 @@ test('inherited divergent runtime cannot pass a later unrelated release',()=>{
   assert.equal(r.status,'BLOCKED_DIVERGENT_RUNTIME');
   assert.deepEqual(r.review.map(x=>[x.root,x.reason]),[['example-app.js','INHERITED_DIVERGENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW']]);
 });
-test('identical unchanged assets and explicit reviewed feedback do not create spurious blockers',()=>{
-  const same=map({'example-app.js':'same','test/example-app.js':'same','portal-feedback-center-20261107.js':'root','test/portal-feedback-center-20261107.js':'stage'});
+test('identical unchanged assets do not create spurious blockers; feedback must also match',()=>{
+  const same=map({'example-app.js':'same','test/example-app.js':'same','portal-feedback-center-20261107.js':'same','test/portal-feedback-center-20261107.js':'same'});
   assert.equal(auditPromotion(same,same).changed,0);
 });
 
@@ -81,13 +80,12 @@ test('root-only changes or deletion cannot silently break an identical shared ru
  assert.deepEqual(r.failures.map(x=>[x.root,x.reason]),[['global-view/pin.svg','MISSING_PRODUCTION_RUNTIME']]);
  assert.deepEqual(r.review.map(x=>[x.root,x.reason]),[['module.js','ROOT_ONLY_CHANGE_BREAKS_SHARED_RUNTIME_PARITY']]);
 });
-test('previously divergent pairs cannot silently change only the root; feedback copy is explicit',()=>{
+test('previously divergent pairs cannot silently change only the root; feedback is no exception',()=>{
  const before=map({'test/example-app.js':'stage','example-app.js':'prod','test/portal-feedback-center-20261107.js':'same','portal-feedback-center-20261107.js':'same'});
  const after=new Map(before);after.set('example-app.js','new-prod');after.set('portal-feedback-center-20261107.js','new-root');
  const r=auditPromotion(before,after);
  assert.equal(r.status,'BLOCKED_DIVERGENT_RUNTIME');
- assert.deepEqual(r.review.map(x=>x.root),['example-app.js']);
- assert.equal(r.promoted[0].mode,'existing-reviewed-package-copy');
+ assert.deepEqual(r.review.map(x=>x.root),['example-app.js','portal-feedback-center-20261107.js']);
 });
 test('inherited missing root cannot pass a later unrelated release',()=>{
  const same=map({'test/new-feature.mjs':'new','test/example-app.js':'stage','example-app.js':'prod'});
@@ -339,4 +337,45 @@ test('environment API routing remains isolated, preserves writes and rejects unr
  assert.equal(new URL(forwarded.url).searchParams.get('forceFunctionRegion'),'eu-central-1');
  assert.equal(forwarded.method,'POST');
  assert.equal(await forwarded.text(),body);
+});
+
+
+test('feedback center source and recognition runtime are identical in both candidates',()=>{
+ const read=name=>readCandidateSource(new URL('../'+name,import.meta.url));
+ const feedback='portal-feedback-center-20261107.js';
+ const runtime='recognition-runtime-v1.mjs';
+ const id=bytes=>hashEnvironmentBlob('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
+ assert.deepEqual(read(feedback),read('test/'+feedback));
+ assert.ok(read('index.html').toString('utf8').includes(feedback+'?v='+id(read(feedback)).slice(0,12)));
+ assert.deepEqual(read(runtime),read('test/'+runtime));
+ for(const prefix of ['', 'test/']){
+  const manifest=JSON.parse(read(prefix+'recognition-manifest.json'));
+  const entry=manifest.files.find(x=>x.name===runtime),bytes=read(prefix+runtime);
+  assert.equal(bytes.length,entry.bytes);
+  assert.equal(hashEnvironmentBlob('sha256').update(bytes).digest('hex'),entry.sha256);
+ }
+});
+test('historical QA receipts retain exact versions and never become current acceptance',()=>{
+ const read=name=>readCandidateSource(new URL('../'+name,import.meta.url));
+ const id=bytes=>'100644:'+hashEnvironmentBlob('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
+ for(const name of ['qa-observer.json','qa-release-readiness.json','qa-robot-latest.json']){
+  const stage=read('test/'+name),root=read(name),p='test/'+name;
+  const exact=map({[p]:id(stage),[name]:id(root)});
+  assert.equal(auditPromotion(exact,exact).environmentReviewed.length,1);
+  const copied=new Map(exact);copied.set(name,id(stage));
+  assert.equal(auditPromotion(exact,copied).status,'BLOCKED_DIVERGENT_RUNTIME');
+ }
+ for(const prefix of ['', 'test/']){
+  const obs=JSON.parse(read(prefix+'qa-observer.json')),manifest=JSON.parse(read(prefix+'staging-manifest.json'));
+  const ready=JSON.parse(read(prefix+'qa-release-readiness.json')),robot=JSON.parse(read(prefix+'qa-robot-latest.json'));
+  assert.equal(obs.primaryBusinessVersion,manifest.primaryBusinessVersion);
+  assert.equal(obs.versionPair.ref,'staging-manifest.json');
+  assert.equal(obs.environment,'staging');
+  assert.equal(ready.frontendCandidateSha,robot.commit);
+  assert.equal(ready.workflowUrl,robot.workflowUrl);
+  assert.equal(ready.canDeployProduction,false);
+  assert.equal(ready.authenticatedE2ePassed,0);
+  assert.equal(robot.fullAuthorizedE2e,false);
+  assert.equal(robot.checks.PASS_E2E,0);
+ }
 });

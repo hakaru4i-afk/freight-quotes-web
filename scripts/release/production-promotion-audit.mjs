@@ -1,7 +1,7 @@
 // Audit guard for the SH88 incident. Never copies, deploys or changes data.
 // Detects changed staging runtime files missing from, or stale in, the production root.
-// Environment-specific transformations beyond the already reviewed feedback copy
-// need a separate reviewed promotion contract and actual packaged-root browser QA.
+// Environment-specific transformations need a separate reviewed promotion
+// contract and actual packaged-root browser QA.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {resolve} from 'node:path';
@@ -14,7 +14,6 @@ const runtime=/\.(?:js|mjs|css|html|json|svg|webp|png|jpe?g|gif|ico|wasm|gz|woff
 const environmentMetadata=new Set(['build-info.json','release-status.json','site-status.json','staging-manifest.json','production-release-manifest.json','release-lock.json']);
 const dirs=new Set(['global-view','processes','process-history']);
 const ignored=/(?:^|\/)(?:node_modules|reports|scripts|tests|docs|config|release|verified)(?:\/|$)/i;
-const reviewedFeedback='portal-feedback-center-20261107.js';
 // Explicitly reviewed diagnostic/history files, not business-runtime assets.
 // A changed blob or appearance in the production root requires a new review.
 const isolatedStagingOnly=new Map([
@@ -38,6 +37,9 @@ const isolatedStagingOnly=new Map([
 // A changed identity needs review. This does not replace locked-pair QA, approval,
 // or the authenticated packaged-production browser check before Pages switches.
 const reviewedEnvironmentPairs=new Map([
+  ["test/qa-observer.json",{"stage":"100644:6839f77c162d524ae3b58d14f30afafb84b94edf","root":"100644:8ea72e679fe60247c96c9fbb32efa195755e9699","reason":"Historical staging QA records for separate exact source snapshots; never relabel as current protected acceptance"}],
+  ["test/qa-release-readiness.json",{"stage":"100644:89f7bfa3ed53b26fd28362d8b11a778049f2891f","root":"100644:f584917fd857fb45fe3d72e01d0f618b50d66399","reason":"Historical staging QA records for separate exact source snapshots; never relabel as current protected acceptance"}],
+  ["test/qa-robot-latest.json",{"stage":"100644:1aa0594ac49117f3ee14f528a75a316f0ed4be69","root":"100644:acc63898b4dd29804bb318f8e4a8a432316e19b8","reason":"Historical staging QA records for separate exact source snapshots; never relabel as current protected acceptance"}],
   ["test/app.js",{"stage":"100644:6f62f1b8700d8fa8854d4a1c6cd45d05b9f9a776","root":"100644:80195e3c246354d8ae0437ca07d22a9a6e1d58b1","reason":"Exact shared business code after normalizing only regional import, API configuration, build ID and environment marker; score explanation now identical"}],
   ["test/staging-api-region.mjs",{"stage":"100644:dddfda1ae62a0a71b4908ba700f1b8752dbad783","root":"100644:5941092eb7e37133f8081c3c0c2b22164950707b","reason":"Separate project allowlists and immutable production API route; both pin Frankfurt"}],
   ["test/staging-transport-20261111.js",{"stage":"100644:aed9e2bf7d549d2699d75091fdef520722f9783f","root":"100644:afd02831dc58f889c2b69e04c173741e20d175ba","reason":"Staging blocks production and shared data and routes only to isolated QA; production preserves immutable release endpoint"}],
@@ -94,10 +96,9 @@ export function auditPromotion(before,after){
       // baseline was already divergent. An exact repair is eligible for promotion.
       if(newStage&&!newRoot)failures.push({path,root,reason:'MISSING_PRODUCTION_RUNTIME'});
       else if(newStage&&oldRoot!==newRoot){
-        if(root===reviewedFeedback)promoted.push({path,root,mode:'existing-reviewed-package-copy'});
-        else if(newRoot===newStage)promoted.push({path,root,mode:'identical'});
+        if(newRoot===newStage)promoted.push({path,root,mode:'identical'});
         else review.push({path,root,reason:'ROOT_ONLY_CHANGE_BREAKS_SHARED_RUNTIME_PARITY'});
-      }else if(newStage&&newRoot!==newStage&&root!==reviewedFeedback){
+      }else if(newStage&&newRoot!==newStage){
         review.push({path,root,reason:'INHERITED_DIVERGENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW'});
       }
       continue;
@@ -108,8 +109,6 @@ export function auditPromotion(before,after){
       continue;
     }
     if(!newRoot){failures.push({path,root,reason:'MISSING_PRODUCTION_RUNTIME'});continue;}
-    // bindPages already copies this exact staging asset and updates its cache key.
-    if(root===reviewedFeedback){promoted.push({path,root,mode:'existing-reviewed-package-copy'});continue;}
     if(newStage===newRoot){promoted.push({path,root,mode:'identical'});continue;}
     if(oldRoot===newRoot){failures.push({path,root,reason:'STALE_PRODUCTION_RUNTIME'});continue;}
     // Both versions changed but differ: without a reviewed transformation contract,
