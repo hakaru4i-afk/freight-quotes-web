@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {planChecks,reportChecks} from '../scripts/release/qa-dependency-planner.mjs';
+import {qaGroupDependencies,planLiveQaGroups} from '../scripts/release/qa-impact-plan.mjs';
 const c=(id,needs=[],resources=[])=>({id,needs,resources});
 const checks=[c('BACKEND'),c('FRONTEND'),c('CREATE'),c('CSV',['CREATE'],['fixture']),c('XLSX',['CREATE'],['fixture']),c('SELECT',['CSV','XLSX']),c('TRACK',['SELECT'])];
 test('independent groups run together, dependency and resource conflicts do not',()=>{
@@ -45,4 +46,23 @@ test('invalidated evidence and active prerequisites are not accepted',()=>{
   assert.equal(report.results.B,'pending');
   assert.equal(report.counts.pending,2);
   assert.equal(report.complete,false);
+});
+
+test('live QA plan uses all 24 existing groups and holds shared state serially until isolation is proven',()=>{
+ const p=planLiveQaGroups();
+ assert.equal(p.total,24);
+ assert.equal(p.schedule.waves.length,24);
+ assert.deepEqual(p.schedule.waves.flat().sort(),Object.keys(qaGroupDependencies).sort());
+ assert.equal(p.executionAuthorized,false);
+ assert.equal(p.releaseAuthorized,false);
+ const resources=Object.fromEntries(Object.keys(qaGroupDependencies).map(id=>[id,['proposed:'+id]]));
+ const proposed=planLiveQaGroups({resourcesByGroup:resources,maxParallel:3});
+ assert.ok(proposed.schedule.waves.some(w=>w.length>1));
+ assert.ok(proposed.schedule.waves.every(w=>w.length<=3));
+ const waveOf=Object.fromEntries(proposed.schedule.waves.flatMap((w,i)=>w.map(id=>[id,i])));
+ for(const [id,deps] of Object.entries(qaGroupDependencies))for(const dep of deps)assert.ok(waveOf[id]>waveOf[dep]);
+ assert.equal(proposed.executionAuthorized,false);
+ assert.equal(proposed.releaseAuthorized,false);
+ delete resources.CABINET_MATRIX;
+ assert.throws(()=>planLiveQaGroups({resourcesByGroup:resources}),/QA_GROUP_RESOURCE_COVERAGE_MISMATCH/);
 });
