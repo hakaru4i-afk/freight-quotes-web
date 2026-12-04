@@ -26,6 +26,13 @@ const isolatedStagingOnly=new Map([
   ["test/qa-status.html",{identity:"100644:4f502fc18350d93d76590bc604fbd06877f161ba",reason:"Staging-only redacted QA status page"}],
   ["test/qa-status.mjs",{identity:"100644:3dfe48c55ab12357f9d18d61804a3bcfe08d61e0",reason:"Reader explicitly requires staging status data"}],
   ["test/qa-status.css",{identity:"100644:6c778d9f9224a5d6cf6fbcce33277acb7c72a13c",reason:"Styles for the isolated QA status page"}],
+  ["test/task2-panel-260ba5a1c29f.js",{"identity":"100644:c7c15bebdf72ce4bc2bd61794f037b0224849046","reason":"Superseded immutable staging source; current entrypoints use canonical served modules and the reference regression rejects current runtime imports"}],
+  ["test/task2-panel-processes-20261107-3ccb1c05.js",{"identity":"100644:7ba20702dc94fee5fe465a1700c100466512995c","reason":"Superseded immutable staging source; current entrypoints use canonical served modules and the reference regression rejects current runtime imports"}],
+  ["test/task2-panel-visible-20261107.js",{"identity":"100644:818dc7a36b65ff2704f4ad8b09bc3fd6a9139620","reason":"Superseded immutable staging source; current entrypoints use canonical served modules and the reference regression rejects current runtime imports"}],
+  ["test/transport-application-editor-8c01c7cdb211.mjs",{"identity":"100644:dba1691a4db16d631f140969044735127938e354","reason":"Superseded immutable staging source; current entrypoints use canonical served modules and the reference regression rejects current runtime imports"}],
+  ["test/transport-application-editor-8e72562b2e35.mjs",{"identity":"100644:7ca31e888b52ee88df4d1b32bca660898604d4cc","reason":"Superseded immutable staging source; current entrypoints use canonical served modules and the reference regression rejects current runtime imports"}],
+  ["test/transport-application-model-751a0dca991a.mjs",{"identity":"100644:9332fbed2fdbc02fe0d204dbddd79807aa71e87c","reason":"Superseded immutable staging source; current entrypoints use canonical served modules and the reference regression rejects current runtime imports"}],
+  ["test/transport-application-model-8a5e20e5b23e.mjs",{"identity":"100644:f5b3fabcebd33b27b5f78d6d07d5c63c76f40b29","reason":"Superseded immutable staging source; current entrypoints use canonical served modules and the reference regression rejects current runtime imports"}],
 ]);
 // Exact source-reviewed environment transformations; never a wildcard exemption.
 // A changed identity needs review. This does not replace locked-pair QA, approval,

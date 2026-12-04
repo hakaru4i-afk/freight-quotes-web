@@ -207,3 +207,42 @@ test('exact source-reviewed environment transformations retain isolation and rej
   assert.equal(auditPromotion(exact,new Map()).status,'FAIL',name);
  }
 });
+
+
+import {execFileSync as listHistoricalReferences} from 'node:child_process';
+import {fileURLToPath as historicalRepoPath} from 'node:url';
+test('superseded Task2 and transport versions stay isolated and unreferenced by current public code',()=>{
+ const names=["task2-panel-260ba5a1c29f.js","task2-panel-processes-20261107-3ccb1c05.js","task2-panel-visible-20261107.js","transport-application-editor-8c01c7cdb211.mjs","transport-application-editor-8e72562b2e35.mjs","transport-application-model-751a0dca991a.mjs","transport-application-model-8a5e20e5b23e.mjs"];
+ const read=name=>readCandidateSource(new URL('../'+name,import.meta.url),'utf8');
+ const repository=historicalRepoPath(new URL('../',import.meta.url));
+ const files=listHistoricalReferences('git',['ls-files','-z'],{cwd:repository,encoding:'utf8',maxBuffer:8*1024*1024}).split('\0').filter(Boolean);
+ const paths=new Set(files);
+ const historical=new Set(names.map(n=>'test/'+n));
+ const publicCode=p=>{
+  const relative=p.startsWith('test/')?p.slice(5):p;
+  const parts=relative.split('/');
+  return /\.(?:js|mjs|html|css)$/i.test(relative)&&parts.every(s=>s&&!s.startsWith('.'))&&
+   !/(?:^|\/)(?:node_modules|reports|scripts|tests|docs|config|release|verified)(?:\/|$)/i.test(relative)&&
+   (parts.length===1||['global-view','processes','process-history'].includes(parts[0]));
+ };
+ for(const name of names){
+  assert.ok(paths.has('test/'+name),'missing historical source '+name);
+  assert.ok(!paths.has(name),'historical version exposed in Production '+name);
+  const bytes=Buffer.from(read('test/'+name));
+  const identity='100644:'+hashEnvironmentBlob('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
+  const staged=map({['test/'+name]:identity});
+  const result=auditPromotion(staged,staged);
+  assert.equal(result.status,'PASS_STALE_OR_MISSING_GUARD_ONLY',name);
+  assert.equal(result.isolated.length,1,name);
+  assert.equal(auditPromotion(staged,map({['test/'+name]:identity,[name]:identity})).status,'FAIL',name);
+ }
+ for(const path of files.filter(p=>publicCode(p)&&!historical.has(p))){
+  const content=read(path);
+  for(const name of names)assert.ok(!content.includes(name),path+' references historical '+name);
+ }
+ for(const prefix of ['', 'test/']){
+  assert.ok(read(prefix+'index.html').includes('task2-panel-sidebar-only-20261107.js'));
+  assert.ok(read(prefix+'app.js').includes('transport-application-editor-988bd096ea69.mjs'));
+  assert.ok(read(prefix+'transport-application-editor-988bd096ea69.mjs').includes('transport-application-model-caba71ebd9c1.mjs'));
+ }
+});
