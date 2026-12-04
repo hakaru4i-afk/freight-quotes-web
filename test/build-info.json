@@ -1,6 +1,6 @@
 {
   "environment": "staging",
-  "version": "1d9d3c9be8eec2785e63",
+  "version": "539b493388d304726846",
   "releaseVersion": "SH-01.30.59 v",
   "ownerReleaseVersion": "OW-01.30.52 v",
   "releaseNotice": "release-status.json",
@@ -27,7 +27,7 @@
   "stagingPatch": "SH-01.30.50 v candidate: canonical archives, cooperation and process drafts; RELEASE_BLOCKED. Full acceptance remains open.",
   "patchSourceBranch": "fix/issue47-complete-staging",
   "patchSourceCommit": "5a7b3bce66565dfc9de76e3fb746e4a8d2d89986",
-  "servedAppBlobSha": "74b392b99f6f4aa7ef255eeb3b3972ae4d39f799",
+  "servedAppBlobSha": "bb4eb5a3c8697997b029fadaaa3ae565704ac52e",
   "sourceHashNote": "Original Task1 bundle provenance retained. The staging API deployment and served asset hashes are recorded separately.",
   "task2Complete": false,
   "task2": {
@@ -36,7 +36,7 @@
     "backendFunction": "freight-api",
     "backendVersion": 115,
     "frontendScript": "task2-panel-sidebar-only-20261107.js",
-    "frontendSha": "ac771cfa54fde0eca85cf9fd47a569396cbb32a2",
+    "frontendSha": "9c9eeef77849959c4a6aa7b5d7a089a490a534ec",
     "guidanceScript": "task2-guidance-42dc6ccc8a20.js",
     "guidanceSha": "c48c60f53aab38ab855f41dad1f6cfdbcf7e5da5",
     "tablesApplied": true,
@@ -71,12 +71,12 @@
     },
     "frontendCandidateComponents": {
       "app.js": {
-        "gitBlob": "74b392b99f6f4aa7ef255eeb3b3972ae4d39f799",
-        "sha256": "c54926ba9cde57c5be8b53f726fae1f8da3b789e77d40d0e458b96ba8e9f3232"
+        "gitBlob": "bb4eb5a3c8697997b029fadaaa3ae565704ac52e",
+        "sha256": "846590220a496288342dd1f0b76789c684fd62d544862c7945125e945bc8edbf"
       },
       "task2-panel.js": {
-        "gitBlob": "ac771cfa54fde0eca85cf9fd47a569396cbb32a2",
-        "sha256": "e1603d95b01e5c3513a21f6da76f6afe05fb79d3dbda5f69a03606febdb0ce26"
+        "gitBlob": "9c9eeef77849959c4a6aa7b5d7a089a490a534ec",
+        "sha256": "72ef96d7126e534a6ae2892f3de1edd70a1d246bea62c90f217e6cef12c4127b"
       },
       "task2-guidance.js": {
         "gitBlob": "c48c60f53aab38ab855f41dad1f6cfdbcf7e5da5",
@@ -592,12 +592,12 @@
     "blobSha": "516d6ad7209f653e66a4ebeb5c1c63a8148e383f",
     "status": "CANDIDATE_SPA_MOUNT_FIX"
   },
-  "stagingAssetBuildId": "1d9d3c9be8eec2785e63",
+  "stagingAssetBuildId": "539b493388d304726846",
   "currentAssetSha256": {
     "action-layout-hotfix.css": "86974b0594d3dca6530309cdda6c86771078961d1a272066ff5675d75560db11",
     "alignment-help-20261111.js": "279833eb3a91385bd2df8f0410f3ddf8038dcd6ceb8733abcaefcee5cacc3672",
     "alignment-role-help.json": "e58fafaf4fa0ffb268167650e0d50a5c649bb3066548e9c6662de8a13f8297a3",
-    "app.js": "c54926ba9cde57c5be8b53f726fae1f8da3b789e77d40d0e458b96ba8e9f3232",
+    "app.js": "846590220a496288342dd1f0b76789c684fd62d544862c7945125e945bc8edbf",
     "backup-maintenance-client.js": "4b26d89e125451e3aa1afa11fd98c7b2ca0deba26cadcb18238b21eac4e13594",
     "carrier-acceptance-workflow-20261107.css": "929353a9a86ca9128a9b99c51240112c26e73d39dc7741fb206d08c9d5ea53e3",
     "carrier-acceptance-workflow-20261107.js": "686b4ba2b95d92fa7807c8ba388d5bb6ddbe3332da4b966405d0a86994054a91",
@@ -630,7 +630,7 @@
     "lw-public-cooperation-20261108.css": "3d84bda6b1cbb3ccbff46ed8113cd627a91b01a39bb16332f3b6184253c3dc1a",
     "lw-public-cooperation-20261108.js": "2a7586e0ba859c1bc751c4001688f223d5f20c6adc08a9d910e9aecceee482ce",
     "lw-ved-shared-chat-20261109.css": "0fd71ba3f4e67a156c6a89721e4b54f2f616a0757fc46fa174d71cc0a769e3ce",
-    "lw-ved-shared-chat-20261109.js": "419f60f90760abd9c2aa22bc7096254584b70cf1f92972cb73c348ec2dbcd90f",
+    "lw-ved-shared-chat-20261109.js": "5a6f20dcd6707d9f2944d8d67b8e8709c86f3da575389aeecb9f250a23a2b830",
     "lw2-staging-20261107.css": "6f1bd4d26407198fcebe0823d2cba2c2d52455025a8d5b2e580200bd8925a852",
     "lw2-staging-20261107.js": "d455c5d28b7c20c037e99a4d4fdefed8b8faa73932d6bffec683e49cd50c62d6",
     "offer-edit-modal-readability-20261108.css": "ac402655682dfe32bca0b35b39a55a5dc3b391b16b44b9a226644c0c7369fd65",
@@ -674,7 +674,7 @@
     "task2-guidance-42dc6ccc8a20.js": "25135c8dc74b165f5dca54bcf3a6de8d36157961248280a197b5a5fa6b836ed3",
     "task2-help-i18n.js": "60198419ce308e0f3f9fd778a1f7deab341e446e1a15694cf74c86e137e8d605",
     "task2-i18n.js": "1214b7571b2c1cbb2011cd131e4bee52db62948c8327bed06ebed4cd1993c0e5",
-    "task2-panel-sidebar-only-20261107.js": "e1603d95b01e5c3513a21f6da76f6afe05fb79d3dbda5f69a03606febdb0ce26",
+    "task2-panel-sidebar-only-20261107.js": "72ef96d7126e534a6ae2892f3de1edd70a1d246bea62c90f217e6cef12c4127b",
     "task2-process-split-20261107.css": "6a56af4c7fa8def2c568a50ec339d4cd8ec0594594a7ea7298f5eb89d43739d0",
     "task2.css": "acac9a54b070dab22b59c8452bf7f494bc3216eea3abd39f001cc65f70a572ba",
     "transport-application.css": "8c1633145fccf4539d83b808a7a4a654352c1fae75df523c8287dcf1cc7cde29",
@@ -711,7 +711,7 @@
   "sourceCommitKind": "HISTORICAL_ORIGINAL_BUNDLE",
   "sourceHashKind": "HISTORICAL_ORIGINAL_BUNDLE",
   "builtAtKind": "HISTORICAL_ORIGINAL_BUNDLE_BUILD",
-  "assetBuildRecordedAt": "2026-12-04T06:59:37.436Z",
+  "assetBuildRecordedAt": "2026-12-04T08:36:49.621Z",
   "processModelVersion": "20261204-logic-21-audit-sync",
   "mapGeocode01": {
     "issue": 50,
