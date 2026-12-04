@@ -17,7 +17,13 @@ const ownerEditorRevision='24f7cd8a91fe25d6bfefac84edff0e651994d777';
 const ownerEditorFixtures=Object.freeze({
  'tests/owner-registers-browser.test.mjs':['220c9de3f89f2b5505ed678634dd48dc47c072b5','93fcd204a3ec024f1bea3d9fab336a41abc47aee']
 });
-const repairFor=sha=>sha===repairedFrontend?{revision:fixtureRevision,files:fixtures}:sha===ownerEditorFrontend?{revision:ownerEditorRevision,files:ownerEditorFixtures}:null;
+// Exact SH89 source-only cache-key assertion repair; no runtime changes.
+export const fqR01Frontend='1ea6e81aa2557fe165af13d353891d4c124fdcdf';
+const fqR01Revision='44a639c315ba17b65f7faa347584d79bd11a062c';
+const fqR01Fixtures=Object.freeze({
+ 'tests/owner-offer-scoring-r3.test.mjs':['f5f4d7aa239c2c766fa6f278b1863f52958c8ae6','532550c634e03b96d24dfc34a430b74cf0b89a5c']
+});
+const repairFor=sha=>sha===repairedFrontend?{revision:fixtureRevision,files:fixtures}:sha===ownerEditorFrontend?{revision:ownerEditorRevision,files:ownerEditorFixtures}:sha===fqR01Frontend?{revision:fqR01Revision,files:fqR01Fixtures}:null;
 export function expectedFixtureRepair(frontendSha){
  const repair=repairFor(frontendSha);return repair?{revision:repair.revision,files:Object.fromEntries(Object.entries(repair.files).map(([p,b])=>[p,b[1]]))}:null;
 }

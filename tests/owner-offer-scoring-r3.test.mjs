@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {scoreOffers,OFFER_SCORE_WEIGHTS,OFFER_SCORE_BANDS} from '../offer-scoring.mjs';
 
 const make=(id,extra={})=>({
@@ -78,7 +79,19 @@ test('Production and test use the integrated Owner React offer cards, no duplica
   const staging=JSON.parse(readFileSync(new URL('../test/build-info.json',import.meta.url),'utf8'));
   // Cache keys follow their independently attested environments; a rotated
   // release build ID must not be mistaken for a regression in the score UI.
-  assert.ok(a.includes('./app.js?v='+prod.build),'Production app cache key is the recorded active build');
+  const model=JSON.parse(readFileSync(new URL('../business-process-model.json',import.meta.url),'utf8'));
+  const narrow=model.fqR01Candidate?.baseFrontendCommit==='e39e3a0a710bee04a649e06932148426f3cc2a6a' &&
+    model.fqR01Candidate?.backendSourceCommit==='fcde6f8915a788dc0548bcd013c6d0b120ec5b62';
+  if(narrow){
+    // SH88-based source candidate: root app bytes are preserved and the
+    // entrypoint is stamped with their Git blob prefix, not live build-info.
+    const bytes=readFileSync(new URL('../app.js',import.meta.url));
+    const blob=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
+    assert.equal(blob,'a3a2cb6315aca0215933529ed505d6d454ee9121','SH88 root app bytes preserved');
+    assert.deepEqual([...a.matchAll(/\.\/app\.js\?v=([a-f0-9]+)(?=["'])/g)].map(m=>m[1]),[blob.slice(0,12)],'Production candidate cache key matches exact root app bytes');
+  }else{
+    assert.ok(a.includes('./app.js?v='+prod.build),'Production app cache key is the recorded active build');
+  }
   assert.ok(b.includes('./app.js?v='+staging.servedAppBlobSha.slice(0,12)),'Staging app cache key matches its candidate source');
   for(const html of [a,b]){
     assert.doesNotMatch(html,/owner-offer-evaluation-20261117\.mjs\?v=/);

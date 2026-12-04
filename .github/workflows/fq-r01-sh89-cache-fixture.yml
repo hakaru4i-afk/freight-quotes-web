@@ -1,0 +1,35 @@
+name: FQ-R01 SH89 cache fixture
+on:
+  pull_request:
+    paths:
+      - 'tests/owner-offer-scoring-r3.test.mjs'
+      - 'scripts/release/locked-browser-fixtures.mjs'
+      - '.github/workflows/fq-r01-sh89-cache-fixture.yml'
+permissions:
+  contents: read
+jobs:
+  exact-candidate-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 1ea6e81aa2557fe165af13d353891d4c124fdcdf
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify the exact reviewed test-only correction
+        run: |
+          set -euo pipefail
+          sha=1ea6e81aa2557fe165af13d353891d4c124fdcdf
+          node scripts/release/locked-browser-fixtures.mjs apply candidate "$sha" .
+          (cd candidate && node --test tests/owner-offer-scoring-r3.test.mjs)
+          node scripts/release/locked-browser-fixtures.mjs verify candidate "$sha" .
