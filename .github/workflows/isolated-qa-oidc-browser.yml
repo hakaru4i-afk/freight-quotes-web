@@ -696,9 +696,12 @@ jobs:
           const {appendFileSync}=await import('node:fs');
           if(process.env.GITHUB_OUTPUT)appendFileSync(process.env.GITHUB_OUTPUT,'complete='+complete+'\n');
           if(failed.length){console.log('QA_ACCEPTANCE_BLOCKED',JSON.stringify(failed));process.exit(1);}
-          if(!complete&&process.env.WEEKLY_REGRESSION==='true'){console.log('WEEKLY_REGRESSION_INCOMPLETE',JSON.stringify(incomplete));process.exit(1);}
-          if(!complete)console.log('QA_ACCEPTANCE_INCOMPLETE_NO_RELEASE_EVIDENCE',JSON.stringify(incomplete.map(k=>({check:k,outcome:process.env[k]||'missing'}))));
-          else console.log('QA_INDEPENDENT_ACCEPTANCE_ALL_PASS');
+          if(!complete){
+            if(process.env.WEEKLY_REGRESSION==='true')console.log('WEEKLY_REGRESSION_INCOMPLETE',JSON.stringify(incomplete));
+            console.log('QA_ACCEPTANCE_INCOMPLETE_NO_RELEASE_EVIDENCE',JSON.stringify(incomplete.map(k=>({check:k,outcome:process.env[k]||'missing'}))));
+            process.exit(1);
+          }
+          console.log('QA_INDEPENDENT_ACCEPTANCE_ALL_PASS');
           JS
       - name: Report remaining diagnostics without issuing release acceptance
         if: env.CUMULATIVE_MODE != 'true' && (always() && env.REMAINING_ONLY == 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.LOCKED_QA_DIR != '' && env.CLEANUP_ONLY != 'true') && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
