@@ -246,3 +246,25 @@ test('superseded Task2 and transport versions stay isolated and unreferenced by 
   assert.ok(read(prefix+'transport-application-editor-988bd096ea69.mjs').includes('transport-application-model-caba71ebd9c1.mjs'));
  }
 });
+
+test('supplier card rejects delayed responses and stale mutation refreshes in both runtimes',async()=>{
+ for(const path of ['app.js','test/app.js']){
+  const source=readCandidateSource(new URL('../'+path,import.meta.url),'utf8');
+  const scope=source.slice(source.indexOf('function od({role:i,mode:c="supplier"})'));
+  const start=scope.indexOf('async function G(f,refresh=false)'),end=scope.indexOf('Ne.useEffect',start);
+  assert.ok(start>=0&&end>start,path);
+  const state={id:'',card:null,date:'',error:'',recognition:null},supplierSelection={current:{id:'',seq:0}},pending=[];
+  const fetcher=url=>new Promise(resolve=>pending.push({url,resolve}));
+  const G=new Function('supplierSelection','W','y','R','g','A','fetch',scope.slice(start,end)+';return G;')(supplierSelection,v=>state.recognition=v,v=>state.card=v,v=>state.date=v,v=>state.id=v,v=>state.error=v,fetcher);
+  const response=(id,date)=>({ok:true,json:async()=>({order:{id,ready_date:date}})});
+  const a=G('a'),b=G('b');
+  assert.equal(state.card,null);assert.equal(state.id,'b');
+  pending[1].resolve(response('b','2026-12-04'));await b;
+  pending[0].resolve(response('a','2026-12-03'));await a;
+  assert.equal(state.card.order.id,'b');assert.equal(state.date,'2026-12-04');
+  await G('a',true);assert.equal(pending.length,2);assert.equal(state.id,'b');
+  const c=G('c');assert.equal(state.card,null);assert.equal(state.date,'');
+  pending[2].resolve(response('wrong','2026-12-05'));await c;assert.equal(state.card,null);assert.equal(state.error,'SUPPLIER_ORDER_ID_MISMATCH');
+  const d=G('d');supplierSelection.current.seq++;supplierSelection.current.id='';pending[3].resolve(response('d','2026-12-06'));await d;assert.equal(state.card,null);
+ }
+});

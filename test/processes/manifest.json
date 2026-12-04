@@ -1,6 +1,6 @@
 {
   "version": "20261202-logic-20-rfq",
-  "modelSha256": "7753dffff3518f23af24d01df8c362cdae5176b856ba62d7ce31a8946ec30093",
+  "modelSha256": "05679e602e3ca038a1bce5af2d359817723ecbe7c3ed54ae465df54afc51e28a",
   "modelSnapshot": {
     "version": "20261202-logic-20-rfq",
     "date": "2026-12-02",
@@ -740,7 +740,7 @@
       "test/offer-score-methodology-20261117.css": "1259329b2bf82d72279ef2df24bcdd8b6013fd2b9bac2348fa001c48a887d25e",
       "test/owner-register-task-actions-20261121.css": "f8300e1eb786dd9592629508df7703621a87aff066ba78231637307726e26984",
       "test/lw-hover-safe-20261108.css": "da00cd35149a1346fdd5c20e573224ee6258c0bbbded287bf609431b8575ef46",
-      "test/app.js": "1c9ac763a6fa1972ef1fe46d9ddc57bcf40d38671f23d4b9fa044cebf3491c1e",
+      "test/app.js": "4b63537a51b9e99408a3d214150b63c8a6536bea81cdbd1280f2a03ffa430441",
       "test/late-bid-staging-3ff2c9ab03f5.js": "a40954e7d5cd36ce7d9fd055529e6a37bdf343e81c428e431c61890fe81268d2",
       "test/task2-panel-sidebar-only-20261107.js": "e1603d95b01e5c3513a21f6da76f6afe05fb79d3dbda5f69a03606febdb0ce26",
       "test/task2-i18n.js": "1214b7571b2c1cbb2011cd131e4bee52db62948c8327bed06ebed4cd1993c0e5",
