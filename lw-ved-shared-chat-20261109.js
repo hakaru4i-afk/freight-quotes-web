@@ -204,8 +204,8 @@ document.addEventListener("submit",async ev=>{
  if(!root?.dataset.vedChatId||form.hidden){notify(root,"Переписка ещё не открыта. Повторите через кнопку «Обновить».",true);return;}
  const body=trim(form.querySelector('[name="body"]').value),files=Array.from(form.querySelector('[name="files"]').files||[]);
  if(!body&&!files.length){notify(root,"Напишите сообщение или прикрепите файл.",true);return;}
- if(files.length>5||files.some(f=>f.size>10*1024*1024)||files.reduce((n,f)=>n+f.size,0)>20*1024*1024){
-  notify(root,"Не более 5 файлов: до 10 МБ каждый и 20 МБ всего.",true);return;
+ if(files.length>5||files.some(f=>f.size>(/\.(zip|rar|7z)$/i.test(f.name)?50:10)*1024*1024)||files.reduce((n,f)=>n+f.size,0)>(files.some(f=>/\.(zip|rar|7z)$/i.test(f.name))?50:20)*1024*1024){
+  notify(root,"Не более 5 файлов: архивы до 50 МБ, остальные до 10 МБ; всего до 50 МБ с архивом, иначе 20 МБ.",true);return;
  }
  const button=form.querySelector("[data-vc-submit]");button.disabled=true;button.textContent="Отправляем…";
  try{
