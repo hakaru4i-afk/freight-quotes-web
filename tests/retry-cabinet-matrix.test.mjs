@@ -44,3 +44,13 @@ test('live parallel proof rejects serial execution, missing contexts and incompl
   const r=make();change(r);assert.throws(()=>verifyParallelMatrix(r,read,'12','1'));
  }
 });
+
+test('complete published cabinet smoke is parallel and mixed or partial modes cannot use it',async()=>{
+ const {cabinetParallelism}=await import('./helpers/qa-parallel-actors.mjs');
+ const env={QA_BROWSER_SMOKE:'true',QA_BROWSER_PUBLISHED:'true'};
+ assert.equal(cabinetParallelism(env,'cabinet-smoke',matrixActors),2);
+ assert.equal(cabinetParallelism(env,'cabinet-read',matrixActors),1);
+ for(const extra of [{QA_BROWSER_MATRIX:'true'},{QA_BROWSER_CREATE:'true'},{QA_BROWSER_ACTORS:'owner'},{QA_FQ_R01_BROWSER:'true'},{QA_NOV14_PHASE:'create'},{QA_BROWSER_TENDER:'true'},{QA_BROWSER_PUBLISHED:'false'}])
+   assert.equal(cabinetParallelism({...env,...extra},'cabinet-smoke',matrixActors),1);
+ assert.equal(cabinetParallelism(env,'cabinet-smoke',matrixActors.slice(1)),1);
+});
