@@ -225,9 +225,9 @@ jobs:
         continue-on-error: true
         if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'CARRIER_PREFLIGHT')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
         run: node tests/task12-business-api.e2e.mjs --preflight
-      - run: npm install --no-save --ignore-scripts playwright@1.56.1 axe-core@4.10.2
+      - run: bash scripts/ci/install-qa-dependencies.sh
         if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true')
-      - run: npx playwright install --with-deps chromium
+      - run: ./node_modules/.bin/playwright install --with-deps chromium
         if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true')
       - name: Install final protocol PDF text verifier
         if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true') && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
@@ -863,9 +863,9 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: Install pinned headless browser before issuing sessions
         run: |
-          npm install --no-save --ignore-scripts playwright@1.56.1
+          bash scripts/ci/install-qa-dependencies.sh
           node --test tests/backup-maintenance-authenticated.test.mjs
-          npx playwright install --with-deps chromium --only-shell
+          ./node_modules/.bin/playwright install --with-deps chromium --only-shell
       - name: Issue scoped synthetic QA credentials through GitHub OIDC
         run: node tests/task12-ci-oidc-bindings.mjs
       - name: Verify real QA sessions and role identities
