@@ -44,7 +44,7 @@ jobs:
           [[ "$branch" =~ ^(audit|fix|owner-task|ci)/[A-Za-z0-9][A-Za-z0-9._/-]{0,150}$ ]]
           [[ "$branch" != *..* && "$branch" != *//* ]]
           case "$workflow" in
-            pr-quick-checks.yml|actions-runtime-policy.yml) ;;
+            pr-quick-checks.yml|actions-runtime-policy.yml|map-autogeocode-regression.yml|map50-owner-initial-km.yml|owner-acceptance-regression.yml|owner-three-registers-stage1.yml|qa-publication-security.yml|issue47-i18n.yml|staging-alignment.yml) ;;
             *) echo "::error::QA_WORKFLOW_NOT_ALLOWLISTED"; exit 1 ;;
           esac
           # No main, protected environment, production, backup or release dispatch.
