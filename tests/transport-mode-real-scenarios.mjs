@@ -1,6 +1,6 @@
 import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
 // Real API-created sea/air/multimodal shipments, shown by actual portal components.
-import assert from'node:assert/strict';import{readFile}from'node:fs/promises';import{createHash}from'node:crypto';
+import assert from'node:assert/strict';import{readFile,writeFile}from'node:fs/promises';import{createHash}from'node:crypto';
 import {fixtureOrder,modeCheck,requireBusinessFixture} from './helpers/isolated-qa-acceptance.mjs';
 export async function transportModeScenarios({page,actor,base,sessions,rec,report,runtime,evidenceDir}){
  assert.equal(actor,'carrierA');assert.ok(base.endsWith('/freight-api-qa-rc20261110'));
@@ -16,6 +16,33 @@ export async function transportModeScenarios({page,actor,base,sessions,rec,repor
  for(const fixture of ordered){fixtureOrder(fixture.order,report.runId,fixture.tag);const d=await detail(fixture.order);assert.equal(d.shipment.mode,fixture.mode);await page.setViewportSize({width:1440,height:900});await page.locator('.cabinet-sidebar nav a[href="#approved-shipments"]').first().evaluate(el=>el.click());await page.locator('#t2-select').selectOption(fixture.order);await page.waitForFunction(({order,mode})=>document.querySelector('#t2-select')?.value===order&&document.querySelector('global-route-view')?.routeSnapshot?.mode===mode,{order:fixture.order,mode:expected[fixture.tag]});
   const map=page.locator('global-route-view').first(),screens=[];for(const width of[1440,390]){await page.setViewportSize({width,height:844});for(const mode of['3d','2d']){await map.getByRole('button',{name:mode==='3d'?'3D-глобус':'2D-карта',exact:true}).click();await page.waitForFunction(mode=>document.querySelector('global-route-view')?.dataset.mode===mode,mode);const snapshot=await map.evaluate(e=>e.routeSnapshot);assert.equal(snapshot.mode,expected[fixture.tag]);assert.ok(snapshot.stops.length>=2);for(const point of d.points){const marker=snapshot.markers.find(x=>x.pointId===point.id);if(marker){assert.equal(point.geocode?.status,'resolved','Unverified text must not create a guessed tracking coordinate');assert.equal(marker.lat,point.geocode.lat);assert.equal(marker.lng,point.geocode.lon);}}const file='reports/isolated-rc/'+fixture.tag+'-'+mode+'-'+width+'.png';await stableMapScreenshot({page,map,fixture,mode,width,expectedMode:expected[fixture.tag],file,points:d.points});screens.push({width,mode,file,sha256:createHash('sha256').update(await readFile(file)).digest('hex')});}assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+4));}
   const before=report.calls.filter(c=>c.path==='/api/task2'&&c.method==='POST').length;await page.reload();await page.locator('.cabinet-sidebar nav a[href="#approved-shipments"]').first().evaluate(el=>el.click());await page.locator('#t2-select').selectOption(fixture.order);await page.waitForFunction(order=>document.querySelector('#t2-select')?.value===order,fixture.order);assert.deepEqual((await detail(fixture.order)).points.map(x=>x.id),fixture.pointIds);assert.equal(report.calls.filter(c=>c.path==='/api/task2'&&c.method==='POST').length,before);rec.modeMatrix.push({order:fixture.order,mode:fixture.mode,reloadPreserved:true,noGuessedCoordinates:true,screenshots:screens});
+ }
+}
+
+// Capture only the actual Chromium surface region, not Playwright's full-page
+// preparation path. Keep a bounded deadline and require the complete PNG.
+export async function captureMapRegion(page,clip,file){
+ const cdp=await page.context().newCDPSession(page);
+ let timer;
+ try{
+  const png=await Promise.race([
+   (async()=>{
+    const {cssVisualViewport:v}=await cdp.send('Page.getLayoutMetrics');
+    assert.ok(v&&v.scale===1,'QA_MAP_CAPTURE_UNEXPECTED_VIEWPORT_SCALE');
+    const inside=clip.x>=v.pageX&&clip.y>=v.pageY&&clip.x+clip.width<=v.pageX+v.clientWidth&&clip.y+clip.height<=v.pageY+v.clientHeight;
+    const {data}=await cdp.send('Page.captureScreenshot',{format:'png',clip:{...clip,scale:1},fromSurface:true,captureBeyondViewport:!inside,optimizeForSpeed:true});
+    const bytes=Buffer.from(data,'base64');
+    assert.ok(bytes.length>24&&bytes.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'))&&bytes.toString('ascii',12,16)==='IHDR','QA_MAP_CAPTURE_INVALID_PNG');
+    assert.equal(bytes.readUInt32BE(16),clip.width,'QA_MAP_CAPTURE_WIDTH_MISMATCH');
+    assert.equal(bytes.readUInt32BE(20),clip.height,'QA_MAP_CAPTURE_HEIGHT_MISMATCH');
+    return bytes;
+   })(),
+   new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('QA_MAP_CAPTURE_CDP_TIMEOUT_20000MS')),20000);})
+  ]);
+  await writeFile(file,png);
+ }finally{
+  clearTimeout(timer);
+  await cdp.detach();
  }
 }
 
@@ -40,22 +67,23 @@ export async function stableMapScreenshot({page,map,fixture,mode,width,expectedM
  // fully rendered. Capture the real page region, not a locator action that
  // waits for a stationary element. Check the visible stage and panel bounds
  // both before and after the capture; never accept an absent or wrong map.
- const geometry=()=>panel.evaluate((el,mode)=>{
+ const geometry=(scroll=false)=>panel.evaluate((el,{mode,scroll})=>{
+  if(scroll)el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
   const stage=el.querySelector(mode==='3d'?'.gv-stage-globe:not([hidden]) > canvas':'.gv-stage-map.leaflet-container:not([hidden]) .leaflet-map-pane')?.parentElement;
   const r=el.getBoundingClientRect(),s=stage?.getBoundingClientRect();
   if(!el.isConnected||!s||r.width<=0||r.height<=0||s.width<=0||s.height<=0||s.left<r.left-1||s.right>r.right+1||s.top<r.top-1||s.bottom>r.bottom+1)throw Error('QA_MAP_CAPTURE_INVALID_GEOMETRY');
   const x=Math.floor(r.left+scrollX),y=Math.floor(r.top+scrollY),right=Math.ceil(r.right+scrollX),bottom=Math.ceil(r.bottom+scrollY);
   if(x<0||y<0||right>document.documentElement.scrollWidth+1||bottom>document.documentElement.scrollHeight+1)throw Error('QA_MAP_CAPTURE_OUTSIDE_DOCUMENT');
   return {x,y,width:right-x,height:bottom-y};
- },mode);
+ },{mode,scroll});
  for(let attempt=1;attempt<=3;attempt++){
   await verify();
   try{
-   const clip=await geometry();
+   const clip=await geometry(true);
    const captureStarted=Date.now();
    console.log('QA_MAP_CAPTURE_START',JSON.stringify({tag:fixture.tag,mode,width,clip,attempt}));
    try{
-    await page.screenshot({path:file,clip,fullPage:true,timeout:10000,animations:'disabled'});
+    await captureMapRegion(page,clip,file);
    }catch(error){
     console.log('QA_MAP_CAPTURE_FAILURE',JSON.stringify({tag:fixture.tag,mode,width,clip,elapsedMs:Date.now()-captureStarted,error:error.name}));
     throw error;
