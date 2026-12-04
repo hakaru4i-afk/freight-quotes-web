@@ -133,6 +133,35 @@ try{await runActors(actors,async actor=>{
   await page.getByText(/^(Выйти|Sign out|退出)$/).first().waitFor({timeout:60000});
   rec.dom=await page.evaluate(()=>[...document.querySelectorAll('main,section,[class*=workspace],[class*=cabinet]')].slice(0,35).map(x=>({tag:x.tagName,cls:x.className,section:x.getAttribute('data-section'),role:x.getAttribute('data-cabinet-role')})));
   await writeFile(evidenceDir+'/'+actor+'-dom.json',JSON.stringify(rec.dom,null,2));
+  if(process.env.QA_FQ_R01_BROWSER==='true'){
+   assert.ok(['owner','carrierB'].includes(actor));assert.equal(published,true);
+   const fixture=JSON.parse(await readFile('reports/isolated-rc/fq-r01-acceptance.json','utf8'));
+   assert.equal(fixture.result,'PASS');assert.equal(fixture.runId,process.env.GITHUB_RUN_ID);assert.equal(fixture.runAttempt,process.env.GITHUB_RUN_ATTEMPT);
+   assert.equal(fixture.frontendSha,gitSha);assert.equal(fixture.runtime.backendSha,runtime.backendSha);
+   const order=fixture.order;assert.match(order,/^QA-CI-\d+-FQ-R01-[A-F0-9]{8}$/);
+   await page.locator('.cabinet-sidebar nav a[href="#approved-shipments"]').first().evaluate(el=>el.click());
+   await page.locator('#t2-select').selectOption(order,{timeout:60000});
+   await page.waitForFunction(()=>document.querySelector('#task2-root')?.getAttribute('aria-busy')==='false');
+   await page.getByText('Ставка победителя',{exact:true}).waitFor({state:'visible',timeout:60000});
+   const history=page.locator('[data-t2-assignment-history]');
+   if(actor==='owner'){
+    // Historical panel is read-only and contains the previous assignment.
+    if(!await history.count()){
+     const tab=page.locator('[data-t2-tab="history"]');
+     await tab.click({timeout:30000});
+    }
+    await history.waitFor({state:'visible',timeout:60000});
+    const previous=history.locator('details').filter({hasText:'rc20261110-carriera'}).first();
+    await previous.locator('summary').click();
+    assert.ok(await previous.getByText('Контрольные точки',{exact:true}).isVisible());
+    assert.ok(await previous.getByText(/Brest/).first().isVisible());
+    assert.equal(await previous.locator('button,input,select,textarea,[data-t2-action]').count(),0);
+   }else{
+    assert.equal(await history.count(),0);
+    assert.equal(await page.locator('#task2-root').getByText('rc20261110-carriera',{exact:false}).count(),0);
+   }
+   rec.fqR01={order,role:actor,historyVisible:actor==='owner',readOnly:true,actualPublishedUi:true};
+  }
   if(process.env.QA_BROWSER_LOGISTIC_SECURITY==='true'&&actor==='logistic')await addressedLogisticScenario({page,rec,base,sessions});
   if(process.env.QA_OWNER_REGISTERS==='true')await (await import('./nov14-owner-registers-real.mjs')).ownerRegistersScenario({page,actor,base,sessions,rec,report,evidenceDir});
   if(process.env.QA_NOV14_PHASE)await (await import('./nov14-real-scenario.mjs')).nov14Scenario({page,actor,base,sessions,rec,report,evidenceDir});
