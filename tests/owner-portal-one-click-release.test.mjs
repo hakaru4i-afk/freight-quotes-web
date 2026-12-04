@@ -78,3 +78,13 @@ test('task status names the blocker in three languages without a development per
  const panel=candidate.split('\n').find(line=>line.includes('const progressPanel='));
  assert.doesNotMatch(panel,/<progress|%/);
 });
+
+test('staging Owner QA button uses only the authenticated exact QA action, and evidence is never publication',()=>{
+ assert.match(stage,/data-pf="start-locked-qa"/);
+ assert.match(stage,/action:'start_locked_qa',id:item.id,expectedStatus:item.status/);
+ assert.match(stage,/lockedQaProgress=/);
+ assert.match(stage,/out\.qa\.releaseAuthorized!==false/);
+ assert.match(stage,/q\.status!=='not_started'/);
+ assert.match(stage,/execution\?\.decision==='accepted'/);
+ assert.doesNotMatch(live,/data-pf="start-locked-qa"/);
+});

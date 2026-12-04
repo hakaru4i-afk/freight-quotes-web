@@ -23,6 +23,19 @@ let data={items:[],events:[],owner:false,role:""},loaded=false,showForm=false,dr
 let releaseReadiness={taskId:'',ready:false,checks:[],passed:0,total:4,reason:'',message:'Ожидаются тесты'},releaseReadinessRequest=0;
 let releaseRun={taskId:'',status:'not_started',message:''},releaseProgressRequest=0;
 let publishedTask={taskId:'',evidence:null};
+let lockedQa={taskId:'',status:'unknown'},lockedQaSeq=0;
+const qaWords={
+ ru:{title:'Защищённая приёмка QA',launch:'Запустить QA',resume:'Продолжить QA',not_started:'Проверки ещё не запускались.',queued:'Запрос в очереди GitHub.',in_progress:'Выполняются проверки QA.',failed:'QA не пройден. Смотрите журнал.',diagnostic_completed:'Диагностика завершена. Итоговая приёмка ещё не подтверждена.',evidence_available:'Отчёт приёмки доступен для проверки. Публикация не разрешена.',dispatch_unknown:'Отправка не подтверждена. Повторный запуск заблокирован.',dispatch_rejected:'GitHub отклонил запрос.',unknown:'Состояние QA не подтверждено.',log:'Журнал QA'},
+ en:{title:'Protected QA acceptance',launch:'Start QA',resume:'Continue QA',not_started:'QA has not started.',queued:'Queued in GitHub.',in_progress:'QA checks are running.',failed:'QA failed. See the log.',diagnostic_completed:'Diagnostics completed. Final acceptance is not confirmed.',evidence_available:'Acceptance evidence is available for verification. Publication is not authorized.',dispatch_unknown:'Dispatch unconfirmed. Duplicate dispatch blocked.',dispatch_rejected:'GitHub rejected the request.',unknown:'QA state is unverified.',log:'QA log'},
+ zh:{title:'受保护的 QA 验收',launch:'启动 QA',resume:'继续 QA',not_started:'尚未启动检查。',queued:'GitHub 排队中。',in_progress:'正在运行 QA 检查。',failed:'QA 未通过，请查看日志。',diagnostic_completed:'诊断已完成，最终验收尚未确认。',evidence_available:'验收证据可供验证，未授权发布。',dispatch_unknown:'发送未确认，禁止重复启动。',dispatch_rejected:'GitHub 拒绝请求。',unknown:'QA 状态尚未验证。',log:'QA 日志'}
+};
+function qaEligible(item,execution){return Boolean(data.owner&&item&&['in_progress','release'].includes(item.status)&&execution?.decision==='accepted'&&execution?.checksPassed===true);}
+function lockedQaMarkup(item,execution){
+ if(!qaEligible(item,execution))return '';
+ const w=qaWords[byLang],q=lockedQa.taskId===item.id?lockedQa:{status:'unknown'};
+ const url=typeof q.url==='string'&&/^https:\/\/github\.com\/hakaru4i-afk\/freight-quotes-web\/actions\/runs\/[1-9][0-9]*$/.test(q.url)?q.url:'';
+ return '<section class="pf-release-guard" aria-label="'+esc(w.title)+'"><h4>'+esc(w.title)+'</h4><p role="status">'+esc(w[q.status]||w.unknown)+'</p>'+verifiedCountsMarkup(q.workflowSteps,fr()[11])+(url?'<p><a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(w.log)+'</a></p>':'')+'<button class="pf-primary" type="button" data-pf="start-locked-qa" '+(busy||q.status!=='not_started'?'disabled':'')+'>'+esc(w.launch)+'</button></section>';
+}
 const releaseWords={
  ru:{prepare:'Запустить проверки',preflightQueued:'Проверяются базовые тесты, E2E на main и свежая резервная копия',prepareHelp:'Подготовка запускает только тесты; итоги появятся в X/4.',testsSummary:'Ожидаются тесты',readySummary:'Проверки пройдены, можно выпускать',blocked:'Ожидается завершение разработки (100%).',candidateMissing:'Кандидат выпуска не привязан к этой заявке: 4 проверки ещё не подготовлены.',candidateInvalid:'Для выпуска не указаны корректные SHA и четыре группы проверок.',checksPending:'Не все проверки frontend, backend, E2E и восстановления завершились успешно.',checksUnavailable:'Подтверждение проверок из GitHub сейчас недоступно.',devComplete:'Выпуск доступен после завершения разработки (100%).',title:'Публикация обновления',launch:'Выпустить обновление',running:'Выпуск выполняется',unstarted:'Нажмите кнопку для запуска проверок и публикации',queued:'Запрос принят GitHub; ожидается запуск',in_progress:'Выполняются проверки и публикация',failed:'Выпуск остановлен. Откройте журнал GitHub Actions',published:'Публикация подтверждена GitHub Actions',unknown:'Статус GitHub временно недоступен',journal:'Журнал выпуска'},
  en:{prepare:'Run release checks',preflightQueued:'Checking source tests, main E2E and a recent backup',prepareHelp:'Preflight runs checks only; results appear in X/4.',testsSummary:'Waiting for tests',readySummary:'Checks passed, ready to release',blocked:'Waiting for completed development (100%).',candidateMissing:'No release candidate is linked to this task; the four release checks are not configured yet.',candidateInvalid:'Valid source SHAs and all four check groups are missing.',checksPending:'Not all frontend, backend, E2E and recovery checks have passed.',checksUnavailable:'GitHub check evidence is currently unavailable.',devComplete:'Release is available once development reaches 100%.',title:'Publish update',launch:'Start release',running:'Release in progress',unstarted:'Start tests and publication with this button',queued:'GitHub accepted the request; waiting to start',in_progress:'Verification and publication in progress',failed:'Release stopped. Open GitHub Actions logs',published:'Publication confirmed by GitHub Actions',unknown:'GitHub status temporarily unavailable',journal:'Release log'},
@@ -298,7 +311,7 @@ function detail(){
  const intentLines=releaseIntentWords[byLang];
  const notice=runState.status==='not_started'&&!releaseReady?progressText:releaseProgressText(runState);
  const actionUrl=typeof runState.url==='string'&&/^https:\/\/github\.com\/hakaru4i-afk\/freight-quotes-web\/actions\/(?:runs\/[1-9][0-9]*|workflows\/owner-portal-release\.yml)$/.test(runState.url)?runState.url:'';
- const releaseControls=releaseEligible?'<section class="pf-release-guard" aria-label="'+esc(lines.title)+'">'+
+ const releaseControls=releaseEligible?lockedQaMarkup(item,execution)+'<section class="pf-release-guard" aria-label="'+esc(lines.title)+'">'+
   '<h4>'+esc(lines.title)+'</h4>'+
   (runState.status!=='not_started'||!execution?'<p class="'+(isConfirmed?'pf-ci-success':'pf-ci-wait')+'" role="status">'+esc(notice)+'</p>':'')+
   '<small>'+esc(releaseStageWords[byLang].help)+'</small>'+verifiedCountsMarkup(runState.workflowSteps,fr()[11])+
@@ -395,7 +408,30 @@ async function refreshReleaseReadiness(){
  const item=data.items.find(i=>i.id===selected);
  releaseReadiness={taskId:item?.id||'',ready:false,checks:[],passed:0,total:0,reason:'',message:''};
 }
+async function refreshLockedQa(){
+ const item=data.items.find(i=>i.id===selected),seq=++lockedQaSeq;
+ if(!qaEligible(item,executionByFeedback.get(item?.id))){lockedQa={taskId:'',status:'unknown'};return;}
+ try{
+  const response=await fetch(api+'?lockedQaProgress='+encodeURIComponent(item.id),{cache:'no-store'});
+  const out=await response.json();
+  if(seq!==lockedQaSeq||selected!==item.id)return;
+  if(!response.ok||out.ok!==true||out.qa?.taskId!==item.id||out.qa.releaseAuthorized!==false)throw Error('QA_READBACK_UNVERIFIED');
+  lockedQa=out.qa;
+ }catch{if(seq!==lockedQaSeq||selected!==item.id)return;lockedQa={taskId:item.id,status:'unknown'};}
+ render();
+}
+async function startLockedQa(item){
+ if(busy||!qaEligible(item,executionByFeedback.get(item.id))||lockedQa.taskId!==item.id||lockedQa.status!=='not_started')return;
+ busy=true;error='';render();++lockedQaSeq;
+ try{
+  const out=await apiCall('post',{action:'start_locked_qa',id:item.id,expectedStatus:item.status});
+  if(out.qa?.taskId!==item.id||out.qa.releaseAuthorized!==false)throw Error('QA_DISPATCH_UNVERIFIED');
+  if(selected===item.id)lockedQa=out.qa;
+ }catch(e){error=t().error+': '+e.message;if(selected===item.id)lockedQa={taskId:item.id,status:'unknown'};}
+ finally{busy=false;render();void refreshLockedQa();}
+}
 async function refreshReleaseProgress(){
+ void refreshLockedQa();
  const item=data.items.find(i=>i.id===selected);
  const seq=++releaseProgressRequest;
  if(publishedTask.taskId!==item?.id)publishedTask={taskId:item?.id||'',evidence:null};
@@ -522,6 +558,9 @@ document.addEventListener("click",ev=>{
  if(action==='copy-development-prompt'){
   const item=data.items.find(i=>i.id===selected);
   if(item)void copyDevelopmentPrompt(item);
+ }
+ if(action==='start-locked-qa'){
+  const item=data.items.find(i=>i.id===selected);if(item)void startLockedQa(item);
  }
  if(action==="release-update"){
   const item=data.items.find(i=>i.id===selected);
