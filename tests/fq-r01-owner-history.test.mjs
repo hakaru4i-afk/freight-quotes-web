@@ -1,0 +1,10 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {runInNewContext} from 'node:vm';
+const panel=readFileSync('test/task2-panel.js','utf8');
+const source=panel.slice(panel.indexOf(' function renderAssignmentHistory(d)'),panel.indexOf(' function departurePlans(detail)'));
+const ctx={esc:s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),fmt:v=>String(v??'—'),readonly:(label,v)=>String(label)+': '+String(v)};
+runInNewContext(source+'\nglobalThis.render=renderAssignmentHistory;',ctx);
+const fixture={role:'owner',shipment:{award_id:'new'},assignmentHistory:[{award_id:'old',carrier_login:'old-carrier',status:'in_progress'}],assignmentArchive:{containers:[{award_id:'old',container_no:'OLD-001'},{award_id:'new',container_no:'CURRENT-001'}],docs:[{award_id:'old',name:'<script>unsafe</script>'}],plans:[{award_id:null,reason:'Unassigned historical plan'}]}};
+test('Owner history is read only and distinguishes previous and current awards',()=>{const html=ctx.render(fixture);assert.match(html,/old-carrier/);assert.match(html,/OLD-001/);assert.doesNotMatch(html,/CURRENT-001/);assert.match(html,/&lt;script&gt;/);assert.doesNotMatch(html,/<script>|<form|data-t2-action|data-t2-task-complete/);assert.match(html,/Unassigned historical plan/);});
+test('historical data is never rendered for another role, even if accidentally present',()=>{for(const role of ['carrier','ved','logistic','supplier'])assert.equal(ctx.render({...fixture,role}),'');});
+test('older compatible runtime with no archive produces no extra UI',()=>assert.equal(ctx.render({role:'owner',shipment:{award_id:'new'}}),''));
+test('Owner sees previous history before new acceptance',()=>{assert.match(panel,/if\(!started\)\{[\s\S]*?html\+=renderAssignmentHistory\(d\);\s*\}else\{/);});

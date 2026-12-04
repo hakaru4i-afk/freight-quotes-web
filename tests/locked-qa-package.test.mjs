@@ -222,3 +222,34 @@ test('RFQ staging readiness is bound to the exact candidate and rejects false or
  await assert.rejects(attestQaApi(lock,required,'synthetic',undefined,read(undefined)),/RFQ_QA_SCHEMA_RUNTIME_NOT_READY/);
  assert.deepEqual(await attestQaApi(lock,required,'synthetic',undefined,read(true)),deployment);
 });
+
+test('FQ-R01 migration is required only by the award-scoped API and live schema evidence fails closed',async t=>{
+ const {requiresFqR01Schema,reviewedFqR01Sql,attachIsolatedFqR01Health,fqR01Catalog,validateFqR01Staging}=await import('../scripts/release/locked-qa-fq-r01-schema.mjs');
+ const work=mkdtempSync(join(tmpdir(),'fq-r01-qa-'));t.after(()=>rmSync(work,{recursive:true,force:true}));
+ const dir=join(work,'src','transport-application');mkdirSync(dir,{recursive:true});
+ assert.equal(requiresFqR01Schema(work),false);
+ writeFileSync(join(dir,'task2-snapshot-read.mjs'),'assignmentArchive');
+ assert.throws(()=>requiresFqR01Schema(work),/FQ_R01_MIGRATION_MISSING/);
+ mkdirSync(join(work,'staging','fq-r01'),{recursive:true});
+ writeFileSync(join(work,'staging','fq-r01','migration.sql'),'unreviewed');
+ assert.equal(requiresFqR01Schema(work),true);
+ assert.throws(()=>reviewedFqR01Sql(work),/FQ_R01_MIGRATION_NOT_REVIEWED/);
+ assert.throws(()=>validateFqR01Staging(work,lock,{}),/RFQ_PROTECTED_STAGING_REQUIRED/);
+ const query=fqR01Catalog();assert.match(query,/freight_qa_rc20261110/);assert.doesNotMatch(query,/freight\./);
+ const transformed=attachIsolatedFqR01Health('Deno.serve(async (incoming) => { return {service: "freight-quotes", release: SOURCE_BUILD, other:true}; });');
+ assert.match(transformed,/SET LOCAL ROLE freight_qa_rc20261110_runner/);
+ assert.match(transformed,/fqR01SchemaReady: await qaFqR01SchemaReady/);
+ assert.throws(()=>attachIsolatedFqR01Health(transformed),/FQ_R01_UNREVIEWED_HEALTH_TRANSFORM/);
+ const required={...proof,fqR01SchemaRequired:true};
+ assert.throws(()=>verifyQaPackageProof(proof,lock,input,undefined,true),/FQ_R01_QA_PROOF_REQUIREMENT_MISMATCH/);
+ assert.equal(verifyQaPackageProof(required,lock,input,undefined,true),required);
+ const metadata={slug:qaFunction,status:'ACTIVE',verify_jwt:false,id:deployment.id,version:deployment.version,ezbr_sha256:deployment.bundle};
+ const read=value=>async url=>{
+  if(url.endsWith('/health'))return Response.json({ok:true,projectRef:qaProject,environment:'staging',qaRun,backendSha:lock.backendSha,deploymentId:[qaProject,deployment.id,deployment.version].join('_'),fqR01SchemaReady:value});
+  if(url.endsWith('/body')){const form=new FormData();form.append('source',new Blob([entry]),'index.ts');form.append('source',new Blob([config]),'deno.json');return new Response(form);}
+  return Response.json(metadata);
+ };
+ await assert.rejects(attestQaApi(lock,required,'synthetic',undefined,read(false)),/FQ_R01_QA_SCHEMA_RUNTIME_NOT_READY/);
+ await assert.rejects(attestQaApi(lock,required,'synthetic',undefined,read(undefined)),/FQ_R01_QA_SCHEMA_RUNTIME_NOT_READY/);
+ assert.deepEqual(await attestQaApi(lock,required,'synthetic',undefined,read(true)),deployment);
+});

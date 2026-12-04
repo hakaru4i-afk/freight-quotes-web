@@ -3,6 +3,7 @@ import {join, resolve} from 'node:path';
 import {checkoutSha, readJson, runReceipt} from './locked-evidence-run.mjs';
 import {qaInputSha256, verifyQaPackageProof} from './locked-qa-package.mjs';
 import {requiresRfqSchema} from './locked-rfq-schema.mjs';
+import {requiresFqR01Schema} from './locked-qa-fq-r01-schema.mjs';
 import {findStagingProof, verifyExpectedDeployment} from './locked-qa-provenance.mjs';
 import {verifyServedScoring} from './locked-offer-scoring.mjs';
 import {digest, qaFunction, qaProject, qaRun, readLock, requireCheck, sha64, stagingUrl} from './locked-release.mjs';
@@ -97,6 +98,7 @@ export async function attestQaApi(lock, proof, token, expectedDeployment, read =
     health.qaRun === qaRun && health.backendSha === lock.backendSha &&
     health.deploymentId === [qaProject, metadata.id, metadata.version].join('_'), 'SERVED_QA_API_RUNTIME_MISMATCH');
   if(proof.rfqSchemaRequired===true)requireCheck(health.rfqSchemaReady===true,'RFQ_QA_SCHEMA_RUNTIME_NOT_READY');
+   if(proof.fqR01SchemaRequired===true)requireCheck(health.fqR01SchemaReady===true,'FQ_R01_QA_SCHEMA_RUNTIME_NOT_READY');
   const confirm = await (await read(management, headers)).json();
   requireCheck(confirm.id === metadata.id && confirm.version === metadata.version &&
     confirm.ezbr_sha256 === metadata.ezbr_sha256, 'SERVED_QA_API_CHANGED_DURING_READBACK');
@@ -169,7 +171,7 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename
   } else if (mode === 'attest') {
     staging = readJson(packagePath);
   } else throw Error('UNKNOWN_LOCKED_QA_COMMAND');
-  const proof = verifyQaPackageProof(staging.package, lock, input, requiresRfqSchema(backend));
+  const proof = verifyQaPackageProof(staging.package, lock, input, requiresRfqSchema(backend), requiresFqR01Schema(backend));
   const runtime = await attestRuntime(lock, frontend, proof, process.env.SUPABASE_ACCESS_TOKEN, staging.deployment);
   writeFileSync(receiptPath, JSON.stringify(runtime) + '\n', {flag: 'wx', mode: 0o600});
 }
