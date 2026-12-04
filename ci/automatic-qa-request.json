@@ -2,8 +2,8 @@
   "branch": "audit/sh87-remaining-defects-batch",
   "sha": "ce81a6c354657515d3bf98f7897e54682db54ed9",
   "workflows": [
-    "pr-quick-checks.yml",
-    "staging-alignment.yml"
+    "staging-alignment.yml",
+    "pr-quick-checks.yml"
   ],
   "retryFailed": false
 }
