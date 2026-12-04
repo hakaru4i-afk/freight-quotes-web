@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {ghJson,validId,web,requireFreshTime,readLock,verifyDynamicCompilerRevision} from './locked-release.mjs';
 import {downloadVerifiedArtifact,extractVerifiedReports,verifyRuntime} from './locked-cumulative-evidence.mjs';
-import {selectRetry,verifySelectedOutcomes} from './qa-select-retry.mjs';
+import {selectRetry,verifySelectedOutcomes,selectRealQaJob} from './qa-select-retry.mjs';
 import {qaGroups,evidenceGroup,reconcileGroups,verifyGroupProvenance} from './qa-group-evidence.mjs';
 import {compileE2e,candidateRequiresRoleReports} from './locked-e2e-evidence.mjs';
 const read=p=>JSON.parse(readFileSync(p,'utf8'));
@@ -23,8 +23,7 @@ async function loadSource(id,scope,root,token,workflowSha,now){
  requireFreshTime(run.run_started_at,now-24*60*60*1000,now);
  requireFreshTime(run.updated_at,Date.parse(run.run_started_at),now);
  const jobs=ghJson(path+'/attempts/'+run.run_attempt+'/jobs?per_page=100',token);
- assert.equal(jobs.total_count,1);assert.equal(jobs.jobs.length,1);
- const job=jobs.jobs[0];assert.equal(job.name,'real-qa');assert.equal(job.run_id,run.id);assert.equal(job.run_attempt,run.run_attempt);
+ const job=selectRealQaJob(jobs);assert.equal(job.name,'real-qa');assert.equal(job.run_id,run.id);assert.equal(job.run_attempt,run.run_attempt);
  assert.equal(job.head_sha,workflowSha);assert.equal(job.status,'completed');assert.equal(job.conclusion,run.conclusion);
  for(const name of ['Verify the live staging assets and deployed isolated API before opening sessions','Verify real QA sessions and role identities','Close issued synthetic QA credentials and revoke their sessions','Verify revocation and remove private runner files',scope==='base'?'Record exact full-run retry source':'Verify selected retry groups without issuing release acceptance']){
   assert.equal(job.steps.filter(s=>s.name===name&&s.conclusion==='success').length,1,'SOURCE_STEP_NOT_PASSED:'+name);
