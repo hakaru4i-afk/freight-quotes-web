@@ -271,7 +271,8 @@ test('previous production compatibility uses separate read-only contexts, waits 
  const script=readFileSync('tests/production-previous-ui-compatibility.e2e.mjs','utf8');
  assert.match(script,/const actors=\['owner','carrierA'\],roleResults=new Map\(\)/);
  assert.match(script,/await runActors\(actors,async actor=>\{/);
- assert.match(script,/\},\{concurrency:2\}\)/);
+ assert.match(script,/\},\{concurrency\}\)/);
+ assert.match(script,/QA_READ_ONLY_GROUP_PARALLEL==='true'\?1:2/);
  assert.match(script,/finally\{transport\.closing=true;for\(const controller of transport\.controllers\)controller\.abort\(\)/);
  assert.match(script,/report\.roles=actors\.map\(actor=>roleResults\.get\(actor\)/);
  assert.match(script,/PREVIOUS_UI_REAL_CONTEXT_OVERLAP_REQUIRED/);
