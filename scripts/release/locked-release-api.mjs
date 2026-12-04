@@ -6,6 +6,7 @@ import {project, readLock, readCurrentSite, requireCheck, sha64, targetFunction}
 import {assertProductionLinkedAwardSchema,migrateProductionLinkedAwardSchema} from './locked-linked-award-schema.mjs';
 
 import {ensureRfqSchema} from './locked-rfq-schema.mjs';
+import {requiresFqR01Schema} from './locked-qa-fq-r01-schema.mjs';
 
 const host = 'https://' + project + '.supabase.co/functions/v1/';
 
@@ -190,6 +191,7 @@ export function deployBody(work, slug) {
 }
 
 async function publishApi(source, work, resultPath, lock, releaseVersion, token) {
+  requireCheck(!requiresFqR01Schema(source), 'FQ_R01_PRODUCTION_SCHEMA_TRANSITION_NOT_AUTHORIZED');
   requireCheck(token, 'SUPABASE_RELEASE_CREDENTIAL_UNAVAILABLE');
   const slug = prepareApi(source, work, lock, releaseVersion);
   verifyEmployeeRoleCatalog(readFileSync(join(work, 'supabase', 'functions', slug, 'index.ts'), 'utf8'));
