@@ -217,6 +217,23 @@ jobs:
         if: env.CUMULATIVE_MODE != 'true'
         id: qa_auth
         run: node tests/task12-ci-auth.mjs
+      - name: Diagnose only the previous failed performance measurement
+        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/qa-performance-diagnostic.mjs
+      - name: Verify unchanged live runtime after the diagnostic
+        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '')
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          node scripts/release/locked-qa-runtime.mjs attest candidate-web candidate-backend "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/after.json"
+          node --input-type=module -e 'import assert from "node:assert/strict"; import {readFileSync} from "node:fs";const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};assert.deepEqual(read(process.argv[1]),read(process.argv[2]));' "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/after.json"
+      - name: Verify carrier eligibility before launching the real browser suite
+        id: carrier_preflight
+        continue-on-error: true
+        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'CARRIER_PREFLIGHT')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
+        run: node tests/task12-business-api.e2e.mjs --preflight
       - name: FQ-R01 authenticated carrier replacement acceptance
         if: env.FQ_R01_ONLY == 'true'
         id: fq_r01
@@ -240,23 +257,6 @@ jobs:
         run: |
           node scripts/release/locked-qa-runtime.mjs attest candidate-web candidate-backend "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/fq-r01-after.json"
           node --input-type=module -e 'import assert from "node:assert/strict";import {readFileSync} from "node:fs";const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};assert.deepEqual(read(process.argv[1]),read(process.argv[2]));' "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/fq-r01-after.json"
-      - name: Diagnose only the previous failed performance measurement
-        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/release/qa-performance-diagnostic.mjs
-      - name: Verify unchanged live runtime after the diagnostic
-        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '')
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: |
-          node scripts/release/locked-qa-runtime.mjs attest candidate-web candidate-backend "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/after.json"
-          node --input-type=module -e 'import assert from "node:assert/strict"; import {readFileSync} from "node:fs";const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};assert.deepEqual(read(process.argv[1]),read(process.argv[2]));' "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/after.json"
-      - name: Verify carrier eligibility before launching the real browser suite
-        id: carrier_preflight
-        continue-on-error: true
-        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'CARRIER_PREFLIGHT')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
-        run: node tests/task12-business-api.e2e.mjs --preflight
       - run: npm install --no-save --ignore-scripts playwright@1.56.1 axe-core@4.10.2
         if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true')
       - run: npx playwright install --with-deps chromium
