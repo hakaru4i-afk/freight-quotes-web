@@ -232,14 +232,44 @@ jobs:
           python3 tests/schema-transition-rehearsal.py
       - name: Install pinned PostgreSQL test client
         run: npm install --prefix "$RUNNER_TEMP/freight-tools" --no-audit --no-fund postgres@3.4.7
-      - name: Verify independent support inbox against PostgreSQL
+      - name: Verify independent support inbox and final settlement against isolated PostgreSQL containers
         env:
           QA_POSTGRES_MODULE: ${{ runner.temp }}/freight-tools/node_modules/postgres/src/index.js
-        run: node tests/support-requests-integration.mjs
-      - name: Verify final settlement, concurrency and claim closure guards
-        env:
-          QA_POSTGRES_MODULE: ${{ runner.temp }}/freight-tools/node_modules/postgres/src/index.js
-        run: node ../scripts/release/run-locked-fq-r01-integration.mjs . final-settlement-integration.mjs
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import {spawn} from 'node:child_process';
+          import {rmSync,readFileSync,appendFileSync} from 'node:fs';
+          import {executeChecks} from '../scripts/release/qa-dependency-planner.mjs';
+          // Both reviewed tests create unique local Docker containers, random
+          // loopback ports and independent synthetic databases. Keep the
+          // following performance test separate from these workloads.
+          const root='docs/releases/PROD-GO-LIVE-20261114/evidence/';
+          const commands={
+            SUPPORT:{args:['tests/support-requests-integration.mjs'],report:root+'support-postgres-integration.json'},
+            SETTLEMENT:{args:['../scripts/release/run-locked-fq-r01-integration.mjs','.','final-settlement-integration.mjs'],report:root+'final-settlement-postgres.json'}
+          };
+          const graph=Object.keys(commands).map(id=>({id,needs:[],resources:['synthetic-db:'+id]}));
+          const result=await executeChecks(graph,async ({id})=>{
+            const {args,report}=commands[id];
+            rmSync(report,{force:true});
+            const status=await new Promise(resolve=>{
+              const child=spawn(process.execPath,args,{stdio:'inherit'});
+              child.once('error',()=>resolve(null));
+              child.once('close',code=>resolve(code));
+            });
+            if(status!==0)return 'failure';
+            try{
+              const evidence=JSON.parse(readFileSync(report,'utf8'));
+              if(evidence.status==='PASS'&&evidence.productionDataUsed===false&&evidence.hostedEndpointUsed===false&&Array.isArray(evidence.checks)&&evidence.checks.length)return 'success';
+            }catch{}
+            return 'failure';
+          },{maxParallel:2});
+          console.log('QA_BACKEND_SYNTHETIC_GROUPS',JSON.stringify(result));
+          if(process.env.GITHUB_STEP_SUMMARY)appendFileSync(process.env.GITHUB_STEP_SUMMARY,'## Independent synthetic PostgreSQL groups\n'+Object.entries(result.results).map(([id,status])=>'- '+id+': '+status).join('\n')+'\n');
+          if(!result.complete)process.exitCode=1;
+          JS
       - name: Verify shipment and chat list performance without changing access
         env:
           QA_POSTGRES_MODULE: ${{ runner.temp }}/freight-tools/node_modules/postgres/src/index.js
