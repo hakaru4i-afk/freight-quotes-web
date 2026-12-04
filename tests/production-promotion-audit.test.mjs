@@ -145,3 +145,14 @@ test('shared Task2 translations and Minsk deadline formatting are identical in b
  assert.ok(key(read('index.html')));
  assert.equal(key(read('index.html')),key(read('test/index.html')));
 });
+
+
+test('production candidate shares reviewed help, chat labels and weekly tracking UI without TEST registration prefix',()=>{
+ const read=name=>readCandidateSource(new URL('../'+name,import.meta.url),'utf8');
+ for(const name of ['current-workspace-help-20261108.js','lw-ved-shared-chat-20261109.js'])assert.equal(read(name),read('test/'+name));
+ const staged=read('test/task2-panel-sidebar-only-20261107.js');
+ assert.ok(staged.includes("const stagingReg=n=>n?(String(n).startsWith(\"TEST-\")?String(n):\"TEST-\"+String(n)):\"\";"));
+ assert.equal(read('task2-panel-sidebar-only-20261107.js'),staged.replace("const stagingReg=n=>n?(String(n).startsWith(\"TEST-\")?String(n):\"TEST-\"+String(n)):\"\";","const stagingReg=n=>n?String(n):\"\";"));
+ assert.match(read('task2-panel-sidebar-only-20261107.js'),/data-t2-weekly-summary/);
+ assert.match(read('task2-panel-sidebar-only-20261107.js'),/supplier_order_number/);
+});
