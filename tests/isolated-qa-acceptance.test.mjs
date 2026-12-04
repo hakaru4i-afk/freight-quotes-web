@@ -171,7 +171,9 @@ test('fixture cleanup rejects foreign requests, notifications, ledger identities
 test('fixture policy preflight precedes Chromium and dependent checks cannot use a failed fixture', () => {
   const workflow = readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
   const preflight = workflow.indexOf('node tests/task12-business-api.e2e.mjs --preflight');
-  assert.ok(preflight > workflow.indexOf('node tests/task12-ci-auth.mjs') && preflight < workflow.indexOf('npx playwright install'));
+  const auth = workflow.indexOf('node tests/task12-ci-auth.mjs');
+  const install = workflow.search(/(?:npx playwright|\.\/node_modules\/\.bin\/playwright) install\b/);
+  assert.ok(auth >= 0 && preflight > auth && install > preflight, 'authenticated fixture preflight must precede Chromium installation');
   assert.match(workflow,/id: mode_matrix\n\s+if: env\.CUMULATIVE_MODE != 'true' && \(env\.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''/);
   assert.match(workflow,/id: tender_pdf\n\s+if: env\.CUMULATIVE_MODE != 'true' && \(env\.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''/);
   assert.match(workflow,/name: Diagnose only the previous failed performance measurement\n\s+if: env\.CUMULATIVE_MODE != 'true' && \(env\.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''/);
