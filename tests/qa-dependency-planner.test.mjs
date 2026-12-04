@@ -21,15 +21,28 @@ test('unknown, duplicate, self and cyclic dependencies fail closed',()=>{
 test('failed prerequisites block even incorrectly reported successful dependents',()=>{
   const report=reportChecks(checks,{BACKEND:'success',FRONTEND:'success',CREATE:'failure',CSV:'success',XLSX:'skipped'});
   assert.equal(report.complete,false);
-  assert.deepEqual(report.counts,{success:2,failure:1,skipped:0,cancelled:0,blocked:4,missing:0});
+  assert.deepEqual(report.counts,{success:2,failure:1,skipped:0,cancelled:0,blocked:4,missing:0,invalidated:0,running:0,pending:0});
   assert.equal(report.results.TRACK,'blocked');
 });
 test('missing, skipped, cancelled and unknown results cannot pass',()=>{
   const independent=[c('A'),c('B'),c('C'),c('D')];
   const report=reportChecks(independent,{A:'success',B:'skipped',C:'cancelled'});
-  assert.deepEqual(report.counts,{success:1,failure:0,skipped:1,cancelled:1,blocked:0,missing:1});
+  assert.deepEqual(report.counts,{success:1,failure:0,skipped:1,cancelled:1,blocked:0,missing:1,invalidated:0,running:0,pending:0});
   assert.equal(report.complete,false);
   assert.throws(()=>reportChecks(independent,{A:'pass'}),/QA_/);
   assert.throws(()=>reportChecks(independent,{UNKNOWN:'success'}),/QA_/);
   assert.equal(reportChecks(independent,{A:'success',B:'success',C:'success',D:'success'}).complete,true);
+});
+
+test('invalidated evidence and active prerequisites are not accepted',()=>{
+  const graph=[c('A'),c('B',['A']),c('C')];
+  let report=reportChecks(graph,{A:'invalidated',B:'success',C:'running'});
+  assert.equal(report.complete,false);
+  assert.equal(report.results.B,'blocked');
+  assert.equal(report.counts.invalidated,1);
+  assert.equal(report.counts.running,1);
+  report=reportChecks(graph,{A:'running',B:'success',C:'pending'});
+  assert.equal(report.results.B,'pending');
+  assert.equal(report.counts.pending,2);
+  assert.equal(report.complete,false);
 });
