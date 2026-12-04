@@ -400,3 +400,21 @@ test('default protected workflow chooses scope without numeric inputs before iss
  assert.ok(workflow.indexOf('qa-select-retry.mjs auto')<workflow.indexOf('node tests/task12-ci-oidc-bindings.mjs'));
  assert.match(workflow,/QA_BROWSER_PRIVATE_DENIALS: 'true'/);
 });
+
+import {parseOwnerQaRequest,requireOwnerContinuation} from '../scripts/release/qa-select-retry.mjs';
+test('Owner continuation is bound to the exact prior run and attempt and cannot fall back to full QA',()=>{
+ const id='a1b2c3d4-1111-4444-9999-aabbccddeeff';
+ const request=parseOwnerQaRequest(id+':'+c+':RETRY:12345:2',c);
+ assert.deepEqual(request,{requestId:id,workflowSha:c,continuation:{action:'RETRY',runId:'12345',attempt:'2'}});
+ const prior={id:12345,run_attempt:2};
+ const action={action:'RETRY',baseId:'12345',plan:{sourceAttempt:'2'}};
+ assert.equal(requireOwnerContinuation(request,prior,action),action);
+ for(const wrong of [{action:'FULL'},{...action,baseId:'12346'},{...action,plan:{sourceAttempt:'1'}}])
+  assert.throws(()=>requireOwnerContinuation(request,prior,wrong),/QA_CONTINUATION/);
+ assert.throws(()=>requireOwnerContinuation(request,{...prior,run_attempt:3},action),/ATTEMPT_CHANGED/);
+ assert.throws(()=>parseOwnerQaRequest(id+':'+d+':RETRY:12345:2',c),/WORKFLOW_CHANGED/);
+ assert.throws(()=>parseOwnerQaRequest(id+':'+c+':FULL:12345:2',c),/INVALID/);
+ const second=parseOwnerQaRequest(id+':'+c+':CUMULATIVE:12345:2',c);
+ assert.equal(requireOwnerContinuation(second,prior,{action:'CUMULATIVE',retryId:'12345'}).action,'CUMULATIVE');
+ assert.deepEqual(parseOwnerQaRequest(id+':'+c,c),{requestId:id,workflowSha:c});
+});

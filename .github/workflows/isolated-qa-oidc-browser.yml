@@ -132,9 +132,8 @@ jobs:
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           import {readFileSync} from 'node:fs';
-          const value=process.env.QA_REQUEST;
-          assert.match(value,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}:[a-f0-9]{40}$/i);
-          assert.equal(value.split(':')[1],process.env.GITHUB_SHA,'QA_REQUEST_WORKFLOW_CHANGED');
+          import {parseOwnerQaRequest} from './scripts/release/qa-select-retry.mjs';
+          assert.ok(parseOwnerQaRequest(process.env.QA_REQUEST,process.env.GITHUB_SHA));
           const inputs=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs;
           assert.ok(Object.entries(inputs??{}).every(([key,v])=>key==='qa_request'||[false,'false','',null].includes(v)),'QA_REQUEST_MIXED_DIAGNOSTIC_MODE');
           JS
@@ -221,6 +220,7 @@ jobs:
         id: select_retry
         if: env.RETRY_SOURCE_RUN_ID != '' || (env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '')
         env:
+          QA_REQUEST: ${{ inputs.qa_request }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail

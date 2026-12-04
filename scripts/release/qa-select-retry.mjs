@@ -113,6 +113,28 @@ async function loadRetryPlan(id,{token,lock,runtime,workflowSha,currentRunId}){
  assert.ok(plan.retry.length,'NO_FAILED_GROUPS_TO_RETRY');
  return {...plan,artifactId:String(artifact.id),artifactDigest:artifact.digest};
 }
+// An Owner continuation may reuse only the exact attested previous attempt.
+// It cannot silently fall back to another run or full QA.
+export function parseOwnerQaRequest(value,workflowSha){
+ if(!value)return null;
+ const match=/^([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}):([a-f0-9]{40})(?::(RETRY|CUMULATIVE):([1-9][0-9]*):([1-9][0-9]*))?$/i.exec(value);
+ assert.ok(match,'QA_REQUEST_INVALID');
+ const [,requestId,sha,action,runId,attempt]=match;
+ assert.equal(sha,workflowSha,'QA_REQUEST_WORKFLOW_CHANGED');
+ if(!action)return {requestId,workflowSha:sha};
+ assert.ok(['RETRY','CUMULATIVE'].includes(action)&&validId(runId)&&validId(attempt),'QA_CONTINUATION_INVALID');
+ return {requestId,workflowSha:sha,continuation:{action,runId,attempt}};
+}
+export function requireOwnerContinuation(request,run,action){
+ const c=request?.continuation;
+ if(!c)return action;
+ assert.equal(String(run?.id),c.runId,'QA_CONTINUATION_SOURCE_CHANGED');
+ assert.equal(String(run?.run_attempt),c.attempt,'QA_CONTINUATION_ATTEMPT_CHANGED');
+ assert.equal(action.action,c.action,'QA_CONTINUATION_NOT_VERIFIED');
+ assert.equal(c.action==='RETRY'?action.baseId:action.retryId,c.runId,'QA_CONTINUATION_WRONG_SOURCE');
+ if(c.action==='RETRY')assert.equal(action.plan?.sourceAttempt,c.attempt,'QA_CONTINUATION_PLAN_ATTEMPT_CHANGED');
+ return action;
+}
 // Discovery never authorizes reuse by itself. The original source verifier
 // and cumulative compiler still own all evidence, identity and fixture checks.
 export async function chooseAutomaticQa({runs,identity,inspect,loadPlan,loadCompletedRetry}){
@@ -162,10 +184,20 @@ async function automaticQa(dir){
  assert.ok(validId(identity.currentRunId)&&/^[a-f0-9]{40}$/.test(identity.workflowSha));
  assert.ok(process.env.GITHUB_ENV&&process.env.GITHUB_OUTPUT);
  const loadPlan=id=>loadRetryPlan(id,{token,lock,runtime,...identity});
- let runs;
- try{
-  runs=ghJson('repos/'+web+'/actions/workflows/isolated-qa-oidc-browser.yml/runs?branch=main&event=workflow_dispatch&status=completed&head_sha='+identity.workflowSha+'&per_page=30',token).workflow_runs;
- }catch{runs=null;}
+ const request=parseOwnerQaRequest(process.env.QA_REQUEST,identity.workflowSha);
+ let runs,prior;
+ if(request?.continuation){
+  const c=request.continuation;
+  assert.notEqual(c.runId,identity.currentRunId,'QA_CONTINUATION_SELF_REFERENCE');
+  prior=ghJson('repos/'+web+'/actions/runs/'+c.runId,token);
+  assert.equal(String(prior.run_attempt),c.attempt,'QA_CONTINUATION_ATTEMPT_CHANGED');
+  assert.ok(eligibleAutoRun(prior,identity),'QA_CONTINUATION_SOURCE_UNTRUSTED');
+  runs=[prior];
+ }else{
+  try{
+   runs=ghJson('repos/'+web+'/actions/workflows/isolated-qa-oidc-browser.yml/runs?branch=main&event=workflow_dispatch&status=completed&head_sha='+identity.workflowSha+'&per_page=30',token).workflow_runs;
+  }catch{runs=null;}
+ }
  const action=await chooseAutomaticQa({runs,identity,loadPlan,
   inspect:run=>ghJson('repos/'+web+'/actions/runs/'+run.id+'/artifacts?per_page=100',token),
   loadCompletedRetry:async(run,artifact)=>{
@@ -184,6 +216,7 @@ async function automaticQa(dir){
    return receipt;
   }
  });
+ requireOwnerContinuation(request,prior,action);
  if(action.action==='RETRY'){
   persistSelectedPlan(dir,action.plan);
   appendFileSync(process.env.GITHUB_ENV,'RETRY_SOURCE_RUN_ID='+action.baseId+'\n');
