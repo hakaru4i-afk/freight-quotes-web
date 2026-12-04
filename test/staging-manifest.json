@@ -33,7 +33,7 @@
       "sourceCommit": "344e8fc4c3cd06dd2453813cbcd9ddf1c4a5d3b7"
     }
   ],
-  "frontendCommit": "bc39684b37000676ed340df2b9b905a73bb4608e",
+  "frontendCommit": "d636c296b8b754e9c8de1cbe22205fb3e817a84b",
   "assetHashes": {
     ".github/workflows/actions-runtime-policy.yml": "89ee8d3114fdb801c694f4612d9147ef0362f2e991850620c8eab81a957341f6",
     ".github/workflows/backup-maintenance-client.yml": "43bd655437f7bdfbe4c271d6aaa8a1cb4875ebec62af38031080eb748936c88b",
@@ -207,7 +207,7 @@
     "scripts/release/production-baseline-smoke.mjs": "b924f540eadd792b9e5ef8a6f00808cfb910f46fbcf415906f4c3608e142d078",
     "scripts/release/production-gate.mjs": "3813f2b2267b307805074a8ad5af781e50b431aeeb3b8ace6f9e375a3df6bc00",
     "scripts/release/production-owner-login.mjs": "3248a52ed7f8c0f9e382e12b9c62e7f77634b720bb64a9aa4571a82e127a6323",
-    "scripts/release/production-promotion-audit.mjs": "b18a520e31c4cff3c7764a49f1ef5d151c7b4393a1fb991d861ba4e2b6523b11",
+    "scripts/release/production-promotion-audit.mjs": "26f6fdf165945bfeafafe92e67e305a79f5d2644ececfc836ff99a6d99619a6f",
     "scripts/release/production-route-contract.mjs": "b2e2eebb2b5c4e6d6eb9a71874c3574242d99d8d235dc231fc23f5b403f5aff9",
     "scripts/release/qa-group-evidence.mjs": "6855af395cb5ea346448d692af635dd54d5cceec3fd72ff8614092ecd033b1f3",
     "scripts/release/qa-impact-plan.mjs": "476b8993fa8496bdb8715e6f87a4a5f208e56625c949cacdcfc84ada9e314f4d",
