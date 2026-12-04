@@ -39,7 +39,7 @@ function main(){
  assert.ok(dir&&Object.hasOwn(sources,name)&&extra.length===0);
  const candidate=resolve(dir),git=(...args)=>execFileSync('git',['-C',candidate,...args],{encoding:'utf8'}).trim();
  const head=git('rev-parse','HEAD');
- assert.equal(head,readLock().backendSha,'LOCKED_BACKEND_SOURCE_MISMATCH');
+ assert.equal(head,readLock(resolve(import.meta.dirname,'../../release-lock.json')).backendSha,'LOCKED_BACKEND_SOURCE_MISMATCH');
  if(head!==lockedBackend){
   // Non-FQ-R01 versions retain their original integration harness.
   execFileSync(process.execPath,['tests/'+name],{cwd:candidate,stdio:'inherit'});
