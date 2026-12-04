@@ -105,3 +105,27 @@ test('executor refuses malformed result and rejected execution, never treats the
  assert.deepEqual(result.results,{A:'failure',B:'failure',C:'blocked'});
  assert.equal(result.complete,false);
 });
+
+import {executeReadOnlyGroups,verifyReadOnlyReceipt,groups as readOnlyGroups} from '../scripts/release/qa-read-only-groups.mjs';
+test('two actual read-only group entrypoints schedule independently and keep one failed group separate',async()=>{
+ const started=[];let release;
+ const first=new Promise(resolve=>{release=resolve;});
+ const result=await executeReadOnlyGroups(async ({id})=>{
+  started.push(id);
+  if(id==='CABINET_READ'){await first;return 'failure';}
+  await new Promise(resolve=>setTimeout(resolve,10));release();return 'success';
+ });
+ assert.deepEqual(started,Object.keys(readOnlyGroups));
+ assert.deepEqual(result.results,{CABINET_READ:'failure',PREVIOUS_UI_COMPATIBILITY:'success'});
+ assert.equal(result.complete,false);assert.equal(result.releaseAuthorized,false);
+});
+test('read-only grouped receipt must match exact candidate runtime and complete role list',()=>{
+ const runtime={frontendSha:'a'.repeat(40),function:'qa-function',version:7,bundle:'b'.repeat(64),sourceCommit:'c'.repeat(40)};
+ const identity={runId:'12',attempt:'1',runtime};
+ const smoke={runId:'12',runAttempt:'1',frontendSha:runtime.frontendSha,actorConcurrency:1,scenario:'cabinet-smoke',mocks:false,transport:'TLS_VERIFIED_REAL_HTTP',sourceTreeDirty:false,backendFunction:runtime.function,backendVersion:runtime.version,backendBundle:runtime.bundle,backendSourceCommit:runtime.sourceCommit,roles:readOnlyGroups.CABINET_READ.actors.map(actor=>({actor,status:'PASS',contextOpenedMs:1,contextClosedMs:2}))};
+ assert.equal(verifyReadOnlyReceipt('CABINET_READ',smoke,identity),true);
+ for(const bad of [{...smoke,runAttempt:'2'},{...smoke,backendBundle:'x'},{...smoke,roles:smoke.roles.slice(1)},{...smoke,actorConcurrency:2}])assert.throws(()=>verifyReadOnlyReceipt('CABINET_READ',bad,identity));
+ const previous={runId:'12',runAttempt:'1',frontendSha:runtime.frontendSha,actorConcurrency:1,runtime,result:'PASS',productionApiAccessed:false,productionWrites:false,roles:readOnlyGroups.PREVIOUS_UI_COMPATIBILITY.actors.map(actor=>({actor,status:'PASS',readOnly:true})),calls:[{method:'GET'}]};
+ assert.equal(verifyReadOnlyReceipt('PREVIOUS_UI_COMPATIBILITY',previous,identity),true);
+ for(const bad of [{...previous,productionWrites:true},{...previous,calls:[{method:'POST'}]},{...previous,runtime:{...runtime,version:8}}])assert.throws(()=>verifyReadOnlyReceipt('PREVIOUS_UI_COMPATIBILITY',bad,identity));
+});
