@@ -185,3 +185,19 @@ export function planLiveQaGroups({resourcesByGroup,maxParallel=4}={}){
  return {version:1,mode:resourcesByGroup===undefined?'TRANSITION_SHARED_STATE':'PROPOSED_ISOLATED_PLAN',
   total:names.length,checks,schedule,releaseAuthorized:false,executionAuthorized:false};
 }
+
+// Determine scope automatically from the currently served production receipt
+// and the exact immutable candidate pair. Missing history never reduces QA.
+export function planProtectedScope({manifest,lock,frontendDir,backendDir,weekly=false,read=readDiff}){
+ const head={frontend:lock?.frontendSha,backend:lock?.backendSha};
+ if(!validPair(head))throw Error('INVALID_EXACT_PAIR');
+ const base={frontend:manifest?.frontendSourceCommit,backend:manifest?.backendSourceCommit};
+ const full=(reason)=>({version:1,base:validPair(base)?base:null,head,mode:'FULL',reasons:[reason],roles:[...ROLES].sort(),required:['full:37','smoke:all-roles','source-integrity'],effectiveMode:'FULL',releaseAuthorized:false});
+ if(manifest?.environment!=='production'||manifest?.publicationState!=='PUBLISHED'||!validPair(base))return full('unverified-production-baseline');
+ try{
+  const scope=planImpact({base,head,frontend:read(frontendDir,base.frontend,head.frontend),backend:read(backendDir,base.backend,head.backend),weekly});
+  // During migration, even an exact targeted recommendation never reduces
+  // the existing protected 37-scenario acceptance requirement.
+  return {...scope,effectiveMode:'FULL',releaseAuthorized:false};
+ }catch{return full('unverified-exact-diff');}
+}
