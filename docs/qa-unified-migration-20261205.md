@@ -24,3 +24,16 @@ Scope: all old, deferred and newly accepted tasks across both Freight Quotes rep
 8. Resume deferred updates only after the new system itself passes acceptance and the Owner authorizes resumption.
 
 The first implementation is a pure dependency/resource planner with unit tests. It does not yet execute workflows, authenticate evidence or authorize release. Default maxParallel=4 is a provisional implementation limit, not a change to the regulation; choose real capacity after isolation and timing measurements.
+
+## Normative source and diagram comparison
+
+Approved v1.9, 04.12.2026: https://docs.google.com/document/d/1OA6Dxs-j0NAGhbhZBmzjr8cq5XzPWD_I/edit
+Existing authorized infrastructure issue: Frontend #339 (F/P1), related Backend #153. No new issue.
+Use Appendix C.1 and C.1.1, rather than the simplified chat diagram; the regulation also specifies cumulative verified PASS, resource-scoped locks and separate integration of independent IM. The Owner approves category and priority (§2.4); recommendations are automatic. Full regression is weekly, critical, unproven reuse or Owner-directed (§4.3), not indiscriminately for every small change. Technical acceptance requires §4.6(10): two independent candidates, concurrent groups, no drift, shared-resource collision, intentional failure and targeted retry, early orchestrator failure, integration, protected sequential release/rollback, Owner button and evidence reporting. Existing protection stays until Owner acceptance. The Owner's latest instruction defers FQ-R01 and other updates; this draft does not change their lock or publish them.
+
+## Implementation and remaining blockers
+
+- The new planner consumes the existing 24-group `qaGroupDependencies` from `qa-impact-plan.mjs`, not a second hand-maintained dependency list. Existing `planGroupRetry` and protected evidence validation remain intact.
+- Existing PR quick checks now include an early, offline orchestrator-preflight job before the matrix. It checks dependency and resource conflicts, bounded parallelism, coverage, invalidation and status reporting. No new workflow or credential.
+- Live QA still shares one credential/session namespace and scratch state; the current selector explicitly requires one real-qa job. Its execution cannot be safely split merely by changing YAML. Review the existing broker policy, fixture ID lifecycle, artifact provenance and compile/retry validation together; preserve all 24 groups and 37 required scenarios when the full suite applies. The planning core defaults to a conservative shared-state lease and cannot authorize a real execution or publication. Proposed isolated resource maps must be verified by actual runs.
+- Current planning waves are a safe bounded prototype, not proof of optimal scheduling or of the P90 ≤12 minute goal. No arbitrary new resource capacity is approved.
