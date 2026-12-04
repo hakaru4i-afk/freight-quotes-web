@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planChecks,reportChecks} from '../scripts/release/qa-dependency-planner.mjs';
+import {planChecks,reportChecks,executeChecks} from '../scripts/release/qa-dependency-planner.mjs';
 import {qaGroupDependencies,planLiveQaGroups} from '../scripts/release/qa-impact-plan.mjs';
 const c=(id,needs=[],resources=[])=>({id,needs,resources});
 const checks=[c('BACKEND'),c('FRONTEND'),c('CREATE'),c('CSV',['CREATE'],['fixture']),c('XLSX',['CREATE'],['fixture']),c('SELECT',['CSV','XLSX']),c('TRACK',['SELECT'])];
@@ -65,4 +65,43 @@ test('live QA plan uses all 24 existing groups and holds shared state serially u
  assert.equal(proposed.releaseAuthorized,false);
  delete resources.CABINET_MATRIX;
  assert.throws(()=>planLiveQaGroups({resourcesByGroup:resources}),/QA_GROUP_RESOURCE_COVERAGE_MISMATCH/);
+});
+
+test('executor advances ready dependents before unrelated slow jobs finish',async()=>{
+ const graph=[c('A'),c('B'),c('C',['A']),c('D',['B'])];
+ const started=[];let finishB;
+ const holdB=new Promise(resolve=>{finishB=resolve;});
+ const result=await executeChecks(graph,async ({id})=>{
+  started.push(id);
+  if(id==='B')await holdB;
+  if(id==='C')finishB();
+  return 'success';
+ },{maxParallel:2});
+ assert.deepEqual(started,['A','B','C','D']);
+ assert.equal(result.complete,true);
+ assert.equal(result.releaseAuthorized,false);
+});
+test('executor isolates conflicting resources, permits unrelated work and blocks dependents after failure',async()=>{
+ const graph=[c('A',[],['shared']),c('B',[],['shared']),c('C',[],['other']),c('D',['A']),c('E',['D'])];
+ const active=new Set();let overlapped=false;
+ const report=await executeChecks(graph,async ({id,resources})=>{
+  for(const key of resources){assert.ok(!active.has(key),'resource collision');active.add(key);}
+  if(active.size>1)overlapped=true;
+  await new Promise(resolve=>setImmediate(resolve));
+  for(const key of resources)active.delete(key);
+  return id==='A'?'failure':'success';
+ },{maxParallel:3});
+ assert.equal(overlapped,true);
+ assert.deepEqual(report.results,{A:'failure',B:'success',C:'success',D:'blocked',E:'blocked'});
+ assert.equal(report.complete,false);
+ assert.equal(report.timings.D,undefined);
+ assert.equal(report.releaseAuthorized,false);
+});
+test('executor refuses malformed result and rejected execution, never treats them as success',async()=>{
+ const result=await executeChecks([c('A'),c('B'),c('C',['A'])],async({id})=>{
+  if(id==='B')throw Error('test failure');
+  return undefined;
+ });
+ assert.deepEqual(result.results,{A:'failure',B:'failure',C:'blocked'});
+ assert.equal(result.complete,false);
 });
