@@ -14,6 +14,7 @@ on:
           - compile-only
           - staging-only
           - staging-scale
+          - fq-r01-prepare
         default: compile-only
 permissions:
   contents: read
@@ -47,7 +48,7 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - run: node --test scripts/release/maintenance-provider-staging.test.mjs
+      - run: node --test scripts/release/maintenance-provider-staging.test.mjs scripts/release/maintenance-provider-fq-r01.test.mjs
 
   provider-bundle-only:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && inputs.mode == 'compile-only'
@@ -115,3 +116,70 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           QA_PROVIDER_PROBE_COUNT: ${{ inputs.mode == 'staging-scale' && '17' || '2' }}
         run: node scripts/release/maintenance-provider-staging.mjs
+
+  fq-r01-root-preflight:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.mode == 'fq-r01-prepare'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: fb34bbec2993d0683da3a995a7faebe01603729d
+          path: candidate-web
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check published version and exact release notes
+        run: |
+          node --input-type=module -e 'import {readLock,readCurrentSite,nextVersion} from "./scripts/release/locked-release.mjs"; import {readReleaseNotes,releaseNotesFor} from "./scripts/release/locked-release-notes.mjs"; const live=await readCurrentSite(); console.log(JSON.stringify({liveVersion:live.businessVersion,liveFrontend:live.frontendSourceCommit,...releaseNotesFor(readReleaseNotes(),readLock(),nextVersion(live.businessVersion))}));'
+      - name: Verify actual root promotion before any cutover
+        run: node scripts/release/production-promotion-audit.mjs candidate-web
+
+  fq-r01-provider-prepare:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.mode == 'fq-r01-prepare'
+    environment:
+      name: github-pages
+      deployment: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          ref: b19d1d0a358ddc0ff5b2ab7f672830c863c2555c
+          path: provider-source
+          token: ${{ secrets.BACKEND_RELEASE_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify exact candidate and compile-only harness
+        run: |
+          test "$(git -C provider-source rev-parse HEAD)" = b19d1d0a358ddc0ff5b2ab7f672830c863c2555c
+          node --test scripts/release/maintenance-provider-fq-r01.test.mjs
+          (cd provider-source; node --test tests/fq-r01-legacy-fence.test.mjs)
+      - name: Fetch existing pinned compile-only downloader
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/fq-cli"
+          cd "$RUNNER_TEMP/fq-cli"
+          curl --proto '=https' -fLsS --max-time 60 'https://github.com/supabase/cli/releases/download/v2.122.0/supabase_2.122.0_linux_amd64.tar.gz' -o cli.tgz
+          echo '59ed066847b98d7461c60e9109d40cab6b9756177ce06ebb05b51338519f5136  cli.tgz' | sha256sum --check
+          tar -xzf cli.tgz --no-same-owner supabase
+      - name: Compile every current legacy API fence and rollback without installation
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/release/maintenance-provider-fq-r01.mjs "$RUNNER_TEMP/fq-cli/supabase" provider-source
