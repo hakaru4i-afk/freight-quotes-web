@@ -116,7 +116,7 @@ test('prepared production app preserves the approved environment wiring and scor
  for(const name of ['procurement-rfq-view.mjs','purchasing-execution-view.mjs','backup-maintenance-client.js'])assert.equal(read(name),read('test/'+name));
  for(const name of ['procurement-rfq-view.mjs','purchasing-execution-view.mjs'])assert.ok(root.includes('./'+name+'?v='));
  assert.ok(root.includes('c.statusExplanation&&r("p",{className:"offer-scoring-note",children:c.statusExplanation})'));
- const normalize=s=>s.replace(/import \\{stagingRegionalUrl\\} from "[^"]+";/,'REGION_IMPORT').replace(/var ey="https:\\/\\/[^"]+",Un="[^"]+",ad="[^"]+";window\\.freightPreviewKey=ad;var id="[^"]+"/,'ENVIRONMENT_WIRING').replace(/currentVersion:"[a-f0-9]{20}"/,'BUILD_MARKER').replace(/environment:"(?:staging|production)"/g,'ENVIRONMENT_MARKER');
+ const normalize=s=>s.replace(/import \{stagingRegionalUrl\} from "[^"]+";/,'REGION_IMPORT').replace(/var ey="https:\/\/[^"]+",Un="[^"]+",ad="[^"]+";window\.freightPreviewKey=ad;var id="[^"]+"/,'ENVIRONMENT_WIRING').replace(/currentVersion:"[a-f0-9]{20}"/,'BUILD_MARKER').replace(/environment:"(?:staging|production)"/g,'ENVIRONMENT_MARKER');
  const stageWithScore=stage.replace('r("p",{children:"Категория: "+c.category})','r("p",{children:"Условия ставки: "+c.category}),c.statusExplanation&&r("p",{className:"offer-scoring-note",children:c.statusExplanation})');
  assert.equal(normalize(root),normalize(stageWithScore));
 });
