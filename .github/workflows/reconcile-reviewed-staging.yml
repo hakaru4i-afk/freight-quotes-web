@@ -35,9 +35,9 @@ jobs:
           assert.deepEqual(plan.added,[]);
           assert.deepEqual(plan.removed,[]);
           assert.deepEqual(plan.unregistered,[]);
-          const allowed=new Set(['test/app.js','test/index.html']);
+          const allowed=new Set(['test/app.js','test/index.html','test/task2-panel-sidebar-only-20261107.js','test/lw-ved-shared-chat-20261109.js','test/task2-panel.js']);
           assert.ok(plan.changed.every(p=>allowed.has(p)),JSON.stringify(plan));
-          const normalize=(p,s)=>p.endsWith('app.js')?s.replace(/currentVersion:"[a-f0-9]{20}"/g,'currentVersion:"BUILD_ID"'):s.replace(/(\.(?:js|mjs|css))\?v=[a-zA-Z0-9-]+/g,'$1?v=ASSET');
+          const normalize=(p,s)=>p==='test/app.js'?s.replace(/currentVersion:"[a-f0-9]{20}"/g,'currentVersion:"BUILD_ID"'):p==='test/index.html'?s.replace(/(\.(?:js|mjs|css))\?v=[a-zA-Z0-9-]+/g,'$1?v=ASSET'):s;
           for(const p of plan.changed){
             const before=execFileSync('git',['show','f4a4f7faec9530c4d54823f80a62d1f54688a0f0:'+p],{encoding:'utf8',maxBuffer:32*1024*1024});
             assert.equal(normalize(p,readFileSync(p,'utf8')),normalize(p,before),'Unexpected non-generated change: '+p);
@@ -45,7 +45,7 @@ jobs:
           JS
           node scripts/build-process-maps.mjs --record-reviewed-sources
           node scripts/build-process-maps.mjs --check
-          node --test tests/process-map-extensibility.test.mjs
+          node --test tests/production-promotion-audit.test.mjs tests/process-map-extensibility.test.mjs
           node scripts/stamp-staging-rc.mjs --check
       - name: Commit reviewed generated files
         run: |
