@@ -146,6 +146,7 @@ test('receipt routing recognizes all compiler phases and resolves the shared cab
  ['nov14-published/browser-results-owner-nov14-finish.json','NOV14'],
  ['nov14-ordinary/browser-results-owner-nov14-finish.json','NOV14'],
  ['isolated-rc/browser-results-all-cabinet-read.json','CABINET_MATRIX'],
+ ['isolated-rc/browser-results-all-cabinet-smoke.json','CABINET_READ'],
  ['isolated-rc/browser-results-ved-matrix-retry.json','CABINET_MATRIX'],
  ['isolated-rc/browser-results-owner-cabinet-read.json','TENDER_PDF'],
  ['isolated-rc/browser-results-owner-create.json','REQUEST_CREATE'],
