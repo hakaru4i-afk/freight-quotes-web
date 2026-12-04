@@ -292,15 +292,28 @@ jobs:
           node --test tests/owner-ci-release-control.test.mjs tests/qa-independent-results.test.mjs
           (cd candidate-backend && node --test tests/owner-portal-release.test.mjs tests/qa-oidc-policy.test.mjs)
           node tests/task12-isolated-browser.e2e.mjs
+      - name: Run independent authenticated read-only E2E groups in parallel
+        id: read_only_groups
+        if: env.CUMULATIVE_MODE != 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.RETRY_SOURCE_RUN_ID == '' && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
+        run: node scripts/release/qa-read-only-groups.mjs
       - name: Read all role cabinets from actual published assets
         id: cabinet_read
         continue-on-error: true
         if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'CABINET_READ')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
         env:
+          PARALLEL_GROUP_JOB_STATUS: ${{ steps.read_only_groups.outcome }}
+          PARALLEL_GROUP_OUTCOME: ${{ steps.read_only_groups.outputs.cabinet_read }}
           QA_BROWSER_SMOKE: 'true'
         run: |
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_CABINET_READ=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_CABINET_READ=failure" >> "$GITHUB_ENV"; fi' EXIT
-          node tests/task12-isolated-browser.e2e.mjs
+          if [ "$PARALLEL_GROUP_JOB_STATUS" = success ]; then
+            test "$PARALLEL_GROUP_OUTCOME" = success
+          elif [ "$PARALLEL_GROUP_JOB_STATUS" = skipped ]; then
+            node tests/task12-isolated-browser.e2e.mjs
+          else
+            echo '::error::QA_READ_ONLY_GROUP_ORCHESTRATION_INCOMPLETE'
+            exit 1
+          fi
       - name: Full published railway and VED review lifecycle for 14 November
         id: nov14
         continue-on-error: true
@@ -500,9 +513,19 @@ jobs:
         if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'PREVIOUS_UI_COMPATIBILITY')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
         id: previous_ui_compatibility
         continue-on-error: true
+        env:
+          PARALLEL_GROUP_JOB_STATUS: ${{ steps.read_only_groups.outcome }}
+          PARALLEL_GROUP_OUTCOME: ${{ steps.read_only_groups.outputs.previous_ui_compatibility }}
         run: |
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_PREVIOUS_UI_COMPATIBILITY=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_PREVIOUS_UI_COMPATIBILITY=failure" >> "$GITHUB_ENV"; fi' EXIT
-          node tests/production-previous-ui-compatibility.e2e.mjs
+          if [ "$PARALLEL_GROUP_JOB_STATUS" = success ]; then
+            test "$PARALLEL_GROUP_OUTCOME" = success
+          elif [ "$PARALLEL_GROUP_JOB_STATUS" = skipped ]; then
+            node tests/production-previous-ui-compatibility.e2e.mjs
+          else
+            echo '::error::QA_READ_ONLY_GROUP_ORCHESTRATION_INCOMPLETE'
+            exit 1
+          fi
       - name: Verify final tender protocol PDF through published Owner UI
         id: tender_pdf
         if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.business_api.outputs.tender_ready == 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'TENDER_PDF')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true') && steps.business_api.outcome == 'success'
