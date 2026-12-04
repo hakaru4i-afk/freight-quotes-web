@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 const read=name=>readFileSync(name,'utf8');
 const ui=read('release/owner-portal-feedback-center-20261122.js');
 const handoff=read('.github/workflows/owner-register-task-dispatch.yml');
@@ -41,7 +42,8 @@ test('Separate Codex workflow executes headless stdin prompt and reports exact s
  assert.match(codex,/pull-requests: write/);
 });
 test('Published handoff script matches its approved historical release',()=>{
- assert.equal(read('portal-feedback-center-20261107.js'),ui);
+ assert.equal(createHash('sha256').update(ui).digest('hex'),release.assets['portal-feedback-center-20261107.js']);
+ assert.equal(read('portal-feedback-center-20261107.js'),read('test/portal-feedback-center-20261107.js'));
  const stage=read('test/portal-feedback-center-20261107.js');
  const handoffMarkup=source=>source.slice(source.indexOf(' const handoffPanel='),source.indexOf(' const ev=data.events.'));
  assert.ok(handoffMarkup(ui));
