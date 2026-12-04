@@ -1,6 +1,6 @@
 {
   "environment": "staging",
-  "version": "d9e5c6570fd8fa625caf",
+  "version": "1d9d3c9be8eec2785e63",
   "releaseVersion": "SH-01.30.59 v",
   "ownerReleaseVersion": "OW-01.30.52 v",
   "releaseNotice": "release-status.json",
@@ -27,7 +27,7 @@
   "stagingPatch": "SH-01.30.50 v candidate: canonical archives, cooperation and process drafts; RELEASE_BLOCKED. Full acceptance remains open.",
   "patchSourceBranch": "fix/issue47-complete-staging",
   "patchSourceCommit": "5a7b3bce66565dfc9de76e3fb746e4a8d2d89986",
-  "servedAppBlobSha": "6f62f1b8700d8fa8854d4a1c6cd45d05b9f9a776",
+  "servedAppBlobSha": "74b392b99f6f4aa7ef255eeb3b3972ae4d39f799",
   "sourceHashNote": "Original Task1 bundle provenance retained. The staging API deployment and served asset hashes are recorded separately.",
   "task2Complete": false,
   "task2": {
@@ -592,12 +592,12 @@
     "blobSha": "516d6ad7209f653e66a4ebeb5c1c63a8148e383f",
     "status": "CANDIDATE_SPA_MOUNT_FIX"
   },
-  "stagingAssetBuildId": "d9e5c6570fd8fa625caf",
+  "stagingAssetBuildId": "1d9d3c9be8eec2785e63",
   "currentAssetSha256": {
     "action-layout-hotfix.css": "86974b0594d3dca6530309cdda6c86771078961d1a272066ff5675d75560db11",
     "alignment-help-20261111.js": "279833eb3a91385bd2df8f0410f3ddf8038dcd6ceb8733abcaefcee5cacc3672",
     "alignment-role-help.json": "e58fafaf4fa0ffb268167650e0d50a5c649bb3066548e9c6662de8a13f8297a3",
-    "app.js": "a9670b42169efff541065ef902182fcd278fd374b99ea4adac7e521a82225d5a",
+    "app.js": "c54926ba9cde57c5be8b53f726fae1f8da3b789e77d40d0e458b96ba8e9f3232",
     "backup-maintenance-client.js": "4b26d89e125451e3aa1afa11fd98c7b2ca0deba26cadcb18238b21eac4e13594",
     "carrier-acceptance-workflow-20261107.css": "929353a9a86ca9128a9b99c51240112c26e73d39dc7741fb206d08c9d5ea53e3",
     "carrier-acceptance-workflow-20261107.js": "686b4ba2b95d92fa7807c8ba388d5bb6ddbe3332da4b966405d0a86994054a91",
@@ -636,6 +636,7 @@
     "offer-edit-modal-readability-20261108.css": "ac402655682dfe32bca0b35b39a55a5dc3b391b16b44b9a226644c0c7369fd65",
     "offer-score-methodology-20261117.css": "1259329b2bf82d72279ef2df24bcdd8b6013fd2b9bac2348fa001c48a887d25e",
     "offer-score-methodology-20261117.js": "f9c6988fabd6b11f75094e565f9b1b5c029e4e4afa69c61e52f83eac4db3bb48",
+    "owner-answer-filters-20261124.js": "16929f6bc4a6730d0a2d3011231248f9a9358e25c2ef8e74a08443e49e33cc8f",
     "owner-audit-explanations-20261117.css": "e708b7dcc33f1bd01f36f5ed521c3baf21b150ac7fdf34f7d6ce46e84418ce3c",
     "owner-audit-explanations-20261117.mjs": "6dd7f42cc84d524692123f2544f42b03a61591effd253d43498416cf06e1a8f9",
     "owner-command-center-20261108.css": "b0c2a7b468be7d6b967698115d2e5c91e5166a8c42232f386b332837c1355cd3",
@@ -654,7 +655,7 @@
     "portal-feedback-center-20261107.css": "bc98ba5eaebf229fb32eea1dabbd332d192e5354dafc914b3024be7996601816",
     "portal-feedback-center-20261107.js": "f2522eee3684145d9ea4118c9f2da6b837ecb636b4e4a9b5d4f26ae4fcf0486b",
     "portal-release-status-20261117.css": "935bd66cf987466b04e6ef07a9f3089be393fb5b4d8c13529ef9a9e5f2c1bdfb",
-    "portal-release-status-20261117.js": "5a205907ff23b8279a2fde24f2b26c619c8e662920b810cedb74fcd29bc2fab5",
+    "portal-release-status-20261117.js": "547cc9e493856dffeb3e84ec0f02f8946e16578f1b3f546c4e9b84f63ed9f6d7",
     "process-editor-20261111.mjs": "1c6ac3973e88aa635e99029016944f9b5aff9165e31c504b5b7c47d5cb43b5af",
     "process-model-diff.mjs": "48aa539a7ed88eca279c7b79c010a2ea8cf58b7242ffca40cb710e9000f064e0",
     "process-model-graph.mjs": "be1ccfe508afbdd452e0f21757d2a170a533cb0e80e58b62246b82203b592e35",
@@ -710,8 +711,8 @@
   "sourceCommitKind": "HISTORICAL_ORIGINAL_BUNDLE",
   "sourceHashKind": "HISTORICAL_ORIGINAL_BUNDLE",
   "builtAtKind": "HISTORICAL_ORIGINAL_BUNDLE_BUILD",
-  "assetBuildRecordedAt": "2026-12-04T06:17:11.072Z",
-  "processModelVersion": "20261202-logic-20-rfq",
+  "assetBuildRecordedAt": "2026-12-04T06:59:37.436Z",
+  "processModelVersion": "20261204-logic-21-audit-sync",
   "mapGeocode01": {
     "issue": 50,
     "businessVersion": "SH-01.30.52 v",
@@ -793,7 +794,7 @@
     "deadlineTimezone": "Europe/Minsk",
     "uiAsset": "late-bid-staging-3ff2c9ab03f5.js"
   },
-  "indexStructureSha256": "38c984e38c0b5edcf0c123c3a2d45f1c7dc0581edc9ead85fde9020aa5959435",
+  "indexStructureSha256": "45776104f52e464421def3296ac729a68052afb236dcf81961bdf69ac1db591e",
   "releaseStatus": "CANDIDATE_NOT_RELEASED",
   "releaseDate": "2026-11-17",
   "carrierDashboard124": {

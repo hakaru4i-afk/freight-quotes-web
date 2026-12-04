@@ -89,7 +89,7 @@ async function load(){
 const noticeRoot=document.createElement('aside');
 noticeRoot.id='lw-dev-notices';noticeRoot.setAttribute('role','region');
 noticeRoot.setAttribute('aria-label','Ход доработок портала');noticeRoot.hidden=true;
-let noticeItems=[],noticeLoading=false,noticeCollapsed=false;
+let noticeItems=[],noticeLoading=false,noticeCollapsed=false,noticeSequence=0,noticeWasOwner=false;
 const noticeWords={
  ru:{title:'Доработки портала',now:'Что разрабатывается',result:'Ожидаемый результат',stage:'Этап',of:'из',over:'Срок 2 часа превышен',elapsed:'В работе',remaining:'Другие доработки',closed:'Свернуть',open:'Показать'},
  en:{title:'Portal improvements',now:'What is being developed',result:'Expected result',stage:'Stage',of:'of',over:'2-hour limit exceeded',elapsed:'In progress',remaining:'Other improvements',closed:'Collapse',open:'Show'},
@@ -97,7 +97,7 @@ const noticeWords={
 };
 const noticeStatus={sent:['Получено','Received','已收到'],read:['Изучается','Under review','审核中'],evaluated:['Оценено','Evaluated','已评估'],in_progress:['В разработке','In development','开发中'],release:['Проверка выпуска','Release verification','发布验证中'],completed:['Принято владельцем','Owner accepted','所有者已验收']};
 function paintNotices(){
- if(!signed()||!noticeItems.length){noticeRoot.hidden=true;noticeRoot.replaceChildren();return}
+ if(!owner()||!noticeItems.length){noticeRoot.hidden=true;noticeRoot.replaceChildren();return}
  const lang=language(),index=['ru','en','zh'].indexOf(lang),t=noticeWords[lang];
  noticeRoot.hidden=false;
  if(noticeCollapsed){
@@ -124,22 +124,25 @@ noticeRoot.addEventListener('click',e=>{
  if(e.target.closest('[data-dev-collapse]')){noticeCollapsed=true;paintNotices();}
  if(e.target.closest('[data-dev-expand]')){noticeCollapsed=false;paintNotices();}
 });
+function resetNotices(){noticeSequence++;noticeLoading=false;noticeItems=[];noticeCollapsed=false;paintNotices();}
+function reconcileNotices(){const active=owner();if(active===noticeWasOwner)return;noticeWasOwner=active;resetNotices();if(active)void loadNotices();}
 async function loadNotices(){
+ if(!owner()){resetNotices();return;}
  if(noticeLoading)return;
- if(!signed()){noticeItems=[];paintNotices();return;}
- noticeLoading=true;
+ const seq=++noticeSequence;noticeLoading=true;
  try{
   const response=await fetch('/api/portal-feedback?view=notices',{cache:'no-store',credentials:'same-origin'});
   if(!response.ok)throw Error('NO_ROLE_SCOPED_NOTICES');
   const data=await response.json();
-  if(!data?.ok||!Array.isArray(data.items))throw Error('INVALID_NOTICE_FORMAT');
+  if(seq!==noticeSequence||!owner())return;
+  if(!data?.ok||data.owner!==true||!Array.isArray(data.items))throw Error('INVALID_NOTICE_FORMAT');
   noticeItems=data.items.filter(x=>typeof x?.title==='string'&&typeof x?.expectedResult==='string'&&
    Number.isInteger(x.stage)&&x.stage>=1&&x.stage<=6&&Object.hasOwn(noticeStatus,x.status)).slice(0,20);
- }catch(_error){noticeItems=[];}
- finally{noticeLoading=false;paintNotices();}
+ }catch(_error){if(seq===noticeSequence)noticeItems=[];}
+ finally{if(seq===noticeSequence){noticeLoading=false;paintNotices();}}
 }
 
-let tick=false;new MutationObserver(()=>{if(tick)return;tick=true;requestAnimationFrame(()=>{tick=false;const role=signed()?(owner()?'owner':'staff'):'guest';if(role!==currentRole){paint();paintNotices();if(role!=='guest')void loadNotices();}})}).observe(document.documentElement,{subtree:true,childList:true});
-function start(){document.body.append(root,noticeRoot);load();void loadNotices();setInterval(load,60000);setInterval(()=>{if(!document.hidden)void loadNotices()},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();void loadNotices();}});}
+let tick=false;new MutationObserver(()=>{if(tick)return;tick=true;requestAnimationFrame(()=>{tick=false;const role=signed()?(owner()?'owner':'staff'):'guest';if(role!==currentRole)paint();reconcileNotices();})}).observe(document.documentElement,{subtree:true,childList:true});
+function start(){document.body.append(root,noticeRoot);load();reconcileNotices();setInterval(load,60000);setInterval(()=>{if(!document.hidden)void loadNotices()},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();void loadNotices();}});}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })();

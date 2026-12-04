@@ -37,10 +37,12 @@ const isolatedStagingOnly=new Map([
 // A changed identity needs review. This does not replace locked-pair QA, approval,
 // or the authenticated packaged-production browser check before Pages switches.
 const reviewedEnvironmentPairs=new Map([
+  ["test/index.html",{"stage":"100644:dea60add6d30941993be65fbdb90d1d1b0ae8cc2","root":"100644:af84df05075b322cd5f8ea7a4e59f21cf1ee4a0b","reason":"Matching runtime script order and expanded CSS cascade; CSP, SEO and environment build identity remain distinct"}],
+  ["test/portal-release-status-20261117.js",{"stage":"100644:fbd84b2f1b1de2732fc81e7d5cd58eb666f9786f","root":"100644:9d78506a1a85b66bc2867346e93a6342abba9ca1","reason":"Identical Owner-only notice logic; environment-specific release attestations and isolated API routing"}],
   ["test/qa-observer.json",{"stage":"100644:6839f77c162d524ae3b58d14f30afafb84b94edf","root":"100644:8ea72e679fe60247c96c9fbb32efa195755e9699","reason":"Historical staging QA records for separate exact source snapshots; never relabel as current protected acceptance"}],
   ["test/qa-release-readiness.json",{"stage":"100644:89f7bfa3ed53b26fd28362d8b11a778049f2891f","root":"100644:f584917fd857fb45fe3d72e01d0f618b50d66399","reason":"Historical staging QA records for separate exact source snapshots; never relabel as current protected acceptance"}],
   ["test/qa-robot-latest.json",{"stage":"100644:1aa0594ac49117f3ee14f528a75a316f0ed4be69","root":"100644:acc63898b4dd29804bb318f8e4a8a432316e19b8","reason":"Historical staging QA records for separate exact source snapshots; never relabel as current protected acceptance"}],
-  ["test/app.js",{"stage":"100644:6f62f1b8700d8fa8854d4a1c6cd45d05b9f9a776","root":"100644:80195e3c246354d8ae0437ca07d22a9a6e1d58b1","reason":"Exact shared business code after normalizing only regional import, API configuration, build ID and environment marker; score explanation now identical"}],
+  ["test/app.js",{"stage":"100644:74b392b99f6f4aa7ef255eeb3b3972ae4d39f799","root":"100644:80195e3c246354d8ae0437ca07d22a9a6e1d58b1","reason":"Exact shared business code after normalizing only regional import, API configuration, build ID and environment marker; score explanation now identical"}],
   ["test/staging-api-region.mjs",{"stage":"100644:dddfda1ae62a0a71b4908ba700f1b8752dbad783","root":"100644:5941092eb7e37133f8081c3c0c2b22164950707b","reason":"Separate project allowlists and immutable production API route; both pin Frankfurt"}],
   ["test/staging-transport-20261111.js",{"stage":"100644:aed9e2bf7d549d2699d75091fdef520722f9783f","root":"100644:afd02831dc58f889c2b69e04c173741e20d175ba","reason":"Staging blocks production and shared data and routes only to isolated QA; production preserves immutable release endpoint"}],
   ["test/carrier-cta-hotfix.js",{"stage":"100644:947c1769b3606b4e2c81117329f8e4821b4e18b7","root":"100644:2c33a7068e0393199592ee76d321dc6366d081b3","reason":"Remove staging-only pathname guard in production"}],
@@ -52,6 +54,10 @@ const reviewedEnvironmentPairs=new Map([
   ["test/task2-panel.js",{"stage":"100644:ac771cfa54fde0eca85cf9fd47a569396cbb32a2","root":"100644:15bd3dabc0606f9dcecd78859231d4f214e34b8d","reason":"Canonical Task2 alias follows served module"}],
   ["test/backup-maintenance-client.js",{"stage":"100644:ce8d04e3f2705795e28c2024c33983736ccbd41a","root":"100644:59952dc60905c825345a58ba373a2ff80df18ccb","reason":"Production maintenance poll follows the versioned API router"}],
 ]);
+const reviewedRootOnly=new Map([
+  ["bundle.css",{identity:"100644:55f5f87b919caa3db784b707e1760552fd746f9e",reason:"Generated Production stylesheet bundle; Staging loads equivalent ordered CSS sources"}],
+  ["qa011-owner-winner-actions.css",{identity:"100644:d12ca74e32bd9c04661ebda05ce3f10c10299e69",reason:"Identical inline Staging CSS, included in the Production bundle"}],
+]);
 function publicRuntime(path){
   const parts=path.split('/');
   return path.startsWith('test/')&&parts.length>1&&parts.every(p=>p&&p!=='.'&&p!=='..'&&!p.startsWith('.'))&&
@@ -59,10 +65,17 @@ function publicRuntime(path){
 }
 export function auditPromotion(before,after){
   const failures=[],review=[],promoted=[],isolated=[],environmentReviewed=[];
-  const files=[...new Set([...before.keys(),...after.keys(),...isolatedStagingOnly.keys(),...reviewedEnvironmentPairs.keys()])].filter(publicRuntime).sort();
+  const all=[...before.keys(),...after.keys()];
+  const files=[...new Set([...all,...all.filter(p=>!p.startsWith('test/')).map(p=>'test/'+p),...isolatedStagingOnly.keys(),...reviewedEnvironmentPairs.keys()])].filter(publicRuntime).sort();
   for(const path of files){
     const oldStage=before.get(path),newStage=after.get(path);
     const root=path.slice(5),oldRoot=before.get(root),newRoot=after.get(root);
+    const rootOnly=reviewedRootOnly.get(root);
+    if(rootOnly){
+      if(newStage||newRoot&&newRoot!==rootOnly.identity||oldRoot&&!newRoot)review.push({path,root,reason:'GENERATED_ROOT_ASSET_REVIEW_REQUIRED'});
+      else if(newRoot)environmentReviewed.push({path,root,reason:rootOnly.reason,rootIdentity:newRoot});
+      continue;
+    }
     const isolation=isolatedStagingOnly.get(path);
     if(isolation){
       if(newRoot)failures.push({path,root,reason:'ISOLATED_STAGING_ASSET_IN_PRODUCTION'});
@@ -90,6 +103,7 @@ export function auditPromotion(before,after){
       failures.push({path,root,reason:'REVIEWED_ENVIRONMENT_RUNTIME_REMOVED'});
       continue;
     }
+    if(!oldStage&&!newStage&&newRoot){failures.push({path,root,reason:'MISSING_STAGING_RUNTIME'});continue;}
     if(oldStage===newStage){
       // An unchanged staging file is not proof of a complete production package.
       // Reject inherited missing roots and new root-only changes, even when the

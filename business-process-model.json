@@ -1,6 +1,6 @@
 {
-  "version": "20261202-logic-20-rfq",
-  "date": "2026-12-02",
+  "version": "20261204-logic-21-audit-sync",
+  "date": "2026-12-04",
   "releaseStatus": "RELEASE_BLOCKED",
   "roles": {
     "owner": "Владелец",
@@ -735,8 +735,8 @@
     "test/portal-release-status-20261117.css": "935bd66cf987466b04e6ef07a9f3089be393fb5b4d8c13529ef9a9e5f2c1bdfb",
     "test/owner-audit-explanations-20261117.css": "e708b7dcc33f1bd01f36f5ed521c3baf21b150ac7fdf34f7d6ce46e84418ce3c",
     "test/offer-score-methodology-20261117.css": "1259329b2bf82d72279ef2df24bcdd8b6013fd2b9bac2348fa001c48a887d25e",
-    "test/owner-register-task-actions-20261121.css": "f8300e1eb786dd9592629508df7703621a87aff066ba78231637307726e26984",
     "test/lw-hover-safe-20261108.css": "da00cd35149a1346fdd5c20e573224ee6258c0bbbded287bf609431b8575ef46",
+    "test/owner-register-task-actions-20261121.css": "f8300e1eb786dd9592629508df7703621a87aff066ba78231637307726e26984",
     "test/app.js": "ffce91bc32fc8b76659c121053838dce2512dfafb8b5eba8fe146e6316c82993",
     "test/late-bid-staging-3ff2c9ab03f5.js": "a40954e7d5cd36ce7d9fd055529e6a37bdf343e81c428e431c61890fe81268d2",
     "test/task2-panel-sidebar-only-20261107.js": "e1603d95b01e5c3513a21f6da76f6afe05fb79d3dbda5f69a03606febdb0ce26",
@@ -770,10 +770,11 @@
     "test/public-support-20261115.js": "c755a3d31b512622dbac161347b9ea7c5edb9cd85108538b910b12967ce3ed44",
     "test/owner-ui-unification-20261117.js": "ed87c855828b3630d29df40a3498dbcd90224a06d9129a39337b809f503e4aa3",
     "test/owner-team-users-20261117.js": "61a2159ce5e986be3df70155f073ffb3a5064dbf312d2c324f4ec7c33fb48fbb",
-    "test/portal-release-status-20261117.js": "5a205907ff23b8279a2fde24f2b26c619c8e662920b810cedb74fcd29bc2fab5",
+    "test/portal-release-status-20261117.js": "547cc9e493856dffeb3e84ec0f02f8946e16578f1b3f546c4e9b84f63ed9f6d7",
     "test/owner-audit-explanations-20261117.mjs": "6dd7f42cc84d524692123f2544f42b03a61591effd253d43498416cf06e1a8f9",
     "test/offer-score-methodology-20261117.js": "f9c6988fabd6b11f75094e565f9b1b5c029e4e4afa69c61e52f83eac4db3bb48",
-    "test/index.html": "833f469fbae79e48bc60df5f64336de9596d12ec887bbe7330bfc3da3980734f",
+    "test/owner-answer-filters-20261124.js": "16929f6bc4a6730d0a2d3011231248f9a9358e25c2ef8e74a08443e49e33cc8f",
+    "test/index.html": "5dbadee000e886bf0ff5fc70eafc3bb1fdfdc280448d6ad2ff93ef788378aed1",
     "test/offer-scoring.mjs": "d9ce418884b1372b1b863752f1e336ff48f90f7b614adbeb5424189d3d92867d",
     "test/process-model-graph.mjs": "be1ccfe508afbdd452e0f21757d2a170a533cb0e80e58b62246b82203b592e35",
     "test/process-model-diff.mjs": "48aa539a7ed88eca279c7b79c010a2ea8cf58b7242ffca40cb710e9000f064e0",
@@ -786,7 +787,7 @@
     "test/procurement-rfq-view.mjs": "f050ef8da9e84d469ebecba2b005f7afe65365f66fe4cd9da127572d59088a1c"
   },
   "reviewedBackendSourceCommit": "fba3d5a566f931906e834f55b65143b1552f6abb",
-  "previousVersion": "20261202-logic-19-proc02",
+  "previousVersion": "20261202-logic-20-rfq",
   "technicalContext": "Кандидат FE PR129 / backend PR102, source bec4fa5596a32cfdba01253388f3039ad5ebdd42. Проверены 276 backend tests и PostgreSQL; UI Owner/Carrier и RU/EN/ZH проверены отдельно. Это не hosted authenticated E2E. Published FE main1e1e4fb, production API46, staging API115, QA44; source binding shared115 не подтверждён. Полная приёмка и публикация остаются RELEASE_BLOCKED. 28.11: процесс P03 — кандидат #94, Backend e1c1ea3; защищённая приёмка и финальная связка не подтверждены.",
   "registeredSources": {
     "test/purchasing-execution-view.mjs": [
@@ -794,6 +795,11 @@
     ],
     "test/procurement-rfq-view.mjs": [
       "P11"
+    ],
+    "test/owner-answer-filters-20261124.js": [
+      "P02",
+      "P03",
+      "P10"
     ]
   }
 }

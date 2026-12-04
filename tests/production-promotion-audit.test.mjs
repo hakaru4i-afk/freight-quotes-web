@@ -379,3 +379,49 @@ test('historical QA receipts retain exact versions and never become current acce
   assert.equal(robot.checks.PASS_E2E,0);
  }
 });
+
+test('audit checks Production-only inherited files in the reverse direction',()=>{
+ const only=map({'new.js':'old'});
+ assert.equal(auditPromotion(only,only).failures[0].reason,'MISSING_STAGING_RUNTIME');
+ const mirrored=map({'new.js':'old','test/new.js':'old'});
+ assert.equal(auditPromotion(only,mirrored).status,'PASS_STALE_OR_MISSING_GUARD_ONLY');
+});
+test('both candidate entrypoints load the same scripts in order and preserve CSS cascade',()=>{
+ const read=p=>readCandidateSource(new URL('../'+p,import.meta.url),'utf8');
+ const stage=read('test/index.html'),root=read('index.html');
+ const scripts=s=>[...s.matchAll(/<script[^>]*src="\.\/([^"?]+)/g)].map(x=>x[1]);
+ assert.deepEqual(scripts(root),scripts(stage));
+ assert.ok(scripts(stage).includes('owner-answer-filters-20261124.js'));
+ assert.equal(read('owner-answer-filters-20261124.js'),read('test/owner-answer-filters-20261124.js'));
+ assert.equal(read('feedback-recovery.js'),read('test/feedback-recovery.js'));
+ assert.ok(!scripts(stage).includes('feedback-recovery.js'));
+ const css=[...stage.matchAll(/<link[^>]*href="\.\/([^"?]+\.css)|<style id="qa011-owner-winner-actions">/g)].map(x=>x[1]||'qa011-owner-winner-actions.css');
+ const expanded=[...read('scripts/build-css-bundle.mjs').matchAll(/^\s*"([^"]+\.css)"[,]?$/gm)].map(x=>x[1]);
+ assert.deepEqual(css,[...expanded,'owner-register-task-actions-20261121.css']);
+ assert.equal(stage.match(/<style id="qa011-owner-winner-actions">([\s\S]*?)<\/style>/)[1].trim(),read('qa011-owner-winner-actions.css').trim());
+ assert.match(stage,/ibclzdkxiozbzmniiygv\.supabase\.co/);
+ assert.doesNotMatch(stage,/ooclsrndeygojtofuyte\.supabase\.co/);
+ assert.match(root,/ooclsrndeygojtofuyte\.supabase\.co/);
+ assert.doesNotMatch(root,/ibclzdkxiozbzmniiygv\.supabase\.co/);
+ for(const name of ['index.html','portal-release-status-20261117.js']){
+  const id=s=>'100644:'+hashEnvironmentBlob('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex');
+  const exact=map({[name]:id(read(name)),['test/'+name]:id(read('test/'+name))});
+  assert.equal(auditPromotion(exact,exact).environmentReviewed.length,1);
+ }
+});
+test('Owner notices cannot repaint a staff cabinet after a delayed response',async()=>{
+ const read=p=>readCandidateSource(new URL('../'+p,import.meta.url),'utf8');
+ const section=s=>s.slice(s.indexOf('// Development notices are separate from release-state warnings'),s.indexOf('let tick=false;new MutationObserver'));
+ const source=section(read('portal-release-status-20261117.js'));
+ assert.equal(source,section(read('test/portal-release-status-20261117.js')));
+ assert.equal(read('portal-release-status-20261117.css'),read('test/portal-release-status-20261117.css'));
+ let active=true;const pending=[];
+ const node={hidden:true,innerHTML:'',setAttribute(){},addEventListener(){},replaceChildren(){this.innerHTML='';}};
+ const api=new Function('document','owner','language','html','fetch',source+'\nreturn {reconcileNotices,noticeRoot};')({createElement:()=>node},()=>active,()=> 'ru',String,()=>new Promise(resolve=>pending.push(resolve)));
+ api.reconcileNotices();assert.equal(pending.length,1);
+ active=false;api.reconcileNotices();
+ const response={ok:true,json:async()=>({ok:true,owner:true,items:[{title:'Synthetic private notice',expectedResult:'Test',stage:4,status:'in_progress'}]})};
+ pending[0](response);await new Promise(setImmediate);assert.equal(node.hidden,true);assert.equal(node.innerHTML,'');
+ active=true;api.reconcileNotices();pending[1](response);await new Promise(setImmediate);assert.equal(node.hidden,false);
+ active=false;api.reconcileNotices();assert.equal(node.hidden,true);assert.equal(node.innerHTML,'');
+});
