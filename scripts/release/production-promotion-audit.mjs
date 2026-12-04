@@ -38,6 +38,8 @@ const isolatedStagingOnly=new Map([
 // A changed identity needs review. This does not replace locked-pair QA, approval,
 // or the authenticated packaged-production browser check before Pages switches.
 const reviewedEnvironmentPairs=new Map([
+  ["test/staging-api-region.mjs",{"stage":"100644:dddfda1ae62a0a71b4908ba700f1b8752dbad783","root":"100644:5941092eb7e37133f8081c3c0c2b22164950707b","reason":"Separate project allowlists and immutable production API route; both pin Frankfurt"}],
+  ["test/staging-transport-20261111.js",{"stage":"100644:aed9e2bf7d549d2699d75091fdef520722f9783f","root":"100644:afd02831dc58f889c2b69e04c173741e20d175ba","reason":"Staging blocks production and shared data and routes only to isolated QA; production preserves immutable release endpoint"}],
   ["test/carrier-cta-hotfix.js",{"stage":"100644:947c1769b3606b4e2c81117329f8e4821b4e18b7","root":"100644:2c33a7068e0393199592ee76d321dc6366d081b3","reason":"Remove staging-only pathname guard in production"}],
   ["test/late-bid-staging-3ff2c9ab03f5.js",{"stage":"100644:447b037d674dc38b2d2608a95a4e014501322ecf","root":"100644:c543f00ff9d716dd90cf7e4ea2e7fbc988020346","reason":"Remove staging-only pathname guard in production"}],
   ["test/late-bid-staging.js",{"stage":"100644:447b037d674dc38b2d2608a95a4e014501322ecf","root":"100644:c543f00ff9d716dd90cf7e4ea2e7fbc988020346","reason":"Canonical late-bid alias follows served module"}],

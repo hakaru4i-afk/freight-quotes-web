@@ -286,3 +286,54 @@ test('reviewed environment runtime cannot survive solely in production, includin
   assert.equal(r.failures[0].reason,'REVIEWED_ENVIRONMENT_STAGING_RUNTIME_MISSING');
  }
 });
+
+
+test('environment API routing remains isolated, preserves writes and rejects unreviewed asset changes',async()=>{
+ const read=name=>readCandidateSource(new URL('../'+name,import.meta.url),'utf8');
+ const id=s=>{const bytes=Buffer.from(s);return '100644:'+hashEnvironmentBlob('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex')};
+ for(const name of ['staging-api-region.mjs','staging-transport-20261111.js']){
+  const stage=read('test/'+name),root=read(name),p='test/'+name;
+  assert.notEqual(stage,root);
+  const exact=map({[p]:id(stage),[name]:id(root)});
+  assert.equal(auditPromotion(exact,exact).environmentReviewed.length,1,name);
+  for(const changedPath of [p,name]){
+   const mutated=new Map(exact);mutated.set(changedPath,id(read(changedPath)+'\n// unreviewed'));
+   assert.equal(auditPromotion(exact,mutated).status,changedPath===p?'FAIL':'BLOCKED_DIVERGENT_RUNTIME');
+  }
+  const copied=new Map(exact);copied.set(name,id(stage));
+  assert.equal(auditPromotion(exact,copied).status,'BLOCKED_DIVERGENT_RUNTIME');
+ }
+ const prod='https://ooclsrndeygojtofuyte.supabase.co',stage='https://ibclzdkxiozbzmniiygv.supabase.co',legacy='/functions/v1/freight-api',isolated=legacy+'-qa-rc20261110',immutable=legacy+'-release-'+'a'.repeat(32);
+ const prodRegion=(await import('../staging-api-region.mjs')).stagingRegionalUrl;
+ const stageRegion=(await import('../test/staging-api-region.mjs')).stagingRegionalUrl;
+ assert.equal(new URL(prodRegion(prod+immutable+'/api/requests')).searchParams.get('forceFunctionRegion'),'eu-central-1');
+ assert.equal(new URL(stageRegion(stage+legacy+'/api/requests')).searchParams.get('forceFunctionRegion'),'eu-central-1');
+ assert.throws(()=>prodRegion(stage+legacy+'/api/requests'));
+ assert.throws(()=>stageRegion(prod+legacy+'/api/requests'));
+ const mount=(prefix,path)=>{
+  const calls=[],location=new URL('https://example.test'+path),window={fetch:async(input,init)=>{calls.push({input,init});return {ok:true}}};
+  new Function('window','location','Request','URL',read(prefix+'staging-transport-20261111.js'))(window,location,Request,URL);
+  return {window,calls};
+ };
+ const qa=mount('test/','/freight-quotes-web/test/');
+ const live=mount('','/freight-quotes-web/');
+ const body=JSON.stringify({order:'synthetic-fixture'});
+ const init={method:'POST',headers:{'Content-Type':'application/json'},body};
+ await qa.window.fetch('/api/requests',init);
+ assert.equal(qa.calls.length,1);
+ assert.equal(new URL(qa.calls[0].input).origin,stage);
+ assert.equal(new URL(qa.calls[0].input).pathname,isolated+'/api/requests');
+ assert.equal(qa.calls[0].init,init);
+ await assert.rejects(qa.window.fetch(prod+immutable+'/api/requests',init),/PRODUCTION_API_BLOCKED/);
+ await assert.rejects(qa.window.fetch(stage+'/functions/v1/other/api/requests',init),/SHARED_STAGING_DATA_BLOCKED/);
+ assert.equal(qa.calls.length,1,'denied requests must never reach network');
+ const request=new Request(prod+immutable+'/api/requests?x=1',init);
+ await live.window.fetch(request);
+ assert.equal(live.calls.length,1);
+ const forwarded=live.calls[0].input;
+ assert.equal(new URL(forwarded.url).pathname,immutable+'/api/requests');
+ assert.equal(new URL(forwarded.url).searchParams.get('x'),'1');
+ assert.equal(new URL(forwarded.url).searchParams.get('forceFunctionRegion'),'eu-central-1');
+ assert.equal(forwarded.method,'POST');
+ assert.equal(await forwarded.text(),body);
+});
