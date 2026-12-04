@@ -17,11 +17,14 @@ export async function runActors(actors,run,{concurrency=1}={}){
  return results.map(r=>r.value);
 }
 
-// Do not parallelize a mixed-mode or partial-actor run. Unknown browser flags
-// default to serial execution, and no non-published test gains concurrency.
+// Parallelize only reviewed, published, complete cabinet smoke or matrix
+// modes. Unknown flags or a partial actor set never gain concurrency.
 export function cabinetParallelism(env,phase,actors){
- const safe=new Set(['QA_BROWSER_MATRIX','QA_BROWSER_PUBLISHED','QA_BROWSER_BACKEND_PROOF_FILE','QA_BROWSER_EVIDENCE_DIR','QA_BROWSER_ACTORS']);
- if(env.QA_BROWSER_MATRIX!=='true'||env.QA_BROWSER_PUBLISHED!=='true'||phase!=='cabinet-read'||actors.length<2||env.QA_BROWSER_ACTORS)return 1;
- if(Object.entries(env).some(([key,value])=>value&&((key.startsWith('QA_BROWSER_')&&!safe.has(key))||key.startsWith('QA_NOV14_')||key.startsWith('QA_MAP')||['QA_OWNER_REGISTERS','QA_EXPECT_TASK_FEED','QA_EXPECT_TASK_EXPANSION'].includes(key))))return 1;
+ const all=['owner','carrierA','carrierB','ved','logistic','supplier','supplierB','designer','content','purchasing','certification'];
+ const matrix=env.QA_BROWSER_MATRIX==='true'&&phase==='cabinet-read'&&env.QA_BROWSER_SMOKE!=='true';
+ const smoke=env.QA_BROWSER_SMOKE==='true'&&phase==='cabinet-smoke'&&env.QA_BROWSER_MATRIX!=='true';
+ const safe=new Set(['QA_BROWSER_MATRIX','QA_BROWSER_SMOKE','QA_BROWSER_PUBLISHED','QA_BROWSER_BACKEND_PROOF_FILE','QA_BROWSER_EVIDENCE_DIR','QA_BROWSER_ACTORS']);
+ if((!matrix&&!smoke)||env.QA_BROWSER_PUBLISHED!=='true'||env.QA_BROWSER_ACTORS||JSON.stringify(actors)!==JSON.stringify(all))return 1;
+ if(Object.entries(env).some(([key,value])=>value&&((key.startsWith('QA_BROWSER_')&&!safe.has(key))||key.startsWith('QA_NOV14_')||key.startsWith('QA_MAP')||['QA_OWNER_REGISTERS','QA_EXPECT_TASK_FEED','QA_EXPECT_TASK_EXPANSION','QA_FQ_R01_BROWSER'].includes(key))))return 1;
  return 2;
 }
