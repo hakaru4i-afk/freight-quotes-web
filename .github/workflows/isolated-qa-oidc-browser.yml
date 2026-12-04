@@ -8,10 +8,6 @@ on:
         description: 'FQ-R01 only: isolated authenticated carrier replacement and history; no release evidence'
         type: boolean
         default: false
-      mode_matrix_only:
-        description: 'FQ-R01 map screenshot diagnosis only; no release evidence'
-        type: boolean
-        default: false
       maintenance_only:
         description: 'Authenticated maintenance rehearsal on isolated staging only; never release evidence'
         type: boolean
@@ -97,10 +93,9 @@ jobs:
       CUMULATIVE_BASE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.cumulative_base_run_id || '' }}
       CUMULATIVE_RETRY_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.cumulative_retry_run_id || '' }}
       PERFORMANCE_DIAGNOSTIC_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.performance_diagnostic_run_id || '' }}
-      REMAINING_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.remaining_only || inputs.security_only || inputs.cleanup_only || inputs.fq_r01_only || inputs.mode_matrix_only) }}
-      MODE_MATRIX_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.mode_matrix_only }}
+      REMAINING_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.remaining_only || inputs.security_only || inputs.cleanup_only || inputs.fq_r01_only) }}
       FQ_R01_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.fq_r01_only }}
-      CLEANUP_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.cleanup_only || inputs.fq_r01_only || inputs.mode_matrix_only) }}
+      CLEANUP_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.cleanup_only || inputs.fq_r01_only) }}
       SECURITY_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.security_only) }}
       RETRY_FAILED_CHAIN: ${{ github.event_name == 'workflow_dispatch' && (inputs.retry_failed_chain) }}
       RETRY_SOURCE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.retry_source_run_id || '' }}
@@ -127,10 +122,6 @@ jobs:
       - name: Reject conflicting diagnostic modes
         if: (((env.REMAINING_ONLY == 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '') || (env.RETRY_FAILED_CHAIN == 'true' && (env.REMAINING_ONLY == 'true' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '')) || (env.RETRY_SOURCE_RUN_ID != '' && (env.CUMULATIVE_MODE == 'true' || env.RETRY_FAILED_CHAIN == 'true' || env.REMAINING_ONLY == 'true' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''))) || (env.CABINET_ONLY == 'true' && (env.CUMULATIVE_MODE == 'true' || env.REMAINING_ONLY == 'true' || env.RETRY_FAILED_CHAIN == 'true' || env.RETRY_SOURCE_RUN_ID != '' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''))) || (env.FAST_RELEASE_ONLY == 'true' && (env.CABINET_ONLY == 'true' || env.CUMULATIVE_MODE == 'true' || env.REMAINING_ONLY == 'true' || env.RETRY_FAILED_CHAIN == 'true' || env.RETRY_SOURCE_RUN_ID != '' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''))
         run: exit 1
-      - name: Reject mixed map diagnostic inputs
-        if: env.MODE_MATRIX_ONLY == 'true'
-        run: |
-          node --input-type=module -e 'import {readFileSync} from "node:fs";const inputs=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs;if(Object.entries(inputs??{}).some(([k,v])=>k!=="mode_matrix_only"&&![false,"false","",null].includes(v)))process.exit(1);'
       - name: Reject mixed FQ-R01 diagnostic inputs
         if: env.FQ_R01_ONLY == 'true'
         run: |
@@ -243,37 +234,6 @@ jobs:
         continue-on-error: true
         if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'CARRIER_PREFLIGHT')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
         run: node tests/task12-business-api.e2e.mjs --preflight
-      - name: FQ-R01 map diagnostic prepare real isolated business fixtures
-        if: env.MODE_MATRIX_ONLY == 'true'
-        run: |
-          set -euo pipefail
-          node tests/task12-business-api.e2e.mjs --preflight
-          node tests/task12-business-api.e2e.mjs
-      - name: FQ-R01 map diagnostic install pinned browser
-        if: env.MODE_MATRIX_ONLY == 'true'
-        run: |
-          npm install --no-save --ignore-scripts playwright@1.56.1 axe-core@4.10.2
-          npx playwright install --with-deps chromium
-      - name: FQ-R01 map diagnostic actual published Carrier UI
-        id: mode_diagnostic
-        if: env.MODE_MATRIX_ONLY == 'true'
-        env:
-          QA_BROWSER_ACTORS: carrierA
-          QA_BROWSER_MODE_MATRIX: 'true'
-          QA_MAP50: 'true'
-          QA_MODE_MATRIX_DIAGNOSTIC: 'true'
-        run: node tests/task12-isolated-browser.e2e.mjs
-      - name: FQ-R01 map diagnostic verify unchanged runtime
-        if: always() && env.MODE_MATRIX_ONLY == 'true' && env.LOCKED_QA_DIR != ''
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          DIAG_OUTCOME: ${{ steps.mode_diagnostic.outcome }}
-        run: |
-          set -euo pipefail
-          node scripts/release/locked-qa-runtime.mjs attest candidate-web candidate-backend "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/mode-after.json"
-          node --input-type=module -e 'import assert from "node:assert/strict";import {readFileSync} from "node:fs";const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};assert.deepEqual(read(process.argv[1]),read(process.argv[2]));' "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/mode-after.json"
-          test "$DIAG_OUTCOME" = success
-          echo MODE_MATRIX_DIAGNOSTIC_ONLY_NO_RELEASE_RECEIPT
       - name: FQ-R01 authenticated carrier replacement acceptance
         if: env.FQ_R01_ONLY == 'true'
         id: fq_r01
