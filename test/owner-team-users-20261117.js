@@ -52,6 +52,83 @@ function dialog(mode,role){
  });
  login.focus();
 }
+
+// FQ-CABINET-DIAGNOSTIC: no carrier credentials, no session switch, no business writes.
+// The versioned server contract must explicitly advertise transaction rollback.
+const diagText={
+ ru:{button:"Проверить все кабинеты перевозчиков",title:"Диагностика перевозчиков",note:"Проверка API с правами выбранного перевозчика через Владельца и откатом транзакции. Не является прямым входом по паролю.",unsupported:"Безопасная диагностика ещё не подключена к этому API.",running:"Проверка",done:"Проверено",close:"Закрыть",retry:"Повторить",carrier:"Перевозчик",result:"Результат",orders:"Заявки",bids:"Ставки",shipments:"Перевозки",sl:"SL",PASS:"PASS",FAIL:"Ошибка",RESTRICTED:"Ограничение SL",INCOMPLETE:"Не полностью проверен",WAIT:"Ожидает",RUN:"Выполняется",session:"Сессия",access:"Права",workspace:"Кабинет",request:"Карточка заявки",NOT_APPLICABLE:"Нет подходящей записи",error:"Проверка не завершена",empty:"Нет активных перевозчиков"},
+ en:{button:"Check all carrier cabinets",title:"Carrier diagnostics",note:"API checks using each carrier's effective rights under Owner authorization; transactions are rolled back. Not direct password login.",unsupported:"Safe diagnostics are not available on this API.",running:"Checking",done:"Checked",close:"Close",retry:"Retry",carrier:"Carrier",result:"Result",orders:"Requests",bids:"Bids",shipments:"Shipments",sl:"SL",PASS:"PASS",FAIL:"Failure",RESTRICTED:"SL restriction",INCOMPLETE:"Incomplete",WAIT:"Pending",RUN:"Running",session:"Session",access:"Permissions",workspace:"Workspace",request:"Request details",NOT_APPLICABLE:"No eligible record",error:"Check incomplete",empty:"No active carriers"},
+ zh:{button:"检查所有承运商工作台",title:"承运商诊断",note:"通过所有者授权检查承运商的实际权限，事务回滚。不是密码登录。",unsupported:"当前 API 不支持安全诊断。",running:"检查中",done:"已检查",close:"关闭",retry:"重试",carrier:"承运商",result:"结果",orders:"订单",bids:"报价",shipments:"运输",sl:"SL",PASS:"通过",FAIL:"失败",RESTRICTED:"SL 限制",INCOMPLETE:"未完全检查",WAIT:"等待",RUN:"进行中",session:"会话",access:"权限",workspace:"工作台",request:"订单详情",NOT_APPLICABLE:"无适用记录",error:"检查未完成",empty:"无活跃承运商"}
+};
+const diagnosticLocale=()=>diagText[(document.documentElement.lang||"ru").slice(0,2)]||diagText.ru;
+function carrierDiagnostic(){
+ const t=diagnosticLocale(),bg=el("div",{class:"ow-users-backdrop",role:"presentation"}),dialog=el("section",{class:"ow-users-dialog",role:"dialog","aria-modal":"true","aria-label":t.title,"data-carrier-diagnostic":"1"});
+ dialog.style.width="min(760px, 96vw)";
+ const status=el("p",{role:"status","aria-live":"polite"}),list=el("div",{"aria-label":t.title});
+ const controls=el("div",{class:"ow-users-dialog-actions"}),close=el("button",{type:"button",class:"ow-users-secondary"},t.close),retry=el("button",{type:"button",class:"ow-users-primary"},t.retry);
+ controls.append(close,retry);dialog.append(el("h3",{},t.title),el("p",{class:"ow-users-note"},t.note),status,list,controls);bg.append(dialog);document.body.append(bg);
+ let active,closed=false;
+ const dismiss=()=>{closed=true;active?.abort();document.removeEventListener("keydown",escape);bg.remove();};
+ const escape=e=>{if(e.key==="Escape")dismiss();};
+ close.addEventListener("click",dismiss);bg.addEventListener("click",e=>{if(e.target===bg)dismiss()});document.addEventListener("keydown",escape);
+ const get=async(path,signal)=>{
+  const res=await fetch(path,{method:"GET",cache:"no-store",signal:AbortSignal.any([signal,AbortSignal.timeout(45000)])});
+  if(!res.ok)throw Error("HTTP "+res.status);
+  return res.json();
+ };
+ const summarize=(row,d)=>{
+  const allowed=new Set(["PASS","FAIL","RESTRICTED","INCOMPLETE"]);
+  if(d?.diagnosticVersion!==1||d.mode!=="owner-preview-rollback"||d.login!==row.login||!allowed.has(d.status)||!d.checks)throw Error("INVALID_DIAGNOSTIC_RESPONSE");
+  if(d.status==="PASS"&&["session","access","workspace","request","shipments"].some(k=>d.checks[k]?.result!=="PASS"))throw Error("INCOMPLETE_DIAGNOSTIC_RESPONSE");
+  return d;
+ };
+ const render=(entry,d)=>{
+  entry.result.textContent=t[d.status]||t.FAIL;
+  entry.result.dataset.result=d.status;
+  entry.detail.replaceChildren();
+  const checks=d.checks||{},w=checks.workspace||{},ships=checks.shipments||{};
+  const parts=[];
+  for(const [k,label] of [["session",t.session],["access",t.access],["workspace",t.workspace],["request",t.request],["shipments",t.shipments]]){
+   const c=checks[k];if(c)parts.push(label+": "+(t[c.result]||t.FAIL)+(Number.isInteger(c.status)&&c.status!==200?" (HTTP "+c.status+")":""));
+  }
+  for(const [label,value] of [[t.orders,w.orders],[t.bids,w.bids],[t.shipments,ships.count],[t.sl,w.score]])if(Number.isInteger(value)&&value>=0)parts.push(label+": "+value+(label===t.sl?"%":""));
+  entry.detail.textContent=parts.join(" · ");
+ };
+ async function run(){
+  if(active||closed)return;
+  active=new AbortController();const signal=active.signal;retry.disabled=true;list.replaceChildren();status.textContent=t.running+"…";
+  try{
+   if(window.freightPreviewKey&&sessionStorage.getItem(window.freightPreviewKey))throw Error("OWNER_PREVIEW_ACTIVE");
+   const session=await get("/api/session?owner-check=1",signal);
+   if(session.role!=="owner"||session.authenticated!==true)throw Error("OWNER_ONLY");
+   const catalog=await get("/api/test-cabinets",signal);
+   if(catalog.carrierDiagnosticVersion!==1)throw Error(t.unsupported);
+   if(!Array.isArray(catalog.users))throw Error("INVALID_CARRIER_CATALOG");
+   const rows=catalog.users.filter(u=>u.role==="carrier");
+   if(rows.some(u=>typeof u.login!=="string"||!u.login||u.login.startsWith("@role:"))||new Set(rows.map(u=>u.login)).size!==rows.length)throw Error("INVALID_CARRIER_CATALOG");
+   if(!rows.length){status.textContent=t.empty;return;}
+   const entries=rows.map(row=>{
+    const item=el("div",{class:"card","data-diagnostic-carrier":"1"}),head=el("p"),result=el("strong",{"data-result":"WAIT"},t.WAIT),detail=el("p",{class:"small"});
+    head.append(el("strong",{},String(row.name||row.login)),document.createTextNode(" — "),result);item.append(head,detail);list.append(item);return {row,result,detail};
+   });
+   let complete=0,pass=0,failed=0,restricted=0,incomplete=0;
+   for(const e of entries){
+    if(signal.aborted)break;
+    e.result.textContent=t.RUN;e.result.dataset.result="RUN";status.textContent=t.running+" "+(complete+1)+"/"+entries.length;
+    try{
+     const data=await get("/api/test-cabinets?carrier-diagnostic=1&login="+encodeURIComponent(e.row.login),signal);
+     const d=summarize(e.row,data);render(e,d);
+     if(d.status==="PASS")pass++;else if(d.status==="RESTRICTED")restricted++;else if(d.status==="INCOMPLETE")incomplete++;else failed++;
+    }catch(err){if(signal.aborted)break;failed++;e.result.textContent=t.FAIL;e.result.dataset.result="FAIL";e.detail.textContent=t.error+": "+(err.name==="TimeoutError"?"TIMEOUT":/^HTTP [0-9]+$/.test(err.message)?err.message:"DIAGNOSTIC_FAILED");}
+    complete++;
+   }
+   if(!signal.aborted)status.textContent=t.done+" "+complete+"/"+entries.length+" · "+t.PASS+" "+pass+" · "+t.FAIL+" "+failed+" · "+t.RESTRICTED+" "+restricted+" · "+t.INCOMPLETE+" "+incomplete;
+  }catch(err){if(!signal.aborted)status.textContent=err.message===t.unsupported?t.unsupported:t.error+": "+(/^[A-Z_]+$|^HTTP [0-9]+$/.test(err.message)?err.message:"DIAGNOSTIC_FAILED");}
+  finally{active=null;retry.disabled=false;}
+ }
+ retry.addEventListener("click",run);close.focus();void run();
+}
+
 function apply(){
  const panel=ownerTeam();if(!panel)return;
  const area=panel.closest('.cabinet-panel[data-section="team"]');
@@ -62,6 +139,7 @@ function apply(){
  if(canonical)return;
  const t=locale(),wrap=el("div",{class:"ow-users-actions","data-ow-users-version":"OW-20261117"});
  const del=el("button",{type:"button",class:"ow-users-action ow-users-delete"},t.remove);del.addEventListener("click",()=>dialog("delete"));wrap.append(del);
+ const diagnostic=el("button",{type:"button",class:"ow-users-action","data-owner-carrier-diagnostic":"1"},diagnosticLocale().button);diagnostic.addEventListener("click",carrierDiagnostic);wrap.append(diagnostic);
  const header=panel.querySelector("h1,h2,h3");if(header)header.insertAdjacentElement("afterend",wrap);else panel.prepend(wrap);
  const roleNote=[...panel.querySelectorAll("p.small")].find(p=>(p.textContent||"").includes("Логист / сотрудник ВЭД видит все предложения"));
  if(roleNote)roleNote.textContent="ВЭД: только победившие перевозки, проверка документов перед ПТО, назначенные задачи и чат по заявке; ранние ставки и чужие перевозки недоступны.";
