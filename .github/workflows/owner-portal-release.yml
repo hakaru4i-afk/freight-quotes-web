@@ -104,7 +104,7 @@ jobs:
 
   verify:
     if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
-    runs-on: ${{ inputs.release_runner == 'mac' && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || fromJSON('["ubuntu-latest"]') }}
+    runs-on: ${{ inputs.release_runner == 'mac' && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || fromJSON('["ubuntu-24.04"]') }}
     timeout-minutes: 12
     permissions:
       actions: read
