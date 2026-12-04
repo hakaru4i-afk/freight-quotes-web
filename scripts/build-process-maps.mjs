@@ -1,4 +1,4 @@
-import {processEdges as edges} from "../test/process-model-graph.mjs";
+import {processEdges as legacyEdges} from "../test/process-model-graph.mjs";
 import {readFileSync,writeFileSync,mkdirSync,existsSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
@@ -8,6 +8,17 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const wrap=(s,n=28)=>{const out=[];let line='';for(const w of String(s).split(/\s+/)){if((line+' '+w).trim().length>n&&line){out.push(line);line=w;}else line=(line+' '+w).trim();}if(line)out.push(line);return out;};
 const watchedSources=[...new Set([...readFileSync(resolve(root,'test/index.html'),'utf8').matchAll(/(?:src|href)="\.\/([^"?]+\.(?:js|mjs|css))(?:\?[^"\s]*)?"/g)].map(x=>'test/'+x[1]).concat('test/index.html','test/offer-scoring.mjs','test/process-model-graph.mjs','test/process-model-diff.mjs','test/task2-panel.js',...['view.mjs','route-model.mjs','distance.mjs','globe.mjs','map.mjs','view.css'].map(n=>'test/global-view/'+n)))];
 const legacyOverviewRoles={P01:'owner',P02:'carrier',P03:'owner',P04:'carrier',P05:'carrier',P06:'logistic',P07:'supplier',P08:'content',P09:'owner',P10:'system'};
+// The editor stores explicit transitions by stable node ID. Generated maps must
+// honor those transitions (including an explicitly empty list), not legacy defaults.
+function edges(p){
+ if(p.id==='OVERVIEW'||p.edges===undefined)return legacyEdges(p);
+ if(!Array.isArray(p.edges))throw Error('Invalid process edge list: '+p.id);
+ const ids=new Map(p.nodes.map((node,i)=>[node.id,i]));
+ return p.edges.map(edge=>{
+  if(!edge||!ids.has(edge.from)||!ids.has(edge.to)||typeof edge.condition!=='string')throw Error('Invalid process edge: '+p.id);
+  return {from:ids.get(edge.from),to:ids.get(edge.to),label:edge.condition};
+ });
+}
 function registeredPaths(model){
  const registry=model.registeredSources??{};
  if(!registry||typeof registry!=='object'||Array.isArray(registry))throw Error('Invalid registeredSources');
