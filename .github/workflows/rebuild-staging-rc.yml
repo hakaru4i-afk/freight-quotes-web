@@ -1,0 +1,34 @@
+name: Rebuild staging RC
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - audit/sh87-remaining-defects-batch
+    paths:
+      - .github/workflows/rebuild-staging-rc.yml
+permissions:
+  contents: write
+jobs:
+  rebuild:
+    if: github.ref == 'refs/heads/audit/sh87-remaining-defects-batch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: audit/sh87-remaining-defects-batch
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24'
+      - name: Run rebuild
+        run: |
+          node scripts/stamp-staging-rc.mjs --write
+          node scripts/stamp-staging-rc.mjs --check
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -- test/
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: rebuild staging rc identifiers"
+            git push origin HEAD:refs/heads/audit/sh87-remaining-defects-batch
+          fi
