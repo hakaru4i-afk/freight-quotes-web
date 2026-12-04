@@ -239,12 +239,12 @@ jobs:
       - name: Verify final settlement, concurrency and claim closure guards
         env:
           QA_POSTGRES_MODULE: ${{ runner.temp }}/freight-tools/node_modules/postgres/src/index.js
-        run: node tests/final-settlement-integration.mjs
+        run: node ../scripts/release/run-locked-fq-r01-integration.mjs . final-settlement-integration.mjs
       - name: Verify shipment and chat list performance without changing access
         env:
           QA_POSTGRES_MODULE: ${{ runner.temp }}/freight-tools/node_modules/postgres/src/index.js
           PERFORMANCE_REPORT: docs/releases/PROD-GO-LIVE-20261114/evidence/issue99-postgres-performance.json
-        run: node tests/shipment-list-read-integration.mjs
+        run: node ../scripts/release/run-locked-fq-r01-integration.mjs . shipment-list-read-integration.mjs
       - name: Bind the fresh schema report and immutable QA build inputs to the lock
         working-directory: .
         run: |
