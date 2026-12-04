@@ -1,0 +1,42 @@
+name: FQ-R01 narrow promotion review
+on:
+  push:
+    branches: ['fix/fq-r01-narrow-release-preflight']
+  pull_request:
+    paths:
+      - 'scripts/release/fq-r01-narrow-promotion.mjs'
+      - 'scripts/release/production-promotion-audit.mjs'
+      - '.github/workflows/fq-r01-narrow-promotion-review.yml'
+permissions:
+  contents: read
+jobs:
+  source-review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 1ea6e81aa2557fe165af13d353891d4c124fdcdf
+          path: candidate-web
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Review immutable candidate without deployment
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {auditPromotion,tree} from './scripts/release/production-promotion-audit.mjs';
+          import {fqFrontend,fqBackend,reviewFqNarrowSource} from './scripts/release/fq-r01-narrow-promotion.mjs';
+          const source='candidate-web';
+          const baseline={businessVersion:'SH-01.30.88 v',frontendSourceCommit:'e39e3a0a710bee04a649e06932148426f3cc2a6a',backendSourceCommit:'959a4e2878671add4c914c5838e5fc6f9c78cacc'};
+          const lock={frontendSha:fqFrontend,backendSha:fqBackend};
+          const ordinary=auditPromotion(tree(source,baseline.frontendSourceCommit),tree(source,fqFrontend));
+          const result=reviewFqNarrowSource(source,lock,baseline,ordinary);
+          assert.equal(result.productionAuthorized,false);
+          assert.equal(result.browserAcceptanceCertified,false);
+          assert.throws(()=>reviewFqNarrowSource(source,{...lock,backendSha:baseline.backendSourceCommit},baseline,ordinary));
+          assert.throws(()=>reviewFqNarrowSource(source,lock,baseline,{...ordinary,review:[...ordinary.review,{path:'test/unknown.js'}]}));
+          console.log(JSON.stringify(result,null,2));
+          JS
