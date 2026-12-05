@@ -66,3 +66,6 @@ test('an identical shared runtime change remains eligible for the narrow guard',
   assert.equal(r.status,'PASS_STALE_OR_MISSING_GUARD_ONLY');
   assert.equal(r.review.length,0);
 });
+
+// Run the A-04 integration fixture in the existing protected release-contract test group.
+import './a04-builder-integration.test.mjs';

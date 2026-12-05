@@ -1,0 +1,92 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {dirname,join} from 'node:path';
+import {createHash} from 'node:crypto';
+import {tree,auditRootOnlyChanges} from '../scripts/release/production-promotion-audit.mjs';
+import {readFiles} from '../scripts/release/locked-pages-assets.mjs';
+import {auditFullSource,auditPackage,sourceInventory} from '../scripts/release/a04-inventory.mjs';
+import {bindPages} from '../scripts/release/locked-release-pages.mjs';
+import {project,targetFunction} from '../scripts/release/locked-release.mjs';
+const digest=b=>createHash('sha256').update(b).digest('hex');
+const identity=(b)=>'100644:'+createHash('sha1').update('blob '+Buffer.byteLength(b)+'\0').update(b).digest('hex');
+const clone=files=>new Map([...files].map(([p,b])=>[p,Buffer.from(b)]));
+const fixture=()=>new Map(Object.entries({
+  '.nojekyll':'',
+  'app.js':'import {stagingRegionalUrl} from "./staging-api-region.mjs?v='+'0'.repeat(20)+'"; const x="https://'+project+'.supabase.co/functions/v1/freight-api"; const info={currentVersion:"'+'0'.repeat(20)+'"};',
+  'staging-api-region.mjs':'reviewed region module',
+  'staging-transport-20261111.js':'reviewed wrapper',
+  'index.html':'<script src="./app.js?v='+'0'.repeat(20)+'"></script><script src="./portal-feedback-center-20261107.js?v='+'0'.repeat(12)+'"></script><script src="./staging-transport-20261111.js?v='+'0'.repeat(20)+'"></script>',
+  'portal-feedback-center-20261107.js':'previous Owner center',
+  'test/portal-feedback-center-20261107.js':'attested Owner center',
+  'build-info.json':'{}','site-status.json':'{}','release-status.json':'{}','style.css':'shared',
+  'test/style.css':'shared','test/app.js':'staging script','test/index.html':'<script src="./app.js"></script>',
+  'test/staging-manifest.json':'{}','global-view/map.mjs':'shared map',
+  'test/global-view/map.mjs':'shared map','test/process-history/old/P01.svg':'history',
+  'docs/private.md':'not published','test/tests/helper.mjs':'not published'
+}).map(([p,b])=>[p,Buffer.from(b)]));
+function checkout(t,files){
+  const dir=mkdtempSync(join(tmpdir(),'a04-integration-')); t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const git=(...args)=>execFileSync('git',['-C',dir,...args],{encoding:'utf8'}).trim();
+  git('init','-q');git('config','user.name','A04 fixture');git('config','user.email','a04@example.invalid');
+  for(const [p,b] of files){mkdirSync(dirname(join(dir,p)),{recursive:true});writeFileSync(join(dir,p),b);}
+  git('add','.');git('commit','-qm','fixture');
+  return {dir,sha:git('rev-parse','HEAD')};
+}
+function reviewedFixtureContract(files){
+  // Synthetic independent fixture: explicitly reviewed environment-specific paths.
+  // No blanket approval of all differences; no production authority is conveyed.
+  const paths=['.nojekyll','app.js','staging-api-region.mjs','staging-transport-20261111.js','index.html','portal-feedback-center-20261107.js','build-info.json','site-status.json','release-status.json','staging-manifest.json','process-history/old/P01.svg'];
+  const id=p=>files.has(p)?identity(files.get(p)):null;
+  return {changes:new Map(),pairs:new Map(paths.map(p=>[p,{root:id(p),stage:id('test/'+p),evidence:'fixture explicit technical difference'}]))};
+}
+const hashes=files=>new Map([...files].filter(([p])=>p!=='.nojekyll'&&p!=='production-release-manifest.json').map(([p,b])=>[p,digest(b)]));
+function build(files){
+  const lock={frontendSha:'a'.repeat(40),backendSha:'b'.repeat(40)};
+  const current='SH-01.30.88 v',version='SH-01.30.89 v';
+  const proof={frontendSha:lock.frontendSha,backendSha:lock.backendSha,releaseVersion:version,apiFunction:targetFunction(lock),apiVersion:1,apiBundleSha256:'c'.repeat(64),apiDeploymentId:'fixture',schemaVersion:'20261203192408'};
+  const history={release:{version:current},releases:[{version:current,title:'Previous'}]};
+  const notes={schemaVersion:1,restore:[],next:{version,frontendSha:lock.frontendSha,backendSha:lock.backendSha,title:'Reviewed fixture',changes:['Fixture']}};
+  return bindPages(files,lock,proof,{businessVersion:current},history,{},new Date('2026-12-05T00:00:00Z'),notes);
+}
+test('A04 builder integration: exact Git tree inventory matches real readFiles for fixture',t=>{
+  const f=fixture(),{dir,sha}=checkout(t,f),source=sourceInventory(tree(dir,sha)),built=readFiles(dir);
+  assert.deepEqual([...source.keys()].sort(),[...built.keys()].sort());
+  for(const [p,b] of built)assert.equal(source.get(p),identity(b));
+});
+test('A04 builder integration: independent exact fixture contract accepts only reviewed pairs',t=>{
+  const f=fixture(),{dir,sha}=checkout(t,f),source=tree(dir,sha),contract=reviewedFixtureContract(f);
+  assert.equal(auditFullSource(source,source,contract).status,'PASS_INVENTORY_ONLY');
+  assert.equal(auditFullSource(source,source).status,'BLOCKED');
+  const changed=new Map(source);changed.set('app.js',identity('unreviewed root change'));
+  assert.equal(auditFullSource(source,changed,contract).status,'BLOCKED');
+  assert.equal(auditRootOnlyChanges(source,changed)[0].reason,'ROOT_ONLY_MODIFICATION');
+});
+test('A04 builder integration: self-consistent generated manifest is not independent package evidence',t=>{
+  const {dir}=checkout(t,fixture()),clean=readFiles(dir);build(clean);
+  // Expected package prepared separately from the later adversarial build.
+  const expected=hashes(clean),actual=readFiles(dir);
+  actual.set('unexpected.js',Buffer.from('unreviewed addition'));
+  const ownManifest=build(actual);
+  assert.equal(ownManifest.assets['unexpected.js'],digest(actual.get('unexpected.js')));
+  assert.equal(auditPackage(new Map(Object.entries(ownManifest.assets)),hashes(actual)).status,'PASS_INVENTORY_ONLY');
+  const rejected=auditPackage(expected,hashes(actual));
+  assert.equal(rejected.status,'BLOCKED');
+  assert.ok(rejected.failures.some(f=>f.path==='unexpected.js'&&f.reason==='UNEXPECTED_PACKAGE_FILE'));
+});
+test('A04 builder integration: package with omitted unlinked root asset is blocked by independent inventory',t=>{
+  const {dir}=checkout(t,fixture()),clean=readFiles(dir);build(clean);
+  const actual=readFiles(dir);actual.delete('global-view/map.mjs');const ownManifest=build(actual);
+  assert.equal(Object.hasOwn(ownManifest.assets,'global-view/map.mjs'),false);
+  const rejected=auditPackage(hashes(clean),hashes(actual));
+  assert.equal(rejected.status,'BLOCKED');
+  assert.ok(rejected.failures.some(f=>f.path==='global-view/map.mjs'&&f.reason==='MISSING_PACKAGE_FILE'));
+});
+test('A04 builder integration: two identical fixture builds match independently prepared expected bytes',t=>{
+  const {dir}=checkout(t,fixture()),one=readFiles(dir),two=readFiles(dir);build(one);build(two);
+  assert.equal(auditPackage(hashes(one),hashes(two)).status,'PASS_INVENTORY_ONLY');
+  two.set('global-view/map.mjs',Buffer.from('changed after build'));
+  assert.equal(auditPackage(hashes(one),hashes(two)).status,'BLOCKED');
+});

@@ -45,6 +45,22 @@ export function auditPromotion(before,after){
   }
   return {status:failures.length?'FAIL':review.length?'BLOCKED_DIVERGENT_RUNTIME':'PASS_STALE_OR_MISSING_GUARD_ONLY',changed:failures.length+review.length+promoted.length,failures,review,promoted};
 }
+// A-04: independently inspect root-only changes. Narrow promotion reviewers
+// may certify the staging-triggered delta, but must never erase these findings.
+export function auditRootOnlyChanges(before,after){
+  const failures=[];
+  const paths=[...new Set([...before.keys(),...after.keys()])].filter(path=>
+    !path.startsWith('test/')&&(path==='.nojekyll'||publicRuntime('test/'+path)||
+      (environmentMetadata.has(path)&&!['production-release-manifest.json','release-lock.json'].includes(path)))
+  ).sort();
+  for(const root of paths){
+    const path='test/'+root,oldRoot=before.get(root),newRoot=after.get(root);
+    if(oldRoot===newRoot||before.get(path)!==after.get(path))continue;
+    const reason=newRoot===undefined?'ROOT_ONLY_REMOVAL':oldRoot===undefined?'ROOT_ONLY_ADDITION':'ROOT_ONLY_MODIFICATION';
+    failures.push({path,root,reason});
+  }
+  return failures;
+}
 function git(source,args){return execFileSync('git',['-C',source,...args],{encoding:'utf8',maxBuffer:32*1024*1024});}
 export function tree(source,sha){
   assert.match(sha,sha40,'INVALID_AUDIT_SHA');
@@ -63,8 +79,12 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
     const lock=readLock(),manifest=await readCurrentSite();
     assert.match(manifest.frontendSourceCommit,sha40,'LIVE_FRONTEND_SOURCE_REQUIRED');
     assert.equal(git(source,['rev-parse','HEAD']).trim(),lock.frontendSha,'CANDIDATE_SHA_MISMATCH');
-    const ordinary=auditPromotion(tree(source,manifest.frontendSourceCommit),tree(source,lock.frontendSha));
-    const report=isP0(lock)?reviewP0Source(source,lock,manifest,ordinary):isFqNarrow(lock)?reviewFqNarrowSource(source,lock,manifest,ordinary):ordinary;
+    const before=tree(source,manifest.frontendSourceCommit),after=tree(source,lock.frontendSha);
+    const ordinary=auditPromotion(before,after);
+    const rootOnlyFailures=auditRootOnlyChanges(before,after);
+    const reviewed=isP0(lock)?reviewP0Source(source,lock,manifest,ordinary):isFqNarrow(lock)?reviewFqNarrowSource(source,lock,manifest,ordinary):ordinary;
+    const report={...reviewed,failures:[...reviewed.failures,...rootOnlyFailures]};
+    if(rootOnlyFailures.length){report.status='FAIL';report.changed+=rootOnlyFailures.length;}
     console.log(JSON.stringify({live:manifest.businessVersion,baseline:manifest.frontendSourceCommit,candidate:lock.frontendSha,...report},null,2));
     if(report.failures.length)throw Error('PRODUCTION_PROMOTION_INCOMPLETE');
     if(report.review.length)throw Error('PRODUCTION_PROMOTION_FUNCTIONAL_REVIEW_REQUIRED');
