@@ -37,10 +37,10 @@ test('only complete published cabinet matrix may run concurrently',async()=>{
 
 test('live parallel proof rejects serial execution, missing contexts and incomplete matrix',async()=>{
  const {verifyParallelMatrix}=await import('../scripts/release/retry-cabinet-matrix.mjs');
- const make=()=>({runId:'12',runAttempt:'1',scenario:'cabinet-read',actorConcurrency:2,mocks:false,transport:'TLS_VERIFIED_REAL_HTTP',immutableSource:true,sourceTreeDirty:false,roles:matrixActors.map((actor,i)=>({actor,status:'PASS',contextOpenedMs:i*10,contextClosedMs:i*10+15,cabinetMatrixFailures:[],runtimeErrors:[],cabinetMatrix:Array.from({length:i<8?9:8},()=>({width:390,scroll:390,axe:{violations:[]},screenshotSha256:'a'.repeat(64)}))}))});
+ const make=()=>({runId:'12',runAttempt:'1',scenario:'cabinet-read',actorConcurrency:2,mocks:false,transport:'TLS_VERIFIED_REAL_HTTP',immutableSource:true,sourceTreeDirty:false,roles:matrixActors.map((actor,i)=>({actor,status:'PASS',contextOpenedMs:i*10,contextClosedMs:i*10+15,cabinetMatrixFailures:[],runtimeErrors:[],cabinetMatrix:(actor==='owner'?['help','updates','remarks','developments','cooperation','process']:['help']).flatMap(screen=>['ru','en','zh'].flatMap(lang=>[390,1366].map(width=>({screen,lang,width,scroll:width,axe:{violations:[]},screenshotSha256:'a'.repeat(64)}))))}))});
  const read=()=>{throw Error('unexpected retry');};
  assert.equal(verifyParallelMatrix(make(),read,'12','1').peakConcurrentContexts,2);
- for(const change of [r=>r.roles.forEach((v,i)=>{v.contextOpenedMs=i*20;v.contextClosedMs=i*20+15}),r=>delete r.roles[0].contextClosedMs,r=>r.roles[0].cabinetMatrix.pop(),r=>r.roles[0].cabinetMatrix[0].axe.violations.push({id:'contrast'}),r=>r.runAttempt='2']){
+ for(const change of [r=>r.roles.forEach((v,i)=>{v.contextOpenedMs=i*20;v.contextClosedMs=i*20+15}),r=>delete r.roles[0].contextClosedMs,r=>r.roles[0].cabinetMatrix.pop(),r=>{r.roles[0].cabinetMatrix[1]={...r.roles[0].cabinetMatrix[0]}},r=>{r.roles[1].cabinetMatrix.push(r.roles[0].cabinetMatrix.pop())},r=>r.roles[0].cabinetMatrix[0].axe.violations.push({id:'contrast'}),r=>r.runAttempt='2']){
   const r=make();change(r);assert.throws(()=>verifyParallelMatrix(r,read,'12','1'));
  }
 });
