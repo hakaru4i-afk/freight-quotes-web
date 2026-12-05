@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,rmSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -98,4 +98,36 @@ test('A04 final gate: real builder output with separately supplied stage receipt
   assert.equal(verifyPackageReference(source,expected,actual).status,'PASS_FINAL_PACKAGE');
   actual.set('global-view/map.mjs',Buffer.from('changed after browser'));
   assert.throws(()=>verifyPackageReference(source,expected,actual),/A04_FINAL_PACKAGE_MISMATCH/);
+});
+
+test('A04 recognition runtime: exact environment parity, manifest identity and XLSX header/value extraction',()=>{
+  const root=readFileSync(new URL('../recognition-runtime-v1.mjs',import.meta.url));
+  const stage=readFileSync(new URL('../test/recognition-runtime-v1.mjs',import.meta.url));
+  assert.deepEqual(stage,root,'A04_RECOGNITION_RUNTIME_DIVERGENCE');
+  for(const path of ['../recognition-manifest.json','../test/recognition-manifest.json']){
+    const entry=JSON.parse(readFileSync(new URL(path,import.meta.url),'utf8')).files.find(x=>x.name==='recognition-runtime-v1.mjs');
+    assert.equal(entry.bytes,root.length);assert.equal(entry.sha256,digest(root));
+  }
+  for(const path of ['../recognition-runtime-v1.mjs','../test/recognition-runtime-v1.mjs'])
+    execFileSync(process.execPath,['--check',new URL(path,import.meta.url).pathname]);
+  const source=root.toString('utf8');
+  const start=source.indexOf('function Ho('),end=source.indexOf('async function qo(',start);
+  assert.ok(start>=0&&end>start,'A04_RECOGNITION_EXTRACTION_ANCHOR');
+  const el=(children={},attrs={},textContent='')=>({getElementsByTagName:n=>children[n]||[],getAttribute:n=>attrs[n]??null,textContent});
+  const cell=(r,v,t='n')=>el({v:[el({}, {},v)],t:[el({}, {},v)]},{r,t});
+  const row=(...c)=>el({c});
+  const sheets={
+    sheet:el({row:[
+      row(cell('A1','Weight','inlineStr'),cell('B1','Объём','inlineStr'),cell('C1','Text','inlineStr'),cell('D1','重量','inlineStr')),
+      row(cell('A2','12 kg'),cell('B2','2.5 cbm'),cell('C2','not numeric','inlineStr'),cell('D2','25')),
+      row(cell('A3','77'),cell('B3','8'),cell('C3','text','inlineStr'),cell('D3','26'))
+    ]}),
+    word:el({'w:p':[el({'w:t':[el({}, {},'Hello'),el({}, {},' world')]})]})
+  };
+  const unzip=(l,o)=>Object.fromEntries(Object.entries(l==='docx'?{'word/document.xml':'word'}:{'xl/worksheets/sheet1.xml':'sheet'}).filter(([name])=>o.filter({name,originalSize:100})));
+  const parse=new Function('xa','wr','Si','ie',source.slice(start,end)+';return Ho;')(unzip,k=>sheets[k],k=>k,m=>{throw Error(m)});
+  const x=parse('xlsx','xlsx');
+  assert.match(x.text,/Weight: 12 kg/);assert.match(x.text,/Объём: 2\.5 cbm/);assert.match(x.text,/重量: 25/);
+  assert.doesNotMatch(x.text,/Text: not numeric|12 kg: 77|2\.5 cbm: 8|25: 26/);
+  assert.equal(x.limited,false);assert.deepEqual(parse('docx','docx'),{text:'Hello world',limited:false});
 });

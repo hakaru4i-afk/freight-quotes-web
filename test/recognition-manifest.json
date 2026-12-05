@@ -38,8 +38,8 @@
     },
     {
       "name": "recognition-runtime-v1.mjs",
-      "bytes": 508443,
-      "sha256": "472a534573b6bf7d1f10f553d32e038cceeacd085391297b78de10b429e52a2f"
+      "bytes": 508500,
+      "sha256": "4cc8f78c61516fc4f92b949fbf47abd5fbef5de9c2271d828b66d66dbde957ca"
     },
     {
       "name": "recognition-tesseract-worker-7.0.0.js",
