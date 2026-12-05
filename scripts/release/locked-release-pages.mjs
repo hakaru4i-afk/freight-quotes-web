@@ -233,7 +233,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
         bindAttestedStagingReceipt(files, lock, stageRuntime, preserved);
         const actions = {runId: process.env.GITHUB_RUN_ID, attempt: process.env.GITHUB_RUN_ATTEMPT, workflowSha: process.env.GITHUB_SHA};
         const publication = publicationRecord(proof, actions, JSON.parse(process.env.RELEASE_EVIDENCE), JSON.parse(process.env.RELEASE_BACKUP));
-        const manifest = bindPages(files, lock, proof, baseline, status, publication, new Date(), readReleaseNotes());
+        const packageTime=process.env.RELEASE_PACKAGE_TIME===undefined?new Date():new Date(process.env.RELEASE_PACKAGE_TIME);
+        requireCheck(Number.isFinite(packageTime.getTime())&&(process.env.RELEASE_PACKAGE_TIME===undefined||packageTime.toISOString()===process.env.RELEASE_PACKAGE_TIME),'A04_INVALID_PACKAGE_TIME');
+        const manifest = bindPages(files, lock, proof, baseline, status, publication, packageTime, readReleaseNotes());
         rootInventory(manifest);
         writePages(out, files);
       } else if (mode === 'snapshot-attested') {

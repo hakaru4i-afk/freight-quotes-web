@@ -71,3 +71,5 @@ test('an identical shared runtime change remains eligible for the narrow guard',
 import './a04-builder-integration.test.mjs';
 
 import './a04-release-contract.test.mjs';
+
+import './a04-package-gate.test.mjs';

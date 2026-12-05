@@ -90,3 +90,12 @@ test('A04 builder integration: two identical fixture builds match independently 
   two.set('global-view/map.mjs',Buffer.from('changed after build'));
   assert.equal(auditPackage(hashes(one),hashes(two)).status,'BLOCKED');
 });
+
+import {verifyPackageReference} from '../scripts/release/a04-package-gate.mjs';
+test('A04 final gate: real builder output with separately supplied stage receipt matches locked source reference',t=>{
+  const {dir}=checkout(t,fixture()),source=readFiles(dir),expected=readFiles(dir),actual=readFiles(dir);
+  for(const f of [expected,actual]){f.set('test/active-runtime-pair.json',Buffer.from('fixture attested stage receipt'));build(f);}
+  assert.equal(verifyPackageReference(source,expected,actual).status,'PASS_FINAL_PACKAGE');
+  actual.set('global-view/map.mjs',Buffer.from('changed after browser'));
+  assert.throws(()=>verifyPackageReference(source,expected,actual),/A04_FINAL_PACKAGE_MISMATCH/);
+});
