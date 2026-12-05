@@ -9,33 +9,6 @@ on:
         description: "СЛУЖЕБНОЕ — оставить пустым при ручном запуске"
         type: string
         default: ''
-      fq_r01_only:
-        description: "Диагностика FQ-R01 — не является приемкой выпуска"
-        type: boolean
-        default: false
-      maintenance_only:
-        description: "Диагностика обслуживания Staging — не является приемкой выпуска"
-        type: boolean
-        default: false
-      fast_release_only:
-        description: "Диагностика Fast Release — не является приемкой выпуска"
-        type: boolean
-        default: false
-      fast_release_live_only:
-        description: "Архивная диагностика опроса Owner — не является приемкой выпуска"
-        type: boolean
-        required: false
-        default: false
-      cabinet_only:
-        description: "Только кабинеты — диагностика, не приемка выпуска"
-        type: boolean
-        required: false
-        default: false
-      production_root_only:
-        description: "Только SH87 и изолированный API — диагностика"
-        type: boolean
-        required: false
-        default: false
       diagnostic_mode:
         description: "Диагностика — none для обычной проверки; выбрать только один режим"
         type: choice
@@ -46,22 +19,22 @@ on:
           - security
           - remaining
           - legacy_retry
+          - carrier_history
+          - maintenance
+          - infrastructure
+          - legacy_polling
+          - cabinets
+          - published_root
+          - retry
+          - cumulative
+          - performance
         default: none
-      retry_source_run_id:
-        description: "Повтор ошибок — ID исходного защищенного запуска; иначе пусто"
+      source_run_id:
+        description: "ID исходного запуска — только для режимов retry, cumulative и performance; иначе пусто"
         type: string
         default: ''
-      cumulative_base_run_id:
-        description: "СЛУЖЕБНОЕ — ID исходной приемки для накопительного результата"
-        type: string
-        default: ''
-      cumulative_retry_run_id:
-        description: "СЛУЖЕБНОЕ — ID повторного запуска для накопительного результата"
-        type: string
-        default: ''
-      performance_diagnostic_run_id:
-        description: "Диагностика времени — ID запуска; иначе пусто"
-        required: false
+      second_run_id:
+        description: "ID повторного запуска — только для режима cumulative; иначе пусто"
         type: string
         default: ''
 concurrency:
@@ -76,7 +49,7 @@ jobs:
   fast-release-prepare:
     # Infrastructure acceptance is independent of every business release lock.
     # This gate never emits the locked-release-evidence artifact.
-    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.fast_release_only
+    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && (inputs.diagnostic_mode == 'infrastructure')
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -98,7 +71,7 @@ jobs:
           node-version: '24'
       - name: Reject mixed modes before accessing credentials
         run: |
-          node --input-type=module -e 'import {readFileSync} from "node:fs";const x=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs??{};if(Object.entries(x).some(([k,v])=>k!=="fast_release_only"&&!(k==="diagnostic_mode"&&v==="none")&&![false,"false","",null].includes(v)))throw Error("FAST_RELEASE_MIXED_DIAGNOSTIC_MODE");'
+          node --input-type=module -e 'import {readFileSync} from "node:fs";const x=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs??{};if(Object.entries(x).some(([k,v])=>!(k==="diagnostic_mode"&&v==="infrastructure")&&![false,"false","",null].includes(v)))throw Error("FAST_RELEASE_MIXED_DIAGNOSTIC_MODE");'
       - name: Verify the existing main-only protected QA environment
         env:
           GH_TOKEN: ${{ github.token }}
@@ -165,7 +138,7 @@ jobs:
           python3 tests/owner-qa-continuation-schema.py
   fast-release-infrastructure-result:
     needs: [fast-release-prepare, fast-release-frontend, fast-release-backend]
-    if: always() && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.fast_release_only
+    if: always() && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && (inputs.diagnostic_mode == 'infrastructure')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -315,7 +288,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
   real-qa:
-    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && !inputs.maintenance_only && !inputs.fast_release_only && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk') || github.event_name == 'schedule')
+    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && !(inputs.diagnostic_mode == 'maintenance') && !(inputs.diagnostic_mode == 'infrastructure') && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk') || github.event_name == 'schedule')
     environment: isolated-qa
     # The isolated credentials broker requires a GitHub-hosted OIDC identity.
     runs-on: ubuntu-24.04 # Playwright 1.56.1 supports Ubuntu 24.04; avoid rolling image incompatibility
@@ -326,20 +299,20 @@ jobs:
       QA_BROWSER_PUBLISHED: 'true'
       QA_SCENARIO_STATE_DIR: /tmp/freight-ci-qa
       AXE_CORE_PATH: node_modules/axe-core/axe.min.js
-      FAST_RELEASE_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.fast_release_live_only }}
-      CABINET_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.cabinet_only || inputs.production_root_only) }}
-      PRODUCTION_ROOT_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.production_root_only }}
+      FAST_RELEASE_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'legacy_polling') }}
+      CABINET_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'cabinets') || (inputs.diagnostic_mode == 'published_root')) }}
+      PRODUCTION_ROOT_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'published_root') }}
       WEEKLY_REGRESSION: ${{ github.event_name == 'schedule' }}
-      CUMULATIVE_MODE: ${{ github.event_name == 'workflow_dispatch' && (inputs.cumulative_base_run_id != '' || inputs.cumulative_retry_run_id != '') }}
-      CUMULATIVE_BASE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.cumulative_base_run_id || '' }}
-      CUMULATIVE_RETRY_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.cumulative_retry_run_id || '' }}
-      PERFORMANCE_DIAGNOSTIC_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.performance_diagnostic_run_id || '' }}
-      REMAINING_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'remaining') || (inputs.diagnostic_mode == 'security') || (inputs.diagnostic_mode == 'cleanup') || inputs.fq_r01_only) }}
-      FQ_R01_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.fq_r01_only }}
-      CLEANUP_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'cleanup') || inputs.fq_r01_only) }}
+      CUMULATIVE_MODE: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'cumulative') }}
+      CUMULATIVE_BASE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'cumulative') && inputs.source_run_id || '' }}
+      CUMULATIVE_RETRY_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'cumulative') && inputs.second_run_id || '' }}
+      PERFORMANCE_DIAGNOSTIC_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'performance') && inputs.source_run_id || '' }}
+      REMAINING_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'remaining') || (inputs.diagnostic_mode == 'security') || (inputs.diagnostic_mode == 'cleanup') || (inputs.diagnostic_mode == 'carrier_history')) }}
+      FQ_R01_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'carrier_history') }}
+      CLEANUP_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'cleanup') || (inputs.diagnostic_mode == 'carrier_history')) }}
       SECURITY_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'security')) }}
       RETRY_FAILED_CHAIN: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'legacy_retry')) }}
-      RETRY_SOURCE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.retry_source_run_id || '' }}
+      RETRY_SOURCE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'retry') && inputs.source_run_id || '' }}
     steps:
       - name: Verify weekly schedule identity before opening any QA credentials
         if: env.WEEKLY_REGRESSION == 'true'
@@ -360,6 +333,25 @@ jobs:
         with:
           package-manager-cache: false
           node-version: '24'
+      - name: Validate diagnostic selection before credentials
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          DIAGNOSTIC_MODE: ${{ inputs.diagnostic_mode }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          SECOND_RUN_ID: ${{ inputs.second_run_id }}
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const mode=process.env.DIAGNOSTIC_MODE||'none';
+          const first=process.env.SOURCE_RUN_ID||'',second=process.env.SECOND_RUN_ID||'';
+          assert.ok(['none','cleanup','security','remaining','legacy_retry','carrier_history','maintenance','infrastructure','legacy_polling','cabinets','published_root','retry','cumulative','performance'].includes(mode),'UNKNOWN_QA_DIAGNOSTIC_MODE');
+          if(['retry','cumulative','performance'].includes(mode))assert.match(first,/^[1-9][0-9]*$/,'QA_SOURCE_RUN_ID_REQUIRED');
+          else assert.equal(first,'','UNEXPECTED_QA_SOURCE_RUN_ID');
+          if(mode==='cumulative'){
+            assert.match(second,/^[1-9][0-9]*$/,'QA_SECOND_RUN_ID_REQUIRED');
+            assert.notEqual(first,second,'QA_RUN_IDS_MUST_DIFFER');
+          }else assert.equal(second,'','UNEXPECTED_QA_SECOND_RUN_ID');
+          JS
       - name: Validate exact Owner QA dispatch before credentials
         if: github.event_name == 'workflow_dispatch' && inputs.qa_request != ''
         env:
@@ -379,7 +371,7 @@ jobs:
       - name: Reject mixed FQ-R01 diagnostic inputs
         if: env.FQ_R01_ONLY == 'true'
         run: |
-          node --input-type=module -e 'import {readFileSync} from "node:fs";const inputs=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs;if(Object.entries(inputs??{}).some(([k,v])=>k!=="fq_r01_only"&&!(k==="diagnostic_mode"&&v==="none")&&![false,"false","",null].includes(v)))process.exit(1);'
+          node --input-type=module -e 'import {readFileSync} from "node:fs";const inputs=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs;if(Object.entries(inputs??{}).some(([k,v])=>!(k==="diagnostic_mode"&&v==="carrier_history")&&![false,"false","",null].includes(v)))process.exit(1);'
       - name: Resolve the immutable candidate from the trusted main lock
         id: lock
         run: |
@@ -1159,7 +1151,7 @@ jobs:
 
 
   maintenance-rehearsal:
-    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.maintenance_only && !inputs.fast_release_only && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk'
+    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'maintenance') && !(inputs.diagnostic_mode == 'infrastructure') && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk'
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 18
@@ -1168,7 +1160,7 @@ jobs:
     steps:
       - name: Reject mixed maintenance and release diagnostic inputs
         run: |
-          node --input-type=module -e 'import {readFileSync} from "node:fs";const inputs=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs;if(Object.entries(inputs??{}).some(([k,v])=>k!=="maintenance_only"&&!(k==="diagnostic_mode"&&v==="none")&&![false,"false","",null].includes(v)))process.exit(1);'
+          node --input-type=module -e 'import {readFileSync} from "node:fs";const inputs=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs;if(Object.entries(inputs??{}).some(([k,v])=>!(k==="diagnostic_mode"&&v==="maintenance")&&![false,"false","",null].includes(v)))process.exit(1);'
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0

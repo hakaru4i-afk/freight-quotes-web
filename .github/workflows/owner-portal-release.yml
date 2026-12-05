@@ -27,15 +27,10 @@ on:
       workflow_sha:
         description: "Точная подтвержденная ревизия Workflow — сохранить действующее требование"
         type: string
-      frontend_run_id:
-        description: "Необязательно — пусто = автоматический поиск Frontend QA"
+      evidence_run_ids:
+        description: "Оставить пустым — автоматический поиск. Ручной выбор отчетов: ID Frontend,Backend,E2E через запятую; пустая позиция = авто"
         type: string
-      backend_run_id:
-        description: "Необязательно — пусто = автоматический поиск Backend QA"
-        type: string
-      e2e_run_id:
-        description: "Необязательно — пусто = автоматический поиск E2E"
-        type: string
+        default: ''
       release_runner:
         description: "Раннер выпуска — github по умолчанию"
         type: choice
@@ -191,11 +186,18 @@ jobs:
         if: inputs.publish
         env:
           RELEASE_APPROVAL: ${{ inputs.approval }}
-          FRONTEND_RUN_ID: ${{ inputs.frontend_run_id }}
-          BACKEND_RUN_ID: ${{ inputs.backend_run_id }}
-          E2E_RUN_ID: ${{ inputs.e2e_run_id }}
+          EVIDENCE_RUN_IDS: ${{ inputs.evidence_run_ids }}
           WEB_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          if [[ -n "$EVIDENCE_RUN_IDS" ]]; then
+            if [[ ! "$EVIDENCE_RUN_IDS" =~ ^([1-9][0-9]*)?,([1-9][0-9]*)?,([1-9][0-9]*)?$ ]]; then
+              echo '::error::INVALID_EVIDENCE_RUN_IDS — ожидаются три позиции через запятую (числовой ID или пусто)'
+              exit 1
+            fi
+            IFS=, read -r FRONTEND_RUN_ID BACKEND_RUN_ID E2E_RUN_ID <<< "$EVIDENCE_RUN_IDS"
+            export FRONTEND_RUN_ID BACKEND_RUN_ID E2E_RUN_ID
+          fi
           receipt=$(node scripts/release/locked-release.mjs evidence)
           printf 'receipt=%s\n' "$receipt" >> "$GITHUB_OUTPUT"
 

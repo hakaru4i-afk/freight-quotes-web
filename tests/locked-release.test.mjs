@@ -888,3 +888,18 @@ test('release and rollback package preserve the exact attested generated staging
  const conflicting=stage();conflicting.set('test/active-runtime-pair.json',Buffer.from('{}'));
  assert.throws(()=>bindAttestedStagingReceipt(conflicting,lock,runtime,bytes),/RELEASE_STAGING_SOURCE_RECEIPT_CONFLICT/);
 });
+
+
+test('manual release form retains exact approval and compacts three optional evidence IDs into one validated field',()=>{
+ const w=readFileSync('.github/workflows/owner-portal-release.yml','utf8');
+ const header=w.split('\npermissions:')[0];
+ const inputs=[...header.matchAll(/^      ([a-z0-9_]+):/gm)].map(m=>m[1]);
+ assert.deepEqual(inputs,['publish','approval','workflow_sha','evidence_run_ids','release_runner','backup_runner','task_id','request_id']);
+ assert.ok(w.includes('RELEASE_APPROVAL: ${{ inputs.approval }}'));
+ assert.ok(w.includes('APPROVED_WORKFLOW_SHA: ${{ inputs.workflow_sha }}'));
+ const block=w.match(/          if \[\[ -n "\$EVIDENCE_RUN_IDS" \]\]; then\n[\s\S]*?          fi\n(?=          receipt=)/)?.[0];
+ assert.ok(block,'missing real input parser');
+ const run=value=>spawnSync('bash',['-c','set -euo pipefail\n'+block+'\nprintf "%s|%s|%s" "${FRONTEND_RUN_ID:-}" "${BACKEND_RUN_ID:-}" "${E2E_RUN_ID:-}"'],{encoding:'utf8',env:{...process.env,EVIDENCE_RUN_IDS:value,FRONTEND_RUN_ID:'',BACKEND_RUN_ID:'',E2E_RUN_ID:''}});
+ for(const [input,expected] of [['','||'],['12,34,56','12|34|56'],[',,56','||56'],['12,,','12||'],[',34,','|34|'],['12,,56','12||56']]){const result=run(input);assert.equal(result.status,0,result.stderr);assert.equal(result.stdout,expected);}
+ for(const input of ['123','1,2','1,2,3,4','1,2,-3','1,2,0','1,2,3;echo bad',' 1,2,3'])assert.notEqual(run(input).status,0,input);
+});
