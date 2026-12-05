@@ -181,3 +181,19 @@ test('final Fast Release diagnostic isolates real Owner probe from every busines
  assert.ok(final.includes("test \"$PROBE_OUTCOME\" = success")&&final.includes('FAST_RELEASE_TARGETED_DIAGNOSTIC_PASS_NO_PUBLICATION'));
  assert.ok(workflow.indexOf('name: Verify revocation and remove private runner files')<workflow.indexOf('name: Confirm final Fast Release diagnostic'));
 });
+
+test('reviewed E2E pairs retain parallel execution on targeted retries only when both groups are selected',()=>{
+ for(const [id,a,b] of [['read_only_groups','CABINET_READ','PREVIOUS_UI_COMPATIBILITY'],['business_read_groups','MODE_MATRIX','TENDER_PDF']]){
+  const block=blocks.find(b=>b.includes('        id: '+id+'\n'));
+  const condition=block.match(/^        if: (.+)$/m)[1];
+  const retryClause="(env.RETRY_SOURCE_RUN_ID == '' || (contains(fromJSON(steps.select_retry.outputs.groups || '[]'), '"+a+"') && contains(fromJSON(steps.select_retry.outputs.groups || '[]'), '"+b+"')))";
+  assert.ok(condition.includes(retryClause),id);
+  for(const name of [a,b]){
+   const gate=blocks.find(b=>b.includes('        id: '+name.toLowerCase()+'\n'));
+   assert.ok(gate.includes("contains(fromJSON(steps.select_retry.outputs.groups || '[]'), '"+name+"')"),name);
+   assert.ok(gate.includes("PARALLEL_GROUP_JOB_STATUS: ${{ steps."+id+".outcome }}"),name);
+   assert.ok(gate.includes('test "$PARALLEL_GROUP_OUTCOME" = success'),name);
+   assert.ok(gate.includes('elif [ "$PARALLEL_GROUP_JOB_STATUS" = skipped ]'),name);
+  }
+ }
+});
