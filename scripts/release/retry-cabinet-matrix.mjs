@@ -15,7 +15,7 @@ export function matrixRetryActors(report){
     !(report.calls||[]).some(call=>call.actor===role.actor&&call.error)
   ).map(role=>role.actor);
 }
-// Diagnostic only. Verify measured overlap of live browser contexts, not
+// Verify measured overlap of live browser contexts, not
 // merely the configured concurrency. Every failed actor must have a valid
 // transient-only recovery from the same run and attempt.
 export function verifyParallelMatrix(report,readRetry,runId,attempt){
@@ -41,12 +41,16 @@ export function verifyParallelMatrix(report,readRetry,runId,attempt){
   if(role.status!=='PASS'){
    const retry=readRetry(role.actor);assert.equal(retry.runId,runId);assert.equal(retry.runAttempt,attempt);
    assert.equal(retry.scenario,'matrix-retry');assert.equal(retry.actorConcurrency,1);
-   for(const key of ['frontendSha','backendSourceCommit','backendBundle','backendVersion','sourceSite','transport','immutableSource','sourceTreeDirty','mocks'])assert.deepEqual(retry[key],report[key]);
+   for(const key of ['frontendSha','backendSourceCommit','backendBundle','backendVersion','backendFunction','sourceSite','transport','immutableSource','sourceTreeDirty','mocks'])assert.deepEqual(retry[key],report[key]);
    assert.deepEqual(retry.roles.map(r=>r.actor),[role.actor]);
    assert.ok(Date.parse(retry.startedAt)>=Date.parse(report.completedAt));
    final=retry.roles[0];
   }
   assert.equal(final.status,'PASS');assert.deepEqual(final.cabinetMatrixFailures,[]);assert.deepEqual(final.runtimeErrors,[]);
+  const screens=role.actor==='owner'?['help','updates','remarks','developments','cooperation','process']:['help'];
+  const expected=screens.flatMap(screen=>['ru','en','zh'].flatMap(lang=>[390,1366].map(width=>screen+':'+lang+':'+width))).sort();
+  const actual=final.cabinetMatrix.map(cell=>cell.screen+':'+cell.lang+':'+cell.width).sort();
+  assert.deepEqual(actual,expected,'PARALLEL_MATRIX_CELL_COVERAGE:'+role.actor);
   for(const cell of final.cabinetMatrix){
    assert.ok([390,1366].includes(cell.width)&&cell.scroll<=cell.width+4);
    assert.deepEqual(cell.axe.violations,[]);assert.match(cell.screenshotSha256,/^[a-f0-9]{64}$/);cells++;
@@ -61,21 +65,26 @@ function run(){
   assert.ok(!process.env.QA_BROWSER_ACTORS && !process.env.QA_BROWSER_MATRIX_RETRY);
   const launch=env=>spawnSync(process.execPath,['tests/task12-isolated-browser.e2e.mjs'],{env,stdio:'inherit'});
   const initial=launch(process.env);
-  if(initial.status===0)return;
-  assert.equal(initial.status,1,'MATRIX_INITIAL_PROCESS_DID_NOT_COMPLETE');
-  const original=JSON.parse(readFileSync('reports/isolated-rc/browser-results-all-cabinet-read.json','utf8'));
+  assert.ok([0,1].includes(initial.status),'MATRIX_INITIAL_PROCESS_DID_NOT_COMPLETE');
+  const root='reports/isolated-rc/browser-results-';
+  const read=path=>JSON.parse(readFileSync(path,'utf8'));
+  const original=read(root+'all-cabinet-read.json');
   assert.equal(original.runId,process.env.GITHUB_RUN_ID);
   assert.equal(original.runAttempt,process.env.GITHUB_RUN_ATTEMPT);
   assert.equal(original.scenario,'cabinet-read');
   const failed=original.roles.filter(r=>r.status!=='PASS').map(r=>r.actor);
   const retries=matrixRetryActors(original);
-  assert.ok(failed.length>0);
+  assert.equal(initial.status,failed.length?1:0,'MATRIX_EXIT_RECEIPT_MISMATCH');
   assert.deepEqual(retries,failed,'MATRIX_NON_RETRYABLE_FAILURE');
   for(const actor of retries){
     console.log('QA_MATRIX_RETRY_ONE_ACTOR',actor);
     const result=launch({...process.env,QA_BROWSER_ACTORS:actor,QA_BROWSER_MATRIX_RETRY:'true'});
     assert.equal(result.status,0,'MATRIX_RETRY_FAILED:'+actor);
   }
+  // Protected full, selected retry and cabinet-only runs must all establish
+  // measured overlap and exact matrix coverage before reporting group success.
+  const proof=verifyParallelMatrix(original,actor=>read(root+actor+'-matrix-retry.json'),process.env.GITHUB_RUN_ID,process.env.GITHUB_RUN_ATTEMPT);
+  console.log('QA_PARALLEL_CABINET_LIVE_PASS',JSON.stringify(proof));
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  if(process.argv.includes('--verify-parallel')){
