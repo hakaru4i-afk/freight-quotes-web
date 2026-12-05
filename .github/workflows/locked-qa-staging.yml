@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       confirmation:
-        description: 'Staging only; no production release authorization'
+        description: "Выбрать STAGING ONLY для подготовки теста; Production не разрешается"
         type: choice
         options: ['CANCEL', 'STAGING ONLY']
         default: 'CANCEL'

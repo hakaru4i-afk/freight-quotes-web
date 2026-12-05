@@ -18,33 +18,33 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Apply the approved lock to production
+        description: "ВЫПУСК — отметить только после подтверждения Владельцем"
         type: boolean
         default: false
       approval:
-        description: Approval binding the exact frontend and backend SHAs in the lock
+        description: "Подтверждение точной пары SHA — обязательно для публикации"
         type: string
       workflow_sha:
-        description: Exact protected workflow revision confirmed in the Owner portal
+        description: "Точная подтвержденная ревизия Workflow — сохранить действующее требование"
         type: string
       frontend_run_id:
-        description: Optional exact frontend run override; otherwise resolve automatically
+        description: "Необязательно — пусто = автоматический поиск Frontend QA"
         type: string
       backend_run_id:
-        description: Optional exact backend run override; otherwise resolve automatically
+        description: "Необязательно — пусто = автоматический поиск Backend QA"
         type: string
       e2e_run_id:
-        description: Optional exact authenticated 37-scenario run override; otherwise resolve automatically
+        description: "Необязательно — пусто = автоматический поиск E2E"
         type: string
       release_runner:
-        description: "Release verification and headless publication runner"
+        description: "Раннер выпуска — github по умолчанию"
         type: choice
         options:
           - github
           - mac
         default: github
       backup_runner:
-        description: "Protected backup execution: auto prefers Mac, github selects hosted explicitly"
+        description: "Раннер резервирования — auto по умолчанию"
         type: choice
         options:
           - auto
@@ -52,10 +52,10 @@ on:
           - github
         default: auto
       task_id:
-        description: Associated CRM task
+        description: "СЛУЖЕБНОЕ — ID задачи CRM"
         type: string
       request_id:
-        description: Associated CRM release request
+        description: "СЛУЖЕБНОЕ — ID запроса выпуска CRM"
         type: string
 permissions:
   contents: read

@@ -3,15 +3,19 @@ on:
   workflow_dispatch:
     inputs:
       task_id:
+        description: "СЛУЖЕБНОЕ — ID задачи"
         required: true
         type: string
       request_id:
+        description: "СЛУЖЕБНОЕ — ID запроса"
         required: true
         type: string
       frontend_sha:
+        description: "Точный SHA Frontend"
         required: true
         type: string
       backend_sha:
+        description: "Точный SHA Backend"
         required: true
         type: string
 permissions:
