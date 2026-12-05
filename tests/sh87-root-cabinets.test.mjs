@@ -27,7 +27,7 @@ test('root diagnostic uses isolated auth and cannot enter release evidence gate'
  verifyIsolatedRuntime({deployment:{project:'ibclzdkxiozbzmniiygv'},function:'freight-api-qa-rc20261110',backendSha:'a'.repeat(40),sourceCommit:'a'.repeat(40)});
  assert.throws(()=>verifyIsolatedRuntime({deployment:{project:'ooclsrndeygojtofuyte'}}));
  const w=readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
- assert.ok(w.includes('inputs.cabinet_only || inputs.production_root_only'));
+ assert.ok(w.includes("(inputs.diagnostic_mode == 'cabinets') || (inputs.diagnostic_mode == 'published_root')"));
  const blocks=w.split(/^      - /m);
  assert.ok(blocks.find(b=>b.startsWith('name: Verify eleven cabinets')).includes("env.PRODUCTION_ROOT_ONLY != 'true'"));
  const diagnostic=blocks.find(b=>b.startsWith('name: Diagnose exact SH87 published root'));
