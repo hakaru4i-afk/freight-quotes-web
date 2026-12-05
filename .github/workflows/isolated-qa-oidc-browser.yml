@@ -36,26 +36,17 @@ on:
         type: boolean
         required: false
         default: false
-      cleanup_only:
-        description: "Только очистка сессий — диагностика"
-        type: boolean
+      diagnostic_mode:
+        description: "Диагностика — none для обычной проверки; выбрать только один режим"
+        type: choice
         required: false
-        default: false
-      security_only:
-        description: "Только SECURITY — диагностика"
-        type: boolean
-        required: false
-        default: false
-      remaining_only:
-        description: "Только оставшиеся группы — диагностика"
-        type: boolean
-        required: false
-        default: false
-      retry_failed_chain:
-        description: "Архивный повтор цепочки — диагностика"
-        type: boolean
-        required: false
-        default: false
+        options:
+          - none
+          - cleanup
+          - security
+          - remaining
+          - legacy_retry
+        default: none
       retry_source_run_id:
         description: "Повтор ошибок — ID исходного защищенного запуска; иначе пусто"
         type: string
@@ -107,7 +98,7 @@ jobs:
           node-version: '24'
       - name: Reject mixed modes before accessing credentials
         run: |
-          node --input-type=module -e 'import {readFileSync} from "node:fs";const x=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs??{};if(Object.entries(x).some(([k,v])=>k!=="fast_release_only"&&![false,"false","",null].includes(v)))throw Error("FAST_RELEASE_MIXED_DIAGNOSTIC_MODE");'
+          node --input-type=module -e 'import {readFileSync} from "node:fs";const x=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs??{};if(Object.entries(x).some(([k,v])=>k!=="fast_release_only"&&!(k==="diagnostic_mode"&&v==="none")&&![false,"false","",null].includes(v)))throw Error("FAST_RELEASE_MIXED_DIAGNOSTIC_MODE");'
       - name: Verify the existing main-only protected QA environment
         env:
           GH_TOKEN: ${{ github.token }}
@@ -247,7 +238,7 @@ jobs:
           assert.ok(parseOwnerQaRequest(process.env.QA_REQUEST,process.env.GITHUB_SHA));
           assert.equal(process.env.QA_REQUEST.split(':').length,2);
           const input=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs??{};
-          assert.ok(Object.entries(input).every(([key,v])=>key==='qa_request'||[false,'false','',null].includes(v)));
+          assert.ok(Object.entries(input).every(([key,v])=>key==='qa_request'||(key==='diagnostic_mode'&&v==='none')||[false,'false','',null].includes(v)));
           const lock=readLock();
           for(const [key,value] of [['frontend',lock.frontendSha],['backend',lock.backendSha]]){
             assert.match(value,/^[a-f0-9]{40}$/);
@@ -343,11 +334,11 @@ jobs:
       CUMULATIVE_BASE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.cumulative_base_run_id || '' }}
       CUMULATIVE_RETRY_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.cumulative_retry_run_id || '' }}
       PERFORMANCE_DIAGNOSTIC_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.performance_diagnostic_run_id || '' }}
-      REMAINING_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.remaining_only || inputs.security_only || inputs.cleanup_only || inputs.fq_r01_only) }}
+      REMAINING_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'remaining') || (inputs.diagnostic_mode == 'security') || (inputs.diagnostic_mode == 'cleanup') || inputs.fq_r01_only) }}
       FQ_R01_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.fq_r01_only }}
-      CLEANUP_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.cleanup_only || inputs.fq_r01_only) }}
-      SECURITY_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.security_only) }}
-      RETRY_FAILED_CHAIN: ${{ github.event_name == 'workflow_dispatch' && (inputs.retry_failed_chain) }}
+      CLEANUP_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'cleanup') || inputs.fq_r01_only) }}
+      SECURITY_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'security')) }}
+      RETRY_FAILED_CHAIN: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'legacy_retry')) }}
       RETRY_SOURCE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.retry_source_run_id || '' }}
     steps:
       - name: Verify weekly schedule identity before opening any QA credentials
@@ -380,7 +371,7 @@ jobs:
           import {parseOwnerQaRequest} from './scripts/release/qa-select-retry.mjs';
           assert.ok(parseOwnerQaRequest(process.env.QA_REQUEST,process.env.GITHUB_SHA));
           const inputs=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs;
-          assert.ok(Object.entries(inputs??{}).every(([key,v])=>key==='qa_request'||[false,'false','',null].includes(v)),'QA_REQUEST_MIXED_DIAGNOSTIC_MODE');
+          assert.ok(Object.entries(inputs??{}).every(([key,v])=>key==='qa_request'||(key==='diagnostic_mode'&&v==='none')||[false,'false','',null].includes(v)),'QA_REQUEST_MIXED_DIAGNOSTIC_MODE');
           JS
       - name: Reject conflicting diagnostic modes
         if: (((env.REMAINING_ONLY == 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '') || (env.RETRY_FAILED_CHAIN == 'true' && (env.REMAINING_ONLY == 'true' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '')) || (env.RETRY_SOURCE_RUN_ID != '' && (env.CUMULATIVE_MODE == 'true' || env.RETRY_FAILED_CHAIN == 'true' || env.REMAINING_ONLY == 'true' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''))) || (env.CABINET_ONLY == 'true' && (env.CUMULATIVE_MODE == 'true' || env.REMAINING_ONLY == 'true' || env.RETRY_FAILED_CHAIN == 'true' || env.RETRY_SOURCE_RUN_ID != '' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''))) || (env.FAST_RELEASE_ONLY == 'true' && (env.CABINET_ONLY == 'true' || env.CUMULATIVE_MODE == 'true' || env.REMAINING_ONLY == 'true' || env.RETRY_FAILED_CHAIN == 'true' || env.RETRY_SOURCE_RUN_ID != '' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''))
@@ -388,7 +379,7 @@ jobs:
       - name: Reject mixed FQ-R01 diagnostic inputs
         if: env.FQ_R01_ONLY == 'true'
         run: |
-          node --input-type=module -e 'import {readFileSync} from "node:fs";const inputs=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs;if(Object.entries(inputs??{}).some(([k,v])=>k!=="fq_r01_only"&&![false,"false","",null].includes(v)))process.exit(1);'
+          node --input-type=module -e 'import {readFileSync} from "node:fs";const inputs=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs;if(Object.entries(inputs??{}).some(([k,v])=>k!=="fq_r01_only"&&!(k==="diagnostic_mode"&&v==="none")&&![false,"false","",null].includes(v)))process.exit(1);'
       - name: Resolve the immutable candidate from the trusted main lock
         id: lock
         run: |
@@ -1177,7 +1168,7 @@ jobs:
     steps:
       - name: Reject mixed maintenance and release diagnostic inputs
         run: |
-          node --input-type=module -e 'import {readFileSync} from "node:fs";const inputs=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs;if(Object.entries(inputs??{}).some(([k,v])=>k!=="maintenance_only"&&![false,"false","",null].includes(v)))process.exit(1);'
+          node --input-type=module -e 'import {readFileSync} from "node:fs";const inputs=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs;if(Object.entries(inputs??{}).some(([k,v])=>k!=="maintenance_only"&&!(k==="diagnostic_mode"&&v==="none")&&![false,"false","",null].includes(v)))process.exit(1);'
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
