@@ -1,6 +1,6 @@
 {
   "version": "20261202-logic-20-rfq",
-  "modelSha256": "067d8e77de3eb6e6927cff35dde6cb40909b9e1bd33d94b08f1eed2aa4f3c4ae",
+  "modelSha256": "d92189dfe8eb1439538a3555877fcd3799b458ab3f3a216159ce041d035f9ce4",
   "modelSnapshot": {
     "version": "20261202-logic-20-rfq",
     "date": "2026-12-02",
@@ -749,7 +749,7 @@
       "test/carrier-cta-hotfix.js": "f5ca353149747ea931d73a18f50189f46773082dc8dc75ea943b4737ca707bc6",
       "test/carrier-csv-wps-hotfix.js": "4f0b0c2a48036e989b3c221d5f35374aef700015dc19fc229f93f2c9eb77ca93",
       "test/carrier-acceptance-workflow-20261107.js": "686b4ba2b95d92fa7807c8ba388d5bb6ddbe3332da4b966405d0a86994054a91",
-      "test/portal-feedback-center-20261107.js": "8a325b1948d344413173b90aa4f7c3eefe71825308b482cd748e980b7837cdda",
+      "test/portal-feedback-center-20261107.js": "4ad838345218dca9102b16efd58b99c042b4096c6fdcd20f9b378163a92df1f4",
       "test/issue28-document-navigation-20261107.js": "c345e8a70f49fb2dd732d2bc026a0a25195d28beb7beb40cffb70649abcf7093",
       "test/incoterms-place-label-fix-20261107.js": "d35b05b901f1efd234070087f121933cd39b0d0953b90b71ac04fbb132967fae",
       "test/carrier-dashboard-compact-20261107.js": "46d17a5cfce84720b7982befb3de9e8f167aac5a10ce23f6ec44e94d74ebd9f0",
