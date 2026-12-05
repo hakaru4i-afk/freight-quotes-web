@@ -64,3 +64,19 @@ test('private denial actors use independent contexts only after the Owner fixtur
  for(const extra of [{QA_BROWSER_MATRIX:'true'},{QA_BROWSER_CREATE:'true'},{QA_NOV14_PHASE:'create'},{QA_BROWSER_PRIVATE_DENIALS:'false'},{QA_BROWSER_ALIGNMENT:'false'}])assert.equal(cabinetParallelism({...env,...extra},'alignment',actors),1);
  assert.equal(cabinetParallelism(env,'alignment',actors.slice(1)),1);
 });
+
+test('private denial receipt requires the exact ten roles, actual 403s and measured parallelism',async()=>{
+ const {verifyPrivateDenials}=await import('./helpers/qa-parallel-actors.mjs');
+ const runtime={frontendSha:'a'.repeat(40),sourceCommit:'b'.repeat(40),function:'isolated',version:42,bundle:'c'.repeat(64)};
+ const identity={runId:'12',attempt:'1',runtime};
+ const make=()=>({
+  runId:'12',runAttempt:'1',frontendSha:runtime.frontendSha,backendSourceCommit:runtime.sourceCommit,backendFunction:runtime.function,backendVersion:runtime.version,backendBundle:runtime.bundle,
+  scenario:'alignment',actorConcurrency:2,mocks:false,transport:'TLS_VERIFIED_REAL_HTTP',sourceTreeDirty:false,immutableSource:true,
+  roles:matrixActors.slice(1).map((actor,i)=>({actor,status:'PASS',contextOpenedMs:i*10,contextClosedMs:i*10+15,alignment:{privateArchivesDenied:true,cooperationDenied:true,attachmentDenied:true,editorDenied:true}})),
+  calls:matrixActors.slice(1).flatMap(actor=>[['GET','/api/engineering-registers?name=updates'],['GET','/api/partner-inquiries'],['GET','/api/process-models'],['POST','/api/process-models'],['GET','/api/partner-inquiries/attachments/synthetic']].map(([method,path])=>({actor,method,path,status:403})))
+ });
+ assert.deepEqual(verifyPrivateDenials(make(),identity),{actors:10,peakConcurrentContexts:2,releaseAuthorized:false});
+ for(const change of [r=>r.roles.pop(),r=>r.roles[0].actor='owner',r=>r.calls.pop(),r=>r.calls[3].status=200,r=>r.calls[0].transportError='TimeoutError',r=>r.roles.forEach((v,i)=>{v.contextOpenedMs=i*20;v.contextClosedMs=i*20+15}),r=>r.backendSourceCommit='d'.repeat(40),r=>r.runAttempt='2']){
+  const r=make();change(r);assert.throws(()=>verifyPrivateDenials(r,identity));
+ }
+});
