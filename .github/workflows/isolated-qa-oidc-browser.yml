@@ -319,7 +319,7 @@ jobs:
           node tests/task12-isolated-browser.e2e.mjs
       - name: Run independent authenticated read-only E2E groups in parallel
         id: read_only_groups
-        if: env.CUMULATIVE_MODE != 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.RETRY_SOURCE_RUN_ID == '' && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
+        if: env.CUMULATIVE_MODE != 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && (env.RETRY_SOURCE_RUN_ID == '' || (contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'CABINET_READ') && contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'PREVIOUS_UI_COMPATIBILITY'))) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
         run: node scripts/release/qa-read-only-groups.mjs
       - name: Read all role cabinets from actual published assets
         id: cabinet_read
@@ -526,7 +526,7 @@ jobs:
           node tests/task12-business-api.e2e.mjs
       - name: Run independent transport mode and tender PDF browser groups
         id: business_read_groups
-        if: env.CUMULATIVE_MODE != 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.RETRY_SOURCE_RUN_ID == '' && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true' && steps.business_api.outcome == 'success' && steps.business_api.outputs.mode_ready == 'true' && steps.business_api.outputs.tender_ready == 'true'
+        if: env.CUMULATIVE_MODE != 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && (env.RETRY_SOURCE_RUN_ID == '' || (contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'MODE_MATRIX') && contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'TENDER_PDF'))) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true' && steps.business_api.outcome == 'success' && steps.business_api.outputs.mode_ready == 'true' && steps.business_api.outputs.tender_ready == 'true'
         run: node scripts/release/qa-read-only-groups.mjs business-read
       - name: Verify sea air and multimodal tracking through published Carrier UI
         id: mode_matrix
