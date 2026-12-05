@@ -211,7 +211,7 @@ test('QA button exercises real handlers and rejects stale, unauthorized and unve
  }
 });
 
-test('visible QA card automatically continues only a verified exact previous attempt, once',async()=>{
+test('visible QA card only observes continuation, never dispatches a second QA',async()=>{
  const functions=stage.slice(stage.indexOf('async function refreshLockedQa()'),stage.indexOf('async function refreshReleaseProgress()'));
  const eligibility=stage.slice(stage.indexOf('function qaEligible('),stage.indexOf('function lockedQaMarkup('));
  const item={id:'task-a',status:'release'},done={decision:'accepted',checksPassed:true};
@@ -223,9 +223,8 @@ test('visible QA card automatically continues only a verified exact previous att
    render:()=>{},t:()=>({error:'Error'}),api:'/api/portal-feedback',
    apiCall:async(method,body)=>{calls.push(JSON.parse(JSON.stringify(body)));return {qa:{taskId:item.id,status:'queued',releaseAuthorized:false}};},
    fetch:async()=>({ok:true,json:async()=>({ok:true,qa:q})})};
-  runInNewContext(eligibility+functions+'globalThis.refresh=refreshLockedQa;globalThis.allowed=qaContinuationAllowed;',ctx);
+  runInNewContext(eligibility+functions+'globalThis.refresh=refreshLockedQa;',ctx);
   await ctx.refresh();await new Promise(resolve=>setImmediate(resolve));await ctx.refresh();await new Promise(resolve=>setImmediate(resolve));
-  if(Object.keys(edit).length===0)assert.deepEqual(calls,[{action:'start_locked_qa',id:item.id,expectedStatus:'release',continueRequestId:base.requestId}]);
-  else assert.equal(calls.length,0);
+  assert.equal(calls.length,0);
  }
 });
