@@ -69,6 +69,164 @@ export function pendingRetryCheckpoint({runId,attempt,workflowSha,lock,before,ou
  assert.ok(Object.values(outcomes).every(v=>['success','failure','skipped','cancelled','missing'].includes(v)),'QA_CHECKPOINT_UNKNOWN_OUTCOME');
  return {kind:'pending-retry-source-v1',releaseAuthorized:false,finalAttestation:'PENDING',runId:String(runId),attempt:String(attempt),workflowSha,lock,before,outcomes};
 }
+// Automatic mode is restricted to the same protected workflow revision and
+// current attested candidate. Explicit historical reuse remains separate.
+export function eligibleAutoRun(run,{workflowSha,currentRunId,now=Date.now()}){
+ return validId(run?.id)&&validId(run?.run_attempt)&&String(run.id)!==String(currentRunId)&&
+  run.head_sha===workflowSha&&run.head_branch==='main'&&run.event==='workflow_dispatch'&&
+  run.path==='.github/workflows/isolated-qa-oidc-browser.yml'&&
+  run.repository?.full_name===web&&run.head_repository?.full_name===web&&
+  run.actor?.login==='hakaru4i-afk'&&run.triggering_actor?.login==='hakaru4i-afk'&&
+  run.status==='completed'&&['success','failure'].includes(run.conclusion)&&
+  Number.isFinite(Date.parse(run.run_started_at))&&Number.isFinite(Date.parse(run.updated_at))&&
+  Date.parse(run.run_started_at)>=now-24*60*60*1000&&Date.parse(run.run_started_at)<=Date.parse(run.updated_at)&&Date.parse(run.updated_at)<=now;
+}
+function exactArtifact(inventory,run,prefix){
+ assert.equal(inventory.total_count,inventory.artifacts.length,'QA_AUTO_INCOMPLETE_ARTIFACT_INVENTORY');
+ const matches=inventory.artifacts.filter(a=>a.name===prefix+'-attempt-'+run.run_attempt);
+ assert.ok(matches.length<=1,'QA_AUTO_AMBIGUOUS_ARTIFACT');
+ return matches[0];
+}
+async function readVerifiedMeta(artifact,run,filename,token){
+ assert.ok(artifact&&!artifact.expired&&Date.parse(artifact.expires_at)>Date.now(),'QA_META_ARTIFACT_UNAVAILABLE');
+ requireFreshTime(artifact.created_at,Date.parse(run.run_started_at),Date.parse(run.updated_at));
+ const root=mkdtempSync(join(tmpdir(),'qa-select-retry-'));
+ try{
+  const zip=join(root,'source.zip');
+  writeFileSync(zip,await downloadVerifiedArtifact(artifact,token),{flag:'wx',mode:0o600});
+  const entries=execFileSync('unzip',['-Z1',zip],{encoding:'utf8',timeout:30000,maxBuffer:65536}).trim().split(/\r?\n/);
+  assert.deepEqual(entries,[filename]);
+  return JSON.parse(execFileSync('unzip',['-p',zip,filename],{encoding:'utf8',timeout:30000,maxBuffer:1024*1024}));
+ }finally{rmSync(root,{recursive:true,force:true});}
+}
+async function loadRetryPlan(id,{token,lock,runtime,workflowSha,currentRunId}){
+ assert.ok(validId(id)&&String(id)!==String(currentRunId),'INVALID_RETRY_SOURCE');
+ const base='repos/'+web+'/actions/runs/'+id,run=ghJson(base,token);
+ assert.equal(run.id,Number(id));
+ const job=selectRealQaJob(ghJson(base+'/attempts/'+run.run_attempt+'/jobs?per_page=100',token));
+ const inventory=ghJson(base+'/artifacts?per_page=100',token);
+ const artifact=exactArtifact(inventory,run,'qa-retry-source');
+ const receipt=await readVerifiedMeta(artifact,run,'full-retry-source.json',token);
+ const plan=selectRetry({run,job,receipt,lock,runtime,workflowSha});
+ const latest=ghJson(base,token);
+ assert.equal(latest.run_attempt,run.run_attempt);assert.equal(latest.conclusion,run.conclusion);assert.equal(latest.status,'completed');
+ assert.ok(plan.retry.length,'NO_FAILED_GROUPS_TO_RETRY');
+ return {...plan,artifactId:String(artifact.id),artifactDigest:artifact.digest};
+}
+// An Owner continuation may reuse only the exact attested previous attempt.
+// It cannot silently fall back to another run or full QA.
+export function parseOwnerQaRequest(value,workflowSha){
+ if(!value)return null;
+ const match=/^([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}):([a-f0-9]{40})(?::(RETRY|CUMULATIVE):([1-9][0-9]*):([1-9][0-9]*))?$/i.exec(value);
+ assert.ok(match,'QA_REQUEST_INVALID');
+ const [,requestId,sha,action,runId,attempt]=match;
+ assert.equal(sha,workflowSha,'QA_REQUEST_WORKFLOW_CHANGED');
+ if(!action)return {requestId,workflowSha:sha};
+ assert.ok(['RETRY','CUMULATIVE'].includes(action)&&validId(runId)&&validId(attempt),'QA_CONTINUATION_INVALID');
+ return {requestId,workflowSha:sha,continuation:{action,runId,attempt}};
+}
+export function requireOwnerContinuation(request,run,action){
+ const c=request?.continuation;
+ if(!c)return action;
+ assert.equal(String(run?.id),c.runId,'QA_CONTINUATION_SOURCE_CHANGED');
+ assert.equal(String(run?.run_attempt),c.attempt,'QA_CONTINUATION_ATTEMPT_CHANGED');
+ assert.equal(action.action,c.action,'QA_CONTINUATION_NOT_VERIFIED');
+ assert.equal(c.action==='RETRY'?action.baseId:action.retryId,c.runId,'QA_CONTINUATION_WRONG_SOURCE');
+ if(c.action==='RETRY')assert.equal(action.plan?.sourceAttempt,c.attempt,'QA_CONTINUATION_PLAN_ATTEMPT_CHANGED');
+ return action;
+}
+// Discovery never authorizes reuse by itself. The original source verifier
+// and cumulative compiler still own all evidence, identity and fixture checks.
+export async function chooseAutomaticQa({runs,identity,inspect,loadPlan,loadCompletedRetry}){
+ const full=reason=>({action:'FULL',reason,releaseAuthorized:false});
+ if(!Array.isArray(runs))return full('history-unavailable');
+ const candidates=runs.filter(run=>eligibleAutoRun(run,identity)).sort((a,b)=>Date.parse(b.run_started_at)-Date.parse(a.run_started_at)||b.id-a.id);
+ try{
+  for(const run of candidates.slice(0,20)){
+   const inventory=await inspect(run);
+   const fullSource=exactArtifact(inventory,run,'qa-retry-source');
+   const retrySource=exactArtifact(inventory,run,'qa-selected-retry');
+   const acceptance=exactArtifact(inventory,run,'locked-release-evidence');
+   if(run.conclusion==='success'&&acceptance)return full('latest-acceptance-already-exists');
+   if(fullSource&&retrySource)return full('ambiguous-source-kind');
+   if(run.conclusion==='success'&&retrySource){
+    const receipt=await loadCompletedRetry(run,retrySource);
+    assert.equal(receipt.kind,'selected-retry-result-v1');
+    assert.equal(receipt.runId,String(run.id));assert.equal(receipt.attempt,String(run.run_attempt));
+    assert.equal(receipt.workflowSha,identity.workflowSha);
+    const baseId=receipt.plan?.sourceRunId;
+    assert.ok(validId(baseId)&&baseId!==String(run.id)&&baseId!==String(identity.currentRunId));
+    const plan=await loadPlan(baseId);
+    assert.equal(plan.mode,'TARGETED');assert.ok(plan.retry.length&&plan.carry.length);
+    assert.deepEqual(receipt.plan,plan);
+    verifySelectedOutcomes(plan,receipt.outcomes);
+    return {action:'CUMULATIVE',baseId,retryId:String(run.id),releaseAuthorized:false};
+   }
+   if(run.conclusion==='failure'&&fullSource){
+    const plan=await loadPlan(String(run.id));
+    if(plan.mode!=='TARGETED'||!plan.retry.length||!plan.carry.length)return full('full-coverage-required');
+    return {action:'RETRY',baseId:String(run.id),plan,releaseAuthorized:false};
+   }
+   // A previous full run with a passed outcome is not a failed source.
+   if(run.conclusion==='success'&&fullSource)return full('latest-full-run-passed');
+  }
+  return full('no-reusable-failed-source');
+ }catch{return full('previous-evidence-not-verified');}
+}
+function persistSelectedPlan(dir,plan){
+ writeFileSync(join(dir,'selected-retry.json'),JSON.stringify(plan)+'\n',{flag:'wx',mode:0o600});
+ appendFileSync(process.env.GITHUB_OUTPUT,'groups='+JSON.stringify(plan.retry)+'\n');
+ console.log('QA_SELECTED_RETRY_PLAN',JSON.stringify(plan));
+}
+async function automaticQa(dir){
+ const token=process.env.GH_TOKEN,lock=readLock(),runtime=read(join(dir,'before.json'));
+ const identity={workflowSha:process.env.GITHUB_SHA,currentRunId:process.env.GITHUB_RUN_ID};
+ assert.ok(validId(identity.currentRunId)&&/^[a-f0-9]{40}$/.test(identity.workflowSha));
+ assert.ok(process.env.GITHUB_ENV&&process.env.GITHUB_OUTPUT);
+ const loadPlan=id=>loadRetryPlan(id,{token,lock,runtime,...identity});
+ const request=parseOwnerQaRequest(process.env.QA_REQUEST,identity.workflowSha);
+ let runs,prior;
+ if(request?.continuation){
+  const c=request.continuation;
+  assert.notEqual(c.runId,identity.currentRunId,'QA_CONTINUATION_SELF_REFERENCE');
+  prior=ghJson('repos/'+web+'/actions/runs/'+c.runId,token);
+  assert.equal(String(prior.run_attempt),c.attempt,'QA_CONTINUATION_ATTEMPT_CHANGED');
+  assert.ok(eligibleAutoRun(prior,identity),'QA_CONTINUATION_SOURCE_UNTRUSTED');
+  runs=[prior];
+ }else{
+  try{
+   runs=ghJson('repos/'+web+'/actions/workflows/isolated-qa-oidc-browser.yml/runs?branch=main&event=workflow_dispatch&status=completed&head_sha='+identity.workflowSha+'&per_page=30',token).workflow_runs;
+  }catch{runs=null;}
+ }
+ const action=await chooseAutomaticQa({runs,identity,loadPlan,
+  inspect:run=>ghJson('repos/'+web+'/actions/runs/'+run.id+'/artifacts?per_page=100',token),
+  loadCompletedRetry:async(run,artifact)=>{
+   const path='repos/'+web+'/actions/runs/'+run.id;
+   const job=selectRealQaJob(ghJson(path+'/attempts/'+run.run_attempt+'/jobs?per_page=100',token));
+   assert.equal(job.run_id,run.id);assert.equal(job.run_attempt,run.run_attempt);assert.equal(job.head_sha,run.head_sha);
+   assert.equal(job.status,'completed');assert.equal(job.conclusion,'success');
+   for(const name of ['Verify the live staging assets and deployed isolated API before opening sessions','Verify real QA sessions and role identities','Verify selected retry groups without issuing release acceptance','Close issued synthetic QA credentials and revoke their sessions','Verify revocation and remove private runner files']){
+    assert.equal(job.steps.filter(s=>s.name===name&&s.conclusion==='success').length,1,'QA_AUTO_RETRY_STEP_NOT_PASSED');
+   }
+   const receipt=await readVerifiedMeta(artifact,run,'selected-retry-result.json',token);
+   assert.deepEqual(receipt.lock,lock);verifyRuntime(receipt.before,receipt.after);verifyRuntime(receipt.before,runtime);
+   for(const p of [receipt.before,receipt.after])requireFreshTime(p.observedAt,Date.parse(run.run_started_at),Date.parse(run.updated_at));
+   assert.ok(Date.parse(receipt.before.observedAt)<=Date.parse(receipt.after.observedAt));
+   const latest=ghJson(path,token);assert.equal(latest.run_attempt,run.run_attempt);assert.equal(latest.status,'completed');assert.equal(latest.conclusion,'success');
+   return receipt;
+  }
+ });
+ requireOwnerContinuation(request,prior,action);
+ if(action.action==='RETRY'){
+  persistSelectedPlan(dir,action.plan);
+  appendFileSync(process.env.GITHUB_ENV,'RETRY_SOURCE_RUN_ID='+action.baseId+'\n');
+ }else if(action.action==='CUMULATIVE'){
+  appendFileSync(process.env.GITHUB_ENV,'CUMULATIVE_MODE=true\nCUMULATIVE_BASE_RUN_ID='+action.baseId+'\nCUMULATIVE_RETRY_RUN_ID='+action.retryId+'\n');
+ }
+ console.log('QA_AUTOMATIC_ACTION',JSON.stringify({action:action.action,reason:action.reason,baseId:action.baseId,retryId:action.retryId,releaseAuthorized:false}));
+ if(process.env.GITHUB_STEP_SUMMARY)appendFileSync(process.env.GITHUB_STEP_SUMMARY,'## Automatic QA action\n- '+action.action+(action.reason?' ('+action.reason+')':'')+'\n');
+}
+
 async function main(){
  const [mode,dir]=process.argv.slice(2);assert.ok(dir);
  if(mode==='checkpoint'){
@@ -90,31 +248,9 @@ async function main(){
   console.log('SELECTED_RETRY_DIAGNOSTIC_PASS',JSON.stringify({retry:plan.retry,carry:plan.carry,releaseApproval:false}));
   return;
  }
+ if(mode==='auto'){await automaticQa(dir);return;}
  assert.equal(mode,'select');
- const id=process.env.RETRY_SOURCE_RUN_ID,token=process.env.GH_TOKEN;
- assert.ok(validId(id)&&id!==process.env.GITHUB_RUN_ID,'INVALID_RETRY_SOURCE');
- const base='repos/'+web+'/actions/runs/'+id,run=ghJson(base,token);
- assert.equal(run.id,Number(id));
- const jobs=ghJson(base+'/attempts/'+run.run_attempt+'/jobs?per_page=100',token);
- const job=selectRealQaJob(jobs);
- const inventory=ghJson(base+'/artifacts?per_page=100',token);
- assert.equal(inventory.total_count,inventory.artifacts.length);
- const found=inventory.artifacts.filter(a=>a.name==='qa-retry-source-attempt-'+run.run_attempt);
- assert.equal(found.length,1,'RETRY_SOURCE_ARTIFACT_MISSING');
- const artifact=found[0];assert.ok(Date.parse(artifact.expires_at)>Date.now(),'RETRY_SOURCE_ARTIFACT_EXPIRED');
- requireFreshTime(artifact.created_at,Date.parse(run.run_started_at),Date.parse(run.updated_at));
- const root=mkdtempSync(join(tmpdir(),'qa-select-retry-'));
- try{
-  const zip=join(root,'source.zip');writeFileSync(zip,await downloadVerifiedArtifact(artifact,token),{flag:'wx',mode:0o600});
-  const entries=execFileSync('unzip',['-Z1',zip],{encoding:'utf8',timeout:30000,maxBuffer:65536}).trim().split(/\r?\n/);
-  assert.deepEqual(entries,['full-retry-source.json']);
-  const receipt=JSON.parse(execFileSync('unzip',['-p',zip,'full-retry-source.json'],{encoding:'utf8',timeout:30000,maxBuffer:1024*1024}));
-  const plan=selectRetry({run,job,receipt,lock:readLock(),runtime:read(join(dir,'before.json')),workflowSha:process.env.GITHUB_SHA});
-  const latest=ghJson(base,token);assert.equal(latest.run_attempt,run.run_attempt);assert.equal(latest.conclusion,run.conclusion);
-  assert.ok(plan.retry.length,'NO_FAILED_GROUPS_TO_RETRY');
-  writeFileSync(join(dir,'selected-retry.json'),JSON.stringify({...plan,artifactId:String(artifact.id),artifactDigest:artifact.digest})+'\n',{flag:'wx',mode:0o600});
-  appendFileSync(process.env.GITHUB_OUTPUT,'groups='+JSON.stringify(plan.retry)+'\n');
-  console.log('QA_SELECTED_RETRY_PLAN',JSON.stringify(plan));
- }finally{rmSync(root,{recursive:true,force:true});}
+ const plan=await loadRetryPlan(process.env.RETRY_SOURCE_RUN_ID,{token:process.env.GH_TOKEN,lock:readLock(),runtime:read(join(dir,'before.json')),workflowSha:process.env.GITHUB_SHA,currentRunId:process.env.GITHUB_RUN_ID});
+ persistSelectedPlan(dir,plan);
 }
 if(process.argv[1]&&resolve(process.argv[1])===resolve(import.meta.filename))await main();

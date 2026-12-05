@@ -172,8 +172,8 @@ test('fixture policy preflight precedes Chromium and dependent checks cannot use
   const workflow = readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
   const preflight = workflow.indexOf('node tests/task12-business-api.e2e.mjs --preflight');
   assert.ok(preflight > workflow.indexOf('node tests/task12-ci-auth.mjs') && preflight < workflow.indexOf('npx playwright install'));
-  assert.match(workflow,/id: mode_matrix\n\s+if: env\.CUMULATIVE_MODE != 'true' && \(env\.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''/);
-  assert.match(workflow,/id: tender_pdf\n\s+if: env\.CUMULATIVE_MODE != 'true' && \(env\.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''/);
+  assert.match(workflow,/id: mode_matrix\n\s+if: \(?env\.CUMULATIVE_MODE != 'true' && \(env\.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''[^\n]+steps\.business_api\.outcome == 'success'/);
+  assert.match(workflow,/id: tender_pdf\n\s+if: \(?env\.CUMULATIVE_MODE != 'true' && \(env\.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''[^\n]+steps\.business_api\.outcome == 'success'/);
   assert.match(workflow,/name: Diagnose only the previous failed performance measurement\n\s+if: env\.CUMULATIVE_MODE != 'true' && \(env\.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''/);
   assert.match(workflow,/name: Verify the same live runtime and compile 37 browser and API receipts\n\s+if: env\.CUMULATIVE_MODE != 'true' && \(env\.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''/);
   assert.match(workflow,/name: Require every independent acceptance result before declaring success\n\s+id: qa_acceptance\n\s+if: env\.CUMULATIVE_MODE != 'true' && \(env\.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && \(always\(\) && env\.LOCKED_QA_DIR != ''\)/);
@@ -266,3 +266,16 @@ test('previous UI retries only the observed idempotent session resource limit',(
 test('certification receipts are collected in business finalization without weakening overall acceptance',()=>{const script=readFileSync('tests/task12-business-api.e2e.mjs','utf8');const final=script.lastIndexOf('}finally{\n // Certification');assert.ok(final>0);assert.ok(script.indexOf('await check(sessionPolicyCheck',final)>final);assert.ok(script.indexOf("report.result=!report.aborted&&report.checks.length===8",final)>final);const audit=readFileSync('tests/site-audit-real.e2e.mjs','utf8');assert.ok(audit.includes('CERTIFICATION_AUDIT_DEPENDENCY_FAILED'));assert.ok(audit.includes('requireCertificationAuditEvidence(business,run)'));});
 
 test('dependent MODE_MATRIX and TENDER_PDF require a unique real PASS receipt',()=>{for(const id of [modeCheck,tenderCheck]){const passed={id,status:'PASS',evidence:{order:'QA'}};assert.equal(businessDependencyReady({checks:[passed]},id),true);for(const checks of [[],[{...passed,status:'FAIL'}],[{...passed,evidence:undefined}],[passed,passed]])assert.equal(businessDependencyReady({checks},id),false);}});
+
+test('previous production compatibility uses separate read-only contexts, waits for both and records measured overlap',()=>{
+ const script=readFileSync('tests/production-previous-ui-compatibility.e2e.mjs','utf8');
+ assert.match(script,/const actors=\['owner','carrierA'\],roleResults=new Map\(\)/);
+ assert.match(script,/await runActors\(actors,async actor=>\{/);
+ assert.match(script,/\},\{concurrency\}\)/);
+ assert.match(script,/QA_READ_ONLY_GROUP_PARALLEL==='true'\?1:2/);
+ assert.match(script,/finally\{transport\.closing=true;for\(const controller of transport\.controllers\)controller\.abort\(\)/);
+ assert.match(script,/report\.roles=actors\.map\(actor=>roleResults\.get\(actor\)/);
+ assert.match(script,/PREVIOUS_UI_REAL_CONTEXT_OVERLAP_REQUIRED/);
+ assert.match(script,/!\['GET','HEAD'\]\.includes\(req\.method\(\)\)/);
+ assert.ok(script.indexOf('PREVIOUS_UI_REAL_CONTEXT_OVERLAP_REQUIRED')<script.indexOf("report.result='PASS'"));
+});

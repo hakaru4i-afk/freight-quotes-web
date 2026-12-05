@@ -1,6 +1,7 @@
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
+import {planChecks} from './qa-dependency-planner.mjs';
 
 // Planning only: never a substitute for the protected release gate.
 export const ROLES=['owner','logistic','carrier','supplier','designer','content','purchasing','certification'];
@@ -165,4 +166,38 @@ export function planGroupRetry(outcomes,{sameRuntime=false,samePair=false,sameHa
  // the new execution. Any unsuccessful replay still blocks acceptance.
  if([...retry].some(n=>qaGroupDependencies[n].includes('CARRIER_PREFLIGHT')))retry.add('CARRIER_PREFLIGHT');
  return {mode:retry.size===names.length?'FULL':retry.size?'TARGETED':'NONE',retry:names.filter(n=>retry.has(n)),carry:names.filter(n=>!retry.has(n)),reason:retry.size?(failed.length||invalidatedGroups.length?'failed-or-invalidated-with-fixture-closure':'explicit-read-only-validation-probe'):'all-passed',releaseAuthorized:false};
+}
+
+// v1.9 migration: use the existing protected QA graph as the single source.
+// The current E2E harness shares a staging deployment, sessions and scratch
+// state. Until isolation is established, schedule its groups conservatively.
+// An explicitly supplied resource inventory is planning input only; it is
+// NOT a runtime isolation proof or release evidence.
+export function planLiveQaGroups({resourcesByGroup,maxParallel=4}={}){
+ const names=Object.keys(qaGroupDependencies);
+ if(resourcesByGroup!==undefined){
+  if(!resourcesByGroup||typeof resourcesByGroup!=='object'||Array.isArray(resourcesByGroup)||
+     Object.keys(resourcesByGroup).sort().join(',')!==names.slice().sort().join(','))throw Error('QA_GROUP_RESOURCE_COVERAGE_MISMATCH');
+ }
+ const checks=names.map(id=>({id,needs:qaGroupDependencies[id],
+  resources:resourcesByGroup===undefined?['shared-live-qa-state']:resourcesByGroup[id]}));
+ const schedule=planChecks(checks,{maxParallel});
+ return {version:1,mode:resourcesByGroup===undefined?'TRANSITION_SHARED_STATE':'PROPOSED_ISOLATED_PLAN',
+  total:names.length,checks,schedule,releaseAuthorized:false,executionAuthorized:false};
+}
+
+// Determine scope automatically from the currently served production receipt
+// and the exact immutable candidate pair. Missing history never reduces QA.
+export function planProtectedScope({manifest,lock,frontendDir,backendDir,weekly=false,read=readDiff}){
+ const head={frontend:lock?.frontendSha,backend:lock?.backendSha};
+ if(!validPair(head))throw Error('INVALID_EXACT_PAIR');
+ const base={frontend:manifest?.frontendSourceCommit,backend:manifest?.backendSourceCommit};
+ const full=(reason)=>({version:1,base:validPair(base)?base:null,head,mode:'FULL',reasons:[reason],roles:[...ROLES].sort(),required:['full:37','smoke:all-roles','source-integrity'],effectiveMode:'FULL',releaseAuthorized:false});
+ if(manifest?.environment!=='production'||manifest?.publicationState!=='PUBLISHED'||!validPair(base))return full('unverified-production-baseline');
+ try{
+  const scope=planImpact({base,head,frontend:read(frontendDir,base.frontend,head.frontend),backend:read(backendDir,base.backend,head.backend),weekly});
+  // During migration, even an exact targeted recommendation never reduces
+  // the existing protected 37-scenario acceptance requirement.
+  return {...scope,effectiveMode:'FULL',releaseAuthorized:false};
+ }catch{return full('unverified-exact-diff');}
 }

@@ -2,7 +2,8 @@ import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
 import {routeLifetime} from './helpers/route-lifetime.mjs';
 import{map50Scenario}from'./map50-real-scenario.mjs';
 import{addressedLogisticScenario}from'./addressed-logistic-real-scenario.mjs';
-import {runActors,cabinetParallelism} from './helpers/qa-parallel-actors.mjs';
+import {runActors,cabinetParallelism,verifyPrivateDenials} from './helpers/qa-parallel-actors.mjs';
+import {businessReadScope,reviewedGroupOperation} from './helpers/qa-reviewed-browser-scope.mjs';
 import {cabinetMatrix} from "./alignment-cabinet-matrix.mjs";
 import {alignmentScenarios} from "./alignment-real-scenarios.mjs";
 import {fixtureOrder,requireBusinessFixture,tenderCheck,browserRuntimeReceipt,isolatedHealthRequest,verifyBrowserHealth} from './helpers/isolated-qa-acceptance.mjs';
@@ -54,7 +55,7 @@ if(lockedCandidate&&process.env.QA_BROWSER_PUBLISHED==='true'){
 assert.equal(metadata.isolatedQaFunction,qaFunction);
 assert.ok(Number.isInteger(metadata.isolatedQaVersion)&&metadata.isolatedQaVersion>0);
 assert.match(metadata.isolatedQaBundleSha256,/^[a-f0-9]{64}$/);
-const phase=process.env.QA_BROWSER_FAST_RELEASE==='true'?'fast-release-probe':process.env.QA_BROWSER_MATRIX_RETRY==='true'?'matrix-retry':process.env.QA_BROWSER_MODE_MATRIX==='true'?'mode-matrix':process.env.QA_NOV14_PHASE?'nov14-'+process.env.QA_NOV14_PHASE:process.env.QA_MAP_GEOCODES==='true'?'map50':process.env.QA_BROWSER_LOGISTIC_SECURITY==='true'?'logistic-security':process.env.QA_BROWSER_ALIGNMENT==='true'?'alignment':process.env.QA_BROWSER_CREATE==='true'?'create':process.env.QA_BROWSER_SELECT==='true'?'select':process.env.QA_BROWSER_ACCEPT==='true'?'accept':process.env.QA_BROWSER_TRACK==='true'?'tracking':process.env.QA_BROWSER_LOGISTIC_DOCUMENT==='true'?'logistic-document':process.env.QA_BROWSER_VED_VERIFY==='true'?'ved-verify':process.env.QA_BROWSER_VED_WORK==='true'?'ved-work':process.env.QA_BROWSER_EXECUTION==='true'?'execution':process.env.QA_BROWSER_BID==='true'?'bid-'+(['csv','xlsx'].includes(process.env.QA_BROWSER_IMPORT)?process.env.QA_BROWSER_IMPORT:'manual'):'cabinet-read';
+const phase=process.env.QA_BROWSER_SMOKE==='true'?'cabinet-smoke':process.env.QA_BROWSER_FAST_RELEASE==='true'?'fast-release-probe':process.env.QA_BROWSER_MATRIX_RETRY==='true'?'matrix-retry':process.env.QA_BROWSER_MODE_MATRIX==='true'?'mode-matrix':process.env.QA_NOV14_PHASE?'nov14-'+process.env.QA_NOV14_PHASE:process.env.QA_MAP_GEOCODES==='true'?'map50':process.env.QA_BROWSER_LOGISTIC_SECURITY==='true'?'logistic-security':process.env.QA_BROWSER_ALIGNMENT==='true'?'alignment':process.env.QA_BROWSER_CREATE==='true'?'create':process.env.QA_BROWSER_SELECT==='true'?'select':process.env.QA_BROWSER_ACCEPT==='true'?'accept':process.env.QA_BROWSER_TRACK==='true'?'tracking':process.env.QA_BROWSER_LOGISTIC_DOCUMENT==='true'?'logistic-document':process.env.QA_BROWSER_VED_VERIFY==='true'?'ved-verify':process.env.QA_BROWSER_VED_WORK==='true'?'ved-work':process.env.QA_BROWSER_EXECUTION==='true'?'execution':process.env.QA_BROWSER_BID==='true'?'bid-'+(['csv','xlsx'].includes(process.env.QA_BROWSER_IMPORT)?process.env.QA_BROWSER_IMPORT:'manual'):'cabinet-read';
 const root=frozenSource,base='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/'+qaFunction;
 // Direct readback/replay must use the same isolated region as the published browser transport.
 // Do not retry mutations or accept non-200 responses: replay idempotency is an actual assertion.
@@ -84,7 +85,27 @@ async function closeContext(context){
 const actors=(process.env.QA_BROWSER_ACTORS||'owner,carrierA,carrierB,ved,logistic,supplier,supplierB,designer,content,purchasing,certification').split(',');
 // Parallelize the independent locale/layout matrix only. Keep mutation chains
 // and all other diagnostics sequential. Each actor owns its context and files.
-const actorConcurrency=cabinetParallelism(process.env,phase,actors);
+const reviewedConcurrency=cabinetParallelism(process.env,phase,actors);
+if(phase==='cabinet-smoke')assert.equal(reviewedConcurrency,2,'QA_SMOKE_REVIEWED_MODE_REQUIRED');
+// Two independent read-only groups share a two-context total budget.
+const actorConcurrency=phase==='cabinet-smoke'&&process.env.QA_READ_ONLY_GROUP_PARALLEL==='true'?1:reviewedConcurrency;
+const reviewedGroup=process.env.QA_REVIEWED_BROWSER_GROUP||(phase==='cabinet-smoke'?'CABINET_READ':null);
+let modeOrders=[];
+if(reviewedGroup){
+ if(reviewedGroup==='CABINET_READ')assert.equal(phase,'cabinet-smoke');
+ else{
+  assert.ok(['MODE_MATRIX','TENDER_PDF'].includes(reviewedGroup));
+  assert.deepEqual(actors,reviewedGroup==='MODE_MATRIX'?['carrierA']:['owner']);
+  assert.equal(phase,reviewedGroup==='MODE_MATRIX'?'mode-matrix':'cabinet-read');
+  if(reviewedGroup==='TENDER_PDF')assert.equal(process.env.QA_BROWSER_TENDER,'true');
+  const scope=businessReadScope(JSON.parse(await readFile(evidenceDir+'/business-api-real.json','utf8')),{runId:report.runId,runAttempt:report.runAttempt,runtime});
+  modeOrders=scope.modeOrders;
+  report.reviewedFixtureOrders=reviewedGroup==='MODE_MATRIX'?modeOrders:[scope.tenderOrder];
+ }
+ report.reviewedGroup=reviewedGroup;
+ report.suppressedWrites=0;
+}
+
 console.log('QA_ACTOR_CONCURRENCY',actorConcurrency,actors.length);
 try{await runActors(actors,async actor=>{
  const rec={actor,status:'RUNNING',viewports:[]};report.roles.push(rec);
@@ -100,9 +121,17 @@ try{await runActors(actors,async actor=>{
   const apiPath=path?.startsWith('/api/')?path:null;
   if(apiPath){
    if(req.method()==='OPTIONS'){await route.fulfill({status:204,headers:{'access-control-allow-origin':origin,'access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS','access-control-allow-credentials':'true'}});return;}
+   let operation;
+   if(reviewedGroup){
+    let body;
+    if(req.method()==='POST'){try{body=req.postDataJSON();}catch{}}
+    operation=reviewedGroupOperation(reviewedGroup,{method:req.method(),path,body,modeOrders});
+    if(operation==='suppress'){report.suppressedWrites++;await route.abort('blockedbyclient');return;}
+    if(operation==='deny')throw Error('QA_UNREVIEWED_GROUP_MUTATION:'+reviewedGroup+':'+req.method()+':'+path);
+   }
    const start=Date.now(),headers={...req.headers(),origin:'https://hakaru4i-afk.github.io'};delete headers.host;delete headers['content-length'];
    let r;try{r=await fetchWithRetry(base+path+url.search,{method:req.method(),headers,body:['GET','HEAD'].includes(req.method())?undefined:req.postDataBuffer()});}catch(error){report.calls.push({actor,path,method:req.method(),status:null,durationMs:Date.now()-start,error:'REAL_HTTP_TRANSPORT_FAILED'});await route.abort('timedout');return;}
-   const body=Buffer.from(await r.arrayBuffer());const chatOperation=path==='/api/chats'&&req.method()==='POST'&&req.headers()['content-type']?.includes('multipart/form-data')?'send':undefined;report.calls.push({actor,path,method:req.method(),status:r.status,requestId:r.headers.get('x-freight-request-id'),durationMs:Date.now()-start,requestedRegion:url.searchParams.get('forceFunctionRegion'),actualRegion:r.headers.get('x-sb-edge-region'),...(chatOperation?{chatOperation}:{})});
+   const body=Buffer.from(await r.arrayBuffer());const chatOperation=path==='/api/chats'&&req.method()==='POST'&&req.headers()['content-type']?.includes('multipart/form-data')?'send':undefined;report.calls.push({actor,path,method:req.method(),status:r.status,requestId:r.headers.get('x-freight-request-id'),durationMs:Date.now()-start,requestedRegion:url.searchParams.get('forceFunctionRegion'),actualRegion:r.headers.get('x-sb-edge-region'),...(chatOperation?{chatOperation}:{}),...(operation?{reviewedOperation:operation}:{})});
    const out=Object.fromEntries(r.headers);delete out['content-encoding'];delete out['content-length'];out['access-control-allow-origin']=origin;out['access-control-allow-credentials']='true';
    await route.fulfill({status:r.status,headers:out,body});return;
   }
@@ -459,4 +488,9 @@ try{await runActors(actors,async actor=>{
    rec.errorStack=String(e.stack||'').slice(0,5000);for(const token of Object.values(sessions))rec.errorStack=rec.errorStack.replaceAll(token,'[REDACTED_SESSION]');rec.status='FAIL';rec.pageErrors=errors;rec.consoleErrors=consoleErrors.slice(0,20);rec.error=e.message.slice(0,600);console.log('REAL_BROWSER_FAIL',actor,rec.error);if(rec.cabinetMatrixFailures)console.log('QA_MATRIX_FAILURES',JSON.stringify(rec.cabinetMatrixFailures.map(f=>({lang:f.lang,screen:f.screen,width:f.width,error:f.error?.slice(0,120),violations:f.violations?.map(v=>({id:v.id,impact:v.impact,targets:v.nodes?.map(n=>n.target)}))}))));console.log('QA_FAILURE_CONTEXT',JSON.stringify({phase,pageErrors:errors,apiCalls:report.calls.filter(c=>c.actor===actor).slice(-12).map(({path,method,status,error})=>({path,method,status,error}))}));process.exitCode=1;}
  try{await closeContext(context);rec.contextClosedMs=performance.now();if(rec.status==='SCENARIO_PASS'){assert.equal(report.calls.filter(c=>c.actor===actor&&c.error).length,0,'Late real API transport failure');rec.status='PASS';console.log('REAL_BROWSER_PASS',actor);}}
  catch(error){rec.status='FAIL';rec.error=String(error.message).slice(0,600);console.log('REAL_BROWSER_TRANSPORT_DRAIN_FAIL',actor,rec.error);process.exitCode=1;}
-},{concurrency:actorConcurrency});}finally{for(const context of [...openContexts.keys()]){try{await closeContext(context);}catch(error){console.error('REAL_BROWSER_TRANSPORT_DRAIN_FAIL',String(error.message).slice(0,600));process.exitCode=1;}}await browser.close();await new Promise(done=>server.close(done));await rm(frozenSource,{recursive:true,force:true});report.completedAt=new Date().toISOString();const actorName=(process.env.QA_BROWSER_ACTORS||'all').replaceAll(',','-');report.scenario=phase;report.actorConcurrency=actorConcurrency;const bytes=JSON.stringify(report,null,2);if(phase!=='matrix-retry'&&(actorName!=='owner'||['create','select'].includes(phase)))await writeFile(evidenceDir+'/browser-results-'+actorName+'.json',bytes);await writeFile(evidenceDir+'/browser-results-'+actorName+'-'+phase+'.json',bytes);}
+},{concurrency:actorConcurrency});}finally{for(const context of [...openContexts.keys()]){try{await closeContext(context);}catch(error){console.error('REAL_BROWSER_TRANSPORT_DRAIN_FAIL',String(error.message).slice(0,600));process.exitCode=1;}}await browser.close();await new Promise(done=>server.close(done));await rm(frozenSource,{recursive:true,force:true});report.completedAt=new Date().toISOString();report.roles.sort((a,b)=>actors.indexOf(a.actor)-actors.indexOf(b.actor));const actorName=(process.env.QA_BROWSER_ACTORS||'all').replaceAll(',','-');report.scenario=phase;report.actorConcurrency=actorConcurrency;const bytes=JSON.stringify(report,null,2);if(phase!=='matrix-retry'&&phase!=='cabinet-smoke'&&(actorName!=='owner'||['create','select'].includes(phase)))await writeFile(evidenceDir+'/browser-results-'+actorName+'.json',bytes);await writeFile(evidenceDir+'/browser-results-'+actorName+'-'+phase+'.json',bytes);}
+
+if(process.env.QA_BROWSER_PRIVATE_DENIALS==='true'&&!process.exitCode){
+ const proof=verifyPrivateDenials(report,{runId:process.env.GITHUB_RUN_ID,attempt:process.env.GITHUB_RUN_ATTEMPT,runtime});
+ console.log('QA_PRIVATE_DENIALS_PARALLEL_LIVE_PASS',JSON.stringify(proof));
+}

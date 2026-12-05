@@ -14,7 +14,24 @@ concurrency:
   group: pr-quick-linux-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  qa-orchestrator-preflight:
+    name: QA orchestrator preflight
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - name: Validate dependency graph, resource scheduling and strict outcomes
+        run: node --test tests/qa-dependency-planner.test.mjs tests/qa-orchestration-rehearsal.test.mjs tests/qa-candidate-lane-target.test.mjs
+
   fast-parallel:
+    needs: qa-orchestrator-preflight
     name: Quick checks / ${{ matrix.group }}
     if: >-
       (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'))
@@ -206,6 +223,7 @@ jobs:
           test "$MATRIX_RESULT" = success
 
   browser-fixture-regression:
+    needs: qa-orchestrator-preflight
     name: Targeted browser fixture regression
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'
     runs-on: ubuntu-24.04

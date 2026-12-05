@@ -146,6 +146,7 @@ test('receipt routing recognizes all compiler phases and resolves the shared cab
  ['nov14-published/browser-results-owner-nov14-finish.json','NOV14'],
  ['nov14-ordinary/browser-results-owner-nov14-finish.json','NOV14'],
  ['isolated-rc/browser-results-all-cabinet-read.json','CABINET_MATRIX'],
+ ['isolated-rc/browser-results-all-cabinet-smoke.json','CABINET_READ'],
  ['isolated-rc/browser-results-ved-matrix-retry.json','CABINET_MATRIX'],
  ['isolated-rc/browser-results-owner-cabinet-read.json','TENDER_PDF'],
  ['isolated-rc/browser-results-owner-create.json','REQUEST_CREATE'],
@@ -333,4 +334,87 @@ test('protected QA inventory accepts unique real job and only skipped maintenanc
  assert.equal(selectRealQaJob({total_count:1,jobs:[real]}),real);
  for(const jobs of [[real,real],[maintenance],[real,{...maintenance,conclusion:'success'}],[real,{...maintenance,name:'unknown'}],[real,maintenance,maintenance]])assert.throws(()=>selectRealQaJob({total_count:jobs.length,jobs}));
  assert.throws(()=>selectRealQaJob({total_count:3,jobs:[real,maintenance]}),/INVENTORY_INCOMPLETE/);
+});
+
+import {planProtectedScope} from '../scripts/release/qa-impact-plan.mjs';
+test('protected scope uses both exact candidate diffs and retains the full release gate',()=>{
+ const manifest={environment:'production',publicationState:'PUBLISHED',frontendSourceCommit:a,backendSourceCommit:c};
+ const lock={frontendSha:b,backendSha:d},calls=[];
+ const p=planProtectedScope({manifest,lock,frontendDir:'web',backendDir:'api',read:(dir,base,head)=>{
+  calls.push([dir,base,head]);
+  return [edit(dir==='web'?'lw-ved-shared-chat-20261109.js':'src/transport-application/geocoding.mjs')];
+ }});
+ assert.deepEqual(calls,[['web',a,b],['api',c,d]]);
+ assert.equal(p.mode,'TARGETED');assert.equal(p.effectiveMode,'FULL');assert.equal(p.releaseAuthorized,false);
+ assert.ok(p.components.includes('ved-chat')&&p.components.includes('geo'));
+});
+test('unknown production baseline, unavailable history and weekly QA never reduce the required scope',()=>{
+ const manifest={environment:'production',publicationState:'PUBLISHED',frontendSourceCommit:a,backendSourceCommit:c};
+ const lock={frontendSha:b,backendSha:d};
+ for(const options of [
+  {manifest:null},
+  {manifest:{...manifest,publicationState:'CANDIDATE'}},
+  {manifest,read:()=>{throw Error('missing history')}},
+  {manifest,read:()=>[]}
+ ]){
+  const p=planProtectedScope({lock,...options});
+  assert.equal(p.mode,'FULL');assert.equal(p.effectiveMode,'FULL');assert.ok(p.required.includes('full:37'));
+ }
+ const p=planProtectedScope({manifest,lock,weekly:true,read:()=>[edit('app.js')]});
+ assert.equal(p.mode,'FULL');assert.ok(p.reasons.includes('weekly-full'));
+ assert.throws(()=>planProtectedScope({manifest,lock:{frontendSha:'invalid'}}),/INVALID_EXACT_PAIR/);
+});
+
+import {chooseAutomaticQa,eligibleAutoRun} from '../scripts/release/qa-select-retry.mjs';
+test('automatic button selects only a verified exact failed run, and then the original successful retry',async()=>{
+ const identity={workflowSha:c,currentRunId:'99999',now:time};
+ const old={...run,id:12345};
+ const later={...run,id:12346,conclusion:'success',run_started_at:iso(-500),updated_at:iso(-100)};
+ const plan={...planGroupRetry({...all(),CABINET_MATRIX:'failure'},verified),sourceRunId:'12345',sourceAttempt:'1',workflowSha:c,artifactId:'123',artifactDigest:'sha256:abc'};
+ const source={name:'qa-retry-source-attempt-1'};
+ const selected={name:'qa-selected-retry-attempt-1'};
+ const inventory=artifacts=>({total_count:artifacts.length,artifacts});
+ const loadPlan=async id=>{assert.equal(id,'12345');return plan;};
+ const completed={kind:'selected-retry-result-v1',runId:'12346',attempt:'1',workflowSha:c,plan,outcomes:Object.fromEntries(names.map(n=>[n,plan.retry.includes(n)?'success':'skipped']))};
+ const discover=(runs,inspect,loadCompletedRetry=async()=>completed)=>chooseAutomaticQa({runs,identity,inspect,loadPlan,loadCompletedRetry});
+ assert.equal(eligibleAutoRun(old,identity),true);
+ assert.equal((await discover([old],async()=>inventory([source]))).action,'RETRY');
+ const merge=await discover([old,later],async r=>inventory(r.id===later.id?[selected]:[source]));
+ assert.deepEqual(merge,{action:'CUMULATIVE',baseId:'12345',retryId:'12346',releaseAuthorized:false});
+ const bad=await discover([old,later],async r=>inventory(r.id===later.id?[selected]:[source]),async()=>({...completed,attempt:'2'}));
+ assert.equal(bad.action,'FULL');
+ for(const change of [{head_sha:d},{head_branch:'feature'},{actor:{login:'foreign'}},{run_started_at:iso(-90000000)},{id:99999}]){
+  assert.equal(eligibleAutoRun({...old,...change},identity),false);
+  assert.equal((await discover([{...old,...change}],async()=>{throw Error('must not inspect');})).action,'FULL');
+ }
+ assert.equal((await discover([old],async()=>inventory([source,source]))).action,'FULL');
+ assert.equal((await discover([old],async()=>inventory([source]),async()=>{throw Error('untrusted');})).releaseAuthorized,false);
+ const fallback=await chooseAutomaticQa({runs:[old],identity,inspect:async()=>inventory([source]),loadPlan:async()=>{throw Error('runtime changed');}});
+ assert.equal(fallback.action,'FULL');
+ const accepted={...later};
+ assert.equal((await discover([old,accepted],async r=>inventory(r.id===accepted.id?[{name:'locked-release-evidence-attempt-1'}]:[source]))).action,'FULL');
+});
+test('default protected workflow chooses scope without numeric inputs before issuing credentials',()=>{
+ const workflow=readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
+ assert.match(workflow,/qa-select-retry\.mjs auto "\$LOCKED_QA_DIR"/);
+ assert.ok(workflow.indexOf('qa-select-retry.mjs auto')<workflow.indexOf('node tests/task12-ci-oidc-bindings.mjs'));
+ assert.match(workflow,/QA_BROWSER_PRIVATE_DENIALS: 'true'/);
+});
+
+import {parseOwnerQaRequest,requireOwnerContinuation} from '../scripts/release/qa-select-retry.mjs';
+test('Owner continuation is bound to the exact prior run and attempt and cannot fall back to full QA',()=>{
+ const id='a1b2c3d4-1111-4444-9999-aabbccddeeff';
+ const request=parseOwnerQaRequest(id+':'+c+':RETRY:12345:2',c);
+ assert.deepEqual(request,{requestId:id,workflowSha:c,continuation:{action:'RETRY',runId:'12345',attempt:'2'}});
+ const prior={id:12345,run_attempt:2};
+ const action={action:'RETRY',baseId:'12345',plan:{sourceAttempt:'2'}};
+ assert.equal(requireOwnerContinuation(request,prior,action),action);
+ for(const wrong of [{action:'FULL'},{...action,baseId:'12346'},{...action,plan:{sourceAttempt:'1'}}])
+  assert.throws(()=>requireOwnerContinuation(request,prior,wrong),/QA_CONTINUATION/);
+ assert.throws(()=>requireOwnerContinuation(request,{...prior,run_attempt:3},action),/ATTEMPT_CHANGED/);
+ assert.throws(()=>parseOwnerQaRequest(id+':'+d+':RETRY:12345:2',c),/WORKFLOW_CHANGED/);
+ assert.throws(()=>parseOwnerQaRequest(id+':'+c+':FULL:12345:2',c),/INVALID/);
+ const second=parseOwnerQaRequest(id+':'+c+':CUMULATIVE:12345:2',c);
+ assert.equal(requireOwnerContinuation(second,prior,{action:'CUMULATIVE',retryId:'12345'}).action,'CUMULATIVE');
+ assert.deepEqual(parseOwnerQaRequest(id+':'+c,c),{requestId:id,workflowSha:c});
 });
