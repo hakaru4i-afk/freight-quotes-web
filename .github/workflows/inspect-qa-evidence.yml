@@ -3,11 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: Completed isolated QA run
+        description: "Обязательно — ID завершенного изолированного QA"
         required: true
         type: string
       artifact_name:
-        description: Evidence artifact name (safe replacement may belong to its sanitization run)
+        description: "Имя артефакта — оставить по умолчанию, если не требуется другое"
         required: false
         default: isolated-qa-redacted-evidence
         type: string
