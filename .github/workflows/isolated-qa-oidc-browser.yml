@@ -18,7 +18,11 @@ on:
         type: boolean
         default: false
       fast_release_only:
-        description: 'Final Fast Release diagnostic: weekly broker, owner release guard and real polling (no production publication)'
+        description: 'Fast Release 2.0 infrastructure integration only (independent of business release lock)'
+        type: boolean
+        default: false
+      fast_release_live_only:
+        description: 'Legacy isolated live Owner polling diagnostic; no release authorization'
         type: boolean
         required: false
         default: false
@@ -78,8 +82,132 @@ permissions:
   contents: read
   id-token: write
 jobs:
+  fast-release-prepare:
+    # Infrastructure acceptance is independent of every business release lock.
+    # This gate never emits the locked-release-evidence artifact.
+    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.fast_release_only
+    environment: isolated-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      frontend: ${{ steps.pair.outputs.frontend }}
+      backend: ${{ steps.pair.outputs.backend }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - name: Reject mixed modes before accessing credentials
+        run: |
+          node --input-type=module -e 'import {readFileSync} from "node:fs";const x=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs??{};if(Object.entries(x).some(([k,v])=>k!=="fast_release_only"&&![false,"false","",null].includes(v)))throw Error("FAST_RELEASE_MIXED_DIAGNOSTIC_MODE");'
+      - name: Verify the existing main-only protected QA environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tests/task12-ci-environment-policy.mjs
+      - id: pair
+        name: Resolve independently reviewed infrastructure PR pair automatically
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BACKEND_QA_READ_TOKEN: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+        run: node scripts/release/fast-release-infrastructure-pair.mjs
+  fast-release-frontend:
+    needs: fast-release-prepare
+    if: needs.fast-release-prepare.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ needs.fast-release-prepare.outputs.frontend }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - name: Execute dependency scheduler, isolated child processes and exact candidate receipts
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ needs.fast-release-prepare.outputs.frontend }}"
+          node --test tests/qa-dependency-planner.test.mjs tests/qa-orchestration-rehearsal.test.mjs tests/qa-impact-plan.test.mjs tests/qa-candidate-lane-target.test.mjs tests/qa-independent-results.test.mjs
+      - name: Verify Owner one-click controls without publication
+        run: node --test tests/owner-ci-release-control.test.mjs tests/owner-portal-one-click-release.test.mjs
+  fast-release-backend:
+    needs: fast-release-prepare
+    if: needs.fast-release-prepare.result == 'success'
+    environment: isolated-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          ref: ${{ needs.fast-release-prepare.outputs.backend }}
+          token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - name: Verify exact candidate checkout and build both isolated API packages
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ needs.fast-release-prepare.outputs.backend }}"
+          node --test tests/qa-candidate-lane.test.mjs tests/owner-portal-release.test.mjs tests/qa-oidc-policy.test.mjs
+      - name: Rehearse two isolated candidate schemas and autonomous QA queue
+        run: |
+          set -euo pipefail
+          docker pull postgres@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b
+          python3 tests/qa-candidate-lane-schema.py
+          python3 tests/owner-qa-continuation-schema.py
+  fast-release-infrastructure-result:
+    needs: [fast-release-prepare, fast-release-frontend, fast-release-backend]
+    if: always() && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.fast_release_only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      PREPARE: ${{ needs.fast-release-prepare.result }}
+      FRONTEND: ${{ needs.fast-release-frontend.result }}
+      BACKEND: ${{ needs.fast-release-backend.result }}
+      FRONTEND_SHA: ${{ needs.fast-release-prepare.outputs.frontend }}
+      BACKEND_SHA: ${{ needs.fast-release-prepare.outputs.backend }}
+    steps:
+      - name: Report exact infrastructure results without business release authorization
+        run: |
+          set -euo pipefail
+          mkdir -p reports/fast-release-infrastructure
+          node --input-type=module <<'JS'
+          import {writeFileSync,appendFileSync} from 'node:fs';
+          const e=process.env, checks={prepare:e.PREPARE,frontend:e.FRONTEND,backend:e.BACKEND};
+          const passed=Object.values(checks).every(v=>v==='success');
+          const report={kind:'fast-release-infrastructure',scope:'PROTECTED_OFFLINE_INTEGRATION',frontendSha:e.FRONTEND_SHA,backendSha:e.BACKEND_SHA,runId:e.GITHUB_RUN_ID,attempt:e.GITHUB_RUN_ATTEMPT,workflowSha:e.GITHUB_SHA,checks,offlineIntegrationPassed:passed,liveCandidateAcceptance:'NOT_VERIFIED',releaseAuthorized:false,productionAuthorized:false,generatedAt:new Date().toISOString()};
+          writeFileSync('reports/fast-release-infrastructure/result.json',JSON.stringify(report,null,2)+'\n');
+          appendFileSync(e.GITHUB_STEP_SUMMARY,'## Fast Release 2.0 — separate infrastructure integration\n'+Object.entries(checks).map(([k,v])=>'- '+k+': '+v).join('\n')+'\n- Live candidate acceptance: NOT VERIFIED\n- Production authorization: NO\n');
+          if(!passed)process.exitCode=1;
+          JS
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: fast-release-infrastructure-attempt-${{ github.run_attempt }}
+          path: reports/fast-release-infrastructure/result.json
+          if-no-files-found: error
+          retention-days: 14
   real-qa:
-    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && !inputs.maintenance_only && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk') || github.event_name == 'schedule')
+    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && !inputs.maintenance_only && !inputs.fast_release_only && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk') || github.event_name == 'schedule')
     environment: isolated-qa
     # The isolated credentials broker requires a GitHub-hosted OIDC identity.
     runs-on: ubuntu-24.04 # Playwright 1.56.1 supports Ubuntu 24.04; avoid rolling image incompatibility
@@ -90,7 +218,7 @@ jobs:
       QA_BROWSER_PUBLISHED: 'true'
       QA_SCENARIO_STATE_DIR: /tmp/freight-ci-qa
       AXE_CORE_PATH: node_modules/axe-core/axe.min.js
-      FAST_RELEASE_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.fast_release_only }}
+      FAST_RELEASE_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.fast_release_live_only }}
       CABINET_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.cabinet_only || inputs.production_root_only) }}
       PRODUCTION_ROOT_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.production_root_only }}
       WEEKLY_REGRESSION: ${{ github.event_name == 'schedule' }}
