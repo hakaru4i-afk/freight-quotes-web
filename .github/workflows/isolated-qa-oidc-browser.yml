@@ -25,22 +25,16 @@ on:
           - legacy_polling
           - cabinets
           - published_root
+          - retry
+          - cumulative
+          - performance
         default: none
-      retry_source_run_id:
-        description: "Повтор ошибок — ID исходного защищенного запуска; иначе пусто"
+      source_run_id:
+        description: "ID исходного запуска — только для режимов retry, cumulative и performance; иначе пусто"
         type: string
         default: ''
-      cumulative_base_run_id:
-        description: "СЛУЖЕБНОЕ — ID исходной приемки для накопительного результата"
-        type: string
-        default: ''
-      cumulative_retry_run_id:
-        description: "СЛУЖЕБНОЕ — ID повторного запуска для накопительного результата"
-        type: string
-        default: ''
-      performance_diagnostic_run_id:
-        description: "Диагностика времени — ID запуска; иначе пусто"
-        required: false
+      second_run_id:
+        description: "ID повторного запуска — только для режима cumulative; иначе пусто"
         type: string
         default: ''
 concurrency:
@@ -309,16 +303,16 @@ jobs:
       CABINET_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'cabinets') || (inputs.diagnostic_mode == 'published_root')) }}
       PRODUCTION_ROOT_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'published_root') }}
       WEEKLY_REGRESSION: ${{ github.event_name == 'schedule' }}
-      CUMULATIVE_MODE: ${{ github.event_name == 'workflow_dispatch' && (inputs.cumulative_base_run_id != '' || inputs.cumulative_retry_run_id != '') }}
-      CUMULATIVE_BASE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.cumulative_base_run_id || '' }}
-      CUMULATIVE_RETRY_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.cumulative_retry_run_id || '' }}
-      PERFORMANCE_DIAGNOSTIC_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.performance_diagnostic_run_id || '' }}
+      CUMULATIVE_MODE: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'cumulative') }}
+      CUMULATIVE_BASE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'cumulative') && inputs.source_run_id || '' }}
+      CUMULATIVE_RETRY_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'cumulative') && inputs.second_run_id || '' }}
+      PERFORMANCE_DIAGNOSTIC_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'performance') && inputs.source_run_id || '' }}
       REMAINING_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'remaining') || (inputs.diagnostic_mode == 'security') || (inputs.diagnostic_mode == 'cleanup') || (inputs.diagnostic_mode == 'carrier_history')) }}
       FQ_R01_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'carrier_history') }}
       CLEANUP_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'cleanup') || (inputs.diagnostic_mode == 'carrier_history')) }}
       SECURITY_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'security')) }}
       RETRY_FAILED_CHAIN: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'legacy_retry')) }}
-      RETRY_SOURCE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.retry_source_run_id || '' }}
+      RETRY_SOURCE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'retry') && inputs.source_run_id || '' }}
     steps:
       - name: Verify weekly schedule identity before opening any QA credentials
         if: env.WEEKLY_REGRESSION == 'true'
@@ -343,8 +337,21 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         env:
           DIAGNOSTIC_MODE: ${{ inputs.diagnostic_mode }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          SECOND_RUN_ID: ${{ inputs.second_run_id }}
         run: |
-          node --input-type=module -e 'import assert from "node:assert/strict";assert.ok(["","none","cleanup","security","remaining","legacy_retry","carrier_history","maintenance","infrastructure","legacy_polling","cabinets","published_root"].includes(process.env.DIAGNOSTIC_MODE),"UNKNOWN_QA_DIAGNOSTIC_MODE");'
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const mode=process.env.DIAGNOSTIC_MODE||'none';
+          const first=process.env.SOURCE_RUN_ID||'',second=process.env.SECOND_RUN_ID||'';
+          assert.ok(['none','cleanup','security','remaining','legacy_retry','carrier_history','maintenance','infrastructure','legacy_polling','cabinets','published_root','retry','cumulative','performance'].includes(mode),'UNKNOWN_QA_DIAGNOSTIC_MODE');
+          if(['retry','cumulative','performance'].includes(mode))assert.match(first,/^[1-9][0-9]*$/,'QA_SOURCE_RUN_ID_REQUIRED');
+          else assert.equal(first,'','UNEXPECTED_QA_SOURCE_RUN_ID');
+          if(mode==='cumulative'){
+            assert.match(second,/^[1-9][0-9]*$/,'QA_SECOND_RUN_ID_REQUIRED');
+            assert.notEqual(first,second,'QA_RUN_IDS_MUST_DIFFER');
+          }else assert.equal(second,'','UNEXPECTED_QA_SECOND_RUN_ID');
+          JS
       - name: Validate exact Owner QA dispatch before credentials
         if: github.event_name == 'workflow_dispatch' && inputs.qa_request != ''
         env:
