@@ -222,7 +222,6 @@ jobs:
       QA_LOCAL_LANE: b
       QA_LOCAL_BACKEND_DIR: ${{ github.workspace }}/qa-harness/backend-candidate
       QA_LOCAL_FRONTEND_DIR: ${{ github.workspace }}/qa-harness/frontend-candidate
-      QA_LOCAL_BROWSER_MODULE: ${{ runner.temp }}/fq-local-browser/node_modules/playwright/index.mjs
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -312,6 +311,7 @@ jobs:
       - name: Execute the exact local candidate API and browser scenarios
         working-directory: qa-harness
         env:
+          QA_LOCAL_BROWSER_MODULE: ${{ runner.temp }}/fq-local-browser/node_modules/playwright/index.mjs
           QA_LOCAL_BACKEND_SHA: ${{ steps.pair.outputs.backend }}
           QA_LOCAL_FRONTEND_SHA: ${{ steps.pair.outputs.frontend }}
         run: node scripts/qa/local-candidate-runtime.mjs

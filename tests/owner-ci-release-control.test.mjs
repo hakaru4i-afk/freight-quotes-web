@@ -237,3 +237,10 @@ test('existing Owner QA click starts the isolated local stage without changing p
  assert.doesNotMatch(local,/id-token: write|SUPABASE_ACCESS_TOKEN|locked-release-evidence|publish-pages|deploy-pages/);
  assert.match(workflow.slice(workflow.indexOf('  real-qa:\n')),/environment: isolated-qa/);
 });
+
+test('local Owner QA runner context is resolved only inside a step',()=>{
+ const workflow=readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
+ const local=workflow.slice(workflow.indexOf('  local-owner-qa:\n'),workflow.indexOf('  real-qa:\n'));
+ assert.doesNotMatch(local.split('    steps:\n')[0],/runner\./);
+ assert.match(local,/name: Execute the exact local candidate API and browser scenarios[\s\S]*?env:\n\s+QA_LOCAL_BROWSER_MODULE: \$\{\{ runner\.temp \}\}/);
+});
