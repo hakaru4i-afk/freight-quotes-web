@@ -30,3 +30,31 @@ export function cabinetParallelism(env,phase,actors){
  if(Object.entries(env).some(([key,value])=>value&&((key.startsWith('QA_BROWSER_')&&!safe.has(key))||key.startsWith('QA_NOV14_')||key.startsWith('QA_MAP')||['QA_OWNER_REGISTERS','QA_EXPECT_TASK_FEED','QA_EXPECT_TASK_EXPANSION','QA_FQ_R01_BROWSER'].includes(key))))return 1;
  return 2;
 }
+
+ // Strict receipt for the ten non-Owner contexts. A successful child exit is
+ // insufficient: prove the same run, exact actors, overlap and real denials.
+export function verifyPrivateDenials(report,{runId,attempt,runtime}){
+ const actors=['carrierA','carrierB','ved','logistic','supplier','supplierB','designer','content','purchasing','certification'];
+ assert.equal(report.runId,runId);assert.equal(report.runAttempt,attempt);
+ assert.equal(report.frontendSha,runtime.frontendSha);assert.equal(report.backendSourceCommit,runtime.sourceCommit);
+ assert.equal(report.backendFunction,runtime.function);assert.equal(report.backendVersion,runtime.version);assert.equal(report.backendBundle,runtime.bundle);
+ assert.equal(report.scenario,'alignment');assert.equal(report.actorConcurrency,2);
+ assert.equal(report.mocks,false);assert.equal(report.transport,'TLS_VERIFIED_REAL_HTTP');assert.equal(report.sourceTreeDirty,false);assert.equal(report.immutableSource,true);
+ assert.deepEqual(report.roles.map(r=>r.actor),actors);
+ const events=[];
+ for(const role of report.roles){
+  assert.equal(role.status,'PASS');
+  assert.deepEqual(role.alignment,{privateArchivesDenied:true,cooperationDenied:true,attachmentDenied:true,editorDenied:true});
+  assert.ok(Number.isFinite(role.contextOpenedMs)&&Number.isFinite(role.contextClosedMs)&&role.contextOpenedMs>=0&&role.contextClosedMs>role.contextOpenedMs);
+  events.push([role.contextOpenedMs,1],[role.contextClosedMs,-1]);
+  const calls=report.calls.filter(c=>c.actor===role.actor);
+  for(const [method,path] of [['GET','/api/engineering-registers?name=updates'],['GET','/api/partner-inquiries'],['GET','/api/process-models'],['POST','/api/process-models']])
+   assert.ok(calls.some(c=>c.method===method&&c.path===path&&c.status===403),'MISSING_PRIVATE_DENIAL:'+role.actor+':'+method+':'+path);
+  assert.ok(calls.some(c=>c.method==='GET'&&c.path.startsWith('/api/partner-inquiries/attachments/')&&c.status===403),'MISSING_ATTACHMENT_DENIAL:'+role.actor);
+  assert.ok(calls.every(c=>!c.error&&!c.transportError),'PRIVATE_DENIAL_TRANSPORT_FAILURE');
+ }
+ events.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+ let active=0,peak=0;for(const [,delta] of events){active+=delta;assert.ok(active>=0);peak=Math.max(peak,active);}
+ assert.equal(active,0);assert.equal(peak,2,'PRIVATE_DENIAL_OVERLAP_REQUIRED');
+ return {actors:actors.length,peakConcurrentContexts:peak,releaseAuthorized:false};
+}
