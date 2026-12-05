@@ -30,8 +30,8 @@ test('remaining-only diagnostics skip prior lifecycle and never issue release re
 });
 
 test('security-only diagnostics run security, skip the other independent scenarios and cannot issue release evidence',()=>{
- assert.ok(workflow.includes('security_only:'));
- assert.ok(workflow.includes('inputs.remaining_only || inputs.security_only || inputs.cleanup_only'));
+ assert.ok(workflow.includes('diagnostic_mode:')&&workflow.includes('          - security'));
+ assert.ok(workflow.includes("(inputs.diagnostic_mode == 'remaining') || (inputs.diagnostic_mode == 'security') || (inputs.diagnostic_mode == 'cleanup')"));
  const step=id=>blocks.find(b=>b.includes('        id: '+id+'\n'));
  assert.ok(!step('security').includes("env.SECURITY_ONLY != 'true'"));
  for(const id of ['owner_alignment','private_denials','cabinet_matrix','map50','business_api','mode_matrix','previous_ui_compatibility','tender_pdf','site_audit'])assert.ok(step(id).includes("env.SECURITY_ONLY != 'true'"),id);
@@ -45,8 +45,8 @@ test('security fixtures use canonical uppercase request codes and genuine overla
 });
 
 test('cleanup-only verifies actual revocation without running business scenarios or issuing release evidence',()=>{
- assert.ok(workflow.includes('cleanup_only:'));
- assert.ok(workflow.includes('inputs.remaining_only || inputs.security_only || inputs.cleanup_only'));
+ assert.ok(workflow.includes('diagnostic_mode:')&&workflow.includes('          - cleanup'));
+ assert.ok(workflow.includes("(inputs.diagnostic_mode == 'remaining') || (inputs.diagnostic_mode == 'security') || (inputs.diagnostic_mode == 'cleanup')"));
  for(const id of [...checks,'site_audit']){
   const step=blocks.find(b=>b.includes('        id: '+id+'\n'));
   assert.ok(step?.includes("env.CLEANUP_ONLY != 'true'"),id);
@@ -196,4 +196,15 @@ test('reviewed E2E pairs retain parallel execution on targeted retries only when
    assert.ok(gate.includes('elif [ "$PARALLEL_GROUP_JOB_STATUS" = skipped ]'),name);
   }
  }
+});
+
+
+test('manual diagnostics use one exclusive choice and preserve ordinary and Owner dispatch defaults',()=>{
+ const source=readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
+ const header=source.split('\npermissions:')[0];
+ assert.match(header,/diagnostic_mode:\n[\s\S]*?type: choice[\s\S]*?default: none/);
+ for(const legacy of ['cleanup_only','security_only','remaining_only','retry_failed_chain'])assert.ok(!header.includes('      '+legacy+':'));
+ for(const mode of ['cleanup','security','remaining','legacy_retry'])assert.ok(source.includes("inputs.diagnostic_mode == '"+mode+"'"));
+ assert.equal((source.match(/key==='diagnostic_mode'&&v==='none'/g)||[]).length,2);
+ assert.equal((source.match(/k==="diagnostic_mode"&&v==="none"/g)||[]).length,3);
 });
