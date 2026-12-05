@@ -228,3 +228,12 @@ test('visible QA card only observes continuation, never dispatches a second QA',
   assert.equal(calls.length,0);
  }
 });
+
+test('existing Owner QA click starts the isolated local stage without changing protected acceptance',()=>{
+ const workflow=readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
+ const local=workflow.slice(workflow.indexOf('  local-owner-qa:\n'),workflow.indexOf('  real-qa:\n'));
+ assert.ok(local.startsWith('  local-owner-qa:'));
+ for(const text of ["inputs.qa_request != ''","github.ref == 'refs/heads/main'","github.actor == 'hakaru4i-afk'","github.triggering_actor == 'hakaru4i-afk'","!contains(inputs.qa_request, ':RETRY:')","!contains(inputs.qa_request, ':CUMULATIVE:')","parseOwnerQaRequest","readLock()","merge-base --is-ancestor","node scripts/qa/local-version-preflight.mjs","node scripts/qa/local-candidate-runtime.mjs","owner-local-diagnostic-attempt-"])assert.ok(local.includes(text),text);
+ assert.doesNotMatch(local,/id-token: write|SUPABASE_ACCESS_TOKEN|locked-release-evidence|publish-pages|deploy-pages/);
+ assert.match(workflow.slice(workflow.indexOf('  real-qa:\n')),/environment: isolated-qa/);
+});
