@@ -229,18 +229,14 @@ test('visible QA card only observes continuation, never dispatches a second QA',
  }
 });
 
-test('existing Owner QA click starts the isolated local stage without changing protected acceptance',()=>{
+test('normal Owner QA uses the existing protected route without the abandoned local diagnostic job',()=>{
  const workflow=readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
- const local=workflow.slice(workflow.indexOf('  local-owner-qa:\n'),workflow.indexOf('  real-qa:\n'));
- assert.ok(local.startsWith('  local-owner-qa:'));
- for(const text of ["inputs.qa_request != ''","github.ref == 'refs/heads/main'","github.actor == 'hakaru4i-afk'","github.triggering_actor == 'hakaru4i-afk'","!contains(inputs.qa_request, ':RETRY:')","!contains(inputs.qa_request, ':CUMULATIVE:')","parseOwnerQaRequest","readLock()","merge-base --is-ancestor","node scripts/qa/local-version-preflight.mjs","node scripts/qa/local-candidate-runtime.mjs","owner-local-diagnostic-attempt-"])assert.ok(local.includes(text),text);
- assert.doesNotMatch(local,/id-token: write|SUPABASE_ACCESS_TOKEN|locked-release-evidence|publish-pages|deploy-pages/);
- assert.match(workflow.slice(workflow.indexOf('  real-qa:\n')),/environment: isolated-qa/);
-});
-
-test('local Owner QA runner context is resolved only inside a step',()=>{
- const workflow=readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
- const local=workflow.slice(workflow.indexOf('  local-owner-qa:\n'),workflow.indexOf('  real-qa:\n'));
- assert.doesNotMatch(local.split('    steps:\n')[0],/runner\./);
- assert.match(local,/name: Execute the exact local candidate API and browser scenarios[\s\S]*?env:\n\s+QA_LOCAL_BROWSER_MODULE: \$\{\{ runner\.temp \}\}/);
+ assert.doesNotMatch(workflow,/^  local-owner-qa:/m);
+ const real=workflow.slice(workflow.indexOf('  real-qa:\n'));
+ assert.ok(real.startsWith('  real-qa:'));
+ assert.match(real,/environment: isolated-qa/);
+ assert.ok(real.includes("github.ref == 'refs/heads/main'"));
+ assert.ok(real.includes("github.actor == 'hakaru4i-afk'"));
+ assert.ok(real.includes("github.triggering_actor == 'hakaru4i-afk'"));
+ assert.match(workflow,/group: owner-portal-production-release/);
 });
