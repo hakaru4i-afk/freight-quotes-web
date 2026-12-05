@@ -208,5 +208,21 @@ test('manual diagnostics use one exclusive choice and preserve ordinary and Owne
  assert.equal((source.match(/key==='diagnostic_mode'&&v==='none'/g)||[]).length,2);
  for(const mode of ['infrastructure','carrier_history','maintenance'])assert.ok(source.includes('k==="diagnostic_mode"&&v==="'+mode+'"'));
  assert.ok(source.includes('UNKNOWN_QA_DIAGNOSTIC_MODE'));
- assert.equal([...header.matchAll(/^      ([a-z0-9_]+):/gm)].length,6);
+ assert.deepEqual([...header.matchAll(/^      ([a-z0-9_]+):/gm)].map(x=>x[1]),['qa_request','diagnostic_mode','source_run_id','second_run_id']);
+});
+
+
+test('compact manual QA menu validates diagnostic mode and source IDs before credentials',()=>{
+ const step=blocks.find(b=>b.startsWith('name: Validate diagnostic selection before credentials'));
+ const source=step?.match(/<<'JS'\n([\s\S]*?)\n          JS/)?.[1];
+ assert.ok(source);
+ const run=(mode,first='',second='')=>spawnSync(process.execPath,['--input-type=module','-e',source],{encoding:'utf8',env:{...process.env,DIAGNOSTIC_MODE:mode,SOURCE_RUN_ID:first,SECOND_RUN_ID:second}});
+ for(const mode of ['','none','cleanup','security','remaining','legacy_retry','carrier_history','maintenance','infrastructure','legacy_polling','cabinets','published_root'])assert.equal(run(mode).status,0,mode);
+ for(const mode of ['retry','performance']){assert.equal(run(mode,'123').status,0);assert.notEqual(run(mode).status,0);assert.notEqual(run(mode,'123','456').status,0);}
+ assert.equal(run('cumulative','123','456').status,0);
+ for(const args of [['cumulative','123','123'],['cumulative','123',''],['none','123'],['none','','456'],['unknown'],['retry','abc']])assert.notEqual(run(...args).status,0,args.join(':'));
+ assert.ok(workflow.includes("(inputs.diagnostic_mode == 'retry') && inputs.source_run_id"));
+ assert.ok(workflow.includes("(inputs.diagnostic_mode == 'performance') && inputs.source_run_id"));
+ assert.ok(workflow.includes("(inputs.diagnostic_mode == 'cumulative') && inputs.source_run_id"));
+ assert.ok(workflow.includes("(inputs.diagnostic_mode == 'cumulative') && inputs.second_run_id"));
 });
