@@ -6,70 +6,70 @@ on:
   workflow_dispatch:
     inputs:
       qa_request:
-        description: 'Optional server-issued exact Owner QA request; leave empty for normal manual QA'
+        description: "СЛУЖЕБНОЕ — оставить пустым при ручном запуске"
         type: string
         default: ''
       fq_r01_only:
-        description: 'FQ-R01 only: isolated authenticated carrier replacement and history; no release evidence'
+        description: "Диагностика FQ-R01 — не является приемкой выпуска"
         type: boolean
         default: false
       maintenance_only:
-        description: 'Authenticated maintenance rehearsal on isolated staging only; never release evidence'
+        description: "Диагностика обслуживания Staging — не является приемкой выпуска"
         type: boolean
         default: false
       fast_release_only:
-        description: 'Fast Release 2.0 infrastructure integration only (independent of business release lock)'
+        description: "Диагностика Fast Release — не является приемкой выпуска"
         type: boolean
         default: false
       fast_release_live_only:
-        description: 'Legacy isolated live Owner polling diagnostic; no release authorization'
+        description: "Архивная диагностика опроса Owner — не является приемкой выпуска"
         type: boolean
         required: false
         default: false
       cabinet_only:
-        description: 'Live parallel cabinet matrix only; no business lifecycle or release approval'
+        description: "Только кабинеты — диагностика, не приемка выпуска"
         type: boolean
         required: false
         default: false
       production_root_only:
-        description: 'SH87 published root + isolated API, 11 cabinets, diagnostic only (not release approval)'
+        description: "Только SH87 и изолированный API — диагностика"
         type: boolean
         required: false
         default: false
       cleanup_only:
-        description: 'Verify authentication and session cleanup only; no release acceptance'
+        description: "Только очистка сессий — диагностика"
         type: boolean
         required: false
         default: false
       security_only:
-        description: 'Run only SECURITY (diagnostic, not release acceptance)'
+        description: "Только SECURITY — диагностика"
         type: boolean
         required: false
         default: false
       remaining_only:
-        description: 'Run SECURITY and later independent checks only (diagnostic, not release acceptance)'
+        description: "Только оставшиеся группы — диагностика"
         type: boolean
         required: false
         default: false
       retry_failed_chain:
-        description: 'Legacy fixed-chain retry; diagnostic, not release approval'
+        description: "Архивный повтор цепочки — диагностика"
         type: boolean
         required: false
         default: false
       retry_source_run_id:
-        description: 'Automatic group selection from a protected full-run ID (diagnostic only)'
+        description: "Повтор ошибок — ID исходного защищенного запуска; иначе пусто"
         type: string
         default: ''
       cumulative_base_run_id:
-        description: 'Original protected run ID for independent passing groups (optional)'
+        description: "СЛУЖЕБНОЕ — ID исходной приемки для накопительного результата"
         type: string
         default: ''
       cumulative_retry_run_id:
-        description: 'Protected retry run ID including real site audit (optional)'
+        description: "СЛУЖЕБНОЕ — ID повторного запуска для накопительного результата"
         type: string
         default: ''
       performance_diagnostic_run_id:
-        description: 'Optional previous E2E run ID; read-only performance diagnosis, never release evidence'
+        description: "Диагностика времени — ID запуска; иначе пусто"
         required: false
         type: string
         default: ''
