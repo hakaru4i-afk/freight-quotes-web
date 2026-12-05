@@ -9,7 +9,7 @@ Scope: all old, deferred and newly accepted tasks across both Freight Quotes rep
 - Frontend isolated-qa-oidc-browser.yml (957 lines) runs the primary live scenarios as steps of one real-qa job. A dependency-aware schedule is needed, with explicit isolation of credentials, data, files and reports.
 - The Backend release-stabilization.yml manual regression, backup-safety and schema-transition jobs all target freight-mac-qa. The protected locked-backend-regression.yml already has hosted independent jobs; retain existing trusted execution paths and avoid redundant checks.
 - Frontend release-stabilization.yml already runs two regression jobs in parallel; preserve coverage and evidence contracts.
-- In isolated-qa-oidc-browser.yml the BUSINESS_API step invokes two commands without visibly setting mode_ready, tender_ready or audit_ready step outputs, while three following steps require them. Trace the called scripts and real run logs before classifying this as a confirmed defect.
+- BUSINESS_API readiness outputs (`mode_ready`, `tender_ready`, `audit_ready`) are produced by `tests/task12-business-api.e2e.mjs`; the absence of shell-level assignments was not a defect. The dependent steps still require these outputs and successful business evidence.
 - owner-portal-release.yml requires verify, backup and staging re-attestation; these are protected release gates, not candidates for removal.
 
 ## Migration acceptance
@@ -45,3 +45,10 @@ Use Appendix C.1 and C.1.1, rather than the simplified chat diagram; the regulat
 
 ## Offline infrastructure acceptance rehearsal
 The existing preflight runs two independent synthetic loopback APIs and real child processes with isolated receipt files. It checks overlap, shared lease exclusion, deliberate child failure, dependent blocking, exact targeted resume without rewriting successful evidence, and rejection before expensive execution. This is not a protected 37-scenario run and does not authorize publication. The runner executor now accepts caller-validated reusable successes; it does not trust or authenticate those successes on its own.
+
+## Candidate verification update — 05 December
+
+- Backend private continuation queue has passed a networkless PG17 rehearsal with synthetic cron/net adapters; actual provider scheduling and autonomous continuation remain unverified. Frontend polling is observation-only. No production migration is applied or authorized.
+- Both pairs of reviewed read-only E2E groups retain parallel execution on a selected retry when both are selected; a single selected group uses its individual gate.
+- CABINET_MATRIX now requires measured two-context overlap and the exact 96 role/language/viewport/screen cells in every protected execution, not just a cabinet-only diagnostic. Missing, duplicate, misassigned and non-transient failures block the group. The live protected acceptance still needs to demonstrate this; code and PR checks are not equivalent to that evidence.
+- Mutable chains and two-candidate real isolation remain open; do not infer full isolation or 37/37 from PR green checks.
