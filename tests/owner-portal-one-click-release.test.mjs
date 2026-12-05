@@ -89,9 +89,7 @@ test('staging Owner QA button uses only the authenticated exact QA action, and e
  assert.doesNotMatch(live,/data-pf="start-locked-qa"/);
 });
 
-test('one QA click authorizes only bounded exact prior-attempt continuation and not release',()=>{
+test('one QA click authorizes autonomous server continuation; browser polling is read-only',()=>{
  assert.match(stage,/action:'start_locked_qa',id:item.id,expectedStatus:item.status,autoContinue:true/);
- assert.match(stage,/action:'start_locked_qa',id:item.id,expectedStatus:item.status,continueRequestId:prior.requestId/);
- assert.match(stage,/q\.continuations<2/);
- assert.match(stage,/next\?\.runId===q\.runId&&next\?\.attempt===q\.runAttempt/);
+ assert.doesNotMatch(stage,/continueRequestId|continueLockedQa|attemptedQaContinuations/);
 });
