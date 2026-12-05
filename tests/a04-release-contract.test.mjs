@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {manifestIdentity,bindReviewedContract,verifyReviewedSource,verifyBuilderInput,readProtectedReview,requireReviewedBuilderInput} from '../scripts/release/a04-release-contract.mjs';
+import {tree} from '../scripts/release/production-promotion-audit.mjs';
+import {readFiles} from '../scripts/release/locked-pages-assets.mjs';
+const blob=x=>'100644:'+x.repeat(40);
+const a=blob('a'),b=blob('b');
+const lock={frontendSha:'c'.repeat(40),backendSha:'d'.repeat(40)};
+const manifest={environment:'production',publicationState:'PUBLISHED',frontendSourceCommit:'a'.repeat(40),backendSourceCommit:'b'.repeat(40),assets:{'app.js':'a'.repeat(64)}};
+const base=new Map([['app.js',a],['test/app.js',a]]);
+const reviewBytes='Synthetic fixture review, not production authority.\n';
+const document=()=>({schemaVersion:1,reviewRef:'fixture-review-only',reviewEvidenceSha256:createHash('sha256').update(reviewBytes).digest('hex'),baseline:{frontendSha:manifest.frontendSourceCommit,backendSha:manifest.backendSourceCommit,manifestSha256:manifestIdentity(manifest)},candidate:{...lock},changes:[],pairs:[]});
+const edit=(m,p,v)=>new Map([...m,[p,v]]);
+test('A04 independent source gate binds exact manifest and candidate SHA pair',()=>{
+ assert.equal(verifyReviewedSource(base,base,document(),manifest,lock).status,'PASS_INVENTORY_ONLY');
+ assert.throws(()=>bindReviewedContract(document(),{...manifest,assets:{'app.js':'b'.repeat(64)}},lock),/A04_REVIEW_BASELINE_CHANGED/);
+ assert.throws(()=>bindReviewedContract(document(),manifest,{...lock,backendSha:'e'.repeat(40)}),/A04_REVIEW_CANDIDATE_CHANGED/);
+});
+test('A04 source gate blocks all unreviewed changes and inherited differences',()=>{
+ assert.throws(()=>verifyReviewedSource(base,edit(base,'app.js',b),document(),manifest,lock),/A04_UNREVIEWED_SOURCE/);
+ const divergent=edit(base,'app.js',b);
+ assert.throws(()=>verifyReviewedSource(divergent,divergent,document(),manifest,lock),/UNREVIEWED_ENVIRONMENT_DIFFERENCE/);
+});
+test('A04 source gate accepts only exact reviewed path and bytes',()=>{
+ const doc=document();doc.changes=[{path:'app.js',before:a,after:b,evidence:'reviewed-fixture-delta'}];doc.pairs=[{path:'app.js',root:b,stage:a,evidence:'reviewed-fixture-pair'}];
+ assert.equal(verifyReviewedSource(base,edit(base,'app.js',b),doc,manifest,lock).status,'PASS_INVENTORY_ONLY');
+ assert.throws(()=>verifyReviewedSource(base,edit(base,'app.js',blob('f')),doc,manifest,lock),/A04_UNREVIEWED_SOURCE/);
+ doc.changes.push(doc.changes[0]);assert.throws(()=>bindReviewedContract(doc,manifest,lock),/DUPLICATE_RULE/);
+});
+test('A04 builder input independently checks complete tree paths and Git blob identities',()=>{
+ const bytes=Buffer.from('source bytes'),id='100644:'+createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
+ const source=new Map([['app.js',id]]),files=new Map([['app.js',bytes]]);
+ assert.equal(verifyBuilderInput(source,files),1);
+ assert.throws(()=>verifyBuilderInput(source,new Map()),/A04_BUILDER_INVENTORY_MISMATCH/);
+ assert.throws(()=>verifyBuilderInput(source,new Map([...files,['extra.js',bytes]])),/A04_BUILDER_INVENTORY_MISMATCH/);
+ assert.throws(()=>verifyBuilderInput(source,new Map([['app.js',Buffer.from('modified')]])),/A04_BUILDER_SOURCE_MISMATCH/);
+});
+test('A04 contract is read from pinned workflow Git commit, not mutable checkout',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'a04-contract-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const git=(...args)=>execFileSync('git',['-C',dir,...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+ git('init','-q');git('config','user.name','fixture');git('config','user.email','fixture@example.invalid');
+ writeFileSync(join(dir,'README.md'),'fixture');git('add','.');git('commit','-qm','base');
+ const initial=git('rev-parse','HEAD');
+ assert.throws(()=>readProtectedReview(dir,initial),/A04_PROTECTED_REVIEW_MISSING_OR_INVALID/);
+ mkdirSync(join(dir,'release'));writeFileSync(join(dir,'release/a04-production-contract.json'),JSON.stringify(document()));writeFileSync(join(dir,'release/a04-production-evidence.md'),reviewBytes);
+ assert.throws(()=>readProtectedReview(dir,initial),/A04_PROTECTED_REVIEW_MISSING_OR_INVALID/);
+ git('add','.');git('commit','-qm','fixture review');const reviewed=git('rev-parse','HEAD');
+ writeFileSync(join(dir,'release/a04-production-contract.json'),'{}');
+ assert.deepEqual(readProtectedReview(dir,reviewed),document());
+ assert.throws(()=>readProtectedReview(dir,initial),/A04_WORKFLOW_CHECKOUT_MISMATCH/);
+ writeFileSync(join(dir,'release/a04-production-contract.json'),JSON.stringify(document()));
+ writeFileSync(join(dir,'release/a04-production-evidence.md'),'different evidence');git('add','.');git('commit','-qm','bad evidence');
+ assert.throws(()=>readProtectedReview(dir,git('rev-parse','HEAD')),/A04_REVIEW_EVIDENCE_DIGEST_MISMATCH/);
+});
+
+test('A04 approves a reviewed staging-only path outside production directories',()=>{
+ const doc=document(),m=edit(base,'test/staging-only/detail.js',b);
+ doc.pairs=[{path:'staging-only/detail.js',root:null,stage:b,evidence:'reviewed-staging-only-fixture'}];
+ assert.equal(verifyReviewedSource(m,m,doc,manifest,lock).status,'PASS_INVENTORY_ONLY');
+});
+test('A04 mandatory gate checks immutable external review and actual builder checkout together',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'a04-full-gate-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const git=(root,...args)=>execFileSync('git',['-C',root,...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+ const init=root=>{mkdirSync(root);git(root,'init','-q');git(root,'config','user.name','fixture');git(root,'config','user.email','fixture@example.invalid');};
+ const candidate=join(dir,'candidate'),workflow=join(dir,'workflow');init(candidate);init(workflow);
+ mkdirSync(join(candidate,'test'));
+ for(const name of ['app.js','index.html','build-info.json','release-status.json','site-status.json','test/app.js','test/index.html','test/staging-manifest.json'])writeFileSync(join(candidate,name),'fixture '+name);
+ git(candidate,'add','.');git(candidate,'commit','-qm','candidate');
+ const head=git(candidate,'rev-parse','HEAD'),inventory=tree(candidate,head),files=readFiles(candidate);
+ const m={...manifest,frontendSourceCommit:head},l={frontendSha:head,backendSha:lock.backendSha};
+ const doc=document();doc.baseline={frontendSha:head,backendSha:m.backendSourceCommit,manifestSha256:manifestIdentity(m)};doc.candidate=l;
+ doc.pairs=[...new Set([...files.keys()].map(p=>p.startsWith('test/')?p.slice(5):p))].filter(p=>inventory.get(p)!==inventory.get('test/'+p)).map(p=>({path:p,root:inventory.get(p)??null,stage:inventory.get('test/'+p)??null,evidence:'reviewed fixture pair'}));
+ writeFileSync(join(workflow,'README.md'),'workflow');git(workflow,'add','.');git(workflow,'commit','-qm','no review');
+ const args=()=>({workflowRoot:workflow,workflowSha:git(workflow,'rev-parse','HEAD'),source:candidate,before:inventory,after:inventory,manifest:m,lock:l});
+ assert.throws(()=>requireReviewedBuilderInput(args()),/A04_PROTECTED_REVIEW_MISSING_OR_INVALID/);
+ mkdirSync(join(workflow,'release'));writeFileSync(join(workflow,'release/a04-production-contract.json'),JSON.stringify(doc));writeFileSync(join(workflow,'release/a04-production-evidence.md'),reviewBytes);git(workflow,'add','.');git(workflow,'commit','-qm','review');
+ assert.equal(requireReviewedBuilderInput(args()).builderAssets,files.size);
+ writeFileSync(join(candidate,'app.js'),'uncommitted altered candidate');assert.throws(()=>requireReviewedBuilderInput(args()),/A04_BUILDER_SOURCE_MISMATCH/);
+ assert.throws(()=>requireReviewedBuilderInput({...args(),workflowRoot:candidate,workflowSha:head}),/A04_REVIEW_MUST_BE_OUTSIDE_CANDIDATE/);
+});

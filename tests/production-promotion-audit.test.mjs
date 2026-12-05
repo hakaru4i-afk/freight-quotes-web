@@ -69,3 +69,5 @@ test('an identical shared runtime change remains eligible for the narrow guard',
 
 // Run the A-04 integration fixture in the existing protected release-contract test group.
 import './a04-builder-integration.test.mjs';
+
+import './a04-release-contract.test.mjs';

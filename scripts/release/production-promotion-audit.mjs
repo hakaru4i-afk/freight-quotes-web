@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {readCurrentSite,readLock,sha40} from './locked-release.mjs';
 import {isP0,reviewP0Source} from './p0-carrier-promotion.mjs';
 import {isFqNarrow,reviewFqNarrowSource} from './fq-r01-narrow-promotion.mjs';
+import {requireReviewedBuilderInput} from './a04-release-contract.mjs';
 // Match the publishable asset extensions in locked-pages-assets.mjs.
 const runtime=/\.(?:js|mjs|css|html|json|svg|webp|png|jpe?g|gif|ico|wasm|gz|woff2?|ttf|otf|txt)$/i;
 // Environment-specific metadata is generated or explicitly isolated by bindPages;
@@ -80,13 +81,16 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
     assert.match(manifest.frontendSourceCommit,sha40,'LIVE_FRONTEND_SOURCE_REQUIRED');
     assert.equal(git(source,['rev-parse','HEAD']).trim(),lock.frontendSha,'CANDIDATE_SHA_MISMATCH');
     const before=tree(source,manifest.frontendSourceCommit),after=tree(source,lock.frontendSha);
+    const fullSource=requireReviewedBuilderInput({workflowRoot:process.cwd(),workflowSha:process.env.GITHUB_SHA,source,before,after,manifest,lock});
     const ordinary=auditPromotion(before,after);
     const rootOnlyFailures=auditRootOnlyChanges(before,after);
     const reviewed=isP0(lock)?reviewP0Source(source,lock,manifest,ordinary):isFqNarrow(lock)?reviewFqNarrowSource(source,lock,manifest,ordinary):ordinary;
-    const report={...reviewed,failures:[...reviewed.failures,...rootOnlyFailures]};
-    if(rootOnlyFailures.length){report.status='FAIL';report.changed+=rootOnlyFailures.length;}
+    // A root-only delta is eligible only after the independently reviewed full
+    // source contract above proves its exact before/after identities. Keep the
+    // existing narrower staging-promotion requirements as an additional gate.
+    const report={...reviewed,fullSource,reviewedRootOnlyChanges:rootOnlyFailures};
     console.log(JSON.stringify({live:manifest.businessVersion,baseline:manifest.frontendSourceCommit,candidate:lock.frontendSha,...report},null,2));
     if(report.failures.length)throw Error('PRODUCTION_PROMOTION_INCOMPLETE');
     if(report.review.length)throw Error('PRODUCTION_PROMOTION_FUNCTIONAL_REVIEW_REQUIRED');
-  }catch(error){console.error(/^[A-Z0-9_]+$/.test(error?.message||'')?error.message:'PRODUCTION_PROMOTION_AUDIT_FAILED');process.exitCode=1;}
+  }catch(error){if(error?.report)console.error(JSON.stringify(error.report));console.error(error?.code==='A04_UNREVIEWED_SOURCE'?error.code:/^[A-Z0-9_]+$/.test(error?.message||'')?error.message:'PRODUCTION_PROMOTION_AUDIT_FAILED');process.exitCode=1;}
 }
