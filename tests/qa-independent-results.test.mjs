@@ -203,8 +203,10 @@ test('manual diagnostics use one exclusive choice and preserve ordinary and Owne
  const source=readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
  const header=source.split('\npermissions:')[0];
  assert.match(header,/diagnostic_mode:\n[\s\S]*?type: choice[\s\S]*?default: none/);
- for(const legacy of ['cleanup_only','security_only','remaining_only','retry_failed_chain'])assert.ok(!header.includes('      '+legacy+':'));
- for(const mode of ['cleanup','security','remaining','legacy_retry'])assert.ok(source.includes("inputs.diagnostic_mode == '"+mode+"'"));
+ for(const legacy of ['cleanup_only','security_only','remaining_only','retry_failed_chain','fq_r01_only','maintenance_only','fast_release_only','fast_release_live_only','cabinet_only','production_root_only'])assert.ok(!header.includes('      '+legacy+':'));
+ for(const mode of ['cleanup','security','remaining','legacy_retry','carrier_history','maintenance','infrastructure','legacy_polling','cabinets','published_root'])assert.ok(source.includes("inputs.diagnostic_mode == '"+mode+"'"));
  assert.equal((source.match(/key==='diagnostic_mode'&&v==='none'/g)||[]).length,2);
- assert.equal((source.match(/k==="diagnostic_mode"&&v==="none"/g)||[]).length,3);
+ for(const mode of ['infrastructure','carrier_history','maintenance'])assert.ok(source.includes('k==="diagnostic_mode"&&v==="'+mode+'"'));
+ assert.ok(source.includes('UNKNOWN_QA_DIAGNOSTIC_MODE'));
+ assert.equal([...header.matchAll(/^      ([a-z0-9_]+):/gm)].length,6);
 });
