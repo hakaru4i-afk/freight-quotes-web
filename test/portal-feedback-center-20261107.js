@@ -24,12 +24,22 @@ let releaseReadiness={taskId:'',ready:false,checks:[],passed:0,total:4,reason:''
 let releaseRun={taskId:'',status:'not_started',message:''},releaseProgressRequest=0;
 let publishedTask={taskId:'',evidence:null};
 let lockedQa={taskId:'',status:'unknown'},lockedQaSeq=0;
+const attemptedQaContinuations=new Set();
 const qaWords={
  ru:{title:'Защищённая приёмка QA',launch:'Запустить QA',resume:'Продолжить QA',not_started:'Проверки ещё не запускались.',queued:'Запрос в очереди GitHub.',in_progress:'Выполняются проверки QA.',failed:'QA не пройден. Смотрите журнал.',diagnostic_completed:'Диагностика завершена. Итоговая приёмка ещё не подтверждена.',evidence_available:'Отчёт приёмки доступен для проверки. Публикация не разрешена.',dispatch_unknown:'Отправка не подтверждена. Повторный запуск заблокирован.',dispatch_rejected:'GitHub отклонил запрос.',unknown:'Состояние QA не подтверждено.',log:'Журнал QA'},
  en:{title:'Protected QA acceptance',launch:'Start QA',resume:'Continue QA',not_started:'QA has not started.',queued:'Queued in GitHub.',in_progress:'QA checks are running.',failed:'QA failed. See the log.',diagnostic_completed:'Diagnostics completed. Final acceptance is not confirmed.',evidence_available:'Acceptance evidence is available for verification. Publication is not authorized.',dispatch_unknown:'Dispatch unconfirmed. Duplicate dispatch blocked.',dispatch_rejected:'GitHub rejected the request.',unknown:'QA state is unverified.',log:'QA log'},
  zh:{title:'受保护的 QA 验收',launch:'启动 QA',resume:'继续 QA',not_started:'尚未启动检查。',queued:'GitHub 排队中。',in_progress:'正在运行 QA 检查。',failed:'QA 未通过，请查看日志。',diagnostic_completed:'诊断已完成，最终验收尚未确认。',evidence_available:'验收证据可供验证，未授权发布。',dispatch_unknown:'发送未确认，禁止重复启动。',dispatch_rejected:'GitHub 拒绝请求。',unknown:'QA 状态尚未验证。',log:'QA 日志'}
 };
 function qaEligible(item,execution){return Boolean(data.owner&&item&&['in_progress','release'].includes(item.status)&&execution?.decision==='accepted'&&execution?.checksPassed===true);}
+function qaContinuationAllowed(q,item){
+ const next=q?.continuationAvailable;
+ return Boolean(q?.taskId===item?.id&&q.releaseAuthorized===false&&q.autoContinue===true&&
+  /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(q.requestId||'')&&
+  Number.isInteger(q.continuations)&&q.continuations>=0&&q.continuations<2&&
+  Number.isSafeInteger(q.runId)&&q.runId>0&&Number.isSafeInteger(q.runAttempt)&&q.runAttempt>0&&
+  next?.runId===q.runId&&next?.attempt===q.runAttempt&&
+  (q.status==='failed'&&next.action==='RETRY'||q.status==='diagnostic_completed'&&next.action==='CUMULATIVE'));
+}
 function lockedQaMarkup(item,execution){
  if(!qaEligible(item,execution))return '';
  const w=qaWords[byLang],q=lockedQa.taskId===item.id?lockedQa:{status:'unknown'};
@@ -419,12 +429,24 @@ async function refreshLockedQa(){
   lockedQa=out.qa;
  }catch{if(seq!==lockedQaSeq||selected!==item.id)return;lockedQa={taskId:item.id,status:'unknown'};}
  render();
+ if(!busy&&qaContinuationAllowed(lockedQa,item)&&!attemptedQaContinuations.has(lockedQa.requestId))void continueLockedQa(item,lockedQa);
+}
+async function continueLockedQa(item,prior){
+ if(busy||selected!==item.id||!qaEligible(item,executionByFeedback.get(item.id))||!qaContinuationAllowed(prior,item)||attemptedQaContinuations.has(prior.requestId))return;
+ attemptedQaContinuations.add(prior.requestId);
+ busy=true;error='';render();++lockedQaSeq;
+ try{
+  const out=await apiCall('post',{action:'start_locked_qa',id:item.id,expectedStatus:item.status,continueRequestId:prior.requestId});
+  if(out.qa?.taskId!==item.id||out.qa.releaseAuthorized!==false)throw Error('QA_CONTINUATION_UNVERIFIED');
+  if(selected===item.id)lockedQa=out.qa;
+ }catch(e){error=t().error+': '+e.message;if(selected===item.id)lockedQa={taskId:item.id,status:'unknown'};}
+ finally{busy=false;render();void refreshLockedQa();}
 }
 async function startLockedQa(item){
  if(busy||!qaEligible(item,executionByFeedback.get(item.id))||lockedQa.taskId!==item.id||lockedQa.status!=='not_started')return;
  busy=true;error='';render();++lockedQaSeq;
  try{
-  const out=await apiCall('post',{action:'start_locked_qa',id:item.id,expectedStatus:item.status});
+  const out=await apiCall('post',{action:'start_locked_qa',id:item.id,expectedStatus:item.status,autoContinue:true});
   if(out.qa?.taskId!==item.id||out.qa.releaseAuthorized!==false)throw Error('QA_DISPATCH_UNVERIFIED');
   if(selected===item.id)lockedQa=out.qa;
  }catch(e){error=t().error+': '+e.message;if(selected===item.id)lockedQa={taskId:item.id,status:'unknown'};}

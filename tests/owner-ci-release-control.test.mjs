@@ -189,7 +189,7 @@ test('QA button exercises real handlers and rejects stale, unauthorized and unve
   const calls=[],requests=[];
   const ctx={data:{owner:scenario!=='non-owner',items:[item,other]},selected:item.id,
    executionByFeedback:new Map([[item.id,scenario==='not-ready'?{...done,checksPassed:false}:done],[other.id,done]]),
-   lockedQa:{taskId:item.id,status:scenario==='duplicate'?'queued':scenario==='unknown'?'unknown':'not_started'},lockedQaSeq:0,busy:false,error:'',
+   lockedQa:{taskId:item.id,status:scenario==='duplicate'?'queued':scenario==='unknown'?'unknown':'not_started'},lockedQaSeq:0,attemptedQaContinuations:new Set(),busy:false,error:'',
    render:()=>{},t:()=>({error:'Error'}),api:'/api/portal-feedback',
    apiCall:async(method,body)=>{
     calls.push(JSON.parse(JSON.stringify(body)));assert.equal(method,'post');
@@ -203,10 +203,29 @@ test('QA button exercises real handlers and rejects stale, unauthorized and unve
   runInNewContext(eligibility+functions+'globalThis.start=startLockedQa;globalThis.refresh=refreshLockedQa;',ctx);
   await ctx.start(item);await new Promise(resolve=>setImmediate(resolve));
   if(['duplicate','non-owner','not-ready','unknown'].includes(scenario)){assert.equal(calls.length,0);continue;}
-  assert.deepEqual(calls,[{action:'start_locked_qa',id:item.id,expectedStatus:'release'}]);
+  assert.deepEqual(calls,[{action:'start_locked_qa',id:item.id,expectedStatus:'release',autoContinue:true}]);
   assert.equal(ctx.busy,false);
   if(scenario==='false-publication')assert.match(ctx.error,/QA_DISPATCH_UNVERIFIED/);
   if(scenario==='changed-task')assert.equal(ctx.lockedQa.taskId,other.id);
   assert.notEqual(ctx.lockedQa.status,'published');
+ }
+});
+
+test('visible QA card automatically continues only a verified exact previous attempt, once',async()=>{
+ const functions=stage.slice(stage.indexOf('async function refreshLockedQa()'),stage.indexOf('async function refreshReleaseProgress()'));
+ const eligibility=stage.slice(stage.indexOf('function qaEligible('),stage.indexOf('function lockedQaMarkup('));
+ const item={id:'task-a',status:'release'},done={decision:'accepted',checksPassed:true};
+ const base={taskId:item.id,requestId:'a1b2c3d4-1111-4444-9999-aabbccddeeff',status:'failed',runId:123,runAttempt:2,continuations:0,autoContinue:true,releaseAuthorized:false,continuationAvailable:{action:'RETRY',runId:123,attempt:2}};
+ for(const edit of [{},{releaseAuthorized:true},{autoContinue:false},{continuations:2},{status:'unknown'},{continuationAvailable:{action:'RETRY',runId:123,attempt:1}},{continuationAvailable:{action:'FULL',runId:123,attempt:2}}]){
+  const calls=[];
+  const q={...base,...edit},ctx={data:{owner:true,items:[item]},selected:item.id,
+   executionByFeedback:new Map([[item.id,done]]),lockedQa:{},lockedQaSeq:0,attemptedQaContinuations:new Set(),busy:false,error:'',
+   render:()=>{},t:()=>({error:'Error'}),api:'/api/portal-feedback',
+   apiCall:async(method,body)=>{calls.push(JSON.parse(JSON.stringify(body)));return {qa:{taskId:item.id,status:'queued',releaseAuthorized:false}};},
+   fetch:async()=>({ok:true,json:async()=>({ok:true,qa:q})})};
+  runInNewContext(eligibility+functions+'globalThis.refresh=refreshLockedQa;globalThis.allowed=qaContinuationAllowed;',ctx);
+  await ctx.refresh();await new Promise(resolve=>setImmediate(resolve));await ctx.refresh();await new Promise(resolve=>setImmediate(resolve));
+  if(Object.keys(edit).length===0)assert.deepEqual(calls,[{action:'start_locked_qa',id:item.id,expectedStatus:'release',continueRequestId:base.requestId}]);
+  else assert.equal(calls.length,0);
  }
 });

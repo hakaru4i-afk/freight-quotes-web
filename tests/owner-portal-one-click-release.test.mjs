@@ -88,3 +88,10 @@ test('staging Owner QA button uses only the authenticated exact QA action, and e
  assert.match(stage,/execution\?\.decision==='accepted'/);
  assert.doesNotMatch(live,/data-pf="start-locked-qa"/);
 });
+
+test('one QA click authorizes only bounded exact prior-attempt continuation and not release',()=>{
+ assert.match(stage,/action:'start_locked_qa',id:item.id,expectedStatus:item.status,autoContinue:true/);
+ assert.match(stage,/action:'start_locked_qa',id:item.id,expectedStatus:item.status,continueRequestId:prior.requestId/);
+ assert.match(stage,/q\.continuations<2/);
+ assert.match(stage,/next\?\.runId===q\.runId&&next\?\.attempt===q\.runAttempt/);
+});
