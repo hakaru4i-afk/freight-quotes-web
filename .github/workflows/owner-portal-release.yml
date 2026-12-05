@@ -28,7 +28,7 @@ on:
         description: "Точная подтвержденная ревизия Workflow — сохранить действующее требование"
         type: string
       evidence_run_ids:
-        description: "Оставить пустым — автоматический поиск. Только для диагностики: три ID через запятую (Frontend,Backend,E2E)"
+        description: "Оставить пустым — автоматический поиск. Ручной выбор отчетов: ID Frontend,Backend,E2E через запятую; пустая позиция = авто"
         type: string
         default: ''
       release_runner:
@@ -191,8 +191,8 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -n "$EVIDENCE_RUN_IDS" ]]; then
-            if [[ ! "$EVIDENCE_RUN_IDS" =~ ^[1-9][0-9]*,[1-9][0-9]*,[1-9][0-9]*$ ]]; then
-              echo '::error::INVALID_EVIDENCE_RUN_IDS — ожидаются три числовых ID через запятую'
+            if [[ ! "$EVIDENCE_RUN_IDS" =~ ^([1-9][0-9]*)?,([1-9][0-9]*)?,([1-9][0-9]*)?$ ]]; then
+              echo '::error::INVALID_EVIDENCE_RUN_IDS — ожидаются три позиции через запятую (числовой ID или пусто)'
               exit 1
             fi
             IFS=, read -r FRONTEND_RUN_ID BACKEND_RUN_ID E2E_RUN_ID <<< "$EVIDENCE_RUN_IDS"
