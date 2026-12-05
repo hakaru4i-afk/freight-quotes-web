@@ -2,7 +2,7 @@ import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
 import {routeLifetime} from './helpers/route-lifetime.mjs';
 import{map50Scenario}from'./map50-real-scenario.mjs';
 import{addressedLogisticScenario}from'./addressed-logistic-real-scenario.mjs';
-import {runActors,cabinetParallelism} from './helpers/qa-parallel-actors.mjs';
+import {runActors,cabinetParallelism,verifyPrivateDenials} from './helpers/qa-parallel-actors.mjs';
 import {businessReadScope,reviewedGroupOperation} from './helpers/qa-reviewed-browser-scope.mjs';
 import {cabinetMatrix} from "./alignment-cabinet-matrix.mjs";
 import {alignmentScenarios} from "./alignment-real-scenarios.mjs";
@@ -489,3 +489,8 @@ try{await runActors(actors,async actor=>{
  try{await closeContext(context);rec.contextClosedMs=performance.now();if(rec.status==='SCENARIO_PASS'){assert.equal(report.calls.filter(c=>c.actor===actor&&c.error).length,0,'Late real API transport failure');rec.status='PASS';console.log('REAL_BROWSER_PASS',actor);}}
  catch(error){rec.status='FAIL';rec.error=String(error.message).slice(0,600);console.log('REAL_BROWSER_TRANSPORT_DRAIN_FAIL',actor,rec.error);process.exitCode=1;}
 },{concurrency:actorConcurrency});}finally{for(const context of [...openContexts.keys()]){try{await closeContext(context);}catch(error){console.error('REAL_BROWSER_TRANSPORT_DRAIN_FAIL',String(error.message).slice(0,600));process.exitCode=1;}}await browser.close();await new Promise(done=>server.close(done));await rm(frozenSource,{recursive:true,force:true});report.completedAt=new Date().toISOString();report.roles.sort((a,b)=>actors.indexOf(a.actor)-actors.indexOf(b.actor));const actorName=(process.env.QA_BROWSER_ACTORS||'all').replaceAll(',','-');report.scenario=phase;report.actorConcurrency=actorConcurrency;const bytes=JSON.stringify(report,null,2);if(phase!=='matrix-retry'&&phase!=='cabinet-smoke'&&(actorName!=='owner'||['create','select'].includes(phase)))await writeFile(evidenceDir+'/browser-results-'+actorName+'.json',bytes);await writeFile(evidenceDir+'/browser-results-'+actorName+'-'+phase+'.json',bytes);}
+
+if(process.env.QA_BROWSER_PRIVATE_DENIALS==='true'&&!process.exitCode){
+ const proof=verifyPrivateDenials(report,{runId:process.env.GITHUB_RUN_ID,attempt:process.env.GITHUB_RUN_ATTEMPT,runtime});
+ console.log('QA_PRIVATE_DENIALS_PARALLEL_LIVE_PASS',JSON.stringify(proof));
+}
