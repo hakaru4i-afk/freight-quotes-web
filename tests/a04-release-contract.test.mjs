@@ -83,3 +83,30 @@ test('A04 mandatory gate checks immutable external review and actual builder che
  writeFileSync(join(candidate,'app.js'),'uncommitted altered candidate');assert.throws(()=>requireReviewedBuilderInput(args()),/A04_BUILDER_SOURCE_MISMATCH/);
  assert.throws(()=>requireReviewedBuilderInput({...args(),workflowRoot:candidate,workflowSha:head}),/A04_REVIEW_MUST_BE_OUTSIDE_CANDIDATE/);
 });
+
+test('A04 contract: unclassified resource requires exact independent exclusion even if inherited unchanged',()=>{
+ const path='test/business-process-current.drawio',old=edit(base,path,a),next=edit(base,path,b);
+ const doc=document();
+ for(const [before,after] of [[base,old],[old,old],[old,next],[old,base]]){
+  assert.throws(()=>verifyReviewedSource(before,after,doc,manifest,lock),/UNCLASSIFIED_PUBLIC_RESOURCE/);
+  doc.excluded=[{path,before:before.get(path)??null,after:after.get(path)??null,evidence:'reviewed synthetic exclusion'}];
+  assert.equal(verifyReviewedSource(before,after,doc,manifest,lock).status,'PASS_INVENTORY_ONLY');
+  delete doc.excluded;
+ }
+ doc.excluded=[{path,before:a,after:a,evidence:'reviewed synthetic exclusion'}];
+ assert.throws(()=>verifyReviewedSource(old,next,doc,manifest,lock),/UNCLASSIFIED_PUBLIC_RESOURCE/);
+ assert.throws(()=>verifyReviewedSource(base,base,doc,manifest,lock),/STALE_EXCLUDED_SOURCE_RULE/);
+ doc.excluded=[{path:'app.js',before:a,after:a,evidence:'must not hide publishable source'}];
+ assert.throws(()=>bindReviewedContract(doc,manifest,lock),/INVALID_OR_DUPLICATE_RULE/);
+ doc.excluded=[{path,before:a,after:a,evidence:''}];assert.throws(()=>bindReviewedContract(doc,manifest,lock),/RULE_EVIDENCE_REQUIRED/);
+ doc.excluded=[{path,before:null,after:null,evidence:'empty rule must be rejected'}];assert.throws(()=>bindReviewedContract(doc,manifest,lock),/REDUNDANT_RULE/);
+ const rule={path,before:a,after:a,evidence:'reviewed synthetic exclusion'};
+ doc.excluded=[rule,rule];assert.throws(()=>bindReviewedContract(doc,manifest,lock),/INVALID_OR_DUPLICATE_RULE/);
+});
+test('A04 contract: new types in public scope block; explicitly named engineering metadata does not',()=>{
+ const doc=document();
+ for(const p of ['root-new.pdf','test/global-view/shape.unknown','test/thing','test/space name.weird'])
+  assert.throws(()=>verifyReviewedSource(base,edit(base,p,a),doc,manifest,lock),/UNCLASSIFIED_PUBLIC_RESOURCE/);
+ for(const p of ['README.md','AGENTS.md','test/global-view/ASSETS.md','test/processes/README.md','release-lock.json','production-release-manifest.json','docs/private.md','test/tests/helper.mjs'])
+  assert.equal(verifyReviewedSource(base,edit(base,p,a),doc,manifest,lock).status,'PASS_INVENTORY_ONLY');
+});

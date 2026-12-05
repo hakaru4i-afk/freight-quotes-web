@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {realpathSync} from 'node:fs';
-import {auditFullSource,sourceInventory,isPublishedSource} from './a04-inventory.mjs';
+import {auditFullSource,sourceInventory,isPublishedSource,isUnclassifiedSource} from './a04-inventory.mjs';
 import {readFiles} from './locked-pages-assets.mjs';
 const sha40=/^[a-f0-9]{40}$/;
 const sha64=/^[a-f0-9]{64}$/;
@@ -19,11 +19,12 @@ function uniqueRules(rows,kind){
  assert.ok(Array.isArray(rows),'A04_CONTRACT_RULES_REQUIRED:'+kind);
  const result=new Map();
  for(const row of rows){
-  assert.ok(row&&(kind==='pairs'?!row.path?.startsWith('test/')&&(isPublishedSource(row.path)||isPublishedSource('test/'+row.path)):isPublishedSource(row.path))&&!result.has(row.path),'A04_INVALID_OR_DUPLICATE_RULE:'+kind);
+  assert.ok(row&&(kind==='pairs'?!row.path?.startsWith('test/')&&(isPublishedSource(row.path)||isPublishedSource('test/'+row.path)):kind==='excluded'?isUnclassifiedSource(row.path):isPublishedSource(row.path))&&!result.has(row.path),'A04_INVALID_OR_DUPLICATE_RULE:'+kind);
   assert.ok(evidence(row.evidence),'A04_RULE_EVIDENCE_REQUIRED:'+row.path);
-  const fields=kind==='changes'?['before','after']:['root','stage'];
+  const fields=kind==='pairs'?['root','stage']:['before','after'];
   assert.ok(fields.every(k=>Object.hasOwn(row,k)&&checkIdentity(row[k])),'A04_RULE_IDENTITY_INVALID:'+row.path);
-  assert.notEqual(row[fields[0]],row[fields[1]],'A04_REDUNDANT_RULE:'+row.path);
+  if(kind==='excluded')assert.ok(row.before!==null||row.after!==null,'A04_REDUNDANT_RULE:'+row.path);
+  else assert.notEqual(row[fields[0]],row[fields[1]],'A04_REDUNDANT_RULE:'+row.path);
   if(kind==='pairs')assert.ok(!row.path.startsWith('test/'),'A04_INVALID_LOGICAL_PATH:'+row.path);
   result.set(row.path,row);
  }
@@ -35,7 +36,7 @@ export function bindReviewedContract(document,manifest,lock){
  assert.ok(sha40.test(lock?.frontendSha||'')&&sha40.test(lock?.backendSha||''),'A04_CANDIDATE_IDENTITY_REQUIRED');
  assert.deepEqual(document.baseline,{frontendSha:manifest.frontendSourceCommit,backendSha:manifest.backendSourceCommit,manifestSha256:manifestIdentity(manifest)},'A04_REVIEW_BASELINE_CHANGED');
  assert.deepEqual(document.candidate,{frontendSha:lock.frontendSha,backendSha:lock.backendSha},'A04_REVIEW_CANDIDATE_CHANGED');
- return {changes:uniqueRules(document.changes,'changes'),pairs:uniqueRules(document.pairs,'pairs')};
+ return {changes:uniqueRules(document.changes,'changes'),pairs:uniqueRules(document.pairs,'pairs'),excluded:uniqueRules(document.excluded??[],'excluded')};
 }
 export function verifyReviewedSource(before,after,document,manifest,lock){
  const report=auditFullSource(before,after,bindReviewedContract(document,manifest,lock));

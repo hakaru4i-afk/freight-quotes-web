@@ -70,7 +70,7 @@ export function tree(source,sha){
     const m=/^([0-9]+) (blob|commit) ([a-f0-9]{40})\t([\s\S]+)$/.exec(record);
     assert.ok(m,'INVALID_TREE_RECORD');
     // Bind file mode too, so symlinks/executable changes do not masquerade as equality.
-    if(m[2]==='blob')files.set(m[4],m[1]+':'+m[3]);
+    files.set(m[4],m[1]+':'+m[3]);
   }
   return files;
 }

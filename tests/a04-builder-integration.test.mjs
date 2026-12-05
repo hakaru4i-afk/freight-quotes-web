@@ -131,3 +131,35 @@ test('A04 recognition runtime: exact environment parity, manifest identity and X
   assert.doesNotMatch(x.text,/Text: not numeric|12 kg: 77|2\.5 cbm: 8|25: 26/);
   assert.equal(x.limited,false);assert.deepEqual(parse('docx','docx'),{text:'Hello world',limited:false});
 });
+
+test('A04 tree inventory rejects a public gitlink even if its name looks like a runtime file',t=>{
+ const {dir,sha}=checkout(t,new Map([['app.js',Buffer.from('same')],['test/app.js',Buffer.from('same')]]));
+ const git=(...args)=>execFileSync('git',['-C',dir,...args],{encoding:'utf8'}).trim();
+ git('update-index','--add','--cacheinfo','160000',sha,'test/linked.js');git('commit','-qm','gitlink');
+ const before=tree(dir,sha),after=tree(dir,git('rev-parse','HEAD'));
+ assert.equal(after.get('test/linked.js'),'160000:'+sha);
+ assert.ok(auditFullSource(before,after).failures.some(f=>f.path==='test/linked.js'&&f.reason==='UNSAFE_SOURCE_MODE_OR_IDENTITY'));
+});
+test('A04 current and archived production map cabinet links resolve to the matching historical model',()=>{
+ const read=p=>readFileSync(new URL('../'+p,import.meta.url));
+ const versions=['20261110-logic-1','20261110-logic-2','20261110-logic-3','20261111-logic-8','20261113-logic-10','20261113-logic-11'];
+ let checked=0;
+ for(const version of versions){
+  const root=version===versions.at(-1)?'':'process-history/'+version+'/',archive='test/process-history/'+version+'/';
+  const model=JSON.parse(read(root+'business-process-model.json')),historical=JSON.parse(read(archive+'business-process-model.json'));
+  assert.equal(model.version,version);assert.equal(historical.version,version);
+  delete model.reviewedSourceSignatures;delete historical.reviewedSourceSignatures;assert.deepEqual(model,historical);
+  assert.deepEqual(read(root+'business-process-current.svg'),read(archive+'business-process-current.svg'));
+  const html=read(root+'process-map.html').toString('utf8');
+  assert.ok(html.includes('processes/cabinet-'));
+  const roles=[...html.matchAll(/<option value="([^"]+)"/g)].map(m=>m[1]).filter(x=>x!=='all');
+  assert.ok(roles.length>0&&roles.every(role=>Object.hasOwn(model.roles,role)));
+  for(const role of roles){
+   const relative='processes/cabinet-'+role+'.svg';
+   const expected=read(archive+relative),actual=read(root+relative);
+   assert.ok(expected.toString('utf8').includes('<svg'));
+   assert.deepEqual(actual,expected,'A04_CABINET_MAP_SOURCE_MISMATCH:'+root+relative);checked++;
+  }
+ }
+ assert.equal(checked,48);
+});
