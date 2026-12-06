@@ -106,6 +106,13 @@ if(reviewedGroup){
  report.suppressedWrites=0;
 }
 
+// The Owner draft-editor workload and the following private-denial workload
+// share the isolated Edge worker pool. Give the pool a quiet interval without
+// changing actors, assertions, the exact candidate pair or response codes.
+if(phase==='alignment'&&process.env.QA_BROWSER_PRIVATE_DENIALS==='true'){
+ console.log('QA_STAGE_COOLDOWN_MS',15000);
+ await new Promise(resolve=>setTimeout(resolve,15000));
+}
 console.log('QA_ACTOR_CONCURRENCY',actorConcurrency,actors.length);
 try{await runActors(actors,async actor=>{
  const rec={actor,status:'RUNNING',viewports:[]};report.roles.push(rec);
