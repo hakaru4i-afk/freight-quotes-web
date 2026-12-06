@@ -155,3 +155,30 @@ test('P0 #443 recipe can be reapplied to the published SH89 source without copyi
    execFileSync(process.execPath,['--check',join(dir,'app.mjs')]);
  }
 });
+
+
+// Retained historical evidence for the first real isolated source candidate.
+// The candidate commit is a parent of the integration history, not the
+// development checkout. Test its bytes using a disposable detached worktree.
+test('isolated SH90 P0 #443 candidate has only the reviewed patch and internally consistent generated assets',{timeout:120000},async t=>{
+ const baseline='87ce8d30a635abd31fb03101f8496a7a141c11a8';
+ const candidate='f04b50b74b158707753e28d4e94c23cb560ed943';
+ const expected=['app.js','index.html','release/p0-443-startup-fix.mjs','test/app.js','test/build-info.json','test/business-process-model.json','test/index.html','test/process-map.html','test/processes/manifest.json','test/site-status.json','tests/p0-443-startup-browser.test.mjs','tests/p0-443-startup-fix.test.mjs'].sort();
+ const git=(...args)=>execFileSync('git',args,{encoding:'utf8',maxBuffer:64*1024*1024}).trim();
+ assert.equal(git('show','-s','--format=%P',candidate),baseline);
+ assert.equal(git('rev-parse',candidate+'^{tree}'),'e8897df036311f42eeac6b5d2cbed6d2fed78d8b');
+ assert.deepEqual(git('diff','--name-only',baseline,candidate).split('\n').sort(),expected);
+ const dir=mkdtempSync(join(tmpdir(),'freight-sh90-candidate-')),checkout=join(dir,'source');
+ try{
+   git('worktree','add','--detach',checkout,candidate);
+   const node=(...args)=>execFileSync(process.execPath,args,{cwd:checkout,encoding:'utf8',maxBuffer:64*1024*1024});
+   node('--check','app.js');node('--check','test/app.js');
+   node('scripts/stamp-staging-rc.mjs','--check');
+   node('scripts/build-process-maps.mjs','--check');
+   node('--test','tests/p0-443-startup-fix.test.mjs');
+   assert.equal(git('-C',checkout,'status','--porcelain'),'');
+ }finally{
+   if(git('worktree','list','--porcelain').includes('worktree '+checkout))git('worktree','remove',checkout);
+   rmSync(dir,{recursive:true,force:true});
+ }
+});
