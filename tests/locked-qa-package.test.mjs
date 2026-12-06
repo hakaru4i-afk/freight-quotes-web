@@ -255,3 +255,18 @@ test('FQ-R01 migration is required only by the award-scoped API and live schema 
  await assert.rejects(attestQaApi(lock,required,'synthetic',undefined,read(undefined)),/FQ_R01_QA_SCHEMA_RUNTIME_NOT_READY/);
  assert.deepEqual(await attestQaApi(lock,required,'synthetic',undefined,read(true)),deployment);
 });
+
+test('legacy candidate cannot enter protected QA with FQ-R01 schema, absent readiness or ambiguous package mode',async()=>{
+ const required={...proof,fqR01SchemaRequired:false};
+ assert.throws(()=>verifyQaPackageProof(proof,lock,input,undefined,false),/FQ_R01_QA_PROOF_REQUIREMENT_MISMATCH/);
+ assert.equal(verifyQaPackageProof(required,lock,input,undefined,false),required);
+ const metadata={slug:qaFunction,status:'ACTIVE',verify_jwt:false,id:deployment.id,version:deployment.version,ezbr_sha256:deployment.bundle};
+ const read=value=>async url=>{
+  if(url.endsWith('/health'))return Response.json({ok:true,projectRef:qaProject,environment:'staging',qaRun,backendSha:lock.backendSha,deploymentId:[qaProject,deployment.id,deployment.version].join('_'),legacyQaSchemaReady:value});
+  if(url.endsWith('/body')){const form=new FormData();form.append('source',new Blob([entry]),'index.ts');form.append('source',new Blob([config]),'deno.json');return new Response(form);}
+  return Response.json(metadata);
+ };
+ await assert.rejects(attestQaApi(lock,required,'synthetic',undefined,read(false)),/QA_LEGACY_SCHEMA_RUNTIME_NOT_READY/);
+ await assert.rejects(attestQaApi(lock,required,'synthetic',undefined,read(undefined)),/QA_LEGACY_SCHEMA_RUNTIME_NOT_READY/);
+ assert.deepEqual(await attestQaApi(lock,required,'synthetic',undefined,read(true)),deployment);
+});
