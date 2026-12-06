@@ -11,6 +11,7 @@ import {requireReviewedBuilderInput,verifyBuilderInput,manifestIdentity} from '.
 import {tree} from './production-promotion-audit.mjs';
 import {readFiles} from './locked-pages-assets.mjs';
 import {isP0} from './p0-carrier-promotion.mjs';
+import {isA04ProcessCarry} from './a04-process-carry.mjs';
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const manifestPath='production-release-manifest.json';
 const stageReceipt='test/active-runtime-pair.json';
@@ -28,10 +29,10 @@ export function readPackage(root){
  walk(root,'');return result;
 }
 const hashes=files=>new Map([...files].map(([p,b])=>[p,digest(b)]));
-export function verifyPackageReference(source,expected,actual,{p0=false,requireStageReceipt=true}={}){
+export function verifyPackageReference(source,expected,actual,{p0=false,a04=false,requireStageReceipt=true}={}){
  const mutable=new Set(normalGenerated),additions=[manifestPath];
  if(requireStageReceipt)additions.push(stageReceipt);
- if(p0){for(const p of ['business-process-model.json','process-map.html'])mutable.add(p);additions.push('processes/manifest.json');}
+ if(p0||a04){for(const p of ['business-process-model.json','process-map.html'])mutable.add(p);additions.push('processes/manifest.json');}
  // An unreviewed output path cannot be legitimised by a second run of the builder.
  for(const p of additions)assert.ok(!source.has(p),'A04_GENERATED_PATH_ALREADY_IN_SOURCE:'+p);
  assert.deepEqual([...expected.keys()].sort(),[...source.keys(),...additions].sort(),'A04_UNREVIEWED_REFERENCE_INVENTORY');
@@ -67,8 +68,8 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
   const proof=readJson(proofPath),runtime=readJson(env.RELEASE_STAGE_PROOF);
   bindAttestedStagingReceipt(expected,lock,runtime,readFileSync(join(env.RELEASE_ROLLBACK_PATH,stageReceipt)));
   const publication=publicationRecord(proof,{runId:env.GITHUB_RUN_ID,attempt:env.GITHUB_RUN_ATTEMPT,workflowSha:env.GITHUB_SHA},JSON.parse(env.RELEASE_EVIDENCE),JSON.parse(env.RELEASE_BACKUP));
-  bindPages(expected,lock,proof,baseline,JSON.parse(historyBytes),publication,frozenBuildTime(env.RELEASE_PACKAGE_TIME),readReleaseNotes());
-  const report=verifyPackageReference(pristine,expected,readPackage(out),{p0:isP0(lock)});
+  bindPages(expected,lock,proof,baseline,JSON.parse(historyBytes),publication,frozenBuildTime(env.RELEASE_PACKAGE_TIME),readReleaseNotes(),p=>readFileSync(join(env.RELEASE_ROLLBACK_PATH,p)));
+  const report=verifyPackageReference(pristine,expected,readPackage(out),{p0:isP0(lock),a04:isA04ProcessCarry(lock)});
   console.log('A04_FINAL_PACKAGE_PASS',JSON.stringify({frontendSha:lock.frontendSha,backendSha:lock.backendSha,...report}));
  }catch(error){if(error.report)console.error(JSON.stringify(error.report));console.error(error.message);process.exitCode=1;}
 }
