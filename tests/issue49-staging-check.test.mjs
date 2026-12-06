@@ -35,10 +35,26 @@ test('access polling is non-overlapping, preserves 403 and avoids rerendering un
   const idx=app.indexOf('function Dy({children:i})'),end=app.indexOf('function bf()',idx);
   assert.ok(idx>0&&end>idx);
   const s=app.slice(idx,end);
-  assert.match(s,/u\|\|\(document.hidden&&N!==null\)/);
+  assert.match(s,/if\(!g\|\|u\|\|\(document\.hidden&&N!==null&&event\?\.type!=="focus"\)\)return;/);
+  // Test the actual guard: a hidden tab suppresses background polling, but
+  // an explicit focus event can recheck access. Never overlap or run unmounted.
+  const predicate=s.match(/async function w\(event\)\{if\((.*?)\)return;/)?.[1];
+  assert.ok(predicate);
+  const blocked=new Function('g','u','document','N','event','return '+predicate);
+  for(const [mounted,busy,hidden,prior,event,expected] of [
+    [true,false,true,'verified',undefined,true],
+    [true,false,true,'verified',{type:'visibilitychange'},true],
+    [true,false,true,'verified',{type:'focus'},false],
+    [true,true,true,'verified',{type:'focus'},true],
+    [false,false,false,'verified',{type:'focus'},true],
+    [true,false,false,'verified',undefined,false],
+    [true,false,true,null,undefined,false],
+  ])assert.equal(Boolean(blocked(mounted,busy,{hidden},prior,event)),expected);
   assert.match(s,/fqStartupRead\("\/api\/access",\{signal:/);
   assert.match(app,/path==="\/api\/access"&&response.status===403\)return \{denied:true\}/);
   assert.match(s,/R.denied/);
+  assert.match(s,/let revoked=N==="REVOKED"\|\|\(N!==null&&N!=="DENIED"\)/);
+  assert.match(s,/N=revoked\?"REVOKED":"DENIED",window\.freightAccess=null,h\(null\),d\(revoked\?fqStartupMessage\(\{code:"DENIED"\},dn\):""\)/);
   assert.match(s,/window.freightAccess=null/);
   assert.match(s,/T!==N/);
   assert.match(s,/clearInterval/);
