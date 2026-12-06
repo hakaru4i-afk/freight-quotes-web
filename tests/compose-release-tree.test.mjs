@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync,rmSync,writeFileSync,unlinkSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {composeReleaseTree} from '../scripts/release/compose-release-tree.mjs';
+
+function fixture(t){
+ const dir=mkdtempSync(join(tmpdir(),'freight-release-test-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const git=(...a)=>execFileSync('git',['-C',dir,...a],{encoding:'utf8'}).trim();
+ git('init','-q');git('config','user.name','Test');git('config','user.email','test@example.invalid');
+ const put=(p,c)=>writeFileSync(join(dir,p),c);
+ const commit=m=>{git('add','-A');git('commit','-qm',m);return git('rev-parse','HEAD');};
+ const id=(rev,path)=>{try{const r=git('ls-tree',rev,'--',path);return r? r.split(' ')[0]+':'+r.split(' ')[2].split('\t')[0]:null;}catch{return null;}};
+ const entry=(base,head,path)=>({path,before:id(base,path),after:id(head,path)});
+ put('app.js','stable');put('old.js','remove me');put('unrelated.js','stable');
+ const baseline=commit('stable');
+ put('unrelated.js','unfinished');const wip=commit('unrelated');
+ put('app.js','fixed');put('new.js','new');unlinkSync(join(dir,'old.js'));const patch=commit('approved patch');
+ put('app.js','later unfinished edit');const main=commit('main later');
+ const plan={baselineSha:baseline,mainSha:main,selections:[{baseSha:wip,headSha:patch,entries:['app.js','new.js','old.js'].map(p=>entry(wip,patch,p))}]};
+ return {dir,git,plan,entry,baseline,wip,patch,main};
+}
+
+test('select reviewed blobs from historical patch, not current main; additions/deletions preserved',t=>{
+ const {dir,git,plan,main}=fixture(t);
+ const r=composeReleaseTree(dir,plan);
+ assert.deepEqual(r.changedPaths,['app.js','new.js','old.js']);
+ assert.equal(git('show',r.candidateTree+':app.js'),'fixed');
+ assert.equal(git('show',r.candidateTree+':unrelated.js'),'stable');
+ assert.equal(git('show',r.candidateTree+':new.js'),'new');
+ assert.equal(git('ls-tree',r.candidateTree,'--','old.js'),'');
+ assert.equal(git('rev-parse','HEAD'),main);
+ assert.equal(git('status','--porcelain'),'');
+ assert.equal(r.productionAuthorized,false);
+});
+test('reject selected file carrying incompatible earlier unapproved changes',t=>{
+ const {dir,plan,entry,patch,main}=fixture(t);
+ plan.selections=[{baseSha:patch,headSha:main,entries:[entry(patch,main,'app.js')]}];
+ assert.throws(()=>composeReleaseTree(dir,plan),/BASELINE_CONFLICT/);
+});
+test('reject altered approval identity and duplicated or unsafe paths',t=>{
+ const {dir,plan}=fixture(t);
+ const bad=structuredClone(plan);bad.selections[0].entries[0].after='100644:'+'a'.repeat(40);
+ assert.throws(()=>composeReleaseTree(dir,bad),/SOURCE_HEAD_MISMATCH/);
+ const dup=structuredClone(plan);dup.selections[0].entries.push(dup.selections[0].entries[0]);
+ assert.throws(()=>composeReleaseTree(dir,dup),/DUPLICATE_PATH/);
+ const unsafe=structuredClone(plan);unsafe.selections[0].entries[0].path='../app.js';
+ assert.throws(()=>composeReleaseTree(dir,unsafe),/UNSAFE_PATH/);
+});
+test('reject a source commit not in the exact approved main ancestry',t=>{
+ const {dir,git,plan,baseline}=fixture(t);
+ git('checkout','-q','--detach',baseline);writeFileSync(join(dir,'app.js'),'foreign');git('add','app.js');git('commit','-qm','foreign');
+ plan.selections[0].headSha=git('rev-parse','HEAD');plan.selections[0].baseSha=baseline;
+ assert.throws(()=>composeReleaseTree(dir,plan));
+});
+test('reject empty selections and unchanged source entries',t=>{
+ const {dir,plan}=fixture(t);
+ assert.throws(()=>composeReleaseTree(dir,{...plan,selections:[]}),/EMPTY_SELECTION/);
+ const bad=structuredClone(plan);bad.selections[0].entries[0].after=bad.selections[0].entries[0].before;
+ assert.throws(()=>composeReleaseTree(dir,bad),/EMPTY_DELTA/);
+});
