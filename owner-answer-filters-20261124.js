@@ -46,7 +46,8 @@
       row.style.display=matches?"":"none";
       if(matches)visible++;
     });
-    if(count)count.textContent="Показано: "+visible+" из "+rows.length;
+    const summary="Показано: "+visible+" из "+rows.length;
+    if(count&&count.textContent!==summary)count.textContent=summary;
   };
   const makeField=(label,element)=>{
     const wrapper=document.createElement("label");
