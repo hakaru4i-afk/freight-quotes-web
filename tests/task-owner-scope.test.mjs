@@ -37,3 +37,41 @@ async function exercise(resolveOwnerTaskScope){
  return cases.length;
 }
 test("protected Owner dispatch binds exact passport, current main and PR before and after scope validation",async()=>assert.equal(await exercise(resolveOwnerTaskScope),14));
+
+test("protected individual gate joins scope and canonical QA evidence without granting merge",async()=>{
+ const sh=c=>c.repeat(40),f="hakaru4i-afk/freight-quotes-web",b="hakaru4i-afk/freight-quotes",wf=".github/workflows/isolated-qa-oidc-browser.yml";
+ const env={GITHUB_ACTIONS:"true",GITHUB_REPOSITORY:f,GITHUB_REF:"refs/heads/main",GITHUB_WORKFLOW_REF:f+"/"+wf+"@refs/heads/main",GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_ACTOR:"hakaru4i-afk",GITHUB_ACTOR_ID:"349383214",GITHUB_TRIGGERING_ACTOR:"hakaru4i-afk",GITHUB_SHA:sh("a"),GITHUB_RUN_ID:"123",GITHUB_RUN_ATTEMPT:"1"};
+ const a={pr:431,baseSha:sh("a"),headSha:sh("b"),baseTree:sh("c"),headTree:sh("d")},z={pr:null,baseSha:sh("e"),headSha:sh("e"),baseTree:sh("f"),headTree:sh("f")};
+ const policy={id:"P0-430",revision:"owner-1",frontendSha:a.headSha,backendSha:z.headSha,workflowSha:env.GITHUB_SHA,runId:456,attempt:1,groups:["SCOPE","BROWSER"]};
+ const approved={id:policy.id,revision:policy.revision,repositories:{[f]:{candidate:a,changes:[]},[b]:{candidate:z,changes:[]}}};
+ const actor={login:"hakaru4i-afk",id:349383214};
+ const run={id:123,run_attempt:1,repository:{full_name:f},head_repository:{full_name:f},head_branch:"main",head_sha:sh("a"),path:wf,event:"workflow_dispatch",actor,triggering_actor:actor,status:"in_progress"};
+ const pr={number:431,state:"open",merged:false,base:{ref:"main",repo:{full_name:f},sha:a.baseSha},head:{repo:{full_name:f},sha:a.headSha}};
+ const scope={kind:"individual-task-scope-v1",scopeVerified:true,qaAccepted:false,mergeAuthorized:false,releaseAuthorized:false,id:policy.id,revision:policy.revision,frontendSha:a.headSha,backendSha:z.headSha};
+ const evidence={kind:"individual-task-evidence-v1",...policy,status:"PASS_EVIDENCE_CONTRACT",artifactId:789,artifactDigest:"sha256:"+"d".repeat(64),mergeAuthorized:false,releaseAuthorized:false};
+ const fixture={env,policy,approved,run,pr,scope,evidence,main:{[f]:a.baseSha,[b]:z.baseSha},protected:true};
+ const cases=[
+ ["valid",()=>{},null],
+ ["self evidence",x=>x.policy.runId=123,"TASK_GATE_POLICY_INVALID"],
+ ["wrong policy revision",x=>x.policy.revision="other","TASK_GATE_POLICY_INVALID"],
+ ["wrong workflow SHA",x=>x.policy.workflowSha=sh("9"),"TASK_GATE_POLICY_INVALID"],
+ ["unprotected main",x=>x.protected=false,"TASK_GATE_MAIN_PROTECTION_REQUIRED:"+f],
+ ["protection removed during verification",x=>x.removeProtection=true,"TASK_GATE_MAIN_PROTECTION_REQUIRED:"+f],
+ ["provider rejected",x=>x.reject=true,"NO_VERIFIED_RECEIPT"],
+ ["wrong receipt attempt",x=>x.evidence.attempt=2,"TASK_GATE_EVIDENCE_INVALID"],
+ ["wrong receipt groups",x=>x.evidence.groups=["SCOPE"],"TASK_GATE_EVIDENCE_INVALID"],
+ ["fake digest",x=>x.evidence.artifactDigest="PASS","TASK_GATE_EVIDENCE_INVALID"],
+ ["merge flag",x=>x.evidence.mergeAuthorized=true,"TASK_GATE_EVIDENCE_INVALID"],
+ ["release flag",x=>x.evidence.releaseAuthorized=true,"TASK_GATE_EVIDENCE_INVALID"],
+ ["PR drift",x=>x.movePr=true,"TASK_SCOPE_PR_MOVED:"+f],
+ ["missing verifier",x=>x.noVerifier=true,"TASK_GATE_POLICY_INVALID"]
+ ];
+ for(const [name,mutate,error] of cases){
+  const x=JSON.parse(JSON.stringify(fixture));mutate(x);
+  const event={inputs:{diagnostic_mode:"individual_gate",qa_request:JSON.stringify({workflowSha:x.env.GITHUB_SHA,approved:x.approved,policy:x.policy}),source_run_id:"",second_run_id:""}};
+  let result,actual=null;
+  try{result=await resolveOwnerTaskScope({env:x.env,event,read:async(repo,path)=>{if(path==="commits/main")return {sha:x.main[repo]};if(path==="branches/main")return {protected:x.protected,protection:{enabled:x.protected},commit:{sha:x.main[repo]}};if(path==="pulls/431")return x.pr;if(path==="actions/runs/123")return x.run;throw Error("unexpected read");},resolveCandidate:async()=>x.scope,verifyQa:x.noVerifier?undefined:async({policy,scope})=>{assert.equal(policy.runId,456);assert.equal(scope.id,x.scope.id);if(x.reject)throw Error("NO_VERIFIED_RECEIPT");if(x.removeProtection)x.protected=false;if(x.movePr)x.pr.head.sha=sh("9");return x.evidence;}});}catch(e){actual=e.message;}
+  assert.equal(actual,error,name);
+  if(!error){assert.equal(result.kind,"protected-individual-gate-v1");assert.equal(result.qaAccepted,true);assert.equal(result.mergeAuthorized,false);assert.equal(result.releaseAuthorized,false);}
+ }
+});
