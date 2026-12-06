@@ -6,6 +6,10 @@ on:
       - .github/workflows/owner-portal-release.yml
       - release-lock.json
       - scripts/release/locked-*.mjs
+      - scripts/release/package-owner-approval.mjs
+      - scripts/release/await-package-approval.mjs
+      - tests/package-owner-approval.test.mjs
+      - tests/await-package-approval.test.mjs
       - .github/workflows/release-stabilization.yml
       - .github/workflows/locked-backend-regression.yml
       - .github/workflows/isolated-qa-oidc-browser.yml
@@ -46,6 +50,10 @@ on:
           - mac
           - github
         default: auto
+      package_approval_issue:
+        description: "Номер существующей задачи GitHub для подтверждения SHA-256 готового пакета"
+        type: string
+        default: '339'
       task_id:
         description: "СЛУЖЕБНОЕ — ID задачи CRM"
         type: string
@@ -71,7 +79,7 @@ jobs:
         with:
           package-manager-cache: false
           node-version: '24'
-      - run: node --test tests/locked-release.test.mjs tests/production-versioned-api-routing.test.mjs
+      - run: node --test tests/locked-release.test.mjs tests/production-versioned-api-routing.test.mjs tests/package-owner-approval.test.mjs tests/await-package-approval.test.mjs
 
   mac-route-smoke:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk'
@@ -95,7 +103,7 @@ jobs:
         with:
           package-manager-cache: false
           node-version: '24'
-      - run: node --test tests/locked-release.test.mjs tests/production-versioned-api-routing.test.mjs
+      - run: node --test tests/locked-release.test.mjs tests/production-versioned-api-routing.test.mjs tests/package-owner-approval.test.mjs tests/await-package-approval.test.mjs
 
   verify:
     if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
@@ -282,13 +290,14 @@ jobs:
     needs: [verify, backup, attest-staging]
     if: github.ref == 'refs/heads/main' && inputs.publish && needs.verify.result == 'success' && needs.backup.result == 'success' && needs.attest-staging.result == 'success'
     runs-on: ${{ inputs.release_runner == 'mac' && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || fromJSON('["ubuntu-24.04"]') }}
-    timeout-minutes: 32
+    timeout-minutes: 45
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     permissions:
       contents: read
       actions: read
+      issues: read
       pages: write
       id-token: write
     steps:
@@ -394,7 +403,21 @@ jobs:
           RELEASE_BACKUP: ${{ needs.backup.outputs.receipt }}
           RELEASE_ROLLBACK_PATH: .rollback-pages
           RELEASE_STAGE_PROOF: ${{ runner.temp }}/release-staging-before.json
-        run: node scripts/release/a04-package-gate.mjs candidate-web .release-pages "$RUNNER_TEMP/api-proof.json"
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          node scripts/release/a04-package-gate.mjs candidate-web .release-pages "$RUNNER_TEMP/api-proof.json" | tee "$RUNNER_TEMP/a04-package-gate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log"
+      - name: Obtain explicit Owner approval of the verified package SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE_APPROVAL_ISSUE: ${{ inputs.package_approval_issue || '339' }}
+        run: node scripts/release/await-package-approval.mjs wait .release-pages .rollback-pages "$RUNNER_TEMP/a04-package-gate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log" "$RUNNER_TEMP/a04-package-approval-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+      - name: Recheck exact approved package immediately before upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE_APPROVAL_ISSUE: ${{ inputs.package_approval_issue || '339' }}
+        run: node scripts/release/await-package-approval.mjs verify .release-pages .rollback-pages "$RUNNER_TEMP/a04-package-gate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log" "$RUNNER_TEMP/a04-package-approval-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         id: pages_artifact
         with:
@@ -423,6 +446,22 @@ jobs:
           done
           echo "::error::PAGES_ARTIFACT_NOT_VISIBLE: $PAGES_ARTIFACT_ID"
           exit 1
+      - name: Revalidate the same protected evidence and Owner package approval before deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WEB_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL: ${{ inputs.approval }}
+          ORIGINAL_EVIDENCE: ${{ needs.verify.outputs.evidence }}
+          PACKAGE_APPROVAL_ISSUE: ${{ inputs.package_approval_issue || '339' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export FRONTEND_RUN_ID="$(jq -er '.frontend.runId' <<< "$ORIGINAL_EVIDENCE")"
+          export BACKEND_RUN_ID="$(jq -er '.backend.runId' <<< "$ORIGINAL_EVIDENCE")"
+          export E2E_RUN_ID="$(jq -er '.e2e.runId' <<< "$ORIGINAL_EVIDENCE")"
+          current="$(node scripts/release/locked-release.mjs evidence)"
+          test "$(jq -Sc . <<< "$current")" = "$(jq -Sc . <<< "$ORIGINAL_EVIDENCE")"
+          node scripts/release/await-package-approval.mjs verify .release-pages .rollback-pages "$RUNNER_TEMP/a04-package-gate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log" "$RUNNER_TEMP/a04-package-approval-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         id: deployment
         with:
