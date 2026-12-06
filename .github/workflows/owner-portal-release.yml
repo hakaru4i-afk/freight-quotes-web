@@ -10,6 +10,9 @@ on:
       - scripts/release/await-package-approval.mjs
       - tests/package-owner-approval.test.mjs
       - tests/await-package-approval.test.mjs
+      - scripts/release/a04-inherited-review.mjs
+      - tests/a04-inherited-review.test.mjs
+      - release/a04-production-contract-review-draft.json
       - .github/workflows/release-stabilization.yml
       - .github/workflows/locked-backend-regression.yml
       - .github/workflows/isolated-qa-oidc-browser.yml
@@ -71,11 +74,51 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
           node-version: '24'
-      - run: node --test tests/locked-release.test.mjs tests/production-versioned-api-routing.test.mjs tests/package-owner-approval.test.mjs tests/await-package-approval.test.mjs
+      - run: node --test tests/locked-release.test.mjs tests/production-versioned-api-routing.test.mjs tests/package-owner-approval.test.mjs tests/await-package-approval.test.mjs tests/a04-inherited-review.test.mjs
+      - name: A-04 Verify inherited bytes against the live baseline and locked Staging
+        if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk'
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {existsSync,readFileSync,writeFileSync,appendFileSync} from 'node:fs';
+          import {execFileSync} from 'node:child_process';
+          import {join} from 'node:path';
+          import {inspectInherited} from './scripts/release/a04-inherited-review.mjs';
+          import {readCurrentSite,readLock} from './scripts/release/locked-release.mjs';
+          import {manifestIdentity} from './scripts/release/a04-release-contract.mjs';
+          import {live} from './scripts/release/locked-pages-assets.mjs';
+          import {tree} from './scripts/release/production-promotion-audit.mjs';
+          const path='release/a04-production-contract-review-draft.json';
+          if(!existsSync(path)){console.log('A04_INHERITED_REVIEW_NOT_APPLICABLE_NO_DRAFT');process.exit(0);}
+          const draft=JSON.parse(readFileSync(path,'utf8')),lock=readLock();
+          if(lock.frontendSha!==draft.candidate.frontendSha||lock.backendSha!==draft.candidate.backendSha){console.log('A04_INHERITED_REVIEW_NOT_APPLICABLE_NEW_LOCK');process.exit(0);}
+          const manifest=await readCurrentSite();
+          if(manifest.frontendSourceCommit===lock.frontendSha&&manifest.backendSourceCommit===lock.backendSha){console.log('A04_INHERITED_REVIEW_ALREADY_PUBLISHED');process.exit(0);}
+          const report=await inspectInherited({draft,before:tree('.',draft.baseline.frontendSha),after:tree('.',lock.frontendSha),manifest,manifestSha256:manifestIdentity(manifest),readBlob:id=>execFileSync('git',['cat-file','blob',id],{maxBuffer:128*1024*1024}),readLive:live});
+          assert.equal(manifestIdentity(await readCurrentSite()),manifestIdentity(manifest),'A04_INHERITED_LIVE_BASELINE_CHANGED');
+          const payload={...report,baseline:draft.baseline,candidate:draft.candidate,workflowSha:process.env.GITHUB_SHA,runId:process.env.GITHUB_RUN_ID,attempt:process.env.GITHUB_RUN_ATTEMPT};
+          writeFileSync(join(process.env.RUNNER_TEMP,'a04-inherited-review.json'),JSON.stringify(payload,null,2)+'\n');
+          const groups=Object.fromEntries(['ARCHIVE','ACTIVE_OR_SUPPORT'].map(scope=>{const rows=report.rows.filter(x=>x.scope===scope);return [scope,{checked:rows.length,passed:rows.filter(x=>!x.problems.length).length,failed:rows.filter(x=>x.problems.length).length}];}));
+          const summary=JSON.stringify({status:report.status,checked:report.checked,passed:report.passed,failed:report.failed,groups,failures:report.rows.filter(x=>x.problems.length)});
+          console.log('A04_INHERITED_REVIEW_RESULT',summary);
+          if(process.env.GITHUB_STEP_SUMMARY)appendFileSync(process.env.GITHUB_STEP_SUMMARY,'A-04 inherited evidence (not approval):\n'+summary+'\n');
+          assert.equal(report.status,'INHERITED_BYTE_EVIDENCE_COMPLETE');
+          JS
+      - name: Retain the A-04 engineering evidence report
+        if: always() && hashFiles('release/a04-production-contract-review-draft.json') != ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: a04-inherited-review-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/a04-inherited-review.json
+          if-no-files-found: ignore
+          retention-days: 7
 
   mac-route-smoke:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk'
