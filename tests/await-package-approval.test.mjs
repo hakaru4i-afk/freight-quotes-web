@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {parseGateReport,requireOwnerRun,makeChallenge,fetchComments,waitForDecision} from '../scripts/release/await-package-approval.mjs';
+import {approvalText,ownerId,ownerLogin,repository} from '../scripts/release/package-owner-approval.mjs';
+const now=Date.parse('2026-12-06T16:30:00Z');
+const env={GITHUB_REPOSITORY:repository,GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_REF:'refs/heads/main',GITHUB_ACTOR:ownerLogin,GITHUB_TRIGGERING_ACTOR:ownerLogin,GITHUB_ACTOR_ID:String(ownerId),GITHUB_RUN_ID:'123',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:'c'.repeat(40),PACKAGE_FILE_COUNT:3};
+const report={status:'PASS_FINAL_PACKAGE',checked:3,frontendSha:'a'.repeat(40),backendSha:'b'.repeat(40),inventorySha256:'d'.repeat(64)};
+const manifest={businessVersion:'SH-01.30.89 v'};
+const c=makeChallenge(env,report,manifest,'e'.repeat(64),now-2000,'428');
+const date=new Date(now-1000).toISOString();
+const comment={id:4,user:{id:ownerId,login:ownerLogin,type:'User'},author_association:'OWNER',issue_url:`https://api.github.com/repos/${repository}/issues/428`,body:approvalText(c),created_at:date,updated_at:date};
+test('one valid independent final gate receipt required',()=>{const line='A04_FINAL_PACKAGE_PASS '+JSON.stringify(report);assert.deepEqual(parseGateReport('other\n'+line+'\n'),report);for(const x of ['',line+'\n'+line,'A04_FINAL_PACKAGE_PASS {}'])assert.throws(()=>parseGateReport(x));});
+test('only direct Owner main dispatch is allowed',()=>{assert.doesNotThrow(()=>requireOwnerRun(env));for(const [key,value] of [['GITHUB_REPOSITORY','other/repo'],['GITHUB_ACTOR_ID','1'],['GITHUB_TRIGGERING_ACTOR','bot'],['GITHUB_REF','refs/heads/other'],['GITHUB_EVENT_NAME','pull_request']])assert.throws(()=>requireOwnerRun({...env,[key]:value}),/NOT_OWNER_RUN/);});
+test('gate count and context must match',()=>{assert.throws(()=>makeChallenge({...env,PACKAGE_FILE_COUNT:4},report,manifest,'e'.repeat(64),now,'428'),/GATE_COUNT_MISMATCH/);assert.throws(()=>makeChallenge(env,report,manifest,'bad',now,'428'));});
+test('provider read is repository and issue scoped, pages complete',async()=>{const first=Array.from({length:100},(_,i)=>({id:i}));let calls=0;const result=await fetchComments(c,async(url,opts)=>{calls++;assert.equal(url.origin,'https://api.github.com');assert.equal(url.pathname,`/repos/${repository}/issues/428/comments`);assert.equal(opts.redirect,'error');return {ok:true,json:async()=>calls===1?first:[comment]};},'fixture-token');assert.equal(calls,2);assert.equal(result.length,101);});
+test('provider HTTP, malformed response and incomplete pagination fail closed',async()=>{for(const fetcher of [async()=>({ok:false,status:403}),async()=>({ok:true,json:async()=>({})}),async()=>({ok:true,json:async()=>Array(100).fill({})})])await assert.rejects(fetchComments(c,fetcher,'fixture-token'));});
+test('wait never approves absence, accepts only fresh exact decision',async()=>{let clock=now,calls=0;const decision=await waitForDecision(c,async()=>++calls===1?[]:[comment],{clock:()=>clock,pause:async ms=>{clock+=ms;}});assert.equal(decision.id,4);clock=now;await assert.rejects(waitForDecision(c,async()=>[],{clock:()=>clock,pause:async ms=>{clock+=ms;},maxWaitMs:1000}),/WAIT_TIMEOUT/);});
