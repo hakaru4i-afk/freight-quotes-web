@@ -70,8 +70,33 @@ export function composeReleaseTree(repo,plan){
   }finally{rmSync(dir,{recursive:true,force:true});}
 }
 
+// Create immutable candidate and an ancestry-only integration commit. Neither
+// writes a ref. The latter preserves the complete development tree byte-for-byte.
+// A normal protected merge commit must retain this ancestry (never squash/rebase).
+export function prepareCandidateCommit(repo,plan){
+  const git=(...args)=>execFileSync('git',['-C',repo,...args],{encoding:'utf8',maxBuffer:64*1024*1024}).trim();
+  assert.match(plan.baselineSha,sha,'INVALID_BASELINE_SHA');
+  assert.match(plan.mainSha,sha,'INVALID_MAIN_SHA');
+  assert.equal(git('rev-parse','--verify',plan.baselineSha+'^{commit}'),plan.baselineSha);
+  assert.equal(git('rev-parse','--verify',plan.mainSha+'^{commit}'),plan.mainSha);
+  git('merge-base','--is-ancestor',plan.baselineSha,plan.mainSha);
+  assert.ok(Array.isArray(plan.selections),'INVALID_SELECTIONS');
+  if(!plan.selections.length)return {baselineSha:plan.baselineSha,mainSha:plan.mainSha,candidateSha:plan.baselineSha,candidateTree:git('rev-parse',plan.baselineSha+'^{tree}'),integrationSha:null,changedPaths:[],productionAuthorized:false};
+  const result=composeReleaseTree(repo,plan);
+  const candidateSha=git('commit-tree',result.candidateTree,'-p',plan.baselineSha,'-m','Prepare exact reviewed release source');
+  assert.equal(git('rev-parse',candidateSha+'^{tree}'),result.candidateTree,'CANDIDATE_TREE_MISMATCH');
+  const mainTree=git('rev-parse',plan.mainSha+'^{tree}');
+  const integrationSha=git('commit-tree',mainTree,'-p',plan.mainSha,'-p',candidateSha,'-m','Retain exact candidate ancestry without changing development tree');
+  assert.equal(git('rev-parse',integrationSha+'^{tree}'),mainTree,'MAIN_TREE_CHANGED');
+  assert.equal(git('show','-s','--format=%P',integrationSha),plan.mainSha+' '+candidateSha,'INVALID_INTEGRATION_PARENTS');
+  git('merge-base','--is-ancestor',candidateSha,integrationSha);
+  return {...result,candidateSha,integrationSha};
+}
+
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   const [planPath,repo='.']=process.argv.slice(2);
   assert.ok(planPath,'USAGE: compose-release-tree.mjs reviewed-selection.json [repo]');
-  console.log(JSON.stringify(composeReleaseTree(repo,JSON.parse(readFileSync(planPath,'utf8'))),null,2));
+  const plan=JSON.parse(readFileSync(planPath,'utf8'));
+  const result=process.argv[4]==='--prepare'?prepareCandidateCommit(repo,plan):composeReleaseTree(repo,plan);
+  console.log(JSON.stringify(result,null,2));
 }
