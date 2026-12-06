@@ -121,3 +121,5 @@ import './a04-package-gate.test.mjs';
 import './a04-archive-proof.test.mjs';
 
 import './a04-entrypoint-proof.test.mjs';
+
+import './a04-process-carry.test.mjs';
