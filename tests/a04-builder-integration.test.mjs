@@ -163,3 +163,18 @@ test('A04 current and archived production map cabinet links resolve to the match
  }
  assert.equal(checked,48);
 });
+
+
+test('A04 published process maps do not advertise unpublished engineering source formats',()=>{
+ const tracked=execFileSync('git',['ls-files','-z'],{encoding:'utf8'}).split('\0').filter(Boolean);
+ const maps=tracked.filter(p=>/(^|\/)process-map\.html$/.test(p));
+ assert.ok(maps.includes('process-map.html')&&maps.includes('test/process-map.html'));
+ for(const path of maps){
+  const html=readFileSync(path,'utf8');
+  assert.doesNotMatch(html,/<a\b[^>]*href="[^"]*\.(?:drawio|mmd)(?:[?#][^"]*)?"/i,path);
+  assert.match(html,/href="business-process-current\.svg"/,path);
+  assert.ok(tracked.includes(path.replace(/process-map\.html$/,'business-process-current.svg')),path);
+ }
+ const generator=readFileSync('scripts/build-process-maps.mjs','utf8');
+ assert.doesNotMatch(generator,/<a\b[^>]*href="[^"]*\.(?:drawio|mmd)(?:[?#][^"]*)?"/i);
+});
