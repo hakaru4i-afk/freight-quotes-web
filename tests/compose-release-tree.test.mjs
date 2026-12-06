@@ -4,6 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {mkdtempSync,rmSync,writeFileSync,unlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {prepareLockedPair} from '../scripts/release/prepare-locked-pair.mjs';
 import {composeReleaseTree,prepareCandidateCommit} from '../scripts/release/compose-release-tree.mjs';
 
 function fixture(t){
@@ -82,4 +83,24 @@ test('unchanged side of a pair stays on its stable exact SHA',t=>{
  assert.equal(result.candidateSha,baseline);
  assert.equal(result.integrationSha,null);
  assert.equal(git('rev-parse','HEAD'),main);
+});
+
+test('prepare exact lock pair from the live stable baseline; unchanged backend stays pinned',async t=>{
+ const web=fixture(t),api=fixture(t);
+ for(const f of [web,api])f.git('update-ref','refs/remotes/origin/main',f.main);
+ const live={businessVersion:'stable',frontendBuild:'build',frontendSourceCommit:web.baseline,backendSourceCommit:api.baseline};
+ const args={plan:{frontend:web.plan,backend:{...api.plan,selections:[]}},frontendRepo:web.dir,backendRepo:api.dir,readSite:async()=>live};
+ const result=await prepareLockedPair(args);
+ assert.equal(result.releaseLock.frontendSha,result.frontend.candidateSha);
+ assert.equal(result.releaseLock.backendSha,api.baseline);
+ assert.equal(result.backend.integrationSha,null);
+ assert.equal(web.git('show',result.releaseLock.frontendSha+':unrelated.js'),'stable');
+ assert.equal(result.productionAuthorized,false);
+ assert.equal(result.state,'PREPARED_NOT_ACCEPTED');
+ const bad=structuredClone(args.plan);bad.frontend.baselineSha=web.wip;
+ await assert.rejects(()=>prepareLockedPair({...args,plan:bad}),/FRONTEND_BASELINE_NOT_LIVE/);
+ const stale=structuredClone(args.plan);stale.frontend.mainSha=web.patch;
+ await assert.rejects(()=>prepareLockedPair({...args,plan:stale}),/MAIN_SNAPSHOT_CHANGED/);
+ let reads=0;
+ await assert.rejects(()=>prepareLockedPair({...args,readSite:async()=>({...live,frontendBuild:++reads===1?'a':'b'})}),/LIVE_BASELINE_CHANGED/);
 });
