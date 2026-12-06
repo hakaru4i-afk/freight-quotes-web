@@ -9,15 +9,16 @@ import {downloadVerifiedArtifact,verifyRuntime} from './locked-cumulative-eviden
 import {planGroupRetry,qaGroupDependencies} from './qa-impact-plan.mjs';
 import {verifyReuseGit,verifyReuseRuntime,verifyReviewedBackendSource} from './qa-reuse-policy.mjs';
 const names=Object.keys(qaGroupDependencies);
-// A protected full/retry workflow has one real QA job and may have exactly
-// one skipped maintenance-only job. Reject any other job or active maintenance.
+// Ordinary protected QA must have one real job. Other declared modes must
+// have been skipped, not executed. Unknown or repeated jobs fail closed.
+const retryAuxiliaryJobs=new Set(['maintenance-rehearsal','fast-release-prepare','fast-release-frontend','fast-release-backend','fast-release-infrastructure-result']);
 export function selectRealQaJob(inventory){
  assert.ok(Array.isArray(inventory.jobs),'RETRY_JOB_INVENTORY_INVALID');
  assert.equal(inventory.total_count,inventory.jobs.length,'RETRY_JOB_INVENTORY_INCOMPLETE');
  const real=inventory.jobs.filter(j=>j.name==='real-qa');
  const auxiliary=inventory.jobs.filter(j=>j.name!=='real-qa');
  assert.equal(real.length,1,'RETRY_REAL_JOB_NOT_UNIQUE');
- assert.ok(auxiliary.length<=1&&auxiliary.every(j=>j.name==='maintenance-rehearsal'&&j.status==='completed'&&j.conclusion==='skipped'),'RETRY_UNEXPECTED_AUXILIARY_JOB');
+ assert.ok(new Set(auxiliary.map(j=>j.name)).size===auxiliary.length&&auxiliary.every(j=>retryAuxiliaryJobs.has(j.name)&&j.status==='completed'&&j.conclusion==='skipped'),'RETRY_UNEXPECTED_AUXILIARY_JOB');
  return real[0];
 }
 export function selectRetry({run,job,receipt,lock,runtime,workflowSha,now=Date.now(),git,backendGit}){

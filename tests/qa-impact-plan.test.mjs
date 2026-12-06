@@ -327,13 +327,36 @@ test('independent recovery probes bind original order and round and current runt
  assert.throws(()=>verifyReviewedProbes({...input,security:{...security,runtime:{...retry.runtime,version:49}}}));
 });
 
-test('protected QA inventory accepts unique real job and only skipped maintenance',()=>{
+test('protected QA inventory accepts unique real job and only declared skipped auxiliary modes',()=>{
  const real={name:'real-qa',status:'completed',conclusion:'failure'};
- const maintenance={name:'maintenance-rehearsal',status:'completed',conclusion:'skipped'};
- assert.equal(selectRealQaJob({total_count:2,jobs:[maintenance,real]}),real);
- assert.equal(selectRealQaJob({total_count:1,jobs:[real]}),real);
- for(const jobs of [[real,real],[maintenance],[real,{...maintenance,conclusion:'success'}],[real,{...maintenance,name:'unknown'}],[real,maintenance,maintenance]])assert.throws(()=>selectRealQaJob({total_count:jobs.length,jobs}));
- assert.throws(()=>selectRealQaJob({total_count:3,jobs:[real,maintenance]}),/INVENTORY_INCOMPLETE/);
+ const aux=['maintenance-rehearsal','fast-release-prepare','fast-release-frontend','fast-release-backend','fast-release-infrastructure-result'].map(name=>({name,status:'completed',conclusion:'skipped'}));
+ const maintenance=aux[0];
+ for(const jobs of [[real],[maintenance,real],[...aux,real]])assert.equal(selectRealQaJob({total_count:jobs.length,jobs}),real);
+ for(const jobs of [[real,real],[maintenance],[real,{...maintenance,conclusion:'success'}],[real,{...maintenance,name:'unknown'}],[real,maintenance,maintenance],[real,...aux,aux[1]],[real,...aux.slice(0,4),{...aux[4],conclusion:'failure'}],[real,{...aux[1],status:'in_progress'}]])assert.throws(()=>selectRealQaJob({total_count:jobs.length,jobs}));
+ assert.throws(()=>selectRealQaJob({total_count:7,jobs:[real,...aux]}),/INVENTORY_INCOMPLETE/);
+});
+test('reviewed inventory correction preserves only identical application and exact selector blobs',()=>{
+ const lock={frontendSha:a,backendSha:b};
+ const paths=['scripts/release/qa-select-retry.mjs','scripts/release/qa-reuse-policy.mjs','tests/qa-impact-plan.test.mjs','tests/security-gate-real.e2e.mjs'];
+ const row=p=>':100644 100644 1111111 2222222 M\0'+p+'\0';
+ const input={sourceWorkflowSha:c,targetWorkflowSha:d,sourceLock:lock,targetLock:lock};
+ const git=(...args)=>{
+  if(args[0]==='merge-base')return '';
+  if(args[0]==='show')return JSON.stringify(lock);
+  if(args[0]==='diff')return args.includes(c)?paths.map(row).join(''):'';
+  if(args[0]==='rev-parse'){
+   if(args[1]===c+':'+paths[0])return '17b77c8f5fd40bbcd725d4099edd15bc286ba397';
+   if(args[1]===d+':'+paths[0])return '8e3c213d4cd254d3d13ba12e4a0923e43fe86a72';
+   if(args[1]===c+':'+paths[1])return '9b065687d658c9398b45ab6e5af39c77f10b8c64';
+   return 'e'.repeat(40);
+  }
+  throw Error('unexpected git');
+ };
+ const proof=verifyReuseGit(input,git);
+ assert.deepEqual(proof.invalidated,['SECURITY']);
+ for(const path of [c+':'+paths[0],d+':'+paths[0],c+':'+paths[1]])assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='rev-parse'&&args[1]===path?'f'.repeat(40):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ for(const path of ['.github/workflows/isolated-qa-oidc-browser.yml','scripts/release/locked-release.mjs','test/app.js'])assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='diff'&&args.includes(c)?git(...args)+row(path):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='diff'&&!args.includes(c)?row('test/app.js'):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
 });
 
 import {planProtectedScope} from '../scripts/release/qa-impact-plan.mjs';
