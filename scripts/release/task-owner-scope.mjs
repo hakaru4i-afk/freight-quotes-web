@@ -1,5 +1,6 @@
 // Read-only protected Owner dispatch. Never uses release-lock or executes candidate code.
-import {readFileSync} from "node:fs";
+import {appendFileSync,readFileSync,writeFileSync} from "node:fs";
+import {join} from "node:path";
 import {ghJson} from "./locked-release.mjs";
 import {resolveTaskCandidate} from "./task-candidate-contract.mjs";
 import {readProtectedTaskQaEvidence,requireIndividualQaGroups} from "./task-qa-evidence.mjs";
@@ -15,9 +16,12 @@ async function resolveOwnerTaskScope({env,event,read,resolveCandidate,verifyQa})
  must(sha(env.GITHUB_SHA)&&Number.isSafeInteger(runId)&&runId>0&&Number.isSafeInteger(attempt)&&attempt>0,"TASK_SCOPE_RUN_ID_INVALID");
  const inputs=event?.inputs;
  const gate=inputs?.diagnostic_mode==="individual_gate";
- must(keys(inputs,["diagnostic_mode","qa_request","source_run_id","second_run_id"])&&(gate||inputs.diagnostic_mode==="individual_scope")&&inputs.source_run_id===""&&inputs.second_run_id===""&&typeof inputs.qa_request==="string"&&inputs.qa_request.length>0&&inputs.qa_request.length<=60000,"TASK_SCOPE_DISPATCH_INVALID");
+ const provision=inputs?.diagnostic_mode==="individual_provision";
+ if(provision)must(env.GITHUB_JOB==="individual-task-provision","TASK_PROVISION_JOB_REQUIRED");
+ must(keys(inputs,["diagnostic_mode","qa_request","source_run_id","second_run_id"])&&(gate||provision||inputs.diagnostic_mode==="individual_scope")&&inputs.source_run_id===""&&inputs.second_run_id===""&&typeof inputs.qa_request==="string"&&inputs.qa_request.length>0&&inputs.qa_request.length<=60000,"TASK_SCOPE_DISPATCH_INVALID");
  let passport;try{passport=JSON.parse(inputs.qa_request);}catch{throw Error("TASK_SCOPE_PASSPORT_INVALID");}
- must(keys(passport,gate?["workflowSha","approved","policy"]:["workflowSha","approved"])&&passport.workflowSha===env.GITHUB_SHA&&keys(passport.approved,["id","revision","repositories"])&&keys(passport.approved.repositories,repos),"TASK_SCOPE_PASSPORT_INVALID");
+ must(keys(passport,gate?["workflowSha","approved","policy"]:provision?["workflowSha","approved","sourceDigest"]:["workflowSha","approved"])&&passport.workflowSha===env.GITHUB_SHA&&keys(passport.approved,["id","revision","repositories"])&&keys(passport.approved.repositories,repos),"TASK_SCOPE_PASSPORT_INVALID");
+ if(provision)must(typeof passport.sourceDigest==="string"&&/^[a-f0-9]{64}$/.test(passport.sourceDigest)&&!/^0+$/.test(passport.sourceDigest),"TASK_PROVISION_SOURCE_DIGEST_REQUIRED");
  must(typeof read==="function"&&typeof resolveCandidate==="function","TASK_SCOPE_TRUSTED_READER_REQUIRED");
  const path="actions/runs/"+runId;
  const checkRun=async()=>{
@@ -31,10 +35,12 @@ async function resolveOwnerTaskScope({env,event,read,resolveCandidate,verifyQa})
   must(keys(row,["candidate","changes"])&&keys(row.candidate,["pr","baseSha","headSha","baseTree","headTree"])&&sha(row.candidate.baseSha)&&sha(row.candidate.headSha),"TASK_SCOPE_PASSPORT_INVALID");
   requested.repositories[repo]=row.candidate;
  }
+ if(provision)must(requested.repositories[frontend].baseSha===env.GITHUB_SHA,"TASK_PROVISION_TRUSTED_FRONTEND_BASE_MISMATCH");
  const current=async()=>{
   for(const repo of repos){
    const side=requested.repositories[repo];
    must((await read(repo,"commits/main"))?.sha===side.baseSha,"TASK_SCOPE_MAIN_MOVED:"+repo);
+   if(provision){const branch=await read(repo,"branches/main");must(branch?.protected===true&&branch.protection?.enabled===true&&branch.commit?.sha===side.baseSha,"TASK_PROVISION_MAIN_PROTECTION_REQUIRED:"+repo);}
    if(side.pr!==null){
     must(Number.isSafeInteger(side.pr)&&side.pr>0,"TASK_SCOPE_PR_INVALID");
     const pr=await read(repo,"pulls/"+side.pr);
@@ -57,6 +63,7 @@ async function resolveOwnerTaskScope({env,event,read,resolveCandidate,verifyQa})
   await checkProtection();
  }
  await current();await checkRun();
+ if(provision)return {kind:"protected-individual-provision-scope-v1",id:result.id,revision:result.revision,frontendSha:result.frontendSha,backendSha:result.backendSha,workflowSha:env.GITHUB_SHA,runId,attempt,sourceDigest:passport.sourceDigest,backendBaseSha:requested.repositories[backend].baseSha,scopeVerified:true,qaAccepted:false,mergeAuthorized:false,releaseAuthorized:false};
  if(gate)return {kind:"protected-individual-gate-v1",id:result.id,revision:result.revision,frontendSha:result.frontendSha,backendSha:result.backendSha,workflowSha:env.GITHUB_SHA,runId,attempt,evidenceRunId:evidence.runId,evidenceAttempt:evidence.attempt,artifactId:evidence.artifactId,artifactDigest:evidence.artifactDigest,scopeVerified:true,qaAccepted:true,mergeAuthorized:false,releaseAuthorized:false};
  return {kind:"protected-individual-scope-v1",id:result.id,revision:result.revision,frontendSha:result.frontendSha,backendSha:result.backendSha,workflowSha:env.GITHUB_SHA,runId,attempt,scopeVerified:true,qaAccepted:false,mergeAuthorized:false,releaseAuthorized:false};
 }
@@ -73,6 +80,11 @@ if(process.argv[1]===import.meta.filename){
  // Do not publish private backend inventory or candidate-supplied text in logs.
  try{
   const r=await resolveOwnerTaskScope({env,event,read,resolveCandidate:resolveTaskCandidate,verifyQa:args=>readProtectedTaskQaEvidence({...args,token:env.GH_TOKEN})});
+  if(r.kind==="protected-individual-provision-scope-v1"){
+   must(env.RUNNER_TEMP&&env.GITHUB_OUTPUT&&sha(r.backendBaseSha),"TASK_PROVISION_OUTPUT_UNAVAILABLE");
+   writeFileSync(join(env.RUNNER_TEMP,"fq-task-provision-scope.json"),JSON.stringify(r)+"\n",{flag:"wx",mode:0o600});
+   appendFileSync(env.GITHUB_OUTPUT,"backend_base="+r.backendBaseSha+"\n");
+  }
   console.log(r.kind==="protected-individual-gate-v1"?"TASK_GATE_EVIDENCE_VERIFIED_NO_MERGE_AUTHORIZATION":"TASK_SCOPE_VERIFIED_NO_QA_OR_MERGE_AUTHORIZATION",JSON.stringify({frontendSha:r.frontendSha,backendSha:r.backendSha,runId:r.runId,attempt:r.attempt,evidenceRunId:r.evidenceRunId,artifactId:r.artifactId,artifactDigest:r.artifactDigest}));
  }catch(error){console.error(/^TASK_[A-Z0-9_]+(?::[a-z0-9/-]+)?$/.test(error?.message||"")?error.message:"TASK_SCOPE_PROVIDER_OR_CONTRACT_FAILED");process.exitCode=1;}
 }

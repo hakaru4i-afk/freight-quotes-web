@@ -1,5 +1,5 @@
 name: Isolated QA browser with GitHub OIDC
-run-name: ${{ (inputs.diagnostic_mode == 'individual_scope' || inputs.diagnostic_mode == 'individual_gate') && 'Individual task verification (no release authorization)' || inputs.qa_request != '' && format('Locked QA {0}', inputs.qa_request) || 'Isolated QA browser with GitHub OIDC' }}
+run-name: ${{ (inputs.diagnostic_mode == 'individual_scope' || inputs.diagnostic_mode == 'individual_gate' || inputs.diagnostic_mode == 'individual_provision') && 'Individual task verification (no release authorization)' || inputs.qa_request != '' && format('Locked QA {0}', inputs.qa_request) || 'Isolated QA browser with GitHub OIDC' }}
 on:
   schedule:
     - cron: '35 5 * * 1' # Monday 08:35 Minsk; diagnostic only
@@ -24,6 +24,7 @@ on:
           - infrastructure
           - individual_scope
           - individual_gate
+          - individual_provision
           - legacy_polling
           - cabinets
           - published_root
@@ -200,8 +201,56 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BACKEND_QA_READ_TOKEN: ${{ secrets.BACKEND_QA_READ_TOKEN }}
         run: node scripts/release/task-owner-scope.mjs
+  individual-task-provision:
+    # DB provisioning only. Never check out or execute candidate code with
+    # management credentials. The backend helper comes from the approved main.
+    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk' && inputs.diagnostic_mode == 'individual_provision'
+    environment: isolated-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - name: Verify the existing main-only protected QA environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tests/task12-ci-environment-policy.mjs
+      - id: scope
+        name: Validate exact individual candidate before provisioning
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BACKEND_QA_READ_TOKEN: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+        run: node scripts/release/task-owner-scope.mjs
+      - name: Check out the trusted Backend main provisioning implementation
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          ref: ${{ steps.scope.outputs.backend_base }}
+          token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          path: trusted-backend
+          persist-credentials: false
+      - name: Provision and read back only the individual QA database schema
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BACKEND_QA_READ_TOKEN: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/release/task-hosted-provision.mjs
+      - name: Remove private provisioning inputs
+        if: always()
+        shell: bash
+        run: rm -f -- "$RUNNER_TEMP/fq-task-provision-scope.json"
   real-qa:
-    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && !(inputs.diagnostic_mode == 'maintenance') && !(inputs.diagnostic_mode == 'infrastructure') && !(inputs.diagnostic_mode == 'individual_scope') && !(inputs.diagnostic_mode == 'individual_gate') && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk') || github.event_name == 'schedule')
+    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && !(inputs.diagnostic_mode == 'maintenance') && !(inputs.diagnostic_mode == 'infrastructure') && !(inputs.diagnostic_mode == 'individual_scope') && !(inputs.diagnostic_mode == 'individual_gate') && !(inputs.diagnostic_mode == 'individual_provision') && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk') || github.event_name == 'schedule')
     environment: isolated-qa
     # The isolated credentials broker requires a GitHub-hosted OIDC identity.
     runs-on: ubuntu-24.04 # Playwright 1.56.1 supports Ubuntu 24.04; avoid rolling image incompatibility

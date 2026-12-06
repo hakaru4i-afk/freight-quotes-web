@@ -77,3 +77,32 @@ test("protected individual gate joins scope and canonical QA evidence without gr
   if(!error){assert.equal(result.kind,"protected-individual-gate-v1");assert.equal(result.qaAccepted,true);assert.equal(result.mergeAuthorized,false);assert.equal(result.releaseAuthorized,false);}
  }
 });
+
+test("protected provisioning scope binds the independently supplied digest and exact trusted base",async()=>{
+ const f="hakaru4i-afk/freight-quotes-web",b="hakaru4i-afk/freight-quotes",wf=".github/workflows/isolated-qa-oidc-browser.yml",sh=c=>c.repeat(40);
+ const env={GITHUB_ACTIONS:"true",GITHUB_REPOSITORY:f,GITHUB_REF:"refs/heads/main",GITHUB_WORKFLOW_REF:f+"/"+wf+"@refs/heads/main",GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_ACTOR:"hakaru4i-afk",GITHUB_ACTOR_ID:"349383214",GITHUB_TRIGGERING_ACTOR:"hakaru4i-afk",GITHUB_JOB:"individual-task-provision",GITHUB_SHA:sh("a"),GITHUB_RUN_ID:"123",GITHUB_RUN_ATTEMPT:"1"};
+ const a={pr:431,baseSha:sh("a"),headSha:sh("b"),baseTree:sh("c"),headTree:sh("d")},z={pr:null,baseSha:sh("e"),headSha:sh("e"),baseTree:sh("f"),headTree:sh("f")};
+ const approved={id:"P0-430",revision:"r1",repositories:{[f]:{candidate:a,changes:[]},[b]:{candidate:z,changes:[]}}};
+ const passport={workflowSha:env.GITHUB_SHA,approved,sourceDigest:"a".repeat(64)},actor={login:"hakaru4i-afk",id:349383214};
+ const run={id:123,run_attempt:1,repository:{full_name:f},head_repository:{full_name:f},head_branch:"main",head_sha:env.GITHUB_SHA,path:wf,event:"workflow_dispatch",actor,triggering_actor:actor,status:"in_progress"};
+ const pr={number:431,state:"open",merged:false,base:{ref:"main",repo:{full_name:f},sha:a.baseSha},head:{repo:{full_name:f},sha:a.headSha}};
+ const scope={kind:"individual-task-scope-v1",scopeVerified:true,qaAccepted:false,mergeAuthorized:false,releaseAuthorized:false,id:approved.id,revision:approved.revision,frontendSha:a.headSha,backendSha:z.headSha};
+ const base={env,passport,run,pr,scope,main:{[f]:a.baseSha,[b]:z.baseSha}};
+ const cases=[
+ ["valid",()=>{},null],
+ ["wrong job",x=>x.env.GITHUB_JOB="other","TASK_PROVISION_JOB_REQUIRED"],
+ ["empty digest",x=>x.passport.sourceDigest="","TASK_PROVISION_SOURCE_DIGEST_REQUIRED"],
+ ["unreviewed zero digest",x=>x.passport.sourceDigest="0".repeat(64),"TASK_PROVISION_SOURCE_DIGEST_REQUIRED"],
+ ["wrong trusted frontend base",x=>x.passport.approved.repositories[f].candidate.baseSha=sh("9"),"TASK_PROVISION_TRUSTED_FRONTEND_BASE_MISMATCH"],
+ ["unprotected",x=>x.unprotected=true,"TASK_PROVISION_MAIN_PROTECTION_REQUIRED:"+f],
+ ["protection changed during scope",x=>x.drift=true,"TASK_PROVISION_MAIN_PROTECTION_REQUIRED:"+f]
+ ];
+ for(const [name,mutate,error] of cases){
+  const x=JSON.parse(JSON.stringify(base));mutate(x);
+  const event={inputs:{diagnostic_mode:"individual_provision",qa_request:JSON.stringify(x.passport),source_run_id:"",second_run_id:""}};
+  let result,actual=null;
+  try{result=await resolveOwnerTaskScope({env:x.env,event,read:async(repo,path)=>{if(path==="commits/main")return {sha:x.main[repo]};if(path==="branches/main")return {protected:!x.unprotected,protection:{enabled:!x.unprotected},commit:{sha:x.main[repo]}};if(path==="pulls/431")return x.pr;if(path==="actions/runs/123")return x.run;throw Error("unexpected read");},resolveCandidate:async()=>{if(x.drift)x.unprotected=true;return x.scope;}});}catch(e){actual=e.message;}
+  assert.equal(actual,error,name);
+  if(!error){assert.equal(result.kind,"protected-individual-provision-scope-v1");assert.equal(result.sourceDigest,passport.sourceDigest);assert.equal(result.backendBaseSha,z.baseSha);assert.equal(result.qaAccepted,false);assert.equal(result.releaseAuthorized,false);}
+ }
+});
