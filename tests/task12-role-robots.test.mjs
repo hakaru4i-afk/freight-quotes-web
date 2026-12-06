@@ -33,8 +33,8 @@ async function withBrowser(t,role,viewport={width:1366,height:900}){
    requests.push({path,method:req.method()});
    if(req.method()==="OPTIONS")return route.fulfill({status:204,headers:{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"*","Access-Control-Allow-Methods":"GET,POST,OPTIONS"}});
    if(path==="/api/test-cabinets")return respond(route,200,{environment:"staging",presets:[],users:[]});
-   if(path==="/api/session")return respond(route,200,{role});
-   if(path==="/api/access")return respond(route,200,{access:{owner:role==="owner",permissions:role==="owner"?["workspace.read","requests.manage","reports.read","documents.read"]:["workspace.read","requests.read","documents.read"]},users:[],profiles:[],roles:[],roleProfiles:[]});
+   if(path==="/api/session")return respond(route,200,{role,authenticated:true});
+   if(path==="/api/access")return respond(route,200,{access:{role,owner:role==="owner",permissions:role==="owner"?["workspace.read","requests.manage","reports.read","documents.read"]:["workspace.read","requests.read","documents.read"]},users:[],profiles:[],roles:[],roleProfiles:[]});
    if(path==="/api/workload")return respond(route,200,{total:0,requests:0,shipments:0,categories:[],counts:{deliveries:0,incidents:0},items:[]});
    if(path==="/api/data")return respond(route,200,{role,bids:[],answers:[],selections:[],reports:[],approvals:[],notifications:[],requests:[]});
    if(path==="/api/carrier")return respond(route,200,{role,items:[],bids:[],notifications:[],answers:[],tasks:[],user:{role},carrierPolicy:{blocked:false,level:90}});

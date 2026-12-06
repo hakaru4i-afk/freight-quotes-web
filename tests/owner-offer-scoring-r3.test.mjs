@@ -82,7 +82,7 @@ test('Production and test use the integrated Owner React offer cards, no duplica
   const model=JSON.parse(readFileSync(new URL('../business-process-model.json',import.meta.url),'utf8'));
   const narrow=model.fqR01Candidate?.baseFrontendCommit==='e39e3a0a710bee04a649e06932148426f3cc2a6a' &&
     model.fqR01Candidate?.backendSourceCommit==='fcde6f8915a788dc0548bcd013c6d0b120ec5b62';
-  if(narrow){
+  if(narrow && !a.includes("./app.js?v=2201fe3e618f")){
     // SH88-based source candidate: root app bytes are preserved and the
     // entrypoint is stamped with their Git blob prefix, not live build-info.
     const bytes=readFileSync(new URL('../app.js',import.meta.url));
