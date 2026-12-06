@@ -99,7 +99,7 @@ test("protected provisioning scope binds the independently supplied digest and e
  ];
  for(const [name,mutate,error] of cases){
   const x=JSON.parse(JSON.stringify(base));mutate(x);
-  const event={inputs:{diagnostic_mode:"individual_provision",qa_request:JSON.stringify(x.passport),source_run_id:"",second_run_id:""}};
+  const event={inputs:{diagnostic_mode:"individual_qa",qa_request:JSON.stringify(x.passport),source_run_id:"",second_run_id:""}};
   let result,actual=null;
   try{result=await resolveOwnerTaskScope({env:x.env,event,read:async(repo,path)=>{if(path==="commits/main")return {sha:x.main[repo]};if(path==="branches/main")return {protected:!x.unprotected,protection:{enabled:!x.unprotected},commit:{sha:x.main[repo]}};if(path==="pulls/431")return x.pr;if(path==="actions/runs/123")return x.run;throw Error("unexpected read");},resolveCandidate:async()=>{if(x.drift)x.unprotected=true;return x.scope;}});}catch(e){actual=e.message;}
   assert.equal(actual,error,name);

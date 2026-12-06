@@ -16,7 +16,7 @@ async function resolveOwnerTaskScope({env,event,read,resolveCandidate,verifyQa})
  must(sha(env.GITHUB_SHA)&&Number.isSafeInteger(runId)&&runId>0&&Number.isSafeInteger(attempt)&&attempt>0,"TASK_SCOPE_RUN_ID_INVALID");
  const inputs=event?.inputs;
  const gate=inputs?.diagnostic_mode==="individual_gate";
- const provision=inputs?.diagnostic_mode==="individual_provision";
+ const provision=inputs?.diagnostic_mode==="individual_qa";
  if(provision)must(env.GITHUB_JOB==="individual-task-provision","TASK_PROVISION_JOB_REQUIRED");
  must(keys(inputs,["diagnostic_mode","qa_request","source_run_id","second_run_id"])&&(gate||provision||inputs.diagnostic_mode==="individual_scope")&&inputs.source_run_id===""&&inputs.second_run_id===""&&typeof inputs.qa_request==="string"&&inputs.qa_request.length>0&&inputs.qa_request.length<=60000,"TASK_SCOPE_DISPATCH_INVALID");
  let passport;try{passport=JSON.parse(inputs.qa_request);}catch{throw Error("TASK_SCOPE_PASSPORT_INVALID");}

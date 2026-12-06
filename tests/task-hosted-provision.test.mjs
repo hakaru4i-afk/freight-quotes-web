@@ -41,5 +41,5 @@ test('protected provisioning workflow uses trusted base, no write or OIDC permis
  const job=source.split('  individual-task-provision:\n')[1].split('  real-qa:\n')[0];
  assert.ok(job.includes("github.ref == 'refs/heads/main'")&&job.includes('ref: ${{ steps.scope.outputs.backend_base }}')&&job.includes('path: trusted-backend'));
  assert.ok(!/id-token:\s*write|contents:\s*write|pull-requests:\s*write|release-lock|candidate-web/.test(job));
- assert.ok(source.includes("!(inputs.diagnostic_mode == 'individual_provision')"));
+ assert.ok(source.includes("!(inputs.diagnostic_mode == 'individual_qa')"));
 });
