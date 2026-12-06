@@ -4,7 +4,8 @@ import {execFileSync} from 'node:child_process';
 import {mkdtempSync,rmSync,writeFileSync,unlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {prepareLockedPair} from '../scripts/release/prepare-locked-pair.mjs';
+import {createHash} from 'node:crypto';
+import {prepareLockedPair,verifyAdoptedPair,parseReviewedSelection} from '../scripts/release/prepare-locked-pair.mjs';
 import {composeReleaseTree,prepareCandidateCommit} from '../scripts/release/compose-release-tree.mjs';
 
 function fixture(t){
@@ -103,4 +104,29 @@ test('prepare exact lock pair from the live stable baseline; unchanged backend s
  await assert.rejects(()=>prepareLockedPair({...args,plan:stale}),/MAIN_SNAPSHOT_CHANGED/);
  let reads=0;
  await assert.rejects(()=>prepareLockedPair({...args,readSite:async()=>({...live,frontendBuild:++reads===1?'a':'b'})}),/LIVE_BASELINE_CHANGED/);
+});
+
+test('independently verify actual adopted ancestry and exact candidate before generating lock',async t=>{
+ const web=fixture(t),api=fixture(t);
+ const live={businessVersion:'stable',frontendBuild:'build',frontendSourceCommit:web.baseline,backendSourceCommit:api.baseline};
+ for(const f of [web,api])f.git('update-ref','refs/remotes/origin/main',f.main);
+ const args={plan:{frontend:web.plan,backend:{...api.plan,selections:[]}},frontendRepo:web.dir,backendRepo:api.dir,readSite:async()=>live};
+ const prepared=await prepareLockedPair(args);
+ const request={...args,releaseLock:prepared.releaseLock};
+ await assert.rejects(()=>verifyAdoptedPair(request)); // candidate not adopted
+ web.git('update-ref','refs/remotes/origin/main',prepared.frontend.integrationSha);
+ const result=await verifyAdoptedPair(request);
+ assert.deepEqual(result.releaseLock,prepared.releaseLock);
+ assert.equal(result.state,'ADOPTED_SOURCE_VERIFIED_NOT_ACCEPTED');
+ assert.equal(result.productionAuthorized,false);
+ await assert.rejects(()=>verifyAdoptedPair({...request,releaseLock:{...request.releaseLock,frontendSha:web.patch}}),/ADOPTED_TREE_MISMATCH/);
+ await assert.rejects(()=>verifyAdoptedPair({...request,releaseLock:{...request.releaseLock,backendSha:api.main}}),/UNCHANGED_SIDE_MUST_USE_BASELINE/);
+});
+test('bind exact private selection bytes to an independently supplied approval digest',()=>{
+ const bytes=Buffer.from('{"frontend":{},"backend":{}}');
+ const hash=createHash('sha256').update(bytes).digest('hex');
+ assert.deepEqual(parseReviewedSelection(bytes,hash),{frontend:{},backend:{}});
+ assert.throws(()=>parseReviewedSelection(bytes,'0'.repeat(64)),/APPROVED_SELECTION_DIGEST_MISMATCH/);
+ assert.throws(()=>parseReviewedSelection(bytes,''),/INVALID_APPROVED_SELECTION_DIGEST/);
+ assert.throws(()=>parseReviewedSelection(Buffer.concat([bytes,Buffer.from('\n')]),hash),/APPROVED_SELECTION_DIGEST_MISMATCH/);
 });
