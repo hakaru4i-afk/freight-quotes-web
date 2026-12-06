@@ -1,0 +1,660 @@
+{
+  "schemaVersion": 1,
+  "kind": "A04_SOURCE_ENGINEERING_REVIEW",
+  "status": "REVIEW_ONLY",
+  "releaseAuthorized": false,
+  "productionAuthorized": false,
+  "baselineFrontend": "e39e3a0a710bee04a649e06932148426f3cc2a6a",
+  "candidateFrontend": "87ce8d30a635abd31fb03101f8496a7a141c11a8",
+  "candidateTree": "6931d658f5a4647386cae6469c00dd4457bb1608",
+  "backendSha": "959a4e2878671add4c914c5838e5fc6f9c78cacc",
+  "integrationHead": "15ba610e5e2df65aba017ada98fbb5e2885647d1",
+  "changes": [
+    {
+      "path": "index.html",
+      "before": "100644:3e1dd47ccdaad903eab8465764bad072f0e4cc7a",
+      "after": "100644:3862ecdad1fc208f0e8708a1c2572921fdaba6c3"
+    },
+    {
+      "path": "owner-answer-filters-20261124.js",
+      "before": "100644:242085793d8c82f416300cec7e3e515d1f240497",
+      "after": "100644:d9f2cf409f9e4d2bf364fedc9798bd72399629c2"
+    },
+    {
+      "path": "process-history/20261110-logic-1/process-map.html",
+      "before": "100644:5815d907ac71b22c3879a00b0cb53a8532cde728",
+      "after": "100644:12e040a5042b639518b2a509bb87d5c0dd8eb88e"
+    },
+    {
+      "path": "process-history/20261110-logic-1/processes/cabinet-carrier.svg",
+      "before": null,
+      "after": "100644:b7dead8e7c84fa6a5e71b7429517cbb5002ab3a2"
+    },
+    {
+      "path": "process-history/20261110-logic-1/processes/cabinet-certification.svg",
+      "before": null,
+      "after": "100644:b65da61a5823c3574418a97298d51915dfbe5de8"
+    },
+    {
+      "path": "process-history/20261110-logic-1/processes/cabinet-content.svg",
+      "before": null,
+      "after": "100644:a238c9067f69f2ee58272c544b6d9dfb60455237"
+    },
+    {
+      "path": "process-history/20261110-logic-1/processes/cabinet-designer.svg",
+      "before": null,
+      "after": "100644:0e3fba381ee520cbcc9b190f18d160ea215560af"
+    },
+    {
+      "path": "process-history/20261110-logic-1/processes/cabinet-logistic.svg",
+      "before": null,
+      "after": "100644:5f133dd01d43f28d20e2cd83c1180e72cd71d8fb"
+    },
+    {
+      "path": "process-history/20261110-logic-1/processes/cabinet-owner.svg",
+      "before": null,
+      "after": "100644:3ef98327448996a20a805f845c3ef43c8f878537"
+    },
+    {
+      "path": "process-history/20261110-logic-1/processes/cabinet-purchasing.svg",
+      "before": null,
+      "after": "100644:bab89ca219ce2ffd122e3b37fedc9cd2f8c587f3"
+    },
+    {
+      "path": "process-history/20261110-logic-1/processes/cabinet-supplier.svg",
+      "before": null,
+      "after": "100644:8ea4357760ecf92772c59f4408fd2d6c3c7a20a7"
+    },
+    {
+      "path": "process-history/20261110-logic-2/process-map.html",
+      "before": "100644:4d7c333a253f693be0bdbf9e946fc402ac9ac496",
+      "after": "100644:8d2b8b55b3caad289d3b01fba5c6ef00263bb6d8"
+    },
+    {
+      "path": "process-history/20261110-logic-2/processes/cabinet-carrier.svg",
+      "before": null,
+      "after": "100644:b7dead8e7c84fa6a5e71b7429517cbb5002ab3a2"
+    },
+    {
+      "path": "process-history/20261110-logic-2/processes/cabinet-certification.svg",
+      "before": null,
+      "after": "100644:b65da61a5823c3574418a97298d51915dfbe5de8"
+    },
+    {
+      "path": "process-history/20261110-logic-2/processes/cabinet-content.svg",
+      "before": null,
+      "after": "100644:a238c9067f69f2ee58272c544b6d9dfb60455237"
+    },
+    {
+      "path": "process-history/20261110-logic-2/processes/cabinet-designer.svg",
+      "before": null,
+      "after": "100644:0e3fba381ee520cbcc9b190f18d160ea215560af"
+    },
+    {
+      "path": "process-history/20261110-logic-2/processes/cabinet-logistic.svg",
+      "before": null,
+      "after": "100644:5f133dd01d43f28d20e2cd83c1180e72cd71d8fb"
+    },
+    {
+      "path": "process-history/20261110-logic-2/processes/cabinet-owner.svg",
+      "before": null,
+      "after": "100644:3ef98327448996a20a805f845c3ef43c8f878537"
+    },
+    {
+      "path": "process-history/20261110-logic-2/processes/cabinet-purchasing.svg",
+      "before": null,
+      "after": "100644:bab89ca219ce2ffd122e3b37fedc9cd2f8c587f3"
+    },
+    {
+      "path": "process-history/20261110-logic-2/processes/cabinet-supplier.svg",
+      "before": null,
+      "after": "100644:8ea4357760ecf92772c59f4408fd2d6c3c7a20a7"
+    },
+    {
+      "path": "process-history/20261110-logic-3/process-map.html",
+      "before": "100644:d4114da458fc52cf32252e99ada2bd22ac94a598",
+      "after": "100644:6e5adb32bde5903bff37db09ba802cf591ad4b48"
+    },
+    {
+      "path": "process-history/20261110-logic-3/processes/cabinet-carrier.svg",
+      "before": null,
+      "after": "100644:5f64888b139c816e7709f336996f9b54119578a7"
+    },
+    {
+      "path": "process-history/20261110-logic-3/processes/cabinet-certification.svg",
+      "before": null,
+      "after": "100644:b65da61a5823c3574418a97298d51915dfbe5de8"
+    },
+    {
+      "path": "process-history/20261110-logic-3/processes/cabinet-content.svg",
+      "before": null,
+      "after": "100644:a238c9067f69f2ee58272c544b6d9dfb60455237"
+    },
+    {
+      "path": "process-history/20261110-logic-3/processes/cabinet-designer.svg",
+      "before": null,
+      "after": "100644:0e3fba381ee520cbcc9b190f18d160ea215560af"
+    },
+    {
+      "path": "process-history/20261110-logic-3/processes/cabinet-logistic.svg",
+      "before": null,
+      "after": "100644:532069296fe89d67b1f12f095b76eac6c975720d"
+    },
+    {
+      "path": "process-history/20261110-logic-3/processes/cabinet-owner.svg",
+      "before": null,
+      "after": "100644:2a46459959446e10a9b8dd83db6b779760fd1475"
+    },
+    {
+      "path": "process-history/20261110-logic-3/processes/cabinet-purchasing.svg",
+      "before": null,
+      "after": "100644:bab89ca219ce2ffd122e3b37fedc9cd2f8c587f3"
+    },
+    {
+      "path": "process-history/20261110-logic-3/processes/cabinet-supplier.svg",
+      "before": null,
+      "after": "100644:8ea4357760ecf92772c59f4408fd2d6c3c7a20a7"
+    },
+    {
+      "path": "process-history/20261111-logic-8/process-map.html",
+      "before": "100644:64760de41442a6fb266fc3dd1ee52c2e1d1007c5",
+      "after": "100644:96f81cc4b034e566b137247ad5a29a9913250c09"
+    },
+    {
+      "path": "process-history/20261111-logic-8/processes/cabinet-carrier.svg",
+      "before": null,
+      "after": "100644:1d8efcf7750c0fd33c2fe5a5eee4a74b7297f05a"
+    },
+    {
+      "path": "process-history/20261111-logic-8/processes/cabinet-certification.svg",
+      "before": null,
+      "after": "100644:b65da61a5823c3574418a97298d51915dfbe5de8"
+    },
+    {
+      "path": "process-history/20261111-logic-8/processes/cabinet-content.svg",
+      "before": null,
+      "after": "100644:a238c9067f69f2ee58272c544b6d9dfb60455237"
+    },
+    {
+      "path": "process-history/20261111-logic-8/processes/cabinet-designer.svg",
+      "before": null,
+      "after": "100644:0e3fba381ee520cbcc9b190f18d160ea215560af"
+    },
+    {
+      "path": "process-history/20261111-logic-8/processes/cabinet-logistic.svg",
+      "before": null,
+      "after": "100644:61d64ffed57d4ebbbaedd6e074c4331c14d89832"
+    },
+    {
+      "path": "process-history/20261111-logic-8/processes/cabinet-owner.svg",
+      "before": null,
+      "after": "100644:89df0defc91f0fe69bd68c9b0635df13196cb5d2"
+    },
+    {
+      "path": "process-history/20261111-logic-8/processes/cabinet-purchasing.svg",
+      "before": null,
+      "after": "100644:bab89ca219ce2ffd122e3b37fedc9cd2f8c587f3"
+    },
+    {
+      "path": "process-history/20261111-logic-8/processes/cabinet-supplier.svg",
+      "before": null,
+      "after": "100644:8ea4357760ecf92772c59f4408fd2d6c3c7a20a7"
+    },
+    {
+      "path": "process-history/20261113-logic-10/process-map.html",
+      "before": "100644:4b1eb26f272fc22bcebd7138d943fc4137ebac88",
+      "after": "100644:52836984e7b329bf20264d28547fb268846fca35"
+    },
+    {
+      "path": "process-history/20261113-logic-10/processes/cabinet-carrier.svg",
+      "before": null,
+      "after": "100644:c0901be790e575b4f19c924bd72faec609f4dd69"
+    },
+    {
+      "path": "process-history/20261113-logic-10/processes/cabinet-certification.svg",
+      "before": null,
+      "after": "100644:b65da61a5823c3574418a97298d51915dfbe5de8"
+    },
+    {
+      "path": "process-history/20261113-logic-10/processes/cabinet-content.svg",
+      "before": null,
+      "after": "100644:a238c9067f69f2ee58272c544b6d9dfb60455237"
+    },
+    {
+      "path": "process-history/20261113-logic-10/processes/cabinet-designer.svg",
+      "before": null,
+      "after": "100644:0e3fba381ee520cbcc9b190f18d160ea215560af"
+    },
+    {
+      "path": "process-history/20261113-logic-10/processes/cabinet-logistic.svg",
+      "before": null,
+      "after": "100644:e794c892bb1bd36a0d964365ab04e823cb04c15f"
+    },
+    {
+      "path": "process-history/20261113-logic-10/processes/cabinet-owner.svg",
+      "before": null,
+      "after": "100644:594533b2d6f1ecf3c234d27d480774c58921ad5d"
+    },
+    {
+      "path": "process-history/20261113-logic-10/processes/cabinet-purchasing.svg",
+      "before": null,
+      "after": "100644:bab89ca219ce2ffd122e3b37fedc9cd2f8c587f3"
+    },
+    {
+      "path": "process-history/20261113-logic-10/processes/cabinet-supplier.svg",
+      "before": null,
+      "after": "100644:8ea4357760ecf92772c59f4408fd2d6c3c7a20a7"
+    },
+    {
+      "path": "process-map.html",
+      "before": "100644:1396c4aff52d386247c6850825f0852bcb7c0f8f",
+      "after": "100644:2694158500c1ee66bdc97206f0c82d934ca6b6f1"
+    },
+    {
+      "path": "processes/cabinet-carrier.svg",
+      "before": null,
+      "after": "100644:6a9fa04847d2bbc27678ef1fc46abea33193e6a2"
+    },
+    {
+      "path": "processes/cabinet-certification.svg",
+      "before": null,
+      "after": "100644:b65da61a5823c3574418a97298d51915dfbe5de8"
+    },
+    {
+      "path": "processes/cabinet-content.svg",
+      "before": null,
+      "after": "100644:a238c9067f69f2ee58272c544b6d9dfb60455237"
+    },
+    {
+      "path": "processes/cabinet-designer.svg",
+      "before": null,
+      "after": "100644:0e3fba381ee520cbcc9b190f18d160ea215560af"
+    },
+    {
+      "path": "processes/cabinet-logistic.svg",
+      "before": null,
+      "after": "100644:0d48241eadaf62379e0683054d87df79926bfa7b"
+    },
+    {
+      "path": "processes/cabinet-owner.svg",
+      "before": null,
+      "after": "100644:31e53af791e10141d94495f03ea11720189222c4"
+    },
+    {
+      "path": "processes/cabinet-purchasing.svg",
+      "before": null,
+      "after": "100644:bab89ca219ce2ffd122e3b37fedc9cd2f8c587f3"
+    },
+    {
+      "path": "processes/cabinet-supplier.svg",
+      "before": null,
+      "after": "100644:8ea4357760ecf92772c59f4408fd2d6c3c7a20a7"
+    },
+    {
+      "path": "recognition-manifest.json",
+      "before": "100644:bb7a6bb8371838342d48a664c995c2d1e835febf",
+      "after": "100644:2e0d80af381bf1b4dd81cab9ea69248cd4615431"
+    },
+    {
+      "path": "recognition-runtime-v1.mjs",
+      "before": "100644:baa23d0a4fc506eda3581165c4daa32e8f7c3558",
+      "after": "100644:0f11bb483eb8faab0f7be2de03a81e3fb04d50e8"
+    },
+    {
+      "path": "scripts/build-process-maps.mjs",
+      "before": "100644:1745ef42341039768b3d212b1c4cd264b0113704",
+      "after": "100644:5496f4ea3ecc08be810a88c1fafcf3a56332758b"
+    },
+    {
+      "path": "test/app.js",
+      "before": "100644:a2dfb541d7823323f192ef4749c7f990e173887c",
+      "after": "100644:8a9cc281d99c175792d411c896b432a43119211b"
+    },
+    {
+      "path": "test/build-info.json",
+      "before": "100644:25561c83aa7bc640b7c1c6f07e2690912fa5bc7b",
+      "after": "100644:55a862db3fb0a8f9304ea8a8c7a9cac33c2a7b30"
+    },
+    {
+      "path": "test/business-process-model.json",
+      "before": "100644:8a2d722474deb2f1881130f1e3b67a8381eeee9d",
+      "after": "100644:482fc3356d23f7d0d2d79bbe788377c80d503d8c"
+    },
+    {
+      "path": "test/index.html",
+      "before": "100644:0c023aa74fc2e2f09b515d8bc6714a89be6ef6b0",
+      "after": "100644:c8c1615508fa77ecf52c8785e1ed493e58622065"
+    },
+    {
+      "path": "test/owner-answer-filters-20261124.js",
+      "before": null,
+      "after": "100644:d9f2cf409f9e4d2bf364fedc9798bd72399629c2"
+    },
+    {
+      "path": "test/process-history/20261110-logic-1/process-map.html",
+      "before": "100644:5815d907ac71b22c3879a00b0cb53a8532cde728",
+      "after": "100644:12e040a5042b639518b2a509bb87d5c0dd8eb88e"
+    },
+    {
+      "path": "test/process-history/20261110-logic-2/process-map.html",
+      "before": "100644:4d7c333a253f693be0bdbf9e946fc402ac9ac496",
+      "after": "100644:8d2b8b55b3caad289d3b01fba5c6ef00263bb6d8"
+    },
+    {
+      "path": "test/process-history/20261110-logic-3/process-map.html",
+      "before": "100644:d4114da458fc52cf32252e99ada2bd22ac94a598",
+      "after": "100644:6e5adb32bde5903bff37db09ba802cf591ad4b48"
+    },
+    {
+      "path": "test/process-history/20261110-logic-4/process-map.html",
+      "before": "100644:ecc7f9a82a59595e31e79a5eb62a068ffc1ad1d7",
+      "after": "100644:c96e0267e0498c44e2ddca7e9bbd1315eda1e81c"
+    },
+    {
+      "path": "test/process-history/20261111-logic-5/process-map.html",
+      "before": "100644:408ec76ed7c678717a933174b73019bc7b079f2a",
+      "after": "100644:7f3ba341d3740f7b1a6ba199b7298eb9e9e40d98"
+    },
+    {
+      "path": "test/process-history/20261111-logic-6/process-map.html",
+      "before": "100644:c3422e96841e54d66c2e204c240d661210c0d4c8",
+      "after": "100644:4ba019f8cb8dd3262ad06513bcec23ed32609ee0"
+    },
+    {
+      "path": "test/process-history/20261111-logic-7/process-map.html",
+      "before": "100644:a624927184842ce7b5a36265cf4653488ff15d36",
+      "after": "100644:7fdf5eef3d1b189adbeb970cd2a3d629b92a4a1a"
+    },
+    {
+      "path": "test/process-history/20261111-logic-8/process-map.html",
+      "before": "100644:64760de41442a6fb266fc3dd1ee52c2e1d1007c5",
+      "after": "100644:96f81cc4b034e566b137247ad5a29a9913250c09"
+    },
+    {
+      "path": "test/process-history/20261112-logic-9/process-map.html",
+      "before": "100644:75f6b84b29d61889ced5542dc008ec9c40f74cc2",
+      "after": "100644:bb3b0fdbd2e8c6f2ec4e0d1a805a77dbbe647114"
+    },
+    {
+      "path": "test/process-history/20261113-logic-10/process-map.html",
+      "before": "100644:4b1eb26f272fc22bcebd7138d943fc4137ebac88",
+      "after": "100644:52836984e7b329bf20264d28547fb268846fca35"
+    },
+    {
+      "path": "test/process-history/20261113-logic-11/process-map.html",
+      "before": "100644:3bbd35da0248bc41f6fd25485a85225904b805e9",
+      "after": "100644:9e1d8706abe0b71903286b9404bd65cb39cf2569"
+    },
+    {
+      "path": "test/process-history/20261118-logic-12/process-map.html",
+      "before": "100644:913925554bb4801770c968e90307b1a9df519b47",
+      "after": "100644:3236e7f1246ba8e555e6375e99f087ab58400578"
+    },
+    {
+      "path": "test/process-history/20261125-logic-13/process-map.html",
+      "before": "100644:637a5ec90cc317e800c70343ddd3d8a9658dcffc",
+      "after": "100644:096a2630c27b0ebbf57eb36086057d7c7ca5bd84"
+    },
+    {
+      "path": "test/process-history/20261128-logic-14/process-map.html",
+      "before": "100644:75bbff40b0b47ea2e523cdba7c3ad5b7607e87d6",
+      "after": "100644:22f2e4e1162511fe81df250859902642c5fc312a"
+    },
+    {
+      "path": "test/process-history/20261130-logic-15/process-map.html",
+      "before": "100644:6cc61c1339ff6300a2e4fb8682b267de7999411c",
+      "after": "100644:1179c2f62a7f2e4f5bba1fe9eff5d8103d5cd728"
+    },
+    {
+      "path": "test/process-history/20261201-logic-16/process-map.html",
+      "before": "100644:495820750c7aab81de15548cdcffa04a97c350af",
+      "after": "100644:b394c06f4fe2a6fd669cd12c02001299f8dbcb4d"
+    },
+    {
+      "path": "test/process-history/20261201-logic-17/process-map.html",
+      "before": "100644:9270dea2d4464389ff7d68d62a5eaa100ca92a26",
+      "after": "100644:49d62ad9dfa4db994e6456f68e6657a3402d0dbe"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/business-process-current.drawio",
+      "before": null,
+      "after": "100644:818505c0ff9b0b794c04ee890cd86989ce10fc94"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/business-process-current.svg",
+      "before": null,
+      "after": "100644:65f4103dd50819e3f5733fea29fb9c6c069d92ea"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/business-process-model.json",
+      "before": null,
+      "after": "100644:8a2d722474deb2f1881130f1e3b67a8381eeee9d"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/process-map.html",
+      "before": null,
+      "after": "100644:ab78f567380ecde7f4999c304b8e3fa92ce76392"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/processes/P01.svg",
+      "before": null,
+      "after": "100644:3c00cd5da9a70cd890b882f73e2ca15d20e4d515"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/processes/P02.svg",
+      "before": null,
+      "after": "100644:810651982ab159cd0542f86279422dd7af2836d7"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/processes/P03.svg",
+      "before": null,
+      "after": "100644:9901ac632d173fb826959ec8d183a641c4d3b2d8"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/processes/P04.svg",
+      "before": null,
+      "after": "100644:a9d00a8b482d2ee31f5b01858fd9ad492af3bb19"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/processes/P05.svg",
+      "before": null,
+      "after": "100644:bbbc361a50774e617266b555d878ddca8b0e051d"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/processes/P06.svg",
+      "before": null,
+      "after": "100644:fbf519fc0ac749f42e8adc22a0154b101b2815be"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/processes/P07.svg",
+      "before": null,
+      "after": "100644:bcb32593953a0466ef79ece713ddce172cdd00e6"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/processes/P08.svg",
+      "before": null,
+      "after": "100644:19c2f69ed6a65100e80dc457eace4b72e82bb570"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/processes/P09.svg",
+      "before": null,
+      "after": "100644:76461344d4a0e00c2d5321663bec13723532b806"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/processes/P10.svg",
+      "before": null,
+      "after": "100644:f0970353bfc09c7288043f59c96bda3b7353ff52"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/processes/all-details.svg",
+      "before": null,
+      "after": "100644:db1c9e20182399d2dd396f2340706112b6ebe956"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/processes/cabinet-carrier.svg",
+      "before": null,
+      "after": "100644:29f5170f8806ee433f5f45a37a42cdb727a9a397"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/processes/cabinet-certification.svg",
+      "before": null,
+      "after": "100644:b65da61a5823c3574418a97298d51915dfbe5de8"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/processes/cabinet-content.svg",
+      "before": null,
+      "after": "100644:a238c9067f69f2ee58272c544b6d9dfb60455237"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/processes/cabinet-designer.svg",
+      "before": null,
+      "after": "100644:0e3fba381ee520cbcc9b190f18d160ea215560af"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/processes/cabinet-logistic.svg",
+      "before": null,
+      "after": "100644:0d48241eadaf62379e0683054d87df79926bfa7b"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/processes/cabinet-owner.svg",
+      "before": null,
+      "after": "100644:008d2b88f7dc2c2d104045c7d786d8ddd3b084c4"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/processes/cabinet-purchasing.svg",
+      "before": null,
+      "after": "100644:bab89ca219ce2ffd122e3b37fedc9cd2f8c587f3"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/processes/cabinet-supplier.svg",
+      "before": null,
+      "after": "100644:8ea4357760ecf92772c59f4408fd2d6c3c7a20a7"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/processes/cabinet-system.svg",
+      "before": null,
+      "after": "100644:99e722bd98a19c4fc149ae60724699fcb0f275c5"
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/processes/overview.mmd",
+      "before": null,
+      "after": "100644:8e6cae541503f6e249b70ae35680c4c04e2d6d25"
+    },
+    {
+      "path": "test/process-map.html",
+      "before": "100644:3e77e1460a1273771812ab39fc44466b469e3bdc",
+      "after": "100644:93dead87817651e1e9a79165bfca3fad01be9ece"
+    },
+    {
+      "path": "test/processes/manifest.json",
+      "before": "100644:fba445ad7a1d6ad70f168ebecf4e9bcde9efd332",
+      "after": "100644:75067638e301c82e4d50b0caf4da448204826bb7"
+    },
+    {
+      "path": "test/recognition-manifest.json",
+      "before": "100644:bb7a6bb8371838342d48a664c995c2d1e835febf",
+      "after": "100644:2e0d80af381bf1b4dd81cab9ea69248cd4615431"
+    },
+    {
+      "path": "test/recognition-runtime-v1.mjs",
+      "before": "100644:38a8cb6ca4f04d3c218c00121ed41e338740ad74",
+      "after": "100644:0f11bb483eb8faab0f7be2de03a81e3fb04d50e8"
+    },
+    {
+      "path": "test/site-status.json",
+      "before": "100644:f8ab6656974fdc58744f87fa4ba3791c80a2b9af",
+      "after": "100644:12360a3a689a1e0e0eac9668ddfff3c68b656d6a"
+    },
+    {
+      "path": "tests/owner-answer-filters.test.mjs",
+      "before": "100644:806c06a265fde22d1035fa13d777109ae9a40840",
+      "after": "100644:660a9b9e786180310f569e231686f2dfdcfa2a4f"
+    }
+  ],
+  "integrationResolutions": [
+    {
+      "path": "index.html",
+      "baseline": "100644:3e1dd47ccdaad903eab8465764bad072f0e4cc7a",
+      "candidate": "100644:3862ecdad1fc208f0e8708a1c2572921fdaba6c3",
+      "integration": "100644:38e1ee47180c1919bb88bac1f2184e9f3e8f7c57",
+      "reason": "Apply exact filter cache key to current development entrypoint, preserving all other current bytes."
+    },
+    {
+      "path": "scripts/build-process-maps.mjs",
+      "baseline": "100644:1745ef42341039768b3d212b1c4cd264b0113704",
+      "candidate": "100644:5496f4ea3ecc08be810a88c1fafcf3a56332758b",
+      "integration": "100644:5f426965fe69786c0b284fdda1f759941a6a213d",
+      "reason": "Both revisions remove unpublished Draw.io link; retain later generator capabilities."
+    },
+    {
+      "path": "test/app.js",
+      "baseline": "100644:a2dfb541d7823323f192ef4749c7f990e173887c",
+      "candidate": "100644:8a9cc281d99c175792d411c896b432a43119211b",
+      "integration": "100644:7fdfdb4477540053d0f7e04e70bb2b0e9668dff8",
+      "reason": "Preserve current development base and its generated build/model artifacts; independent SH88 source candidate has its own verified versions."
+    },
+    {
+      "path": "test/build-info.json",
+      "baseline": "100644:25561c83aa7bc640b7c1c6f07e2690912fa5bc7b",
+      "candidate": "100644:55a862db3fb0a8f9304ea8a8c7a9cac33c2a7b30",
+      "integration": "100644:f809ae0f366818e1094ceec0e6d730781a607040",
+      "reason": "Preserve current development base and its generated build/model artifacts; independent SH88 source candidate has its own verified versions."
+    },
+    {
+      "path": "test/business-process-model.json",
+      "baseline": "100644:8a2d722474deb2f1881130f1e3b67a8381eeee9d",
+      "candidate": "100644:482fc3356d23f7d0d2d79bbe788377c80d503d8c",
+      "integration": "100644:37285b46de7474b5db2fda784ea3278b4c12e191",
+      "reason": "Preserve current development base and its generated build/model artifacts; independent SH88 source candidate has its own verified versions."
+    },
+    {
+      "path": "test/index.html",
+      "baseline": "100644:0c023aa74fc2e2f09b515d8bc6714a89be6ef6b0",
+      "candidate": "100644:c8c1615508fa77ecf52c8785e1ed493e58622065",
+      "integration": "100644:5990e4df2f4856a095ab9a8f9df84e80594d3082",
+      "reason": "Preserve current development base and its generated build/model artifacts; independent SH88 source candidate has its own verified versions."
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/business-process-model.json",
+      "baseline": null,
+      "candidate": "100644:8a2d722474deb2f1881130f1e3b67a8381eeee9d",
+      "integration": "100644:ee7068b45250b8cf2be6184ef9f829ddbce7c804",
+      "reason": "Preserve current integration history; source candidate retains exact SH88 snapshot. Same historical version has 10 differing reviewed source signatures and P10.actual text; not treated as identical."
+    },
+    {
+      "path": "test/process-history/20261201-logic-18/process-map.html",
+      "baseline": null,
+      "candidate": "100644:ab78f567380ecde7f4999c304b8e3fa92ce76392",
+      "integration": "100644:a184d6ebab482d77ad3218e2c03baed04f8d428f",
+      "reason": "Preserve current integration history; source candidate retains exact SH88 snapshot. Same historical version has 10 differing reviewed source signatures and P10.actual text; not treated as identical."
+    },
+    {
+      "path": "test/process-map.html",
+      "baseline": "100644:3e77e1460a1273771812ab39fc44466b469e3bdc",
+      "candidate": "100644:93dead87817651e1e9a79165bfca3fad01be9ece",
+      "integration": "100644:2768ac46bb106392c4e7fcd4a6ccdafd77505151",
+      "reason": "Preserve current development base and its generated build/model artifacts; independent SH88 source candidate has its own verified versions."
+    },
+    {
+      "path": "test/processes/manifest.json",
+      "baseline": "100644:fba445ad7a1d6ad70f168ebecf4e9bcde9efd332",
+      "candidate": "100644:75067638e301c82e4d50b0caf4da448204826bb7",
+      "integration": "100644:2c1bf1fa044d87fe692151d72c7bb4bad1fc1f0a",
+      "reason": "Preserve current development base and its generated build/model artifacts; independent SH88 source candidate has its own verified versions."
+    },
+    {
+      "path": "test/site-status.json",
+      "baseline": "100644:f8ab6656974fdc58744f87fa4ba3791c80a2b9af",
+      "candidate": "100644:12360a3a689a1e0e0eac9668ddfff3c68b656d6a",
+      "integration": "100644:197bbf7270929d34de036bb5f405befd53aef448",
+      "reason": "Preserve current development base and its generated build/model artifacts; independent SH88 source candidate has its own verified versions."
+    },
+    {
+      "path": "tests/owner-answer-filters.test.mjs",
+      "baseline": "100644:806c06a265fde22d1035fa13d777109ae9a40840",
+      "candidate": "100644:660a9b9e786180310f569e231686f2dfdcfa2a4f",
+      "integration": "100644:f6a1257f58b5befc3b88d506c0f217331a7f1fac",
+      "reason": "Use stronger exact cache digest test from source candidate."
+    }
+  ]
+}

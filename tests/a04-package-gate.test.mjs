@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {mkdtempSync,writeFileSync,mkdirSync,symlinkSync,rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {verifyPackageReference,readPackage,frozenBuildTime} from '../scripts/release/a04-package-gate.mjs';
+const digest=b=>createHash('sha256').update(b).digest('hex');
+const manifest='production-release-manifest.json';
+const fixture=()=>{
+ const source=new Map([['app.js',Buffer.from('source app')],['test/app.js',Buffer.from('staging app')],['global-view/map.js',Buffer.from('map')],['.nojekyll',Buffer.alloc(0)]]);
+ const expected=new Map(source);expected.set('app.js',Buffer.from('bound app'));expected.set('test/active-runtime-pair.json',Buffer.from('verified stage receipt'));
+ expected.set(manifest,Buffer.from(JSON.stringify({assets:Object.fromEntries([...expected].filter(([p])=>p!=='.nojekyll').map(([p,b])=>[p,digest(b)]))})));
+ return {source,expected,actual:new Map(expected)};
+};
+test('A04 final gate accepts exact expected package including generated receipt and manifest',()=>{const {source,expected,actual}=fixture();assert.equal(verifyPackageReference(source,expected,actual).checked,6);});
+test('A04 final gate rejects unapproved additional output even if reference builder emitted it',()=>{const {source,expected}=fixture();expected.set('extra.js',Buffer.from('extra'));assert.throws(()=>verifyPackageReference(source,expected,expected),/A04_UNREVIEWED_REFERENCE_INVENTORY/);});
+test('A04 final gate rejects reference builder changing any non-generated source',()=>{const {source,expected}=fixture();expected.set('global-view/map.js',Buffer.from('changed'));assert.throws(()=>verifyPackageReference(source,expected,expected),/A04_UNREVIEWED_REFERENCE_TRANSFORMATION/);});
+test('A04 final gate blocks deleted, extra and changed bytes after authenticated browser',()=>{const {source,expected,actual}=fixture();actual.delete('global-view/map.js');actual.set('extra.js',Buffer.from('extra'));actual.set('app.js',Buffer.from('other app'));assert.throws(()=>verifyPackageReference(source,expected,actual),e=>e.report.failures.length===3&&e.message==='A04_FINAL_PACKAGE_MISMATCH');});
+test('A04 final gate blocks altered .nojekyll, generated stage receipt and manifest',()=>{const {source,expected,actual}=fixture();for(const p of ['.nojekyll','test/active-runtime-pair.json',manifest])actual.set(p,Buffer.from('changed'));assert.throws(()=>verifyPackageReference(source,expected,actual),e=>e.report.failures.length===3);});
+test('A04 final gate scans hidden and nested entries and rejects symlinks',t=>{const dir=mkdtempSync(join(tmpdir(),'a04-final-package-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));mkdirSync(join(dir,'nested'));writeFileSync(join(dir,'.extra'),'extra');writeFileSync(join(dir,'nested','file.js'),'file');assert.deepEqual([...readPackage(dir).keys()],['.extra','nested/file.js']);symlinkSync(join(dir,'.extra'),join(dir,'alias.js'));assert.throws(()=>readPackage(dir),/A04_UNSAFE_PACKAGE_ENTRY/);});
+test('A04 frozen package time rejects missing, stale and future timestamp',()=>{const now=Date.parse('2026-12-05T12:00:00.000Z');assert.equal(frozenBuildTime('2026-12-05T11:59:00.000Z',now).toISOString(),'2026-12-05T11:59:00.000Z');for(const v of [undefined,'2026-12-05T11:00:00.000Z','2026-12-05T12:01:00.000Z','2026-12-05'])assert.throws(()=>frozenBuildTime(v,now),/A04_.*PACKAGE_TIME/);});

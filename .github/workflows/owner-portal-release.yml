@@ -361,6 +361,11 @@ jobs:
         run: |
           umask 077
           node scripts/release/locked-release-api.mjs publish candidate-backend "$RUNNER_TEMP/api" "$RUNNER_TEMP/api-proof.json"
+      - name: Freeze the deterministic package build time
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'RELEASE_PACKAGE_TIME=%s\n' "$(node -p 'new Date().toISOString()')" >> "$GITHUB_ENV"
       - name: Package the exact verified pair
         env:
           RELEASE_EVIDENCE: ${{ needs.verify.outputs.evidence }}
@@ -383,6 +388,13 @@ jobs:
           SMOKE_OWNER_LOGIN: ${{ secrets.SMOKE_OWNER_LOGIN || secrets.SMOKE_OWNER_EMAIL }}
           SMOKE_OWNER_PASSWORD: ${{ secrets.SMOKE_OWNER_PASSWORD }}
         run: node scripts/release/production-authenticated-browser.mjs candidate .release-pages
+      - name: A-04 Require the exact final package before Pages upload
+        env:
+          RELEASE_EVIDENCE: ${{ needs.verify.outputs.evidence }}
+          RELEASE_BACKUP: ${{ needs.backup.outputs.receipt }}
+          RELEASE_ROLLBACK_PATH: .rollback-pages
+          RELEASE_STAGE_PROOF: ${{ runner.temp }}/release-staging-before.json
+        run: node scripts/release/a04-package-gate.mjs candidate-web .release-pages "$RUNNER_TEMP/api-proof.json"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         id: pages_artifact
         with:
