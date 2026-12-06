@@ -922,3 +922,21 @@ test('release repeat evidence verifier has complete workflow history before API 
  const repeat=deploy.indexOf('Revalidate the same protected evidence and Owner package approval before deployment');
  assert.ok(repeat>guard&&repeat<deploy.indexOf('id: deployment'));
 });
+
+test('SH90 startup fixture repair is limited to five reviewed test files and rejects tampered receipts',async()=>{
+ const {expectedFixtureRepair,verifyFixtureRepair,sh90StartupFrontend}=await import('../scripts/release/locked-browser-fixtures.mjs');
+ assert.equal(sh90StartupFrontend,'f04b50b74b158707753e28d4e94c23cb560ed943');
+ const proof=expectedFixtureRepair(sh90StartupFrontend);
+ assert.equal(proof.revision,'8ea2650f7dee7fbb1d8263c0e3b6b18ee2bf8cf8');
+ assert.deepEqual(Object.keys(proof.files).sort(),[
+  'tests/issue49-staging-check.test.mjs','tests/owner-offer-scoring-r3.test.mjs',
+  'tests/portal-contrast-accessibility-browser.test.mjs','tests/task1-create-form-browser.test.mjs',
+  'tests/task12-role-robots.test.mjs'
+ ]);
+ assert.doesNotThrow(()=>verifyFixtureRepair(sh90StartupFrontend,proof));
+ assert.throws(()=>verifyFixtureRepair(sh90StartupFrontend,null),/FIXTURE_REPAIR_RECEIPT_MISMATCH/);
+ assert.throws(()=>verifyFixtureRepair(sh90StartupFrontend,{...proof,revision:'0'.repeat(40)}),/FIXTURE_REPAIR_RECEIPT_MISMATCH/);
+ assert.throws(()=>verifyFixtureRepair(sh90StartupFrontend,{...proof,files:{...proof.files,'app.js':'a'.repeat(40)}}),/FIXTURE_REPAIR_RECEIPT_MISMATCH/);
+ assert.throws(()=>verifyFixtureRepair(sh90StartupFrontend,{...proof,files:{...proof.files,'tests/task12-role-robots.test.mjs':'a'.repeat(40)}}),/FIXTURE_REPAIR_RECEIPT_MISMATCH/);
+ assert.throws(()=>verifyFixtureRepair('a'.repeat(40),proof),/UNEXPECTED_FIXTURE_REPAIR/);
+});
