@@ -351,6 +351,7 @@ jobs:
           for tool in gh jq git tar; do command -v "$tool" >/dev/null || { echo "::error::RELEASE_TOOL_MISSING: $tool"; exit 1; }; done
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -370,6 +371,17 @@ jobs:
         with:
           package-manager-cache: false
           node-version: '24'
+      - name: Verify release evidence history before preparing any Production API
+        env:
+          ORIGINAL_EVIDENCE: ${{ needs.verify.outputs.evidence }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse --is-shallow-repository)" = false
+          for kind in frontend backend e2e; do
+            sha="$(jq -er --arg kind "$kind" '.[$kind].workflowSha | select(type == "string" and test("^[a-f0-9]{40}$"))' <<< "$ORIGINAL_EVIDENCE")"
+            git cat-file -e "$sha:release-lock.json"
+          done
       - name: Check protected smoke credentials before publishing any API
         env:
           SMOKE_OWNER_LOGIN: ${{ secrets.SMOKE_OWNER_LOGIN || secrets.SMOKE_OWNER_EMAIL }}
