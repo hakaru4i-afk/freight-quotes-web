@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {reviewStagingHistoryDelta as review} from '../scripts/release/a04-archive-proof.mjs';
+const blobs=new Map(),id=s=>{const b=Buffer.from(s),h=createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');blobs.set(h,b);return '100644:'+h;};
+const read=h=>blobs.get(h),v='20261201-logic-18',prefix='test/process-history/'+v+'/',map=prefix+'process-map.html';
+const link='<a href="business-process-current.drawio">Редактируемая схема draw.io</a>',label='<span>Редактируемый исходник Draw.io — инженерный архив</span>';
+const h=link+'<a href="process-history/process-map-20261107.html">old</a><a href="process-history/20261201-logic-17/process-map.html">prev</a>',arch=h.replace(link,label).replaceAll('href="process-history/','href="../');
+const model={version:v,roles:['owner']},m=id(JSON.stringify(model)),svg=id('<svg/>'),files=['business-process-current.svg','process-map.html'];
+const manifest=id(JSON.stringify({version:v,modelSnapshot:model,modelSha256:createHash('sha256').update(JSON.stringify(model)).digest('hex'),files}));
+const old=new Map([['test/business-process-model.json',m],['test/processes/manifest.json',manifest],['test/business-process-current.svg',svg],['test/process-map.html',id(h)]]),next=new Map([...old,[prefix+'business-process-model.json',m],[prefix+'business-process-current.svg',svg],[map,id(arch)]]);
+const prior=new Map([[map,id(h)],[prefix+'business-process-model.json',m]]),fixed=new Map(prior).set(map,id(h.replace(link,label)));
+test('exact old archive link repair',()=>assert.equal(review(map,prior,fixed,read),true));
+test('exact new snapshot',()=>{for(const p of [map,prefix+'business-process-model.json',prefix+'business-process-current.svg'])assert.equal(review(p,old,next,read),true);});
+const cases=[['changed existing map',map,prior,new Map(fixed).set(map,id(h.replace(link,label)+'changed'))],['changed model',map,prior,new Map(fixed).set(prefix+'business-process-model.json',id('{}'))],['unexpected root exists',map,prior,new Map(fixed).set(map.slice(5),id('root'))],['missing snapshot file',map,old,new Map([...next].filter(([p])=>p!==prefix+'business-process-current.svg'))],['extra snapshot file',map,old,new Map(next).set(prefix+'extra.js',id('bad'))],['tampered archive svg',map,old,new Map(next).set(prefix+'business-process-current.svg',id('<svg>bad</svg>'))],['wrong archive relocation',map,old,new Map(next).set(map,id(arch.replace('../','./')))],['old snapshot existed',map,new Map(old).set(prefix+'extra.svg',svg),next],['unsafe executable mode',map,old,new Map(next).set(prefix+'business-process-current.svg',svg.replace('100644','100755'))],['unlisted arbitrary path',prefix+'app.js',old,next]];
+for(const [name,path,a,b] of cases)test(name,()=>assert.equal(review(path,a,b,read),false));
+test('wrong blob bytes',()=>assert.equal(review(map,old,next,()=>Buffer.from('bad')),false));

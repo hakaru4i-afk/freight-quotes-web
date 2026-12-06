@@ -32,7 +32,13 @@ test('exact A-04 staging app delta is a build marker only, other promotion findi
  assert.ok(old.failures.some(f=>f.path==='test/app.js'&&f.reason==='STALE_PRODUCTION_RUNTIME'));
  const next=auditPromotion(before,after,{readBlob:id=>execFileSync('git',['cat-file','blob',id],{maxBuffer:32*1024*1024})});
  assert.ok(next.promoted.some(f=>f.path==='test/app.js'&&f.mode==='verified-generated-build-marker-only'));
- assert.deepEqual(next.failures,old.failures.filter(f=>f.path!=='test/app.js'));
+ const archived=next.promoted.filter(f=>f.mode==='verified-staging-history-only');
+ assert.equal(archived.length,35);
+ assert.equal(archived.filter(f=>f.path.includes('/20261201-logic-18/')).length,23);
+ assert.equal(archived.filter(f=>!f.path.includes('/20261201-logic-18/')).length,12);
+ const proved=new Set(['test/app.js',...archived.map(f=>f.path)]);
+ assert.deepEqual(next.failures,old.failures.filter(f=>!proved.has(f.path)));
+ assert.deepEqual(next.failures.map(f=>f.path).sort(),['test/business-process-model.json','test/processes/manifest.json']);
  assert.deepEqual(next.review,old.review);
  assert.equal(next.status,'FAIL');
  console.log('A04_PROMOTION_REMAINING',JSON.stringify({failures:next.failures,review:next.review,changed:next.changed}));
@@ -109,3 +115,5 @@ import './a04-builder-integration.test.mjs';
 import './a04-release-contract.test.mjs';
 
 import './a04-package-gate.test.mjs';
+
+import './a04-archive-proof.test.mjs';

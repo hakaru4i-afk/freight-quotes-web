@@ -10,6 +10,7 @@ import {readCurrentSite,readLock,sha40} from './locked-release.mjs';
 import {isP0,reviewP0Source} from './p0-carrier-promotion.mjs';
 import {isFqNarrow,reviewFqNarrowSource} from './fq-r01-narrow-promotion.mjs';
 import {requireReviewedBuilderInput} from './a04-release-contract.mjs';
+import {reviewStagingHistoryDelta} from './a04-archive-proof.mjs';
 // Match the publishable asset extensions in locked-pages-assets.mjs.
 const runtime=/\.(?:js|mjs|css|html|json|svg|webp|png|jpe?g|gif|ico|wasm|gz|woff2?|ttf|otf|txt)$/i;
 // Environment-specific metadata is generated or explicitly isolated by bindPages;
@@ -57,7 +58,10 @@ export function auditPromotion(before,after,{readBlob}={}){
       else promoted.push({path,root,mode:'removed'});
       continue;
     }
-    if(!newRoot){failures.push({path,root,reason:'MISSING_PRODUCTION_RUNTIME'});continue;}
+    if(!newRoot){
+      if(reviewStagingHistoryDelta(path,before,after,readBlob)){promoted.push({path,root,mode:'verified-staging-history-only'});continue;}
+      failures.push({path,root,reason:'MISSING_PRODUCTION_RUNTIME'});continue;
+    }
     // bindPages already copies this exact staging asset and updates its cache key.
     if(root===reviewedFeedback){promoted.push({path,root,mode:'existing-reviewed-package-copy'});continue;}
     if(newStage===newRoot){promoted.push({path,root,mode:'identical'});continue;}
