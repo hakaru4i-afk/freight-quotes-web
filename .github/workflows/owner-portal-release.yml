@@ -50,10 +50,6 @@ on:
           - mac
           - github
         default: auto
-      package_approval_issue:
-        description: "Номер существующей задачи GitHub для подтверждения SHA-256 готового пакета"
-        type: string
-        default: '339'
       task_id:
         description: "СЛУЖЕБНОЕ — ID задачи CRM"
         type: string
@@ -411,12 +407,12 @@ jobs:
       - name: Obtain explicit Owner approval of the verified package SHA-256
         env:
           GH_TOKEN: ${{ github.token }}
-          PACKAGE_APPROVAL_ISSUE: ${{ inputs.package_approval_issue || '339' }}
+          PACKAGE_APPROVAL_ISSUE: '339'
         run: node scripts/release/await-package-approval.mjs wait .release-pages .rollback-pages "$RUNNER_TEMP/a04-package-gate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log" "$RUNNER_TEMP/a04-package-approval-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
       - name: Recheck exact approved package immediately before upload
         env:
           GH_TOKEN: ${{ github.token }}
-          PACKAGE_APPROVAL_ISSUE: ${{ inputs.package_approval_issue || '339' }}
+          PACKAGE_APPROVAL_ISSUE: '339'
         run: node scripts/release/await-package-approval.mjs verify .release-pages .rollback-pages "$RUNNER_TEMP/a04-package-gate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log" "$RUNNER_TEMP/a04-package-approval-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         id: pages_artifact
@@ -452,7 +448,7 @@ jobs:
           WEB_TOKEN: ${{ github.token }}
           RELEASE_APPROVAL: ${{ inputs.approval }}
           ORIGINAL_EVIDENCE: ${{ needs.verify.outputs.evidence }}
-          PACKAGE_APPROVAL_ISSUE: ${{ inputs.package_approval_issue || '339' }}
+          PACKAGE_APPROVAL_ISSUE: '339'
         shell: bash
         run: |
           set -euo pipefail
