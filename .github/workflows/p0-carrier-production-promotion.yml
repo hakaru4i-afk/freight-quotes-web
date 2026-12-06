@@ -33,6 +33,33 @@ jobs:
         run: |
           node --test tests/production-promotion-audit.test.mjs
           node tests/p0-carrier-promotion.test.mjs candidate-web
+      - name: Verify the actual published SH88 model and manifest before A-04 packaging
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {execFileSync} from 'node:child_process';
+          import {readCurrentSite,readLock} from './scripts/release/locked-release.mjs';
+          import {live} from './scripts/release/locked-pages-assets.mjs';
+          import {tree} from './scripts/release/production-promotion-audit.mjs';
+          import {manifestIdentity} from './scripts/release/a04-release-contract.mjs';
+          import {isA04ProcessCarry,carryA04ProcessRoot} from './scripts/release/a04-process-carry.mjs';
+          const lock=readLock();
+          if(!isA04ProcessCarry(lock)){console.log('A04_LIVE_CARRY_NOT_APPLICABLE_TO_LOCK');process.exit(0);}
+          const baseline=await readCurrentSite();
+          if(baseline.frontendSourceCommit===lock.frontendSha&&baseline.backendSourceCommit===lock.backendSha){
+            console.log('A04_LIVE_CARRY_ALREADY_PUBLISHED');process.exit(0);
+          }
+          const get=p=>execFileSync('git',['show',lock.frontendSha+':'+p],{maxBuffer:32*1024*1024});
+          const roots=['business-process-model.json','process-map.html','processes/manifest.json'];
+          const stageManifest=JSON.parse(get('test/processes/manifest.json'));
+          const inventory=tree('.',lock.frontendSha);
+          const names=[roots[0],roots[1],...roots.map(p=>'test/'+p),...stageManifest.files.filter(p=>inventory.has(p)&&/\.(svg|html)$/.test(p))];
+          const files=new Map([...new Set(names)].map(p=>[p,get(p)]));
+          const snapshot=new Map(await Promise.all(roots.map(async p=>[p,await live(p)])));
+          carryA04ProcessRoot(files,lock,baseline,p=>snapshot.get(p));
+          assert.equal(manifestIdentity(await readCurrentSite()),manifestIdentity(baseline),'A04_LIVE_ROOT_CHANGED');
+          console.log('A04_LIVE_ROOT_CARRY_PASS',JSON.stringify({baseline:baseline.frontendSourceCommit,candidate:lock.frontendSha,manifestSha256:manifestIdentity(baseline),checked:roots.length}));
+          JS
       - name: Install existing pinned browser
         run: |
           npm install --no-save --ignore-scripts playwright@1.56.1
