@@ -903,3 +903,22 @@ test('manual release form retains exact approval and compacts three optional evi
  for(const [input,expected] of [['','||'],['12,34,56','12|34|56'],[',,56','||56'],['12,,','12||'],[',34,','|34|'],['12,,56','12||56']]){const result=run(input);assert.equal(result.status,0,result.stderr);assert.equal(result.stdout,expected);}
  for(const input of ['123','1,2','1,2,3,4','1,2,-3','1,2,0','1,2,3;echo bad',' 1,2,3'])assert.notEqual(run(input).status,0,input);
 });
+
+
+test('release repeat evidence verifier has complete workflow history before API preparation',()=>{
+ const w=readFileSync('.github/workflows/owner-portal-release.yml','utf8');
+ const block=name=>{const start=w.indexOf('  '+name+':\n');assert.ok(start>=0);const tail=w.slice(start+name.length+4);const next=tail.search(/^  [a-z][a-z-]+:\s*$/m);return next<0?tail:tail.slice(0,next);};
+ for(const job of ['verify','deploy-pages']){
+  const body=block(job),checkout=body.match(/      - uses: actions\/checkout@[^\n]+\n        with:\n((?:          [^\n]+\n)+)/)?.[1];
+  assert.ok(checkout,job+' workflow checkout missing');
+  assert.match(checkout,/^          fetch-depth: 0$/m,job+' historical evidence requires full Git history');
+  assert.match(checkout,/^          persist-credentials: false$/m);
+  assert.doesNotMatch(checkout,/^          path:/m,job+' must check the workflow root checkout, not candidate-web');
+ }
+ const deploy=block('deploy-pages'),guard=deploy.indexOf('Verify release evidence history before preparing any Production API');
+ assert.ok(guard>=0&&guard<deploy.indexOf('Publish and verify the immutable API before updating Pages'));
+ assert.match(deploy,/git rev-parse --is-shallow-repository/);
+ assert.match(deploy,/git cat-file -e "\$sha:release-lock\.json"/);
+ const repeat=deploy.indexOf('Revalidate the same protected evidence and Owner package approval before deployment');
+ assert.ok(repeat>guard&&repeat<deploy.indexOf('id: deployment'));
+});
