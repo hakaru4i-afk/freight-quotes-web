@@ -43,3 +43,13 @@ test('protected provisioning workflow uses trusted base, no write or OIDC permis
  assert.ok(!/id-token:\s*write|contents:\s*write|pull-requests:\s*write|release-lock|candidate-web/.test(job));
  assert.ok(source.includes("!(inputs.diagnostic_mode == 'individual_qa')"));
 });
+
+test('individual acceptance cannot occupy or cancel the existing shared release lease',()=>{
+ const source=readFileSync(new URL('../.github/workflows/isolated-qa-oidc-browser.yml',import.meta.url),'utf8');
+ const block=source.match(/^concurrency:\n((?:  [^\n]*\n)+)/m)?.[1]||'';
+ const expression=block.match(/^  group: \$\{\{ (.*?) \}\}$/m)?.[1];
+ assert.equal(expression,"github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'individual_scope' || inputs.diagnostic_mode == 'individual_gate' || inputs.diagnostic_mode == 'individual_qa') && format('owner-individual-task-{0}', github.run_id) || 'owner-portal-production-release'");
+ assert.match(block,/^  cancel-in-progress: false$/m);
+ const shared=source.split('  real-qa:\n')[1].split('\n    environment:')[0];
+ for(const mode of ['individual_scope','individual_gate','individual_qa'])assert.ok(shared.includes("!(inputs.diagnostic_mode == '"+mode+"')"));
+});

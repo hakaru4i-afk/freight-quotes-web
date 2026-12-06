@@ -41,8 +41,10 @@ on:
         type: string
         default: ''
 concurrency:
-  # Hold the same lease as staging and production publication throughout QA.
-  group: owner-portal-production-release
+  # Shared Staging/Production keeps its existing non-preemptive lease.
+  # Individual runs use a separate run-scoped lease; no task can cancel or
+  # queue an unrelated release merely by requesting independent acceptance.
+  group: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'individual_scope' || inputs.diagnostic_mode == 'individual_gate' || inputs.diagnostic_mode == 'individual_qa') && format('owner-individual-task-{0}', github.run_id) || 'owner-portal-production-release' }}
   cancel-in-progress: false
 permissions:
   actions: read
