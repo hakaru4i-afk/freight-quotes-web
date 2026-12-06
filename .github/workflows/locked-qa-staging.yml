@@ -4,6 +4,9 @@ on:
     paths:
       - '.github/workflows/locked-qa-staging.yml'
       - 'scripts/release/locked-staging.mjs'
+      - 'scripts/release/prepare-locked-pair.mjs'
+      - 'scripts/release/compose-release-tree.mjs'
+      - 'tests/compose-release-tree.test.mjs'
       - 'scripts/release/locked-qa-*.mjs'
       - 'tests/locked-staging.test.mjs'
       - 'tests/locked-qa-package.test.mjs'
@@ -144,6 +147,18 @@ jobs:
         with:
           package-manager-cache: false
           node-version: '24'
+      - name: Reject source selection arguments in staging deployment mode
+        shell: bash
+        env:
+          SELECTION_COMMIT: ${{ inputs.selection_commit }}
+          APPROVED_SELECTION_SHA256: ${{ inputs.selection_sha256 }}
+          ADOPTED_RELEASE_PAIR: ${{ inputs.adopted_pair }}
+        run: |
+          set -euo pipefail
+          if [ -n "$SELECTION_COMMIT$APPROVED_SELECTION_SHA256$ADOPTED_RELEASE_PAIR" ]; then
+            echo "::error::SELECTION_INPUTS_REQUIRE_PREPARE_SELECTION"
+            exit 1
+          fi
       - name: Verify GitHub CLI for protected staging
         shell: bash
         run: |
