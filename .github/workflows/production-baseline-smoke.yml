@@ -4,6 +4,7 @@ on:
     paths:
       - .github/workflows/production-baseline-smoke.yml
       - scripts/release/production-baseline-smoke.mjs
+      - scripts/release/p0-443-public-browser.mjs
       - tests/production-baseline-smoke.test.mjs
   workflow_dispatch:
 permissions:
