@@ -99,6 +99,7 @@ export async function attestQaApi(lock, proof, token, expectedDeployment, read =
     health.deploymentId === [qaProject, metadata.id, metadata.version].join('_'), 'SERVED_QA_API_RUNTIME_MISMATCH');
   if(proof.rfqSchemaRequired===true)requireCheck(health.rfqSchemaReady===true,'RFQ_QA_SCHEMA_RUNTIME_NOT_READY');
    if(proof.fqR01SchemaRequired===true)requireCheck(health.fqR01SchemaReady===true,'FQ_R01_QA_SCHEMA_RUNTIME_NOT_READY');
+   if(proof.fqR01SchemaRequired===false)requireCheck(health.legacyQaSchemaReady===true,'QA_LEGACY_SCHEMA_RUNTIME_NOT_READY');
   const confirm = await (await read(management, headers)).json();
   requireCheck(confirm.id === metadata.id && confirm.version === metadata.version &&
     confirm.ezbr_sha256 === metadata.ezbr_sha256, 'SERVED_QA_API_CHANGED_DURING_READBACK');
