@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {digest, nextVersion, project, readCurrentSite, readLock, requireCheck, sha40, sha64, site, targetFunction, validId} from './locked-release.mjs';
 import {readSchemaVersion} from './locked-release-api.mjs';
 import {isP0,promoteP0Root} from './p0-carrier-promotion.mjs';
+import {isA04ProcessCarry,carryA04ProcessRoot} from './a04-process-carry.mjs';
 import {readReleaseNotes, releaseNotesFor, restoreReleaseHistory} from './locked-release-notes.mjs';
 import {readFiles, captureRoot, rootInventory, stagingFiles, verifyStagingInventory, live} from './locked-pages-assets.mjs';
 import {createStagingPair, stagingPairBytes, stagingPairFile} from './locked-qa-runtime.mjs';
@@ -50,7 +51,8 @@ export function publicationRecord(proof, actions, evidence, backup) {
   return {actions, evidence, backup: {runId: backup.runId, attempt: backup.attempt}};
 }
 
-export function bindPages(files, lock, proof, baseline, currentStatus, publication, now = new Date(), notes) {
+export function bindPages(files, lock, proof, baseline, currentStatus, publication, now = new Date(), notes, readSnapshot) {
+  if(isA04ProcessCarry(lock))carryA04ProcessRoot(files,lock,baseline,readSnapshot);
   if(isP0(lock)){
     const promoted=promoteP0Root(files,lock,baseline);
     for(const [name,bytes] of promoted)if(!files.get(name)?.equals(bytes))files.set(name,bytes);
@@ -235,7 +237,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
         const publication = publicationRecord(proof, actions, JSON.parse(process.env.RELEASE_EVIDENCE), JSON.parse(process.env.RELEASE_BACKUP));
         const packageTime=process.env.RELEASE_PACKAGE_TIME===undefined?new Date():new Date(process.env.RELEASE_PACKAGE_TIME);
         requireCheck(Number.isFinite(packageTime.getTime())&&(process.env.RELEASE_PACKAGE_TIME===undefined||packageTime.toISOString()===process.env.RELEASE_PACKAGE_TIME),'A04_INVALID_PACKAGE_TIME');
-        const manifest = bindPages(files, lock, proof, baseline, status, publication, packageTime, readReleaseNotes());
+        const manifest = bindPages(files, lock, proof, baseline, status, publication, packageTime, readReleaseNotes(),p=>readFileSync(join(process.env.RELEASE_ROLLBACK_PATH,p)));
         rootInventory(manifest);
         writePages(out, files);
       } else if (mode === 'snapshot-attested') {
