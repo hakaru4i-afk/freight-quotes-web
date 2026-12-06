@@ -1,6 +1,6 @@
 {
   "version": "20261205-logic-21-a04-answer-filters",
-  "modelSha256": "bc43cb7cfb31b7ad255eccf06caa8221e8f07db427f5007a2d5b2225f228fcc6",
+  "modelSha256": "d8fc887f41c2a8e4f89038e3e66dd30d3f347821527d08ac5c1fa944a2657c19",
   "modelSnapshot": {
     "version": "20261205-logic-21-a04-answer-filters",
     "date": "2026-12-05",
@@ -740,7 +740,7 @@
       "test/offer-score-methodology-20261117.css": "1259329b2bf82d72279ef2df24bcdd8b6013fd2b9bac2348fa001c48a887d25e",
       "test/owner-register-task-actions-20261121.css": "f8300e1eb786dd9592629508df7703621a87aff066ba78231637307726e26984",
       "test/lw-hover-safe-20261108.css": "da00cd35149a1346fdd5c20e573224ee6258c0bbbded287bf609431b8575ef46",
-      "test/app.js": "1c9ac763a6fa1972ef1fe46d9ddc57bcf40d38671f23d4b9fa044cebf3491c1e",
+      "test/app.js": "4410fa83dccb945aceafc252dd0b7a1dfb660868f7f74d123eefeee2e905626b",
       "test/late-bid-staging-3ff2c9ab03f5.js": "a40954e7d5cd36ce7d9fd055529e6a37bdf343e81c428e431c61890fe81268d2",
       "test/task2-panel-sidebar-only-20261107.js": "939cd5cfddbd12d2cd7b6e1cddfd81483c73018dc1eda70ea42713fc5d4b13ff",
       "test/task2-i18n.js": "902210f1137acd037fe40254ec1a5cf16ec00bf6dcd5639a08c1f1bdd45f6d0a",
@@ -777,7 +777,7 @@
       "test/owner-audit-explanations-20261117.mjs": "6dd7f42cc84d524692123f2544f42b03a61591effd253d43498416cf06e1a8f9",
       "test/offer-score-methodology-20261117.js": "f9c6988fabd6b11f75094e565f9b1b5c029e4e4afa69c61e52f83eac4db3bb48",
       "test/owner-answer-filters-20261124.js": "5234bd9adf517aff091d86f9de8b673024f371c05ea16ed0a7191bfa12150df6",
-      "test/index.html": "94c89880b6d5032958a1fb6c7a1d083c2d023a9dfe30a627c5e23cae231ba2d7",
+      "test/index.html": "26f08ada0bf4a70ac736c268a5495aa5cc1b3e0da218f713ed7119307cdb15ce",
       "test/offer-scoring.mjs": "d9ce418884b1372b1b863752f1e336ff48f90f7b614adbeb5424189d3d92867d",
       "test/process-model-graph.mjs": "be1ccfe508afbdd452e0f21757d2a170a533cb0e80e58b62246b82203b592e35",
       "test/process-model-diff.mjs": "293721b103336738b0da88d4fb01def7d0766f38589702a52c250fb64afd6621",

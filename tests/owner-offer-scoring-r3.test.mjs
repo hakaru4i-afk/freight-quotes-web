@@ -89,6 +89,18 @@ test('Production and test use the integrated Owner React offer cards, no duplica
     const blob=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
     assert.equal(blob,'a3a2cb6315aca0215933529ed505d6d454ee9121','SH88 root app bytes preserved');
     assert.deepEqual([...a.matchAll(/\.\/app\.js\?v=([a-f0-9]+)(?=["'])/g)].map(m=>m[1]),[blob.slice(0,12)],'Production candidate cache key matches exact root app bytes');
+  }else if(!a.includes('./app.js?v='+prod.build)){
+    // Reviewed startup source candidate: root metadata still records the
+    // historical published build. The source cache must match exact bytes;
+    // the protected packager will replace both build identities on release.
+    const bytes=readFileSync(new URL('../app.js',import.meta.url));
+    const content=bytes.toString('utf8');
+    const blob=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
+    assert.match(content,/async function fqStartupRead\(/);
+    assert.deepEqual([...a.matchAll(/\.\/app\.js\?v=([a-f0-9]+)(?=["'])/g)].map(m=>m[1]),[blob.slice(0,12)]);
+    const markers=[...content.matchAll(/currentVersion:"([a-f0-9]{20})"/g)];
+    assert.equal(markers.length,1);
+    assert.equal(markers[0][1],createHash('sha256').update(content.replace(/currentVersion:"[a-f0-9]{20}"/g,'currentVersion:"BUILD_ID"')).digest('hex').slice(0,20));
   }else{
     assert.ok(a.includes('./app.js?v='+prod.build),'Production app cache key is the recorded active build');
   }
