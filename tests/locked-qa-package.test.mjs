@@ -175,10 +175,23 @@ test('locked staging and portable evidence use independent hosted Linux runners 
 
 test('mobile staging dispatch requires an explicit selection and defaults to no deployment',()=>{
  const workflow=readFileSync(new URL('../.github/workflows/locked-qa-staging.yml',import.meta.url),'utf8');
- assert.match(workflow,/options: \['CANCEL', 'STAGING ONLY'\]/);
+ assert.match(workflow,/options: \['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION'\]/);
  assert.match(workflow,/default: 'CANCEL'/);
  assert.match(workflow,/inputs\.confirmation == 'STAGING ONLY'/);
  assert.doesNotMatch(workflow,/inputs\.confirmation == 'CANCEL'/);
+ const selection=workflow.match(/^  prepare-selection:\n([\s\S]*?)(?=^  prepare:)/m)?.[1]||'';
+ const staging=workflow.match(/^  prepare:\n([\s\S]*?)(?=^  deploy:)/m)?.[1]||'';
+ const deployment=workflow.match(/^  deploy:\n([\s\S]*?)(?=^  verify:)/m)?.[1]||'';
+ assert.match(selection,/github\.ref == 'refs\/heads\/main'/);
+ assert.match(selection,/github\.actor == 'hakaru4i-afk'/);
+ assert.match(selection,/github\.triggering_actor == 'hakaru4i-afk'/);
+ assert.match(selection,/inputs\.confirmation == 'PREPARE SELECTION'/);
+ assert.match(selection,/contents: read/);
+ assert.doesNotMatch(selection,/contents: write|pages: write|id-token: write|deploy-pages|SUPABASE_ACCESS_TOKEN/);
+ assert.match(staging,/inputs\.confirmation == 'STAGING ONLY'/);
+ assert.match(staging,/SELECTION_INPUTS_REQUIRE_PREPARE_SELECTION/);
+ assert.match(deployment,/needs: prepare/);
+ assert.match(deployment,/needs\.prepare\.result == 'success'/);
 });
 
 test('SH78 isolated package sets restricted role before all three transaction search paths',()=>{
