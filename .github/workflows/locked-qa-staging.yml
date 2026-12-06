@@ -13,13 +13,25 @@ on:
       confirmation:
         description: "Выбрать STAGING ONLY для подготовки теста; Production не разрешается"
         type: choice
-        options: ['CANCEL', 'STAGING ONLY']
+        options: ['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION']
         default: 'CANCEL'
         required: true
+      selection_commit:
+        description: "Точный SHA утверждённого паспорта в private Backend (release/reviewed-selection.json)"
+        type: string
+        default: ''
+      selection_sha256:
+        description: "Подтверждённый SHA-256 паспорта состава"
+        type: string
+        default: ''
+      adopted_pair:
+        description: "Пусто — подготовить кандидата; JSON двух SHA — проверить уже принятую пару"
+        type: string
+        default: ''
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('locked-staging-pr-{0}', github.event.pull_request.number) || 'owner-portal-production-release' }}
+  group: ${{ github.event_name == 'pull_request' && format('locked-staging-pr-{0}', github.event.pull_request.number) || (inputs.confirmation == 'PREPARE SELECTION' && format('locked-source-preparation-{0}', github.run_id) || 'owner-portal-production-release') }}
   cancel-in-progress: false
 jobs:
   source-tests:
@@ -38,9 +50,82 @@ jobs:
           set -euo pipefail
           git sparse-checkout disable
           git restore --source=HEAD --worktree -- .
-          node --test tests/locked-staging.test.mjs tests/locked-qa-package.test.mjs
+          node --test tests/locked-staging.test.mjs tests/locked-qa-package.test.mjs tests/compose-release-tree.test.mjs
       - name: Read-only complete live production inventory preflight (no credentials or deployment)
         run: node --input-type=module -e 'import {captureRoot} from "./scripts/release/locked-staging.mjs"; console.log("LIVE_ROOT_INVENTORY_PASS",(await captureRoot()).size)'
+  prepare-selection:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'PREPARE SELECTION'
+    environment: isolated-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Validate exact approved selection inputs
+        shell: bash
+        env:
+          SELECTION_COMMIT: ${{ inputs.selection_commit }}
+          APPROVED_SELECTION_SHA256: ${{ inputs.selection_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$SELECTION_COMMIT" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$APPROVED_SELECTION_SHA256" =~ ^[a-f0-9]{64}$ ]]
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          ref: main
+          path: candidate-source/backend
+          token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          ref: ${{ inputs.selection_commit }}
+          path: candidate-source/selection
+          token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - name: Prepare or verify isolated source pair without publishing
+        shell: bash
+        env:
+          SELECTION_COMMIT: ${{ inputs.selection_commit }}
+          APPROVED_SELECTION_SHA256: ${{ inputs.selection_sha256 }}
+          ADOPTED_RELEASE_PAIR: ${{ inputs.adopted_pair }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C candidate-source/selection rev-parse HEAD)" = "$SELECTION_COMMIT"
+          for dir in . candidate-source/backend; do
+            git -C "$dir" config user.name 'Freight Quotes candidate preparation'
+            git -C "$dir" config user.email 'candidate-preparation@users.noreply.github.com'
+          done
+          git -C candidate-source/selection show "$SELECTION_COMMIT:release/reviewed-selection.json" > "$RUNNER_TEMP/reviewed-selection.json"
+          node scripts/release/prepare-locked-pair.mjs "$RUNNER_TEMP/reviewed-selection.json" . candidate-source/backend > "$RUNNER_TEMP/selection-receipt.json"
+          if [ -n "$ADOPTED_RELEASE_PAIR" ]; then
+            jq -e '.state == "ADOPTED_SOURCE_VERIFIED_NOT_ACCEPTED" and .productionAuthorized == false' "$RUNNER_TEMP/selection-receipt.json" >/dev/null
+            jq '.releaseLock' "$RUNNER_TEMP/selection-receipt.json" > "$RUNNER_TEMP/release-lock.json"
+          else
+            jq -e '.state == "PREPARED_NOT_ACCEPTED" and .productionAuthorized == false' "$RUNNER_TEMP/selection-receipt.json" >/dev/null
+          fi
+          rm "$RUNNER_TEMP/reviewed-selection.json"
+          echo "EXACT_SOURCE_SELECTION_VERIFIED; NO_DEPLOYMENT"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: exact-source-selection-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/selection-receipt.json
+            ${{ runner.temp }}/release-lock.json
+          if-no-files-found: error
+          retention-days: 2
   prepare:
     if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'STAGING ONLY'
     environment: isolated-qa
