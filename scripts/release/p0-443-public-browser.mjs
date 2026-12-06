@@ -15,9 +15,16 @@ try{
    page.on('console',m=>{if(m.type()==='error')errors.push(redact(m.text()));});
    page.on('response',r=>{if(['document','script','stylesheet','fetch','xhr'].includes(r.request().resourceType()))requests.push({url:safeUrl(r.url()),status:r.status(),type:r.request().resourceType()});});
    let navigation=null;try{navigation=(await page.goto(root,{waitUntil:'domcontentloaded',timeout:45000}))?.status();}catch(e){errors.push(redact(e.message));}
-   await page.waitForFunction(()=>document.querySelector('#root')?.innerText.trim().length>0,{},{timeout:20000}).catch(()=>{});
+   const checkpoints=[];
+   const started=Date.now();
+   for(const target of [0,5000,15000,30000,45000]){
+    const remaining=target-(Date.now()-started);if(remaining>0)await page.waitForTimeout(remaining);
+    const snapshot=await page.evaluate(()=>({rootText:document.querySelector('#root')?.innerText.trim().length??0,login:!!document.querySelector('input[type=password]'),readyState:document.readyState,loading:/загружа|проверя|loading/i.test(document.querySelector('#root')?.innerText||''),accessError:/сервер отвечает|не удалось|ошибка/i.test(document.querySelector('#root')?.innerText||'')})).catch(()=>({rootText:0,login:false}));
+    checkpoints.push({elapsed:Date.now()-started,...snapshot});
+    if(snapshot.login)break;
+   }
    const rendered=await page.evaluate(()=>({rootText:document.querySelector('#root')?.innerText.trim().length??0,login:!!document.querySelector('input[type=password]'),title:document.title})).catch(()=>({rootText:0,login:false}));
-   result.push({mode,navigation,rendered,failures,errors,requests});
+   result.push({mode,navigation,rendered,checkpoints,failures,errors,requests});
   }finally{await context.close();}
  }
  console.log('FQ443_PUBLIC_BROWSER '+JSON.stringify(result));
