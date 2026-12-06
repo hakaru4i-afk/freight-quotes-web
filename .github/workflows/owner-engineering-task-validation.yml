@@ -69,6 +69,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Historical P0 test requires the exact immutable checkout, not the current PR.
+          p0=$(node --input-type=module -e 'import {p0Frontend} from "./scripts/release/p0-carrier-promotion.mjs"; console.log(p0Frontend)')
+          test "$p0" = e39e3a0a710bee04a649e06932148426f3cc2a6a
+          git merge-base --is-ancestor "$p0" HEAD
+          test ! -e candidate-web && test ! -L candidate-web
+          git worktree add --detach candidate-web "$p0"
+          cleanup_p0() {
+            local status=$?
+            trap - EXIT
+            git worktree remove candidate-web || exit 1
+            exit "$status"
+          }
+          trap cleanup_p0 EXIT
+          test "$(git -C candidate-web rev-parse HEAD)" = "$p0"
           node scripts/run-owner-task-tests.mjs source
       - name: Explicitly exclude deployment from task acceptance
         run: echo 'TASK_TEST_PASS_IS_NOT_PRODUCTION_RELEASE_APPROVAL'
