@@ -11,6 +11,7 @@ import {isP0,reviewP0Source} from './p0-carrier-promotion.mjs';
 import {isFqNarrow,reviewFqNarrowSource} from './fq-r01-narrow-promotion.mjs';
 import {requireReviewedBuilderInput} from './a04-release-contract.mjs';
 import {reviewStagingHistoryDelta} from './a04-archive-proof.mjs';
+import {reviewFilterEntrypoints} from './a04-entrypoint-proof.mjs';
 // Match the publishable asset extensions in locked-pages-assets.mjs.
 const runtime=/\.(?:js|mjs|css|html|json|svg|webp|png|jpe?g|gif|ico|wasm|gz|woff2?|ttf|otf|txt)$/i;
 // Environment-specific metadata is generated or explicitly isolated by bindPages;
@@ -71,6 +72,7 @@ export function auditPromotion(before,after,{readBlob}={}){
     }
     // Both versions changed but differ: without a reviewed transformation contract,
     // block promotion. A changed root hash alone is not functional parity.
+    if(path==='test/index.html'&&reviewFilterEntrypoints(before,after,readBlob,reviewBuildMarkerDelta)){promoted.push({path,root,mode:'verified-filter-entrypoint-delta'});continue;}
     review.push({path,root,reason:'DIVERGENT_ENVIRONMENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW'});
   }
   return {status:failures.length?'FAIL':review.length?'BLOCKED_DIVERGENT_RUNTIME':'PASS_STALE_OR_MISSING_GUARD_ONLY',changed:failures.length+review.length+promoted.length,failures,review,promoted};

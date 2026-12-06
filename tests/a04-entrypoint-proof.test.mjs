@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {reviewFilterEntrypoints as review} from '../scripts/release/a04-entrypoint-proof.mjs';
+const blobs=new Map(),id=s=>{const b=Buffer.from(s),h=createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');blobs.set(h,b);return '100644:'+h;};
+const read=h=>blobs.get(h),script='owner-answer-filters-20261124.js',oldScript=id('old filter'),newScript=id('fixed filter'),rootApp=id('production app'),oldApp=id('old app'),newApp=id('new app');
+const tag=key=>'<script defer src="./'+script+'?v='+key+'"></script>',html=(a,tag='')=>'<html><body><script src="./app.js?v='+a.slice(7,19)+'"></script>'+tag+'</body></html>';
+const before=new Map([['app.js',rootApp],['test/app.js',oldApp],[script,oldScript],['index.html',id(html(rootApp,tag('1')))],['test/index.html',id(html(oldApp))]]);
+const root=html(rootApp,tag(newScript.slice(7,19))),stage=html(newApp,tag(newScript.slice(7,19)));
+const after=new Map([...before,['test/app.js',newApp],[script,newScript],['test/'+script,newScript],['index.html',id(root)],['test/index.html',id(stage)]]);
+const marker=(a,b)=>a===oldApp&&b===newApp;
+test('exact filter and stage build key update',()=>assert.equal(review(before,after,read,marker),true));
+const cases=[['root app changed','app.js',newApp],['wrong stage script','test/'+script,oldScript],['wrong cache','test/index.html',id(stage.replace(newScript.slice(7,19),'123'))],['unexpected root markup','index.html',id(root.replace('<body>','<body>new'))],['unexpected stage markup','test/index.html',id(stage.replace('<body>','<body>new'))],['duplicate filter','test/index.html',id(stage.replace('</body>',tag(newScript.slice(7,19))+'</body>'))],['misplaced filter','test/index.html',id(stage.replace(tag(newScript.slice(7,19)),'').replace('<body>','<body>'+tag(newScript.slice(7,19))))],['wrong stage build key','test/index.html',id(stage.replace(newApp.slice(7,19),oldApp.slice(7,19)))],['mode changed','test/'+script,newScript.replace('100644','100755')]];
+for(const [name,path,value] of cases)test(name,()=>assert.equal(review(before,new Map(after).set(path,value),read,marker),false));
+test('business code proof required',()=>assert.equal(review(before,after,read,()=>false),false));
+test('blob reader identity required',()=>assert.equal(review(before,after,()=>Buffer.from('bad'),marker),false));

@@ -39,7 +39,9 @@ test('exact A-04 staging app delta is a build marker only, other promotion findi
  const proved=new Set(['test/app.js',...archived.map(f=>f.path)]);
  assert.deepEqual(next.failures,old.failures.filter(f=>!proved.has(f.path)));
  assert.deepEqual(next.failures.map(f=>f.path).sort(),['test/business-process-model.json','test/processes/manifest.json']);
- assert.deepEqual(next.review,old.review);
+ assert.ok(next.promoted.some(f=>f.path==='test/index.html'&&f.mode==='verified-filter-entrypoint-delta'));
+ assert.deepEqual(next.review,old.review.filter(f=>f.path!=='test/index.html'));
+ assert.deepEqual(next.review.map(f=>f.path),['test/process-map.html']);
  assert.equal(next.status,'FAIL');
  console.log('A04_PROMOTION_REMAINING',JSON.stringify({failures:next.failures,review:next.review,changed:next.changed}));
 });
@@ -117,3 +119,5 @@ import './a04-release-contract.test.mjs';
 import './a04-package-gate.test.mjs';
 
 import './a04-archive-proof.test.mjs';
+
+import './a04-entrypoint-proof.test.mjs';
