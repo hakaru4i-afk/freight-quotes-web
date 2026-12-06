@@ -130,3 +130,28 @@ test('bind exact private selection bytes to an independently supplied approval d
  assert.throws(()=>parseReviewedSelection(bytes,''),/INVALID_APPROVED_SELECTION_DIGEST/);
  assert.throws(()=>parseReviewedSelection(Buffer.concat([bytes,Buffer.from('\n')]),hash),/APPROVED_SELECTION_DIGEST_MISMATCH/);
 });
+
+
+// Historical real-source rehearsal: SH89 is identified by successful protected
+// publication run 47682105173 (not by an assumed main version).
+test('P0 #443 recipe can be reapplied to the published SH89 source without copying main bundles',async t=>{
+ const baseline='87ce8d30a635abd31fb03101f8496a7a141c11a8';
+ const recipeSha='d1279f003558b9fb7e1766bb303faf30f85ce91a';
+ const git=(...args)=>execFileSync('git',args,{encoding:'utf8',maxBuffer:64*1024*1024});
+ const dir=mkdtempSync(join(tmpdir(),'freight-real-patch-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const {pathToFileURL}=await import('node:url');
+ const recipePath=join(dir,'recipe.mjs');
+ writeFileSync(recipePath,git('show',recipeSha+':release/p0-443-startup-fix.mjs'));
+ const {patchStartup,patchStartupHtml}=await import(pathToFileURL(recipePath).href);
+ for(const prefix of ['', 'test/']){
+   const app=git('show',baseline+':'+prefix+'app.js');
+   const html=git('show',baseline+':'+prefix+'index.html');
+   const fixed=patchStartup(app),fixedHtml=patchStartupHtml(html);
+   assert.notEqual(fixed,app);assert.notEqual(fixedHtml,html);
+   assert.match(fixed,/function fqStartupRead/);assert.match(fixedHtml,/role="status"/);
+   assert.throws(()=>patchStartup(fixed),/P0_443/);
+   writeFileSync(join(dir,'app.mjs'),fixed);
+   execFileSync(process.execPath,['--check',join(dir,'app.mjs')]);
+ }
+});
