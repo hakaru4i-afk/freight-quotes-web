@@ -9,6 +9,7 @@ import {tree,auditRootOnlyChanges} from '../scripts/release/production-promotion
 import {readFiles} from '../scripts/release/locked-pages-assets.mjs';
 import {auditFullSource,auditPackage,sourceInventory} from '../scripts/release/a04-inventory.mjs';
 import {bindPages} from '../scripts/release/locked-release-pages.mjs';
+import {verifyBuilderInput} from '../scripts/release/a04-release-contract.mjs';
 import {project,targetFunction} from '../scripts/release/locked-release.mjs';
 const digest=b=>createHash('sha256').update(b).digest('hex');
 const identity=(b)=>'100644:'+createHash('sha1').update('blob '+Buffer.byteLength(b)+'\0').update(b).digest('hex');
@@ -178,3 +179,56 @@ test('A04 published process maps do not advertise unpublished engineering source
  const generator=readFileSync('scripts/build-process-maps.mjs','utf8');
  assert.doesNotMatch(generator,/<a\b[^>]*href="[^"]*\.(?:drawio|mmd)(?:[?#][^"]*)?"/i);
 });
+
+
+test('A04 exact independent source candidate: immutable scope, asset inventory and existing source checks',()=>{
+ const review=JSON.parse(readFileSync(new URL('../release/a04-source-candidate.json',import.meta.url),'utf8'));
+ assert.equal(review.schemaVersion,1);assert.equal(review.kind,'A04_SOURCE_ENGINEERING_REVIEW');assert.equal(review.status,'REVIEW_ONLY');
+ assert.equal(review.releaseAuthorized,false);assert.equal(review.productionAuthorized,false);
+ for(const key of ['baselineFrontend','candidateFrontend','candidateTree','backendSha'])assert.match(review[key],/^[a-f0-9]{40}$/);
+ const root=execFileSync('git',['rev-parse','--show-toplevel'],{encoding:'utf8'}).trim();
+ const git=(...args)=>execFileSync('git',['-C',root,...args],{encoding:'utf8',timeout:30000,maxBuffer:16*1024*1024});
+ git('merge-base','--is-ancestor',review.baselineFrontend,review.candidateFrontend);
+ git('merge-base','--is-ancestor',review.candidateFrontend,'HEAD');
+ assert.equal(git('rev-parse',review.candidateFrontend+'^{tree}').trim(),review.candidateTree);
+ const before=tree(root,review.baselineFrontend),after=tree(root,review.candidateFrontend);
+ const changed=[...new Set([...before.keys(),...after.keys()])].sort().filter(p=>before.get(p)!==after.get(p)).map(path=>({path,before:before.get(path)??null,after:after.get(path)??null}));
+ assert.deepEqual(changed,review.changes,'A04_SOURCE_REVIEW_SCOPE_DRIFT');
+ assert.ok(changed.length>0&&changed.every(row=>row.path!=='release-lock.json'),'A04_SOURCE_REVIEW_CHANGED_LOCK');
+ const tmp=mkdtempSync(join(tmpdir(),'a04-exact-source-')),checkout=join(tmp,'candidate');
+ let created=false;
+ try{
+  git('worktree','add','--detach',checkout,review.candidateFrontend);created=true;
+  const sourceGit=(...args)=>execFileSync('git',['-C',checkout,...args],{encoding:'utf8',timeout:30000});
+  assert.equal(sourceGit('rev-parse','HEAD').trim(),review.candidateFrontend);
+  assert.equal(sourceGit('status','--porcelain').trim(),'');
+  const files=readFiles(checkout);
+  assert.equal(verifyBuilderInput(after,files),sourceInventory(after).size);
+  for(const prefix of ['', 'test/']){
+   const manifest=JSON.parse(files.get(prefix+'recognition-manifest.json').toString('utf8'));
+   for(const asset of manifest.files){
+    assert.match(asset.name,/^[A-Za-z0-9_.-]+$/);
+    const bytes=files.get(prefix+asset.name);
+    assert.ok(bytes,'A04_RECOGNITION_ASSET_MISSING:'+prefix+asset.name);
+    assert.equal(bytes.length,asset.bytes,'A04_RECOGNITION_SIZE:'+prefix+asset.name);
+    assert.equal(digest(bytes),asset.sha256,'A04_RECOGNITION_DIGEST:'+prefix+asset.name);
+   }
+  }
+  for(const [path,bytes] of files)if(/(^|\/)process-map\.html$/.test(path)){
+   const html=bytes.toString('utf8');
+   assert.doesNotMatch(html,/<a\b[^>]*href="[^"]*\.(?:drawio|mmd)(?:[?#][^"]*)?"/i,path);
+   assert.match(html,/href="business-process-current\.svg"/,path);
+   assert.ok(files.has(path.replace(/process-map\.html$/,'business-process-current.svg')),path);
+  }
+  const env={PATH:process.env.PATH,HOME:process.env.HOME,CI:'true',LANG:'C.UTF-8'};
+  for(const args of [['scripts/stamp-staging-rc.mjs','--check'],['scripts/build-process-maps.mjs','--check'],['--test','tests/owner-answer-filters.test.mjs']]){
+   const output=execFileSync(process.execPath,args,{cwd:checkout,env,encoding:'utf8',timeout:60000,maxBuffer:4*1024*1024});
+   console.log(output.trim());
+  }
+  assert.equal(sourceGit('status','--porcelain').trim(),'','A04_SOURCE_REVIEW_MUTATED');
+  console.log('A04_EXACT_SOURCE_REVIEW_PASS',JSON.stringify({frontendSha:review.candidateFrontend,backendSha:review.backendSha,sourceAssets:files.size,sourceChanges:changed.length,releaseAuthorized:false,protectedQaAccepted:false}));
+ }finally{
+  if(created)git('worktree','remove',checkout);
+  rmSync(tmp,{recursive:true,force:true});
+ }
+},{timeout:180000});

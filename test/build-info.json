@@ -573,11 +573,11 @@
     "sharedBackendBundleSha256": "ee71d39784b7d463c3f7d545d3c264b156b164a12ce10ec1d2f165af4904ee66"
   },
   "businessProcessReview": {
-    "modelVersion": "20261118-logic-12",
+    "modelVersion": "20261205-logic-21-a04-answer-filters",
     "scope": "unpublished-candidate",
     "status": "RELEASE_BLOCKED",
     "technicalAndLogicSeparate": true,
-    "reviewedBackendSourceCommit": "bec4fa5596a32cfdba01253388f3039ad5ebdd42"
+    "reviewedBackendSourceCommit": "fba3d5a566f931906e834f55b65143b1552f6abb"
   },
   "stagingApiRegion": {
     "region": "eu-central-1",
@@ -712,7 +712,7 @@
   "sourceHashKind": "HISTORICAL_ORIGINAL_BUNDLE",
   "builtAtKind": "HISTORICAL_ORIGINAL_BUNDLE_BUILD",
   "assetBuildRecordedAt": "2026-12-05T19:17:31.904Z",
-  "processModelVersion": "20261202-logic-20-rfq",
+  "processModelVersion": "20261205-logic-21-a04-answer-filters",
   "mapGeocode01": {
     "issue": 50,
     "businessVersion": "SH-01.30.52 v",

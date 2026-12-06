@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 const script=readFileSync(new URL("../owner-answer-filters-20261124.js",import.meta.url),"utf8");
 const page=readFileSync(new URL("../index.html",import.meta.url),"utf8");
 test("answer deadline filters load in owner portal",()=>{
@@ -21,7 +22,9 @@ const stagePage=readFileSync(new URL("../test/index.html",import.meta.url),"utf8
 test("A04: both environments load the same filter exactly once",()=>{
  assert.equal(stageScript,script);
  for(const html of [page,stagePage]){
-   assert.equal([...html.matchAll(/<script defer src="\.\/owner-answer-filters-20261124\.js\?v=2"><\/script>/g)].length,1);
+   const version=createHash("sha1").update("blob "+Buffer.byteLength(script)+"\0").update(script).digest("hex").slice(0,12);
+   const matches=[...html.matchAll(/<script defer src="\.\/owner-answer-filters-20261124\.js\?v=([^"]+)"><\/script>/g)];
+   assert.deepEqual(matches.map(m=>m[1]),[version]);
  }
 });
 function runFilter(source){
