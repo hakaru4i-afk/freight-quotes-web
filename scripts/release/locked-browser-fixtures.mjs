@@ -23,7 +23,19 @@ const fqR01Revision='44a639c315ba17b65f7faa347584d79bd11a062c';
 const fqR01Fixtures=Object.freeze({
  'tests/owner-offer-scoring-r3.test.mjs':['f5f4d7aa239c2c766fa6f278b1863f52958c8ae6','532550c634e03b96d24dfc34a430b74cf0b89a5c']
 });
-const repairFor=sha=>sha===repairedFrontend?{revision:fixtureRevision,files:fixtures}:sha===ownerEditorFrontend?{revision:ownerEditorRevision,files:ownerEditorFixtures}:sha===fqR01Frontend?{revision:fqR01Revision,files:fqR01Fixtures}:null;
+// SH90 #443: exact locked runtime remains unchanged. Align legacy synthetic
+// responses with the locked backend /api/session and /api/access contract;
+// reuse the reviewed startup assertions and verify the candidate cache key.
+export const sh90StartupFrontend='f04b50b74b158707753e28d4e94c23cb560ed943';
+const sh90StartupRevision='8ea2650f7dee7fbb1d8263c0e3b6b18ee2bf8cf8';
+const sh90StartupFixtures=Object.freeze({
+ 'tests/issue49-staging-check.test.mjs':['8a552e6748bd6a3c63d426eecf990e9f23b1dab0','2d287eed7854e8603c448ce8c7280a12f9e67ef6'],
+ 'tests/owner-offer-scoring-r3.test.mjs':['f5f4d7aa239c2c766fa6f278b1863f52958c8ae6','809277be0ab3788f5c2ae54c45d3d8472bbf87e9'],
+ 'tests/portal-contrast-accessibility-browser.test.mjs':['f01f5a5dd65a030be2db194a6e48851585b904ab','96551cd80738b7d76411b5dc73076b4f8d879360'],
+ 'tests/task12-role-robots.test.mjs':['931557323206b690a8fc5a0f5defd1b905fec8cf','845f4f0b7704c78824eca0673ff35c86ac4c1adf'],
+ 'tests/task1-create-form-browser.test.mjs':['f9279c4e7005da16ff2d5fdcca9fb87c7e4affb6','39d16be17684bd2225d3b0626a83e1382fb8be31']
+});
+const repairFor=sha=>sha===sh90StartupFrontend?{revision:sh90StartupRevision,files:sh90StartupFixtures}:sha===repairedFrontend?{revision:fixtureRevision,files:fixtures}:sha===ownerEditorFrontend?{revision:ownerEditorRevision,files:ownerEditorFixtures}:sha===fqR01Frontend?{revision:fqR01Revision,files:fqR01Fixtures}:null;
 export function expectedFixtureRepair(frontendSha){
  const repair=repairFor(frontendSha);return repair?{revision:repair.revision,files:Object.fromEntries(Object.entries(repair.files).map(([p,b])=>[p,b[1]]))}:null;
 }

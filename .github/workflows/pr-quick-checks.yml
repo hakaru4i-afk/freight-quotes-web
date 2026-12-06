@@ -244,6 +244,11 @@ jobs:
         run: |
           set -euo pipefail
           git diff --name-only "$BASE_SHA...$HEAD_SHA" > /tmp/fixture-diff.txt
+          if grep -Fxq 'scripts/release/locked-browser-fixtures.mjs' /tmp/fixture-diff.txt; then
+            echo "locked_fixture=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "locked_fixture=false" >> "$GITHUB_OUTPUT"
+          fi
           if grep -Eq '^tests/(public-entry-browser|task1-create-form-browser|task12-role-robots)\.test\.mjs$' /tmp/fixture-diff.txt; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
@@ -270,15 +275,34 @@ jobs:
             echo "startup=false" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        if: steps.changed.outputs.run == 'true' || steps.changed.outputs.transport == 'true' || steps.changed.outputs.process_editor == 'true' || steps.changed.outputs.owner_transport == 'true' || steps.changed.outputs.startup == 'true'
+        if: steps.changed.outputs.locked_fixture == 'true' || steps.changed.outputs.run == 'true' || steps.changed.outputs.transport == 'true' || steps.changed.outputs.process_editor == 'true' || steps.changed.outputs.owner_transport == 'true' || steps.changed.outputs.startup == 'true'
         with:
           package-manager-cache: false
           node-version: '24'
       - name: Install existing browser test toolchain
-        if: steps.changed.outputs.run == 'true' || steps.changed.outputs.transport == 'true' || steps.changed.outputs.process_editor == 'true' || steps.changed.outputs.owner_transport == 'true' || steps.changed.outputs.startup == 'true'
+        if: steps.changed.outputs.locked_fixture == 'true' || steps.changed.outputs.run == 'true' || steps.changed.outputs.transport == 'true' || steps.changed.outputs.process_editor == 'true' || steps.changed.outputs.owner_transport == 'true' || steps.changed.outputs.startup == 'true'
         run: |
           npm install --no-save --ignore-scripts playwright@1.56.1
           npx playwright install --with-deps chromium
+      - name: Verify reviewed fixture corrections on the exact locked candidate
+        if: steps.changed.outputs.locked_fixture == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          trusted="$PWD"
+          frontend=$(node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; console.log(readLock().frontendSha)')
+          git merge-base --is-ancestor "$frontend" HEAD
+          dir=$(mktemp -d)
+          candidate="$dir/source"
+          trap 'git -C "$trusted" worktree remove --force "$candidate" 2>/dev/null || true; rm -rf "$dir"' EXIT
+          git worktree add --detach "$candidate" "$frontend"
+          ln -s "$trusted/node_modules" "$candidate/node_modules"
+          node scripts/release/locked-browser-fixtures.mjs apply "$candidate" "$frontend" "$trusted" > "$dir/proof.json"
+          mapfile -t files < <(node -e 'const p=require(process.argv[1]); if(!p || !Object.keys(p.files).length) process.exit(1); for(const f of Object.keys(p.files)) console.log(f)' "$dir/proof.json")
+          test "${#files[@]}" -gt 0
+          for path in "${files[@]}"; do [[ "$path" =~ ^tests/[A-Za-z0-9._-]+\.test\.mjs$ ]]; done
+          (cd "$candidate"; mkdir -p reports; node --test --test-concurrency=2 "${files[@]}")
+          node scripts/release/locked-browser-fixtures.mjs verify "$candidate" "$frontend" "$trusted"
       - name: Run three affected browser files with unchanged assertions
         if: steps.changed.outputs.run == 'true'
         run: |
