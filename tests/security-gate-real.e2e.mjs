@@ -15,11 +15,31 @@ async function check(id,fn){console.log('SECURITY_START',id);try{await fn();repo
 const denied=r=>{assert.ok([401,403,404].includes(r.status),'Expected denial, actual HTTP '+r.status);assert.ok(r.bytes.length<1200,'Denial must contain no business data');};
 const assertPrivate=(item,foreign)=>{const text=JSON.stringify(item);for(const marker of foreign.filter(Boolean))assert.ok(!text.includes(marker),'Foreign source field exposed');};
 // Legacy single-participant tenders are retained read-only. New auctions must originate from a request with two accepted bids.
+// Immutable retained synthetic fixtures, not a scan of the latest 100 tenders.
+// Keep these three records during QA fixture cleanup; validate their actual
+// live identity, terminal status and participants on every run. Never create
+// a single-participant auction using the now forbidden legacy write path.
+const retainedQaTenders=Object.freeze({
+ exclusiveA:{id:'5e867eff-1737-4412-963b-0af780945ea7',order:'QA_ONLY_SG_EXCLUSIVEA_1795867609155',status:'closed',actors:['carrierA']},
+ exclusiveB:{id:'3a2e0765-6819-439a-a438-612d70dc1fac',order:'QA_ONLY_SG_EXCLUSIVEB_1795867609155',status:'closed',actors:['carrierB']},
+ finalized:{id:'530fc879-54b5-45af-8d39-0db6adaf0e34',order:'QA-CI-47653660075-TENDER-B1DF3A89',status:'finalized',actors:['carrierA','carrierB']}
+});
+async function readRetainedQaTender(key,request,identities){
+ const fixture=retainedQaTenders[key];assert.ok(fixture,'Unknown retained QA tender: '+key);
+ const response=await request('owner','/api/tenders?id='+encodeURIComponent(fixture.id));
+ assert.equal(response.status,200,'Retained isolated QA tender unavailable: '+key);
+ const item=response.data?.item;
+ assert.equal(item?.tender?.id,fixture.id,'Wrong retained QA tender ID: '+key);
+ assert.equal(item.tender.order_code,fixture.order,'Wrong retained QA order: '+key);
+ assert.equal(item.tender.status,fixture.status,'Wrong retained QA tender status: '+key);
+ const expected=fixture.actors.map(actor=>{assert.ok(identities[actor]?.login,'Missing QA actor: '+actor);return identities[actor].login;}).sort();
+ assert.ok(Array.isArray(item.participants));
+ assert.deepEqual(item.participants.map(p=>p.login).sort(),expected,'Wrong retained QA participants: '+key);
+ return item;
+}
 async function retainedExclusive(key,actor){
- const list=await call('owner','/api/tenders');assert.equal(list.status,200);
- const prefix='QA_ONLY_SG_'+key.toUpperCase()+'_';
- const found=list.data.items.find(x=>x.tender.order_code.startsWith(prefix)&&x.participants.length===1&&x.participants[0].login===actors[actor].login);
- assert.ok(found,'Retained isolated exclusive tender required: '+actor);
+ assert.deepEqual(retainedQaTenders[key]?.actors,[actor]);
+ const found=await readRetainedQaTender(key,call,actors);
  return {id:found.tender.id,order:found.tender.order_code};
 }
 async function linkedMarket(kind,amountB){
@@ -156,9 +176,8 @@ if(market&&cancelMarket)await check('closed-and-cancelled-tenders-revoke-excepti
  }
 });
 await check('finalized-tender-retains-only-own-source-records',async()=>{
- const all=await call('owner','/api/tenders');assert.equal(all.status,200);
- const item=all.data.items.find(x=>x.tender.status==='finalized'&&['carrierA','carrierB'].every(a=>x.participants.some(p=>p.login===actors[a].login)));assert.ok(item,'Existing finalized real tender fixture required');
- const full=await readMarket({id:item.tender.id});
+ const item=await readRetainedQaTender('finalized',call,actors);
+ const full=item;
  for(const actor of ['carrierA','carrierB']){const r=await call(actor,'/api/tenders?id='+item.tender.id);assert.equal(r.status,200);assertAuctionPrivacy(full,actor,r.data.item);assert.deepEqual(r.data.item.competition,[]);assert.equal(r.data.item.best,null);}
 });
 await check('addressed-logistic-no-ved-authority-or-unrelated-shipment',async()=>{
