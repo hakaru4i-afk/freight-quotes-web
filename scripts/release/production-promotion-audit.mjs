@@ -12,6 +12,7 @@ import {isFqNarrow,reviewFqNarrowSource} from './fq-r01-narrow-promotion.mjs';
 import {requireReviewedBuilderInput} from './a04-release-contract.mjs';
 import {reviewStagingHistoryDelta} from './a04-archive-proof.mjs';
 import {reviewFilterEntrypoints} from './a04-entrypoint-proof.mjs';
+import {isA04ProcessCarry,reviewA04ProcessSource} from './a04-process-carry.mjs';
 // Match the publishable asset extensions in locked-pages-assets.mjs.
 const runtime=/\.(?:js|mjs|css|html|json|svg|webp|png|jpe?g|gif|ico|wasm|gz|woff2?|ttf|otf|txt)$/i;
 // Environment-specific metadata is generated or explicitly isolated by bindPages;
@@ -115,7 +116,7 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
     const fullSource=requireReviewedBuilderInput({workflowRoot:process.cwd(),workflowSha:process.env.GITHUB_SHA,source,before,after,manifest,lock});
     const ordinary=auditPromotion(before,after,{readBlob:id=>execFileSync('git',['-C',source,'cat-file','blob',id],{maxBuffer:32*1024*1024})});
     const rootOnlyFailures=auditRootOnlyChanges(before,after);
-    const reviewed=isP0(lock)?reviewP0Source(source,lock,manifest,ordinary):isFqNarrow(lock)?reviewFqNarrowSource(source,lock,manifest,ordinary):ordinary;
+    const reviewed=isP0(lock)?reviewP0Source(source,lock,manifest,ordinary):isFqNarrow(lock)?reviewFqNarrowSource(source,lock,manifest,ordinary):isA04ProcessCarry(lock)?reviewA04ProcessSource(before,after,id=>execFileSync('git',['-C',source,'cat-file','blob',id],{maxBuffer:32*1024*1024}),ordinary,lock,manifest):ordinary;
     // A root-only delta is eligible only after the independently reviewed full
     // source contract above proves its exact before/after identities. Keep the
     // existing narrower staging-promotion requirements as an additional gate.
