@@ -2,7 +2,7 @@
 import {readFileSync} from "node:fs";
 import {ghJson} from "./locked-release.mjs";
 import {resolveTaskCandidate} from "./task-candidate-contract.mjs";
-import {readProtectedTaskQaEvidence} from "./task-qa-evidence.mjs";
+import {readProtectedTaskQaEvidence,requireIndividualQaGroups} from "./task-qa-evidence.mjs";
 const frontend="hakaru4i-afk/freight-quotes-web", backend="hakaru4i-afk/freight-quotes";
 const repos=[frontend,backend], workflow=".github/workflows/isolated-qa-oidc-browser.yml", owner="hakaru4i-afk",ownerId=349383214;
 const sha=v=>typeof v==="string"&&/^[a-f0-9]{40}$/.test(v)&&!/^0+$/.test(v);
@@ -49,6 +49,7 @@ async function resolveOwnerTaskScope({env,event,read,resolveCandidate,verifyQa})
  if(gate){
   const policy=passport.policy;
   must(keys(policy,["id","revision","frontendSha","backendSha","workflowSha","runId","attempt","groups"])&&["id","revision","frontendSha","backendSha"].every(k=>policy[k]===result[k])&&policy.workflowSha===env.GITHUB_SHA&&Number.isSafeInteger(policy.runId)&&policy.runId>0&&policy.runId!==runId&&Number.isSafeInteger(policy.attempt)&&policy.attempt>0&&Array.isArray(policy.groups)&&policy.groups.length>0&&typeof verifyQa==="function","TASK_GATE_POLICY_INVALID");
+  requireIndividualQaGroups(policy.groups);
   const checkProtection=async()=>{for(const repo of repos){const branch=await read(repo,"branches/main");must(branch?.protected===true&&branch.protection?.enabled===true&&branch.commit?.sha===requested.repositories[repo].baseSha,"TASK_GATE_MAIN_PROTECTION_REQUIRED:"+repo);}};
   await checkProtection();
   evidence=await verifyQa({policy,scope:result});

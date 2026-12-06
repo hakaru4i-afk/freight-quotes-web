@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {collectTaskQaEvidence} from '../scripts/release/task-qa-evidence.mjs';
+import {collectTaskQaEvidence,buildTaskQaReceipt,individualQaGroups} from '../scripts/release/task-qa-evidence.mjs';
 const repo="hakaru4i-afk/freight-quotes-web",workflow=".github/workflows/isolated-qa-oidc-browser.yml",requiredSteps=["Validate independent task candidate","Verify individual runtime before QA","Verify individual runtime after QA","Close issued synthetic QA credentials and revoke their sessions","Verify revocation and remove private runner files","Record individual task QA receipt"];
 async function exercise(){
  const sh=n=>n.repeat(40),hash=n=>n.repeat(64),now=Date.parse("2026-12-06T09:00:00Z");
@@ -55,3 +55,35 @@ async function exercise(){
  return cases.map(x=>x[0]);
 }
 test('individual task QA requires canonical run, exact steps, verified archive and matching task runtime',async()=>{assert.equal((await exercise()).length,31);});
+
+test("receipt producer refuses missing live QA groups, wrong runtime, cleanup failure or untrusted provider job",async()=>{
+ const sh=c=>c.repeat(40),hash=c=>c.repeat(64),now=Date.parse("2026-12-06T09:00:00Z");
+ const policy={id:"P0-430",revision:"r1",frontendSha:sh("a"),backendSha:sh("b"),workflowSha:sh("c"),runId:123,attempt:1,groups:[...individualQaGroups]};
+ const scope={kind:"individual-task-scope-v1",id:policy.id,revision:policy.revision,frontendSha:policy.frontendSha,backendSha:policy.backendSha,scopeVerified:true,qaAccepted:false,mergeAuthorized:false,releaseAuthorized:false};
+ const actor={login:"hakaru4i-afk",id:349383214};
+ const env={GITHUB_ACTIONS:"true",GITHUB_REPOSITORY:repo,GITHUB_REF:"refs/heads/main",GITHUB_WORKFLOW_REF:repo+"/"+workflow+"@refs/heads/main",GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_ACTOR:actor.login,GITHUB_ACTOR_ID:String(actor.id),GITHUB_TRIGGERING_ACTOR:actor.login,GITHUB_SHA:policy.workflowSha,GITHUB_RUN_ID:String(policy.runId),GITHUB_RUN_ATTEMPT:"1",GITHUB_JOB:"individual-task-qa"};
+ const run={id:123,run_attempt:1,repository:{full_name:repo},head_repository:{full_name:repo},path:workflow,head_branch:"main",event:"workflow_dispatch",head_sha:policy.workflowSha,actor,triggering_actor:actor,status:"in_progress",run_started_at:"2026-12-06T08:30:00Z"};
+ const runtime={environment:"isolated-qa",frontendSha:policy.frontendSha,backendSha:policy.backendSha,frontendInventorySha256:hash("d"),apiBundleSha256:hash("e"),deploymentId:"provider-deployment",productionAuthorized:false};
+ const job={name:"individual-task-qa",run_id:123,run_attempt:1,head_sha:policy.workflowSha,status:"in_progress",steps:[...requiredSteps.filter(n=>n!=="Record individual task QA receipt"),...policy.groups.map(g=>"Task QA / "+g)].map(name=>({name,status:"completed",conclusion:"success"})).concat([{name:"Record individual task QA receipt",status:"in_progress",conclusion:null}])};
+ const base={policy,scope,env,run,before:runtime,after:runtime,job};
+ const cases=[
+ ["positive",()=>{},null],
+ ["incomplete plan",x=>x.policy.groups.pop(),"TASK_QA_FULL_GROUP_COVERAGE_REQUIRED"],
+ ["wrong job",x=>x.env.GITHUB_JOB="other","TASK_QA_PRODUCER_CONTEXT_INVALID"],
+ ["wrong attempt",x=>x.run.run_attempt=2,"TASK_QA_PRODUCER_RUN_INVALID"],
+ ["production",x=>x.before.environment="production","TASK_QA_RUNTIME_MISMATCH"],
+ ["runtime drift",x=>x.after.deploymentId="other","TASK_QA_RUNTIME_CHANGED"],
+ ["cleanup failed",x=>x.job.steps.find(s=>s.name==="Verify revocation and remove private runner files").conclusion="failure","TASK_QA_REQUIRED_STEP_NOT_PASSED:Verify revocation and remove private runner files"],
+ ["required group skipped",x=>x.job.steps.find(s=>s.name==="Task QA / "+x.policy.groups[0]).conclusion="skipped","TASK_QA_REQUIRED_STEP_NOT_PASSED:Task QA / "+policy.groups[0]],
+ ["incomplete inventory",x=>x.incomplete=true,"TASK_QA_JOB_INVENTORY_INCOMPLETE"],
+ ["duplicate job",x=>x.duplicate=true,"TASK_QA_JOB_NOT_UNIQUE"],
+ ["no record step",x=>x.job.steps.pop(),"TASK_QA_PRODUCER_RECEIPT_STEP_INVALID"],
+ ["run replaced",x=>x.drift=true,"TASK_QA_PRODUCER_RUN_INVALID"]
+ ];
+ for(const [name,mutate,error] of cases){
+  const x=JSON.parse(JSON.stringify(base));mutate(x);let reads=0,actual=null,result;
+  try{result=await buildTaskQaReceipt({...x,now,read:async path=>path.endsWith("jobs?per_page=100")?{total_count:x.incomplete?2:x.duplicate?2:1,jobs:x.duplicate?[x.job,x.job]:[x.job]}:(++reads===2&&x.drift?{...x.run,run_attempt:2}:x.run)});}catch(e){actual=e.message;}
+  assert.equal(actual,error,name);
+  if(!error){assert.equal(result.kind,"individual-task-qa-v1");assert.equal(Object.keys(result.outcomes).length,individualQaGroups.length);assert.equal(result.mergeAuthorized,false);assert.equal(result.releaseAuthorized,false);}
+ }
+});

@@ -1,6 +1,7 @@
 // Independent task QA evidence contract. Never changes release-lock or grants merge/release.
 import {ghJson} from './locked-release.mjs';
 import {readVerifiedMeta} from './qa-select-retry.mjs';
+import {qaGroupDependencies} from './qa-impact-plan.mjs';
 const repo="hakaru4i-afk/freight-quotes-web",workflow=".github/workflows/isolated-qa-oidc-browser.yml",requiredSteps=["Validate independent task candidate","Verify individual runtime before QA","Verify individual runtime after QA","Close issued synthetic QA credentials and revoke their sessions","Verify revocation and remove private runner files","Record individual task QA receipt"];
 const sha40=/^[a-f0-9]{40}$/,sha64=/^[a-f0-9]{64}$/;
 function must(ok,code){if(!ok)throw Error(code);}
@@ -16,6 +17,43 @@ function validatePolicy(policy,scope){
  must(typeof policy.id==="string"&&/^[A-Z][A-Z0-9-]{0,63}$/.test(policy.id)&&typeof policy.revision==="string"&&policy.revision.length>0&&[policy.frontendSha,policy.backendSha,policy.workflowSha].every(v=>typeof v==="string"&&sha40.test(v)&&!/^0+$/.test(v))&&Number.isSafeInteger(policy.runId)&&policy.runId>0&&Number.isSafeInteger(policy.attempt)&&policy.attempt>0,"TASK_QA_POLICY_IDENTITY_INVALID");
  must(Array.isArray(policy.groups)&&policy.groups.length>0&&policy.groups.length<=100&&new Set(policy.groups).size===policy.groups.length&&policy.groups.every(x=>typeof x==="string"&&/^[A-Z][A-Z0-9_]{0,63}$/.test(x)),"TASK_QA_GROUPS_INVALID");
  must(scope?.kind==="individual-task-scope-v1"&&scope.scopeVerified===true&&scope.qaAccepted===false&&scope.mergeAuthorized===false&&scope.releaseAuthorized===false&&["id","revision","frontendSha","backendSha"].every(k=>scope[k]===policy[k]),"TASK_QA_SCOPE_MISMATCH");
+}
+
+export const individualQaGroups=Object.freeze(Object.keys(qaGroupDependencies));
+export function requireIndividualQaGroups(groups){
+ must(Array.isArray(groups)&&groups.length===individualQaGroups.length&&new Set(groups).size===individualQaGroups.length&&individualQaGroups.every(g=>groups.includes(g)),"TASK_QA_FULL_GROUP_COVERAGE_REQUIRED");
+}
+// Receipt assembly for a trusted main-only producer. The caller must obtain
+// before/after via live provider attestation and frontend readback, not from
+// candidate files. The consumer independently verifies the finished run and ZIP.
+export async function buildTaskQaReceipt({policy,scope,env,before,after,read,now=Date.now()}){
+ validatePolicy(policy,scope);
+ requireIndividualQaGroups(policy.groups);
+ must(env?.GITHUB_ACTIONS==="true"&&env.GITHUB_REPOSITORY===repo&&env.GITHUB_REF==="refs/heads/main"&&env.GITHUB_WORKFLOW_REF===repo+"/"+workflow+"@refs/heads/main"&&env.GITHUB_EVENT_NAME==="workflow_dispatch"&&env.GITHUB_ACTOR==="hakaru4i-afk"&&env.GITHUB_ACTOR_ID==="349383214"&&env.GITHUB_TRIGGERING_ACTOR==="hakaru4i-afk"&&env.GITHUB_SHA===policy.workflowSha&&env.GITHUB_RUN_ID===String(policy.runId)&&env.GITHUB_RUN_ATTEMPT===String(policy.attempt)&&env.GITHUB_JOB==="individual-task-qa","TASK_QA_PRODUCER_CONTEXT_INVALID");
+ must(typeof read==="function","TASK_QA_PROVIDER_REQUIRED");
+ checkRuntime(policy,before);checkRuntime(policy,after);
+ must(same(before,after),"TASK_QA_RUNTIME_CHANGED");
+ const path="repos/"+repo+"/actions/runs/"+policy.runId;
+ const checkProducerRun=run=>{
+  must(run?.id===policy.runId&&run.run_attempt===policy.attempt&&run.repository?.full_name===repo&&run.head_repository?.full_name===repo&&run.path===workflow&&run.head_branch==="main"&&run.event==="workflow_dispatch"&&run.head_sha===policy.workflowSha&&run.actor?.login==="hakaru4i-afk"&&run.actor?.id===349383214&&run.triggering_actor?.login==="hakaru4i-afk"&&run.triggering_actor?.id===349383214&&run.status==="in_progress","TASK_QA_PRODUCER_RUN_INVALID");
+  const started=Date.parse(run.run_started_at);
+  must(Number.isFinite(started)&&started<=now&&started>=now-86400000,"TASK_QA_RUN_TIME_INVALID");
+ };
+ await checkProducerRun(await read(path));
+ const inv=await read(path+"/attempts/"+policy.attempt+"/jobs?per_page=100");
+ must(Array.isArray(inv?.jobs)&&inv.total_count===inv.jobs.length,"TASK_QA_JOB_INVENTORY_INCOMPLETE");
+ const found=inv.jobs.filter(j=>j.name==="individual-task-qa");
+ must(found.length===1,"TASK_QA_JOB_NOT_UNIQUE");
+ const job=found[0];
+ must(job.run_id===policy.runId&&job.run_attempt===policy.attempt&&job.head_sha===policy.workflowSha&&job.status==="in_progress"&&Array.isArray(job.steps),"TASK_QA_PRODUCER_JOB_INVALID");
+ for(const name of [...requiredSteps.filter(n=>n!=="Record individual task QA receipt"),...policy.groups.map(g=>"Task QA / "+g)]){
+  const steps=job.steps.filter(s=>s.name===name);
+  must(steps.length===1&&steps[0].status==="completed"&&steps[0].conclusion==="success","TASK_QA_REQUIRED_STEP_NOT_PASSED:"+name);
+ }
+ const record=job.steps.filter(s=>s.name==="Record individual task QA receipt");
+ must(record.length===1&&record[0].status==="in_progress","TASK_QA_PRODUCER_RECEIPT_STEP_INVALID");
+ await checkProducerRun(await read(path));
+ return {kind:"individual-task-qa-v1",id:policy.id,revision:policy.revision,frontendSha:policy.frontendSha,backendSha:policy.backendSha,workflowSha:policy.workflowSha,runId:policy.runId,attempt:policy.attempt,generatedAt:new Date(now).toISOString(),before:canonical(before),after:canonical(after),outcomes:Object.fromEntries(policy.groups.map(g=>[g,"success"])),releaseAuthorized:false,mergeAuthorized:false};
 }
 
 function checkRun(policy,run,now){
