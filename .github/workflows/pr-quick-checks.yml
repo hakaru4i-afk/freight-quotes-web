@@ -182,6 +182,9 @@ jobs:
             tests/owner-process-control-ui.test.mjs \
             tests/owner-offer-status-clarity-sh70.test.mjs \
             tests/owner-offer-scoring-r3.test.mjs
+      - name: Verify P0 startup recovery and access denial
+        if: matrix.group == 'regression'
+        run: node --test tests/p0-443-startup-fix.test.mjs
       - name: Verify Owner intake action locks and async retries
         if: matrix.group == 'regression'
         run: node --test tests/owner-register-action-lock-regression.test.mjs
