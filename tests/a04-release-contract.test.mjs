@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {manifestIdentity,bindReviewedContract,verifyReviewedSource,verifyBuilderInput,readProtectedReview,requireReviewedBuilderInput} from '../scripts/release/a04-release-contract.mjs';
 import {tree} from '../scripts/release/production-promotion-audit.mjs';
+import {auditFullSource} from '../scripts/release/a04-inventory.mjs';
 import {readFiles} from '../scripts/release/locked-pages-assets.mjs';
 const blob=x=>'100644:'+x.repeat(40);
 const a=blob('a'),b=blob('b');
@@ -109,4 +110,34 @@ test('A04 contract: new types in public scope block; explicitly named engineerin
   assert.throws(()=>verifyReviewedSource(base,edit(base,p,a),doc,manifest,lock),/UNCLASSIFIED_PUBLIC_RESOURCE/);
  for(const p of ['README.md','AGENTS.md','test/global-view/ASSETS.md','test/processes/README.md','release-lock.json','production-release-manifest.json','docs/private.md','test/tests/helper.mjs'])
   assert.equal(verifyReviewedSource(base,edit(base,p,a),doc,manifest,lock).status,'PASS_INVENTORY_ONLY');
+});
+
+test('A04 v1.18 negative regression: the five original one-sided inventory blind spots cannot pass',()=>{
+ const old='100644:'+'a'.repeat(40),next='100644:'+'b'.repeat(40);
+ const baseline=new Map([['app.js',old],['test/app.js',old]]);
+ const cases=[
+  ['root modification',m=>m.set('app.js',next),'app.js','UNREVIEWED_SOURCE_DELTA'],
+  ['root removal',m=>m.delete('app.js'),'app.js','UNREVIEWED_SOURCE_DELTA'],
+  ['root addition',m=>m.set('extra.js',next),'extra.js','UNREVIEWED_SOURCE_DELTA'],
+  ['root mode change',m=>m.set('app.js','100755:'+'a'.repeat(40)),'app.js','UNSAFE_SOURCE_MODE_OR_IDENTITY'],
+  ['nested staging addition',m=>m.set('test/new-dir/extra.js',next),'test/new-dir/extra.js','UNREVIEWED_SOURCE_DELTA'],
+  ['staging modification',m=>m.set('test/app.js',next),'test/app.js','UNREVIEWED_SOURCE_DELTA'],
+  ['matching but unapproved modification',m=>{m.set('app.js',next);m.set('test/app.js',next)},'app.js','UNREVIEWED_SOURCE_DELTA'],
+  ['divergent modification',m=>{m.set('app.js',next);m.set('test/app.js','100644:'+'c'.repeat(40))},'app.js','UNREVIEWED_ENVIRONMENT_DIFFERENCE']
+ ];
+ for(const [name,mutate,path,reason] of cases){
+  const candidate=new Map(baseline);mutate(candidate);
+  const report=auditFullSource(baseline,candidate,{});
+  assert.equal(report.status,'BLOCKED',name);
+  assert.ok(report.failures.some(f=>f.path===path&&f.reason===reason),name);
+ }
+});
+test('A04 v1.18 positive regression: only exact reviewed shared change passes; stale review fails',()=>{
+ const old='100644:'+'a'.repeat(40),next='100644:'+'b'.repeat(40);
+ const baseline=new Map([['app.js',old],['test/app.js',old]]);
+ const candidate=new Map([['app.js',next],['test/app.js',next]]);
+ const changes=new Map([...candidate].map(([path,after])=>[path,{before:old,after,evidence:'reviewed synthetic regression fixture'}]));
+ assert.equal(auditFullSource(baseline,candidate,{changes}).status,'PASS_INVENTORY_ONLY');
+ assert.equal(auditFullSource(baseline,baseline,{changes}).status,'BLOCKED');
+ assert.equal(auditFullSource(baseline,new Map([['app.js',next],['test/app.js','100644:'+'c'.repeat(40)]]),{changes}).status,'BLOCKED');
 });
