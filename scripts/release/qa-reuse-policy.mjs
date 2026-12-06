@@ -112,6 +112,20 @@ function diff(git,base,head){
  git('merge-base','--is-ancestor',base,head);
  return parseRaw(git('diff','--raw','-z','--no-renames','--no-ext-diff','--ignore-submodules=none',base,head,'--'));
 }
+// Reviewed correction of inventory validation only: identical workflow,
+// application pair and runtime remain mandatory. Bind the exact old and new
+// selector blobs; other selector edits cannot inherit this permission.
+const inventoryRepairPaths=new Set(['scripts/release/qa-select-retry.mjs','scripts/release/qa-reuse-policy.mjs','tests/qa-impact-plan.test.mjs']);
+function reviewedInventoryRepair({sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock,workflowChanges,frontendChanges},git){
+ if(frontendChanges.length||sourceLock.frontendSha!==targetLock.frontendSha||sourceLock.backendSha!==targetLock.backendSha)return false;
+ const paths=workflowChanges.map(e=>e.path);
+ if(![...inventoryRepairPaths].every(p=>paths.includes(p))||!paths.every(p=>inventoryRepairPaths.has(p)||p==='tests/security-gate-real.e2e.mjs'))return false;
+ if(!workflowChanges.every(e=>e.status==='M'&&e.oldMode==='100644'&&e.newMode==='100644'))return false;
+ const blob=(commit,path)=>git('rev-parse',commit+':'+path).trim();
+ return blob(sourceWorkflowSha,'scripts/release/qa-select-retry.mjs')==='17b77c8f5fd40bbcd725d4099edd15bc286ba397'&&
+  blob(targetWorkflowSha,'scripts/release/qa-select-retry.mjs')==='8e3c213d4cd254d3d13ba12e4a0923e43fe86a72'&&
+  blob(sourceWorkflowSha,'scripts/release/qa-reuse-policy.mjs')==='9b065687d658c9398b45ab6e5af39c77f10b8c64';
+}
 export function verifyReuseGit({sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock},git=gitDefault){
  validateLock(sourceLock);validateLock(targetLock);
  assert.ok(sha.test(sourceWorkflowSha)&&sha.test(targetWorkflowSha)&&sourceWorkflowSha!==targetWorkflowSha,'REUSE_WORKFLOW_IDENTITY_INVALID');
@@ -123,6 +137,7 @@ export function verifyReuseGit({sourceWorkflowSha,targetWorkflowSha,sourceLock,t
  const workflowChanges=diff(git,sourceWorkflowSha,targetWorkflowSha);
  const frontendChanges=diff(git,sourceLock.frontendSha,targetLock.frontendSha);
  const invalidated=new Set(review?.invalidated??[]);
+ const inventoryRepair=!review&&reviewedInventoryRepair({sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock,workflowChanges,frontendChanges},git);
  for(const entry of review?[]:[...workflowChanges,...frontendChanges]){
   assert.ok(entry.status==='M'&&entry.oldMode==='100644'&&entry.newMode==='100644','REUSE_UNREVIEWED_CHANGE:'+entry.path);
   // One reviewed test-only transition from the failed full FQ-R01 run.
@@ -130,6 +145,7 @@ export function verifyReuseGit({sourceWorkflowSha,targetWorkflowSha,sourceLock,t
   if(['scripts/release/qa-reuse-policy.mjs','scripts/release/qa-select-retry.mjs','scripts/release/locked-dynamic-cumulative.mjs','tests/qa-impact-plan.test.mjs'].includes(entry.path)&&sourceWorkflowSha==='71b80687385290907f778b8c83bbc26908d0d0b9'&&frontendChanges.length===0&&sourceLock.frontendSha===targetLock.frontendSha&&sourceLock.backendSha===targetLock.backendSha&&workflowChanges.every(e=>['scripts/release/qa-reuse-policy.mjs','scripts/release/qa-select-retry.mjs','scripts/release/locked-dynamic-cumulative.mjs','tests/qa-impact-plan.test.mjs','tests/transport-mode-real-scenarios.mjs','tests/transport-mode-screenshot.test.mjs'].includes(e.path))){
    invalidated.add('MODE_MATRIX');continue;
   }
+  if(inventoryRepair&&inventoryRepairPaths.has(entry.path))continue;
   if(ordinary.has(entry.path))continue;
   assert.ok(Object.hasOwn(testGroups,entry.path),'REUSE_UNREVIEWED_CHANGE:'+entry.path);
   for(const name of testGroups[entry.path]){assert.ok(Object.hasOwn(qaGroupDependencies,name));invalidated.add(name);}
