@@ -1,5 +1,7 @@
 import {readdirSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
+import {withOwnerCandidateWeb} from './release/owner-task-worktree.mjs';
+import {p0Frontend,p0Baseline} from './release/p0-carrier-promotion.mjs';
 
 // These suites exercise already-published Pages or its real API. Their
 // existing assertions run independently of the unpublished source check.
@@ -29,8 +31,18 @@ for (const name of [...published, mixed]) {
 }
 const files = all.filter(name => suite === 'source' ? !published.has(name) : published.has(name) || name === mixed);
 console.log('Owner task '+suite+' suite: '+files.length+' files');
-const result = spawnSync(process.execPath, [
-  '--test', '--test-concurrency=2', ...files.map(file => 'tests/'+file)
-], {stdio:'inherit', env:{...process.env, FREIGHT_OWNER_TEST_SUITE:suite}});
-if (result.error) throw result.error;
-process.exitCode = result.status ?? 1;
+const run = () => {
+  const result = spawnSync(process.execPath, [
+    '--test', '--test-concurrency=2', ...files.map(file => 'tests/'+file)
+  ], {stdio:'inherit', env:{...process.env, FREIGHT_OWNER_TEST_SUITE:suite}});
+  if (result.error) throw result.error;
+  return result.status ?? 1;
+};
+if (suite === 'source') {
+  if (p0Frontend !== 'e39e3a0a710bee04a649e06932148426f3cc2a6a' ||
+      p0Baseline !== '3ffe5bdb75e74aee62988899a750e483f83fa1ed' ||
+      !files.includes('p0-carrier-promotion.test.mjs')) throw Error('P0_IMMUTABLE_TEST_CONTRACT_REQUIRED');
+  process.exitCode = withOwnerCandidateWeb(process.cwd(),p0Frontend,p0Baseline,run);
+} else {
+  process.exitCode = run();
+}

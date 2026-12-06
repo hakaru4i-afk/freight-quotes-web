@@ -87,7 +87,7 @@ function exactArtifact(inventory,run,prefix){
  assert.ok(matches.length<=1,'QA_AUTO_AMBIGUOUS_ARTIFACT');
  return matches[0];
 }
-async function readVerifiedMeta(artifact,run,filename,token){
+export async function readVerifiedMeta(artifact,run,filename,token){
  assert.ok(artifact&&!artifact.expired&&Date.parse(artifact.expires_at)>Date.now(),'QA_META_ARTIFACT_UNAVAILABLE');
  requireFreshTime(artifact.created_at,Date.parse(run.run_started_at),Date.parse(run.updated_at));
  const root=mkdtempSync(join(tmpdir(),'qa-select-retry-'));

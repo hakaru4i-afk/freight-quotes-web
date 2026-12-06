@@ -238,5 +238,11 @@ test('normal Owner QA uses the existing protected route without the abandoned lo
  assert.ok(real.includes("github.ref == 'refs/heads/main'"));
  assert.ok(real.includes("github.actor == 'hakaru4i-afk'"));
  assert.ok(real.includes("github.triggering_actor == 'hakaru4i-afk'"));
- assert.match(workflow,/group: owner-portal-production-release/);
+ const concurrency=workflow.match(/^concurrency:\n((?:  [^\n]*\n)+)/m)?.[1]||'';
+ const group=concurrency.match(/^  group: \$\{\{ (.*?) \}\}$/m)?.[1];
+ // Preserve the shared Staging/Production lease for ALL existing modes.
+ // Only the three explicitly independent modes may use a per-run lease.
+ assert.equal(group,"github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'individual_scope' || inputs.diagnostic_mode == 'individual_gate' || inputs.diagnostic_mode == 'individual_qa') && format('owner-individual-task-{0}', github.run_id) || 'owner-portal-production-release'");
+ assert.match(concurrency,/^  cancel-in-progress: false$/m);
+ for(const mode of ['individual_scope','individual_gate','individual_qa'])assert.ok(real.includes("!(inputs.diagnostic_mode == '"+mode+"')"));
 });
