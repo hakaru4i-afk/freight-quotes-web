@@ -9,7 +9,7 @@ import {digest,readCurrentSite,validateLock} from './locked-release.mjs';
 import {composeReleaseTree,prepareCandidateCommit} from './compose-release-tree.mjs';
 
 function verifyMain(repo,plan){
- const git=(...args)=>execFileSync('git',['-C',repo,...args],{encoding:'utf8'}).trim();
+ const git=(...args)=>execFileSync('git',['-C',repo,...args],{encoding:'utf8',stdio:['pipe','pipe','pipe']}).trim();
  assert.equal(git('rev-parse','--verify','refs/remotes/origin/main^{commit}'),plan.mainSha,'MAIN_SNAPSHOT_CHANGED');
 }
 function baselineIdentity(site){
@@ -42,7 +42,7 @@ export async function verifyAdoptedPair({plan,releaseLock,frontendRepo,backendRe
  const live=await readSite();
  const check=(repo,side,candidate,baseline)=>{
   assert.equal(side.baselineSha,baseline,'BASELINE_NOT_LIVE');
-  const git=(...args)=>execFileSync('git',['-C',repo,...args],{encoding:'utf8'}).trim();
+  const git=(...args)=>execFileSync('git',['-C',repo,...args],{encoding:'utf8',stdio:['pipe','pipe','pipe']}).trim();
   const remote=git('rev-parse','--verify','refs/remotes/origin/main^{commit}');
   git('merge-base','--is-ancestor',side.mainSha,remote);
   git('merge-base','--is-ancestor',baseline,side.mainSha);
@@ -71,6 +71,7 @@ export function parseReviewedSelection(bytes,approvedDigest){
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const [planPath,frontendRepo,backendRepo]=process.argv.slice(2);
  assert.ok(planPath&&frontendRepo&&backendRepo,'USAGE: prepare-locked-pair.mjs reviewed-pair.json frontend-repo backend-repo');
+ try{
  const plan=parseReviewedSelection(readFileSync(planPath),process.env.APPROVED_SELECTION_SHA256||'');
  const args={plan,frontendRepo,backendRepo};
  const lock=process.env.ADOPTED_RELEASE_PAIR;
@@ -78,4 +79,9 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  // The public workflow must never expose private backend paths or source bytes.
  const summary={...result,frontend:{...result.frontend,changedPaths:undefined},backend:{...result.backend,changedPaths:undefined}};
  console.log(JSON.stringify(summary,null,2));
+ }catch(error){
+  // Do not print private paths, command stderr or source data to public CI.
+  const code=String(error?.message||'').match(/^[A-Z][A-Z0-9_]{5,80}(?=[:\n]|$)/)?.[0]||'EXACT_SOURCE_SELECTION_FAILED';
+  console.error(code);process.exitCode=1;
+ }
 }
