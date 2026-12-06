@@ -9,13 +9,33 @@ concurrency:
   cancel-in-progress: true
 jobs:
   task-e2e:
-    if: >-
-      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')) &&
-      (github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'owner-task/') || github.head_ref == 'fix/owner-portal-one-click-release-20261122' || github.head_ref == 'fast-release-339-owner-readback' || (github.head_ref == 'fix/430-independent-task-acceptance' && github.event.pull_request.number == 431)))
     name: task-e2e
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
+      - name: Validate canonical Owner PR origin before checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          const repo='hakaru4i-afk/freight-quotes-web';
+          const sha=v=>typeof v==='string'&&/^[a-f0-9]{40}$/.test(v)&&!/^0+$/.test(v);
+          assert.equal(process.env.GITHUB_EVENT_NAME,'pull_request','TASK_PR_EVENT_REQUIRED');
+          assert.equal(process.env.GITHUB_REPOSITORY,repo,'TASK_PR_REPOSITORY_INVALID');
+          const event=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
+          const pr=event.pull_request;
+          assert.ok(['opened','synchronize','reopened','ready_for_review'].includes(event.action),'TASK_PR_ACTION_INVALID');
+          assert.ok(Number.isSafeInteger(pr?.number)&&pr.number>0&&pr.state==='open','TASK_PR_ID_INVALID');
+          assert.equal(pr.base?.repo?.full_name,repo,'TASK_PR_BASE_REPOSITORY_INVALID');
+          assert.equal(pr.base?.ref,'main','TASK_PR_BASE_REF_INVALID');
+          assert.equal(pr.head?.repo?.full_name,repo,'TASK_PR_HEAD_REPOSITORY_INVALID');
+          assert.equal(pr.user?.login,'hakaru4i-afk','TASK_PR_OWNER_INVALID');
+          assert.equal(pr.user?.id,349383214,'TASK_PR_OWNER_ID_INVALID');
+          assert.ok(sha(pr.base?.sha)&&sha(pr.head?.sha)&&pr.base.sha!==pr.head.sha,'TASK_PR_SHA_INVALID');
+          console.log('TASK_PR_ORIGIN_VERIFIED_NOT_QA_OR_MERGE_AUTHORIZATION');
+          JS
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0

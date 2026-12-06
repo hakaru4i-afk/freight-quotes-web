@@ -153,7 +153,7 @@ jobs:
         run: node --test tests/qa-independent-results.test.mjs tests/fetch-with-retry.test.mjs tests/qa-carrier-fixture.test.mjs
       - name: Verify the exact-pair QA impact planner and fail-closed receipts
         if: matrix.group == 'release'
-        run: node --test tests/qa-impact-plan.test.mjs tests/retry-cabinet-matrix.test.mjs tests/task-candidate-contract.test.mjs tests/task-qa-evidence.test.mjs tests/task-owner-scope.test.mjs
+        run: node --test tests/qa-impact-plan.test.mjs tests/retry-cabinet-matrix.test.mjs tests/task-candidate-contract.test.mjs tests/task-qa-evidence.test.mjs tests/task-owner-scope.test.mjs tests/owner-task-origin-policy.test.mjs
       - name: Validate release and evidence contracts before acceptance
         if: matrix.group == 'release' && (steps.scope.outputs.scope == 'full')
         run: node --test --test-concurrency=2 tests/locked-release.test.mjs tests/locked-staging.test.mjs tests/isolated-qa-acceptance.test.mjs tests/locked-qa-package.test.mjs tests/production-promotion-audit.test.mjs tests/sh87-root-cabinets.test.mjs
