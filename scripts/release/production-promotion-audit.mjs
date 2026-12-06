@@ -23,7 +23,29 @@ function publicRuntime(path){
   return path.startsWith('test/')&&parts.length>1&&parts.every(p=>p&&p!=='.'&&p!=='..'&&!p.startsWith('.'))&&
     runtime.test(path)&&!ignored.test(path)&&!environmentMetadata.has(path.slice(5))&&(parts.length===2||dirs.has(parts[1]));
 }
-export function auditPromotion(before,after){
+import {createHash} from 'node:crypto';
+// Accept only a byte-identical application with a changed generated build marker.
+// A supplied blob must match the immutable Git tree identity, not merely its name.
+export function reviewBuildMarkerDelta(oldStage,newStage,readBlob){
+  if(typeof readBlob!=='function'||oldStage===newStage)return false;
+  try{
+    const checked=id=>{
+      if(!/^100644:[a-f0-9]{40}$/.test(id??''))return null;
+      const bytes=readBlob(id.slice(7));
+      if(!Buffer.isBuffer(bytes))return null;
+      const actual='100644:'+createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
+      if(actual!==id)return null;
+      const source=bytes.toString('utf8');
+      if(!Buffer.from(source,'utf8').equals(bytes))return null;
+      const markers=[...source.matchAll(/currentVersion:"([a-f0-9]{20})"/g)];
+      return markers.length===1?{id:markers[0][1],normalized:source.replace(markers[0][0],'currentVersion:"BUILD_ID"')}:null;
+    };
+    const a=checked(oldStage),b=checked(newStage);
+    return !!a&&!!b&&a.id!==b.id&&a.normalized===b.normalized;
+  }catch{return false;}
+}
+
+export function auditPromotion(before,after,{readBlob}={}){
   const failures=[],review=[],promoted=[];
   const files=[...new Set([...before.keys(),...after.keys()])].filter(publicRuntime).sort();
   for(const path of files){
@@ -39,7 +61,10 @@ export function auditPromotion(before,after){
     // bindPages already copies this exact staging asset and updates its cache key.
     if(root===reviewedFeedback){promoted.push({path,root,mode:'existing-reviewed-package-copy'});continue;}
     if(newStage===newRoot){promoted.push({path,root,mode:'identical'});continue;}
-    if(oldRoot===newRoot){failures.push({path,root,reason:'STALE_PRODUCTION_RUNTIME'});continue;}
+    if(oldRoot===newRoot){
+      if(path==='test/app.js'&&reviewBuildMarkerDelta(oldStage,newStage,readBlob)){promoted.push({path,root,mode:'verified-generated-build-marker-only'});continue;}
+      failures.push({path,root,reason:'STALE_PRODUCTION_RUNTIME'});continue;
+    }
     // Both versions changed but differ: without a reviewed transformation contract,
     // block promotion. A changed root hash alone is not functional parity.
     review.push({path,root,reason:'DIVERGENT_ENVIRONMENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW'});
@@ -82,7 +107,7 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
     assert.equal(git(source,['rev-parse','HEAD']).trim(),lock.frontendSha,'CANDIDATE_SHA_MISMATCH');
     const before=tree(source,manifest.frontendSourceCommit),after=tree(source,lock.frontendSha);
     const fullSource=requireReviewedBuilderInput({workflowRoot:process.cwd(),workflowSha:process.env.GITHUB_SHA,source,before,after,manifest,lock});
-    const ordinary=auditPromotion(before,after);
+    const ordinary=auditPromotion(before,after,{readBlob:id=>execFileSync('git',['-C',source,'cat-file','blob',id],{maxBuffer:32*1024*1024})});
     const rootOnlyFailures=auditRootOnlyChanges(before,after);
     const reviewed=isP0(lock)?reviewP0Source(source,lock,manifest,ordinary):isFqNarrow(lock)?reviewFqNarrowSource(source,lock,manifest,ordinary):ordinary;
     // A root-only delta is eligible only after the independently reviewed full
