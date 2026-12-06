@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {mkdtempSync,rmSync,writeFileSync,unlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {composeReleaseTree} from '../scripts/release/compose-release-tree.mjs';
+import {composeReleaseTree,prepareCandidateCommit} from '../scripts/release/compose-release-tree.mjs';
 
 function fixture(t){
  const dir=mkdtempSync(join(tmpdir(),'freight-release-test-'));
@@ -61,4 +61,25 @@ test('reject empty selections and unchanged source entries',t=>{
  assert.throws(()=>composeReleaseTree(dir,{...plan,selections:[]}),/EMPTY_SELECTION/);
  const bad=structuredClone(plan);bad.selections[0].entries[0].after=bad.selections[0].entries[0].before;
  assert.throws(()=>composeReleaseTree(dir,bad),/EMPTY_DELTA/);
+});
+
+test('prepare immutable candidate and preserve every development byte in integration commit',t=>{
+ const {dir,git,plan,main,baseline}=fixture(t);
+ const result=prepareCandidateCommit(dir,plan);
+ assert.equal(git('show',result.candidateSha+':app.js'),'fixed');
+ assert.equal(git('show',result.candidateSha+':unrelated.js'),'stable');
+ assert.equal(git('show','-s','--format=%P',result.candidateSha),baseline);
+ assert.equal(git('show','-s','--format=%P',result.integrationSha),main+' '+result.candidateSha);
+ assert.equal(git('rev-parse',result.integrationSha+'^{tree}'),git('rev-parse',main+'^{tree}'));
+ git('merge-base','--is-ancestor',result.candidateSha,result.integrationSha);
+ assert.equal(git('rev-parse','HEAD'),main);
+ assert.equal(git('status','--porcelain'),'');
+ assert.equal(result.productionAuthorized,false);
+});
+test('unchanged side of a pair stays on its stable exact SHA',t=>{
+ const {dir,git,plan,baseline,main}=fixture(t);
+ const result=prepareCandidateCommit(dir,{...plan,selections:[]});
+ assert.equal(result.candidateSha,baseline);
+ assert.equal(result.integrationSha,null);
+ assert.equal(git('rev-parse','HEAD'),main);
 });
