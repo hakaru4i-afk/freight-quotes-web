@@ -1,9 +1,9 @@
 // Bounded parallelism for independent read-only cabinet actors. Every actor
 // gets its own browser context; a worker failure never drops a queued actor.
 import assert from 'node:assert/strict';
-export async function runActors(actors,run,{concurrency=1}={}){
+export async function runActors(actors,run,{concurrency=1,diagnostic=false}={}){
  assert.ok(Array.isArray(actors)&&actors.length>0&&new Set(actors).size===actors.length,'INVALID_ACTOR_SET');
- assert.ok(Number.isInteger(concurrency)&&concurrency>=1&&concurrency<=3,'INVALID_ACTOR_CONCURRENCY');
+ assert.ok(Number.isInteger(concurrency)&&concurrency>=1&&concurrency<=(diagnostic===true?4:3),'INVALID_ACTOR_CONCURRENCY');
  const results=new Array(actors.length);let next=0;
  await Promise.all(Array.from({length:Math.min(actors.length,concurrency)},async()=>{
   while(next<actors.length){
