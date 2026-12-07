@@ -24,8 +24,6 @@ on:
           - infrastructure
           - legacy_polling
           - cabinets
-          - browser_scale
-          - full_scale
           - published_root
           - retry
           - cumulative
@@ -185,9 +183,7 @@ jobs:
       QA_SCENARIO_STATE_DIR: /tmp/freight-ci-qa
       AXE_CORE_PATH: node_modules/axe-core/axe.min.js
       FAST_RELEASE_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'legacy_polling') }}
-      FULL_SCALE_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'full_scale' }}
-      BROWSER_SCALE_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'browser_scale' }}
-      CABINET_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'cabinets') || (inputs.diagnostic_mode == 'published_root') || (inputs.diagnostic_mode == 'browser_scale')) }}
+      CABINET_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'cabinets') || (inputs.diagnostic_mode == 'published_root')) }}
       PRODUCTION_ROOT_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'published_root') }}
       WEEKLY_REGRESSION: ${{ github.event_name == 'schedule' }}
       CUMULATIVE_MODE: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'cumulative') }}
@@ -234,7 +230,7 @@ jobs:
           import assert from 'node:assert/strict';
           const mode=process.env.DIAGNOSTIC_MODE||'none';
           const first=process.env.SOURCE_RUN_ID||'',second=process.env.SECOND_RUN_ID||'';
-          assert.ok(['none','cleanup','security','remaining','legacy_retry','carrier_history','maintenance','infrastructure','legacy_polling','cabinets','browser_scale','full_scale','published_root','retry','cumulative','performance'].includes(mode),'UNKNOWN_QA_DIAGNOSTIC_MODE');
+          assert.ok(['none','cleanup','security','remaining','legacy_retry','carrier_history','maintenance','infrastructure','legacy_polling','cabinets','published_root','retry','cumulative','performance'].includes(mode),'UNKNOWN_QA_DIAGNOSTIC_MODE');
           if(['retry','cumulative','performance'].includes(mode))assert.match(first,/^[1-9][0-9]*$/,'QA_SOURCE_RUN_ID_REQUIRED');
           else assert.equal(first,'','UNEXPECTED_QA_SOURCE_RUN_ID');
           if(mode==='cumulative'){
@@ -255,13 +251,6 @@ jobs:
           const inputs=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs;
           assert.ok(Object.entries(inputs??{}).every(([key,v])=>key==='qa_request'||(key==='diagnostic_mode'&&v==='none')||[false,'false','',null].includes(v)),'QA_REQUEST_MIXED_DIAGNOSTIC_MODE');
           JS
-      - name: Verify full-scale diagnostic identity before any QA credentials
-        if: env.FULL_SCALE_ONLY == 'true'
-        run: node --input-type=module -e 'import {verifyFullScaleIdentity} from "./tests/helpers/qa-full-scale-policy.mjs";verifyFullScaleIdentity();'
-      - name: Verify experimental diagnostic identity before any QA credentials
-        if: env.BROWSER_SCALE_ONLY == 'true'
-        run: |
-          node --input-type=module -e 'import {readFileSync} from "node:fs";import {verifyScaleIdentity} from "./tests/helpers/qa-browser-scale-policy.mjs";verifyScaleIdentity(process.env,JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,"utf8")));'
       - name: Reject conflicting diagnostic modes
         if: (((env.REMAINING_ONLY == 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '') || (env.RETRY_FAILED_CHAIN == 'true' && (env.REMAINING_ONLY == 'true' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '')) || (env.RETRY_SOURCE_RUN_ID != '' && (env.CUMULATIVE_MODE == 'true' || env.RETRY_FAILED_CHAIN == 'true' || env.REMAINING_ONLY == 'true' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''))) || (env.CABINET_ONLY == 'true' && (env.CUMULATIVE_MODE == 'true' || env.REMAINING_ONLY == 'true' || env.RETRY_FAILED_CHAIN == 'true' || env.RETRY_SOURCE_RUN_ID != '' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''))) || (env.FAST_RELEASE_ONLY == 'true' && (env.CABINET_ONLY == 'true' || env.CUMULATIVE_MODE == 'true' || env.REMAINING_ONLY == 'true' || env.RETRY_FAILED_CHAIN == 'true' || env.RETRY_SOURCE_RUN_ID != '' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''))
         run: exit 1
@@ -290,7 +279,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node --test tests/qa-dependency-planner.test.mjs tests/qa-impact-plan.test.mjs tests/qa-orchestration-rehearsal.test.mjs tests/qa-browser-scale-policy.test.mjs tests/weekly-qa-diagnostic.test.mjs tests/qa-full-scale-policy.test.mjs
+          node --test tests/qa-dependency-planner.test.mjs tests/qa-impact-plan.test.mjs tests/qa-orchestration-rehearsal.test.mjs tests/weekly-qa-diagnostic.test.mjs
           for file in tests/*.e2e.mjs tests/task12-ci-*.mjs scripts/release/locked-*.mjs; do
             test -f "$file"
             node --check "$file"
@@ -343,7 +332,7 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: Select required retry groups from verified full-run receipt
         id: select_retry
-        if: env.FULL_SCALE_ONLY != 'true' && (env.RETRY_SOURCE_RUN_ID != '' || (env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''))
+        if: env.RETRY_SOURCE_RUN_ID != '' || (env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '')
         env:
           QA_REQUEST: ${{ inputs.qa_request }}
           GH_TOKEN: ${{ github.token }}
@@ -471,7 +460,6 @@ jobs:
         env:
           QA_MAP_ORDER: QA-NOV14-${{ github.run_id }}-${{ github.run_attempt }}
           QA_NOV14_INCLUDE_ORDINARY: 'true'
-          QA_NOV14_REUSE_BROWSER: ${{ env.FULL_SCALE_ONLY == 'true' }}
         run: |
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_NOV14=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_NOV14=failure" >> "$GITHUB_ENV"; fi' EXIT
           node tests/nov14-published-chain.e2e.mjs
@@ -621,14 +609,8 @@ jobs:
         run: |
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_PRIVATE_DENIALS=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_PRIVATE_DENIALS=failure" >> "$GITHUB_ENV"; fi' EXIT
           node tests/task12-isolated-browser.e2e.mjs
-      - name: Experimental authenticated browser scale 1, 2, 4 (diagnostic only)
-        id: browser_scale
-        if: env.BROWSER_SCALE_ONLY == 'true'
-        env:
-          QA_BROWSER_MATRIX: 'true'
-        run: node scripts/release/qa-browser-scale.mjs
       - name: Verify eleven cabinets in RU EN ZH on desktop and mobile
-        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'CABINET_MATRIX')) && env.FAST_RELEASE_ONLY != 'true' && env.PRODUCTION_ROOT_ONLY != 'true' && env.BROWSER_SCALE_ONLY != 'true'
+        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'CABINET_MATRIX')) && env.FAST_RELEASE_ONLY != 'true' && env.PRODUCTION_ROOT_ONLY != 'true'
         id: cabinet_matrix
         continue-on-error: true
         env:
@@ -733,7 +715,7 @@ jobs:
           node --input-type=module -e 'import assert from "node:assert/strict"; import {readFileSync} from "node:fs";const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};assert.deepEqual(read(process.argv[1]),read(process.argv[2]));' "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/after.json"
       - name: Record exact full-run retry source
         id: record_retry_source
-        if: env.FULL_SCALE_ONLY != 'true' && env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (always() && env.LOCKED_QA_DIR != '' && steps.qa_auth.outcome == 'success' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.RETRY_SOURCE_RUN_ID == '') && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
+        if: env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (always() && env.LOCKED_QA_DIR != '' && steps.qa_auth.outcome == 'success' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.RETRY_SOURCE_RUN_ID == '') && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           QA_RESULT_CARRIER_PREFLIGHT: ${{ steps.carrier_preflight.outcome }}
@@ -775,7 +757,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        if: env.FULL_SCALE_ONLY != 'true' && env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (always() && env.LOCKED_QA_DIR != '' && steps.qa_auth.outcome == 'success' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.RETRY_SOURCE_RUN_ID == '') && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true' && steps.record_retry_source.outcome == 'success'
+        if: env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (always() && env.LOCKED_QA_DIR != '' && steps.qa_auth.outcome == 'success' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.RETRY_SOURCE_RUN_ID == '') && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true' && steps.record_retry_source.outcome == 'success'
         with:
           name: qa-retry-source-attempt-${{ github.run_attempt }}
           path: ${{ env.LOCKED_QA_DIR }}/full-retry-source.json
@@ -963,7 +945,7 @@ jobs:
             "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/after.json"
           node scripts/release/locked-e2e-evidence.mjs "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/after.json" reports "$LOCKED_QA_DIR/evidence"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        if: env.FULL_SCALE_ONLY != 'true' && env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && steps.qa_acceptance.outputs.complete == 'true' && env.RETRY_FAILED_CHAIN != 'true') && env.RETRY_SOURCE_RUN_ID == '' && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
+        if: env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && steps.qa_acceptance.outputs.complete == 'true' && env.RETRY_FAILED_CHAIN != 'true') && env.RETRY_SOURCE_RUN_ID == '' && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
         with:
           name: locked-release-evidence-attempt-${{ github.run_attempt }}
           path: ${{ env.LOCKED_QA_DIR }}/evidence/*.json
@@ -1019,24 +1001,8 @@ jobs:
         env:
           QA_EXPECT_ALL_SESSIONS: ${{ steps.qa_auth.outcome == 'success' }}
         run: node tests/task12-ci-auth.mjs --verify-revoked
-      - name: Confirm full-scale experiment and unchanged runtime after credential cleanup
-        if: env.FULL_SCALE_ONLY == 'true' && success()
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: |
-          set -euo pipefail
-          node scripts/release/locked-qa-runtime.mjs attest candidate-web candidate-backend "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/full-scale-final.json"
-          node --input-type=module -e 'import assert from "node:assert/strict";import {readFileSync} from "node:fs";const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};assert.deepEqual(read(process.argv[1]),read(process.argv[2]));' "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/full-scale-final.json"
-          node --input-type=module -e 'import assert from "node:assert/strict";import {readFileSync} from "node:fs";const x=JSON.parse(readFileSync(process.env.LOCKED_QA_DIR+"/evidence/full-scale-diagnostic.json"));assert.equal(x.scenarioCount,37);assert.equal(x.releaseAuthorized,false);assert.equal(x.productionAuthorized,false);assert.equal(x.authorized,false);console.log("FULL_SCALE_VERIFIED_NO_RELEASE",JSON.stringify(x));'
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: env.FULL_SCALE_ONLY == 'true' && success()
-        with:
-          name: full-scale-diagnostic-attempt-${{ github.run_attempt }}
-          path: ${{ env.LOCKED_QA_DIR }}/evidence/full-scale-diagnostic.json
-          if-no-files-found: error
-          retention-days: 7
       - name: Verify measured parallel cabinet execution and unchanged runtime
-        if: always() && env.CABINET_ONLY == 'true' && env.PRODUCTION_ROOT_ONLY != 'true' && env.BROWSER_SCALE_ONLY != 'true'
+        if: always() && env.CABINET_ONLY == 'true' && env.PRODUCTION_ROOT_ONLY != 'true'
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           MATRIX_OUTCOME: ${{ steps.cabinet_matrix.outcome }}
@@ -1046,24 +1012,6 @@ jobs:
           node scripts/release/locked-qa-runtime.mjs attest candidate-web candidate-backend "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/cabinet-after.json"
           node --input-type=module -e 'import assert from "node:assert/strict";import {readFileSync} from "node:fs";const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};assert.deepEqual(read(process.argv[1]),read(process.argv[2]));' "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/cabinet-after.json"
           node scripts/release/retry-cabinet-matrix.mjs --verify-parallel
-      - name: Verify browser-scale diagnostic, cleanup and unchanged runtime
-        if: always() && env.BROWSER_SCALE_ONLY == 'true'
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          SCALE_OUTCOME: ${{ steps.browser_scale.outcome }}
-        run: |
-          set -euo pipefail
-          test "$SCALE_OUTCOME" = success
-          node scripts/release/locked-qa-runtime.mjs attest candidate-web candidate-backend "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/browser-scale-after.json"
-          node --input-type=module -e 'import assert from "node:assert/strict";import {readFileSync} from "node:fs";const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};assert.deepEqual(read(process.argv[1]),read(process.argv[2]));' "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/browser-scale-after.json"
-          node scripts/release/qa-browser-scale.mjs --verify
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always() && env.BROWSER_SCALE_ONLY == 'true'
-        with:
-          name: browser-scale-diagnostic-attempt-${{ github.run_attempt }}
-          path: reports/browser-scale/summary.json
-          if-no-files-found: warn
-          retention-days: 7
       - name: Confirm SH87 root diagnostic and unchanged isolated runtime
         if: always() && env.PRODUCTION_ROOT_ONLY == 'true'
         env:

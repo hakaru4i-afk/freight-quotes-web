@@ -3,7 +3,6 @@ import {execFileSync} from 'node:child_process';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {readJson, runReceipt, weeklyDiagnosticIdentity} from './locked-evidence-run.mjs';
-import {verifyFullScaleIdentity} from '../../tests/helpers/qa-full-scale-policy.mjs';
 import {matrixRetryActors} from './retry-cabinet-matrix.mjs';
 import {
   digest,
@@ -667,8 +666,6 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename
   const [before, after, reports, output] = process.argv.slice(2);
   const lock = readLock();
   const weekly=process.env.GITHUB_EVENT_NAME==='schedule';
-  const fullScale=process.env.FULL_SCALE_ONLY==='true';
-  if(fullScale)verifyFullScaleIdentity();
   const run=weekly?weeklyDiagnosticIdentity(lock):runReceipt(lock,'e2e');
   const runtime = readJson(before);
   assert.match(runtime.qaInputSha256, sha64, 'QA_INPUT_ATTESTATION_REQUIRED');
@@ -683,13 +680,7 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename
     candidateRequiresRoleReports(lock.frontendSha),
   );
   mkdirSync(output);
-  if (fullScale) {
-    const verified=JSON.parse(report);
-    assert.equal(verified.scenarios.length,37);
-    const diagnostic={...run,kind:'full-scale-diagnostic',scope:'FULL_SCALE_DIAGNOSTIC',authorized:false,releaseAuthorized:false,productionAuthorized:false,status:'PASS',scenarioCount:37,scenarios:verified.scenarios.map(s=>({id:s.id,status:'PASS'}))};
-    writeFileSync(join(output,'full-scale-diagnostic.json'),JSON.stringify(diagnostic)+'\n',{flag:'wx',mode:0o600});
-    console.log('FULL_SCALE_37_OF_37_VERIFIED_NO_RELEASE');
-  } else if (weekly) {
+  if (weekly) {
     const verified=JSON.parse(report);
     assert.equal(verified.scenarios.length,37);
     const diagnostic={...run,scope:'WEEKLY_REGRESSION_DIAGNOSTIC',authorized:false,status:'PASS',
