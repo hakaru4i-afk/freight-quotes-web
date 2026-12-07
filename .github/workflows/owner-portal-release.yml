@@ -11,6 +11,8 @@ on:
       - scripts/release/a04-release-contract.mjs
       - scripts/release/a04-inventory.mjs
       - scripts/release/a04-process-carry.mjs
+      - scripts/release/sh90-startup-promotion.mjs
+      - scripts/release/a04-package-gate.mjs
       - scripts/release/locked-*.mjs
       - scripts/release/package-owner-approval.mjs
       - scripts/release/await-package-approval.mjs
@@ -119,6 +121,9 @@ jobs:
           RELEASE_VERSION: ${{ steps.plan.outputs.version }}
         run: |
           node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; import {readReleaseNotes,releaseNotesFor,restoreReleaseHistory} from "./scripts/release/locked-release-notes.mjs"; const notes=readReleaseNotes(); releaseNotesFor(notes,readLock(),process.env.RELEASE_VERSION); restoreReleaseHistory([],notes);'
+      - name: Verify SH90 exact source transformation and preserve live published process assets
+        if: ${{ !cancelled() && steps.plan.outputs.pending == 'true' }}
+        run: node scripts/release/sh90-startup-promotion.mjs "$RUNNER_TEMP/release-source-preflight"
       - name: Verify full reviewed source and narrow promotion
         if: ${{ !cancelled() && steps.plan.outputs.pending == 'true' }}
         run: node scripts/release/production-promotion-audit.mjs "$RUNNER_TEMP/release-source-preflight"

@@ -12,6 +12,7 @@ import {tree} from './production-promotion-audit.mjs';
 import {readFiles} from './locked-pages-assets.mjs';
 import {isP0} from './p0-carrier-promotion.mjs';
 import {isA04ProcessCarry} from './a04-process-carry.mjs';
+import {isSh90Startup} from './sh90-startup-promotion.mjs';
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const manifestPath='production-release-manifest.json';
 const stageReceipt='test/active-runtime-pair.json';
@@ -69,7 +70,7 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
   bindAttestedStagingReceipt(expected,lock,runtime,readFileSync(join(env.RELEASE_ROLLBACK_PATH,stageReceipt)));
   const publication=publicationRecord(proof,{runId:env.GITHUB_RUN_ID,attempt:env.GITHUB_RUN_ATTEMPT,workflowSha:env.GITHUB_SHA},JSON.parse(env.RELEASE_EVIDENCE),JSON.parse(env.RELEASE_BACKUP));
   bindPages(expected,lock,proof,baseline,JSON.parse(historyBytes),publication,frozenBuildTime(env.RELEASE_PACKAGE_TIME),readReleaseNotes(),p=>readFileSync(join(env.RELEASE_ROLLBACK_PATH,p)));
-  const report=verifyPackageReference(pristine,expected,readPackage(out),{p0:isP0(lock),a04:isA04ProcessCarry(lock)});
+  const report=verifyPackageReference(pristine,expected,readPackage(out),{p0:isP0(lock),a04:isA04ProcessCarry(lock)||isSh90Startup(lock)});
   console.log('A04_FINAL_PACKAGE_PASS',JSON.stringify({frontendSha:lock.frontendSha,backendSha:lock.backendSha,...report}));
  }catch(error){if(error.report)console.error(JSON.stringify(error.report));console.error(error.message);process.exitCode=1;}
 }

@@ -6,6 +6,7 @@ import {digest, nextVersion, project, readCurrentSite, readLock, requireCheck, s
 import {readSchemaVersion} from './locked-release-api.mjs';
 import {isP0,promoteP0Root} from './p0-carrier-promotion.mjs';
 import {isA04ProcessCarry,carryA04ProcessRoot} from './a04-process-carry.mjs';
+import {isSh90Startup,carrySh90ProcessRoot} from './sh90-startup-promotion.mjs';
 import {readReleaseNotes, releaseNotesFor, restoreReleaseHistory} from './locked-release-notes.mjs';
 import {readFiles, captureRoot, rootInventory, stagingFiles, verifyStagingInventory, live} from './locked-pages-assets.mjs';
 import {createStagingPair, stagingPairBytes, stagingPairFile} from './locked-qa-runtime.mjs';
@@ -53,6 +54,7 @@ export function publicationRecord(proof, actions, evidence, backup) {
 
 export function bindPages(files, lock, proof, baseline, currentStatus, publication, now = new Date(), notes, readSnapshot) {
   if(isA04ProcessCarry(lock))carryA04ProcessRoot(files,lock,baseline,readSnapshot);
+  if(isSh90Startup(lock))carrySh90ProcessRoot(files,lock,baseline,readSnapshot);
   if(isP0(lock)){
     const promoted=promoteP0Root(files,lock,baseline);
     for(const [name,bytes] of promoted)if(!files.get(name)?.equals(bytes))files.set(name,bytes);
