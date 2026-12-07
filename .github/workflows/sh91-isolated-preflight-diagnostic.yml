@@ -1,0 +1,71 @@
+name: SH91 isolated release preflight diagnosis
+on:
+  push:
+    branches:
+      - diagnostics/sh91-release-preflight-47857550991
+permissions:
+  actions: read
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 3d2bd8136a01d28f62eef98715933fc544965481
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Trace unchanged preflight without backup or deployment
+        env:
+          WEB_TOKEN: ${{ github.token }}
+          RELEASE_APPROVAL: APPROVE FRONTEND=d72a1fc828068b02ffc4f900c50a2cc4fad2d862 BACKEND=6cddebe066eebe6d1c07876d7349eae9acf023d2
+          FRONTEND_RUN_ID: '47842128725'
+          BACKEND_RUN_ID: '47842141224'
+          E2E_RUN_ID: '47842115446'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export REAL_GH="$(command -v gh)"
+          mkdir -p "$RUNNER_TEMP/trace-bin"
+          cat > "$RUNNER_TEMP/trace-bin/gh" <<'SH'
+          #!/usr/bin/env bash
+          set -u
+          err="$(mktemp)"
+          printf 'TRACE_GH %s %s\n' "${1:-}" "${2:-}" >&3
+          "$REAL_GH" "$@" 2>"$err"
+          rc=$?
+          if [ "$rc" -ne 0 ]; then
+            printf 'TRACE_GH_FAILURE exit=%s\n' "$rc" >&3
+            # Only fixed diagnostic categories; never print tokens, URLs or raw responses.
+            grep -Eio 'HTTP [1-5][0-9][0-9]|resource not accessible by integration|not found|permission denied|no valid artifacts found|no artifacts|expired|timed out|connection reset|unexpected EOF|TLS handshake timeout|rate limit|unauthorized|forbidden|failed to download|failed to extract|already exists|no such file or directory' "$err" | sort -u >&3 || true
+          fi
+          rm -f "$err"
+          exit "$rc"
+          SH
+          chmod +x "$RUNNER_TEMP/trace-bin/gh"
+          export PATH="$RUNNER_TEMP/trace-bin:$PATH"
+          # The command's standard stderr is suppressed by the original verifier.
+          # Make the wrapper write the safe trace into a separate file instead.
+          export TRACE_FILE="$RUNNER_TEMP/trace.log"
+          touch "$TRACE_FILE"
+          sed -i 's/ >\&3/ >>"$TRACE_FILE"/g' "$RUNNER_TEMP/trace-bin/gh"
+          # Capture error type and stack frames only in an isolated local diagnostic copy.
+          cp scripts/release/locked-release.mjs scripts/release/locked-release-diagnostic.mjs
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('scripts/release/locked-release-diagnostic.mjs')
+          s=p.read_text()
+          target="    console.error(String(error.message).match("
+          assert s.count(target)==1
+          s=s.replace(target,"    console.error('DIAGNOSTIC_ERROR_TYPE', error.name, error.code || '', error.status ?? '');\n    console.error(String(error.stack || '').split('\\n').slice(1,6).join('\\n'));\n"+target)
+          p.write_text(s)
+          PY
+          set +e
+          node scripts/release/locked-release-diagnostic.mjs evidence
+          rc=$?
+          cat "$TRACE_FILE"
+          exit "$rc"
