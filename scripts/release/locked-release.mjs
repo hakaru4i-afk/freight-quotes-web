@@ -100,6 +100,48 @@ export function gh(args, token, opts = {}) {
   });
 }
 
+// Read-only evidence requests may be repeated; backup dispatch and other mutations must not be.
+const evidenceRetryDelays = [2000, 4000, 8000, 16000, 32000];
+const evidenceSleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+export function retryEvidenceRead(phase, read, {pause = evidenceSleep, report = message => console.error(message), now = Date.now} = {}) {
+  requireCheck(/^[A-Z_]+$/.test(phase), 'INVALID_EVIDENCE_PHASE');
+  for (let attempt = 0; ; attempt++) {
+    try { return read(); }
+    catch (error) {
+      // Only fixed codes are logged; never print arbitrary stderr, stdout, command arguments or credentials.
+      const stderr = String(error.stderr ?? '');
+      const status = /^gh: [^\r\n]*\(HTTP ([45]\d{2})\)\r?$/m.exec(stderr)?.[1];
+      const transport = ['ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN'].includes(error.code) ||
+        /(?:i\/o timeout|TLS handshake timeout|context deadline exceeded|connection reset by peer|unexpected EOF)/i.test(stderr);
+      const code = status ? 'HTTP_' + status : transport ? 'TRANSPORT' : 'COMMAND_FAILED';
+      const failure = 'RELEASE_EVIDENCE_' + phase + '_' + code;
+      if (!(status ? ['429','500','502','503','504'].includes(status) : transport) || attempt >= evidenceRetryDelays.length) throw Error(failure);
+      let delay = evidenceRetryDelays[attempt];
+      if (status === '429' || status === '503') {
+        // gh api --include emits response headers. Inspect only the header block, not the body.
+        const headers = /^HTTP\/[^\r\n]+\r?\n([\s\S]*?)\r?\n\r?\n/.exec(String(error.stdout ?? ''))?.[1] ?? '';
+        const value = /^retry-after:\s*([^\r\n]+)\r?$/im.exec(headers)?.[1]?.trim();
+        if (value) {
+          const requested = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - now();
+          if (!Number.isFinite(requested) || requested > 60000) throw Error(failure + '_RETRY_AFTER_EXCEEDS_BUDGET');
+          delay = Math.max(delay, requested);
+        }
+      }
+      report(failure + '_RETRY_' + (attempt + 1) + '_WAIT_MS_' + delay);
+      pause(delay);
+    }
+  }
+}
+
+function evidenceGithubJson(phase, path, token) {
+  const output = retryEvidenceRead(phase, () => gh(['api', '--include', path], token, {captureStderr: true}));
+  // A successful HTTP response must include its headers and valid JSON.
+  const response = /^HTTP\/[^\r\n]+\r?\n[\s\S]*?\r?\n\r?\n([\s\S]*)$/.exec(output);
+  requireCheck(response, 'RELEASE_EVIDENCE_' + phase + '_INVALID_HTTP_RESPONSE');
+  try { return JSON.parse(response[1]); }
+  catch { throw Error('RELEASE_EVIDENCE_' + phase + '_INVALID_JSON'); }
+}
+
 export const ghJson = (path, token, opts) => JSON.parse(gh(['api', path, ...opts?.args ?? []], token, opts));
 export const validId = id => /^[1-9][0-9]*$/.test(String(id)) && Number.isSafeInteger(Number(id));
 
@@ -253,21 +295,25 @@ function fetchEvidence(lock, env) {
     const runs = {};
     for (const [kind, workflow] of Object.entries(evidenceWorkflows)) {
       const given = env[kind.toUpperCase() + '_RUN_ID'];
-      const id = given || findEvidenceRun(lock, ghJson('repos/' + web + '/actions/workflows/' + workflow.path +
+      const id = given || findEvidenceRun(lock, evidenceGithubJson(kind.toUpperCase() + '_DISCOVERY', 'repos/' + web + '/actions/workflows/' + workflow.path +
         '/runs?branch=main&event=workflow_dispatch&per_page=30', token).workflow_runs, sha => {
-        const file = ghJson('repos/' + web + '/contents/release-lock.json?ref=' + sha, token);
+        const file = evidenceGithubJson(kind.toUpperCase() + '_SOURCE_LOCK', 'repos/' + web + '/contents/release-lock.json?ref=' + sha, token);
         requireCheck(file.encoding === 'base64' && typeof file.content === 'string', 'EVIDENCE_SOURCE_LOCK_UNAVAILABLE');
         return JSON.parse(Buffer.from(file.content, 'base64').toString('utf8'));
       });
       requireCheck(validId(id), 'FRESH_EXACT_PAIR_RUN_NOT_FOUND:' + kind);
       const base = 'repos/' + web + '/actions/runs/' + id;
-      const run = ghJson(base, token);
+      const run = evidenceGithubJson(kind.toUpperCase() + '_RUN', base, token);
       requireCheck(validId(run.run_attempt), 'INVALID_RELEASE_PROOF_ATTEMPT');
-      const jobs = ghJson(base + '/attempts/' + run.run_attempt + '/jobs?per_page=100', token);
-      const artifacts = ghJson(base + '/artifacts?per_page=100', token);
+      const jobs = evidenceGithubJson(kind.toUpperCase() + '_JOBS', base + '/attempts/' + run.run_attempt + '/jobs?per_page=100', token);
+      const artifacts = evidenceGithubJson(kind.toUpperCase() + '_ARTIFACTS', base + '/artifacts?per_page=100', token);
       const artifactName = verifyEvidenceRun(kind, run, jobs, artifacts, id);
-      gh(['run', 'download', id, '--repo', web, '--name', artifactName, '--dir', resolve(root, kind)], token);
-      const current = ghJson(base, token);
+      retryEvidenceRead(kind.toUpperCase() + '_DOWNLOAD', () => {
+        // Never reuse a partially extracted archive after a transport failure.
+        rmSync(resolve(root, kind), {recursive: true, force: true});
+        return gh(['run', 'download', id, '--repo', web, '--name', artifactName, '--dir', resolve(root, kind)], token, {captureStderr: true});
+      });
+      const current = evidenceGithubJson(kind.toUpperCase() + '_READBACK', base, token);
       requireCheck(current.run_attempt === run.run_attempt && current.status === 'completed' &&
         current.conclusion === 'success', 'RELEASE_PROOF_RUN_CHANGED:' + kind);
       runs[kind] = run;
