@@ -80,6 +80,25 @@ jobs:
           package-manager-cache: false
           node-version: '24'
       - run: node --test tests/locked-release.test.mjs tests/production-versioned-api-routing.test.mjs tests/package-owner-approval.test.mjs tests/await-package-approval.test.mjs tests/a04-inherited-review.test.mjs
+      - name: A-04 Read-only exact source review preflight
+        if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk'
+        run: |
+          node --input-type=module <<'JS'
+          import {readCurrentSite,readLock} from './scripts/release/locked-release.mjs';
+          import {manifestIdentity} from './scripts/release/a04-release-contract.mjs';
+          import {tree} from './scripts/release/production-promotion-audit.mjs';
+          import {sourceInventory,isUnclassifiedSource} from './scripts/release/a04-inventory.mjs';
+          import {readFileSync} from 'node:fs';
+          const live=await readCurrentSite(),lock=readLock(),previous=JSON.parse(readFileSync('release/a04-production-contract.json','utf8'));
+          const before=tree('.',live.frontendSourceCommit),after=tree('.',lock.frontendSha),a=sourceInventory(before),b=sourceInventory(after);
+          const delta=(x,y)=>[...new Set([...x.keys(),...y.keys()])].filter(p=>x.get(p)!==y.get(p)).sort();
+          const changes=delta(before,after);
+          const samePublic=delta(a,b).length===0;
+          const sameExcluded=changes.every(p=>!isUnclassifiedSource(p));
+          const report={baseline:{frontendSha:live.frontendSourceCommit,backendSha:live.backendSourceCommit,manifestSha256:manifestIdentity(live)},candidate:lock,publicSources:{baseline:a.size,candidate:b.size,changed:delta(a,b)},changedPaths:changes,sameExcluded,previousReviewCandidate:previous.candidate,generatedProcessManifest:!!live.assets?.['processes/manifest.json']&&!b.has('processes/manifest.json'),samePublic};
+          if(manifestIdentity(await readCurrentSite())!==report.baseline.manifestSha256)throw Error('A04_LIVE_BASELINE_CHANGED');
+          console.log('A04_SOURCE_REVIEW_PREFLIGHT',JSON.stringify(report));
+          JS
       - name: A-04 Verify inherited bytes against the live baseline and locked Staging
         if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk'
         shell: bash
