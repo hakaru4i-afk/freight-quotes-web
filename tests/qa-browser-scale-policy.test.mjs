@@ -23,3 +23,8 @@ test('four contexts require explicit diagnostic and execute every actor',async()
  let active=0,peak=0;const out=await runActors(actors,async actor=>{active++;peak=Math.max(active,peak);await Promise.resolve();active--;return actor;},{concurrency:4,diagnostic:true});
  assert.equal(peak,4);assert.deepEqual(out,actors);
 });
+test('experiment cannot obtain four-context permission by changing evidence path or using normal mode',()=>{
+ assert.throws(()=>scale(4,{GITHUB_WORKFLOW_REF:'hakaru4i-afk/freight-quotes-web/.github/workflows/owner-portal-release.yml@refs/heads/main'}));
+ assert.throws(()=>scale(4,{GITHUB_TRIGGERING_ACTOR:'other'}));
+ assert.throws(()=>scale(4,{QA_EXPECT_TASK_FEED:'true'}));
+});

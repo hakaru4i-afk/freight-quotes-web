@@ -250,6 +250,10 @@ jobs:
           const inputs=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs;
           assert.ok(Object.entries(inputs??{}).every(([key,v])=>key==='qa_request'||(key==='diagnostic_mode'&&v==='none')||[false,'false','',null].includes(v)),'QA_REQUEST_MIXED_DIAGNOSTIC_MODE');
           JS
+      - name: Verify experimental diagnostic identity before any QA credentials
+        if: env.BROWSER_SCALE_ONLY == 'true'
+        run: |
+          node --input-type=module -e 'import {readFileSync} from "node:fs";import {verifyScaleIdentity} from "./tests/helpers/qa-browser-scale-policy.mjs";verifyScaleIdentity(process.env,JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,"utf8")));'
       - name: Reject conflicting diagnostic modes
         if: (((env.REMAINING_ONLY == 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '') || (env.RETRY_FAILED_CHAIN == 'true' && (env.REMAINING_ONLY == 'true' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '')) || (env.RETRY_SOURCE_RUN_ID != '' && (env.CUMULATIVE_MODE == 'true' || env.RETRY_FAILED_CHAIN == 'true' || env.REMAINING_ONLY == 'true' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''))) || (env.CABINET_ONLY == 'true' && (env.CUMULATIVE_MODE == 'true' || env.REMAINING_ONLY == 'true' || env.RETRY_FAILED_CHAIN == 'true' || env.RETRY_SOURCE_RUN_ID != '' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''))) || (env.FAST_RELEASE_ONLY == 'true' && (env.CABINET_ONLY == 'true' || env.CUMULATIVE_MODE == 'true' || env.REMAINING_ONLY == 'true' || env.RETRY_FAILED_CHAIN == 'true' || env.RETRY_SOURCE_RUN_ID != '' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''))
         run: exit 1

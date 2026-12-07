@@ -62,6 +62,8 @@ const root=frozenSource,base='https://ibclzdkxiozbzmniiygv.supabase.co/functions
 // Do not retry mutations or accept non-200 responses: replay idempotency is an actual assertion.
 const directQaUrl=path=>{assert.ok(path.startsWith('/api/'));const url=new URL(base+path);url.searchParams.set('forceFunctionRegion','eu-central-1');return url.href;};
 const directQaFetch=(path,options={})=>fetchWithRetry(directQaUrl(path),{...options,redirect:'error'});
+const actors=(process.env.QA_BROWSER_ACTORS||'owner,carrierA,carrierB,ved,logistic,supplier,supplierB,designer,content,purchasing,certification').split(',');
+const diagnosticConcurrency=browserScaleConcurrency(process.env,phase,actors);
 const sessions=JSON.parse(await readFile(process.env.QA_SESSIONS_FILE||'/tmp/freight-rc20261110-private/sessions.json','utf8'));
 const mime={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg'};
 const server=createServer(async(req,res)=>{const path=new URL(req.url,'http://localhost').pathname;const file=resolve(root,'.'+(path==='/test/'?'/test/index.html':path));if(!file.startsWith(root+'/test/')){res.writeHead(403).end();return;}try{res.writeHead(200,{'Content-Type':mime[extname(file)]||'application/octet-stream'});res.end(await readFile(file));}catch{res.writeHead(404).end();}});
@@ -83,10 +85,8 @@ async function closeContext(context){
  if(!life)return;
  try{await life.close(()=>context.close());}finally{openContexts.delete(context);}
 }
-const actors=(process.env.QA_BROWSER_ACTORS||'owner,carrierA,carrierB,ved,logistic,supplier,supplierB,designer,content,purchasing,certification').split(',');
 // Parallelize the independent locale/layout matrix only. Keep mutation chains
 // and all other diagnostics sequential. Each actor owns its context and files.
-const diagnosticConcurrency=browserScaleConcurrency(process.env,phase,actors);
 const reviewedConcurrency=diagnosticConcurrency||cabinetParallelism(process.env,phase,actors);
 if(phase==='cabinet-smoke')assert.equal(reviewedConcurrency,2,'QA_SMOKE_REVIEWED_MODE_REQUIRED');
 // Two independent read-only groups share a two-context total budget.
