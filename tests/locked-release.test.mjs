@@ -981,3 +981,38 @@ test('P0 owner permanent delete: production and staging allowed, other environme
  assert.throws(()=>enableProductionPermanentDelete(before.replace('await getRole() !== "owner"','false')),/PERMANENT_DELETE_OWNER_CONTRACT_CHANGED/);
  assert.throws(()=>enableProductionPermanentDelete(before.replace('Физическое удаление пока доступно только в тестовой среде','changed')),/UNREVIEWED_PERMANENT_DELETE_TRANSFORMATION/);
 });
+
+test('release evidence retries transient 502 and timeouts with safe diagnostics', async () => {
+  const {evidenceRead} = await import('../scripts/release/locked-release.mjs');
+  const delays=[], warnings=[]; let attempts=0, resets=0;
+  const result=evidenceRead('BACKEND_JOBS',{execute:()=>{
+    attempts++;
+    if(attempts===1)throw Object.assign(Error('private command'),{stderr:'gh: Bad Gateway (HTTP 502)'});
+    if(attempts===2)throw Object.assign(Error('private command'),{code:'ETIMEDOUT'});
+    return 'verified';
+  },pause:ms=>delays.push(ms),warn:s=>warnings.push(s),reset:()=>resets++});
+  assert.equal(result,'verified'); assert.equal(attempts,3); assert.equal(resets,2);
+  assert.deepEqual(delays,[2000,4000]);
+  assert.match(warnings[0],/BACKEND_JOBS:HTTP_502/);
+  assert.match(warnings[1],/NETWORK_TRANSIENT/);
+  assert.ok(warnings.every(s=>!s.includes('private command')));
+});
+
+test('release evidence exhausts bounded retries and never accepts failure', async () => {
+  const {evidenceRead} = await import('../scripts/release/locked-release.mjs');
+  const delays=[]; let attempts=0;
+  assert.throws(()=>evidenceRead('FRONTEND_DOWNLOAD',{execute:()=>{attempts++;throw Object.assign(Error('failure'),{stderr:'HTTP 503'});},pause:ms=>delays.push(ms),warn:()=>{}}),/RELEASE_EVIDENCE_FRONTEND_DOWNLOAD_HTTP_503/);
+  assert.equal(attempts,6); assert.deepEqual(delays,[2000,4000,8000,16000,32000]);
+});
+
+test('release evidence respects bounded Retry-After and fails closed on authorization or integrity errors', async () => {
+  const {evidenceRead} = await import('../scripts/release/locked-release.mjs');
+  let attempts=0; const delays=[];
+  assert.equal(evidenceRead('E2E_RUN',{execute:()=>{if(++attempts===1)throw Object.assign(Error('rate'),{stderr:'HTTP 429\nRetry-After: 10'});return 1;},pause:ms=>delays.push(ms),warn:()=>{}}),1);
+  assert.deepEqual(delays,[10000]);
+  for(const stderr of ['HTTP 401','HTTP 403','HTTP 404','invalid archive','HTTP 429\nRetry-After: 120']){
+    let calls=0;
+    assert.throws(()=>evidenceRead('E2E_DOWNLOAD',{execute:()=>{calls++;throw Object.assign(Error('secret'),{stderr});},pause:()=>assert.fail('unexpected retry'),warn:()=>{}}),/RELEASE_EVIDENCE_E2E_DOWNLOAD_/);
+    assert.equal(calls,1);
+  }
+});
