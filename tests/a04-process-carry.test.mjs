@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {tree,auditPromotion} from '../scripts/release/production-promotion-audit.mjs';
 import {promoteP0Root,p0Frontend,p0Backend,p0Baseline} from '../scripts/release/p0-carrier-promotion.mjs';
-import {carryA04ProcessRoot,reviewA04ProcessSource} from '../scripts/release/a04-process-carry.mjs';
+import {carryA04ProcessRoot,reviewA04ProcessSource,carryA04InheritedProcessRoot,isA04InheritedProcessCarry} from '../scripts/release/a04-process-carry.mjs';
 const lock={frontendSha:'87ce8d30a635abd31fb03101f8496a7a141c11a8',backendSha:p0Backend};
 const git=(...args)=>execFileSync('git',args,{maxBuffer:32*1024*1024});
 const sha=b=>createHash('sha256').update(b).digest('hex');
@@ -59,4 +59,22 @@ test('A-04 process proof does not erase unrelated findings or accept modified Gi
  assert.deepEqual(r.failures,[extra]);assert.equal(r.status,'FAIL');
  const changed=new Map(after);changed.set('test/business-process-model.json','100644:'+'0'.repeat(40));
  assert.throws(()=>reviewA04ProcessSource(before,changed,readBlob,ordinary,lock,baseline),/A04_PROCESS_SOURCE_CHANGED/);
+});
+
+test('API-only successor preserves exact generated SH89 process files and rejects drift',()=>{
+ const {baseline,promoted,files}=fixture();
+ carryA04ProcessRoot(files,lock,baseline,p=>promoted.get(p));
+ const inherited={frontendSha:'ca19cf7722f46745754883ba0a08f24e97419c56',backendSha:p0Backend};
+ const published={...baseline,frontendSourceCommit:lock.frontendSha,businessVersion:'SH-01.30.89 v',assets:Object.fromEntries([...files].map(([p,b])=>[p,sha(b)]))};
+ const pristine=source(inherited.frontendSha),read=p=>files.get(p);
+ assert.ok(isA04InheritedProcessCarry(inherited,published));
+ const result=carryA04InheritedProcessRoot(new Map(pristine),inherited,published,read);
+ for(const p of ['business-process-model.json','process-map.html','processes/manifest.json']){
+  assert.deepEqual(result.get(p),read(p));
+  assert.throws(()=>carryA04InheritedProcessRoot(new Map(pristine),inherited,published,q=>q===p?Buffer.from('tampered'):read(q)),/A04_INHERITED_PROCESS_SNAPSHOT_DIGEST/);
+ }
+ const wrong=new Map(pristine);wrong.set('test/process-map.html',Buffer.from('tampered'));
+ assert.throws(()=>carryA04InheritedProcessRoot(wrong,inherited,published,read),/A04_INHERITED_PROCESS_SOURCE_CHANGED/);
+ assert.throws(()=>carryA04InheritedProcessRoot(new Map(pristine),{...inherited,frontendSha:lock.frontendSha},published,read),/A04_INHERITED_PROCESS_PAIR_CHANGED/);
+ assert.deepEqual(new Map([...result].filter(([p])=>p.startsWith('test/'))),new Map([...pristine].filter(([p])=>p.startsWith('test/'))));
 });
