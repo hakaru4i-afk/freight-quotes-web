@@ -5,7 +5,7 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:
 import {delimiter, join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
-import {approval, backend, backupRunnerPolicy, backupWorkflow, currentBackupRun, digest, downloadBackupJobLog, parseBackupRestoreProof, evidenceWorkflows, findEvidenceRun, nextVersion, project, qaFunction, qaProject, readLock, stagingUrl, targetFunction, validateLock, verifyBackup, verifyCandidateEvidence, verifyE2eReceipt, verifyEvidenceRun, verifyRegressionReceipt, waitingForBackupGuest, waitForBackupRunIdentity, web} from '../scripts/release/locked-release.mjs';
+import {retryEvidenceRead, approval, backend, backupRunnerPolicy, backupWorkflow, currentBackupRun, digest, downloadBackupJobLog, parseBackupRestoreProof, evidenceWorkflows, findEvidenceRun, nextVersion, project, qaFunction, qaProject, readLock, stagingUrl, targetFunction, validateLock, verifyBackup, verifyCandidateEvidence, verifyE2eReceipt, verifyEvidenceRun, verifyRegressionReceipt, waitingForBackupGuest, waitForBackupRunIdentity, web} from '../scripts/release/locked-release.mjs';
 import {compileE2e} from '../scripts/release/locked-e2e-evidence.mjs';
 import {verifyScoringBytes,verifyScoringPair,verifyServedScoring} from '../scripts/release/locked-offer-scoring.mjs';
 import {createStagingPair,stagingPairBytes,verifyDownloadedPackage,qaPackageFilename,verifyServedAssets} from '../scripts/release/locked-qa-runtime.mjs';
@@ -980,4 +980,36 @@ test('P0 owner permanent delete: production and staging allowed, other environme
  assert.throws(()=>enableProductionPermanentDelete(before.replace('if (!reason)','if (false)')),/PERMANENT_DELETE_OWNER_CONTRACT_CHANGED/);
  assert.throws(()=>enableProductionPermanentDelete(before.replace('await getRole() !== "owner"','false')),/PERMANENT_DELETE_OWNER_CONTRACT_CHANGED/);
  assert.throws(()=>enableProductionPermanentDelete(before.replace('Физическое удаление пока доступно только в тестовой среде','changed')),/UNREVIEWED_PERMANENT_DELETE_TRANSFORMATION/);
+});
+
+
+test('release evidence retries transient GitHub reads, preserves results and fails closed', () => {
+  const fail = (status, stdout = '') => Object.assign(Error('PRIVATE_COMMAND'), {stderr: 'gh: PRIVATE_TOKEN (HTTP ' + status + ')', stdout});
+  let calls = 0, waits = [], messages = [];
+  const opts = {pause: ms => waits.push(ms), report: m => messages.push(m), now: () => 0};
+  assert.equal(retryEvidenceRead('BACKEND_JOBS', () => { if (++calls < 3) throw fail(502); return 'verified'; }, opts), 'verified');
+  assert.equal(calls, 3);
+  assert.deepEqual(waits, [2000,4000]);
+  assert.deepEqual(messages, ['RELEASE_EVIDENCE_BACKEND_JOBS_HTTP_502_RETRY_1_WAIT_MS_2000','RELEASE_EVIDENCE_BACKEND_JOBS_HTTP_502_RETRY_2_WAIT_MS_4000']);
+  for (const status of [401,403,404,422]) {
+    calls=0; waits=[];
+    assert.throws(() => retryEvidenceRead('FRONTEND_RUN', () => {calls++; throw fail(status);}, opts), {message:'RELEASE_EVIDENCE_FRONTEND_RUN_HTTP_'+status});
+    assert.equal(calls,1); assert.deepEqual(waits,[]);
+  }
+  for (const status of [500,502,503,504]) {
+    calls=0; waits=[];
+    assert.throws(() => retryEvidenceRead('BACKEND_JOBS', () => {calls++; throw fail(status);}, opts), {message:'RELEASE_EVIDENCE_BACKEND_JOBS_HTTP_'+status});
+    assert.equal(calls,6); assert.deepEqual(waits,[2000,4000,8000,16000,32000]);
+  }
+  calls=0; waits=[];
+  assert.equal(retryEvidenceRead('E2E_RUN', () => {if (++calls===1) throw fail(429,'HTTP/2 429 Too Many Requests\r\nRetry-After: 9\r\n\r\n{}'); return 42;}, opts),42);
+  assert.deepEqual(waits,[9000]);
+  calls=0; waits=[];
+  assert.throws(() => retryEvidenceRead('E2E_RUN', () => {calls++;throw fail(429,'HTTP/2 429\r\nRetry-After: 120\r\n\r\n{}');}, opts), {message:'RELEASE_EVIDENCE_E2E_RUN_HTTP_429_RETRY_AFTER_EXCEEDS_BUDGET'});
+  assert.equal(calls,1); assert.deepEqual(waits,[]);
+  calls=0; waits=[];
+  assert.equal(retryEvidenceRead('E2E_DOWNLOAD', () => {if(++calls===1)throw Object.assign(Error('PRIVATE'),{code:'ETIMEDOUT'});return 'bytes';},opts),'bytes');
+  assert.deepEqual(waits,[2000]);
+  assert.throws(() => retryEvidenceRead('E2E_DOWNLOAD', () => {throw Error('PRIVATE_TOKEN');},opts), {message:'RELEASE_EVIDENCE_E2E_DOWNLOAD_COMMAND_FAILED'});
+  assert.ok(messages.every(m => !m.includes('PRIVATE')));
 });
