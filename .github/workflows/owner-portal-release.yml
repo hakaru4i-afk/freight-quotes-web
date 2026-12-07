@@ -5,6 +5,14 @@ on:
     paths:
       - .github/workflows/owner-portal-release.yml
       - release-lock.json
+      - release/release-notes.json
+      - release/a04-production-contract.json
+      - release/a04-production-evidence.md
+      - scripts/release/a04-release-contract.mjs
+      - scripts/release/a04-inventory.mjs
+      - scripts/release/a04-process-carry.mjs
+      - scripts/release/sh90-startup-promotion.mjs
+      - scripts/release/a04-package-gate.mjs
       - scripts/release/locked-*.mjs
       - scripts/release/package-owner-approval.mjs
       - scripts/release/await-package-approval.mjs
@@ -66,6 +74,67 @@ concurrency:
   # A newer PR commit supersedes only that PR's tests; never cancel a production release.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  source-preflight:
+    # Same read-only production gates, before the Owner is asked to publish.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - name: Read exact live baseline, candidate and release document identities
+        id: plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import {appendFileSync,readFileSync} from 'node:fs';
+          import {readCurrentSite,readLock,nextVersion} from './scripts/release/locked-release.mjs';
+          import {manifestIdentity} from './scripts/release/a04-release-contract.mjs';
+          const manifest=await readCurrentSite(),lock=readLock();
+          const pending=manifest.frontendSourceCommit!==lock.frontendSha||manifest.backendSourceCommit!==lock.backendSha;
+          const baseline={frontendSha:manifest.frontendSourceCommit,backendSha:manifest.backendSourceCommit,manifestSha256:manifestIdentity(manifest)};
+          const contract=JSON.parse(readFileSync('release/a04-production-contract.json','utf8'));
+          console.log(JSON.stringify({publishedVersion:manifest.businessVersion,baseline,candidate:lock,contractBaseline:contract.baseline,contractCandidate:contract.candidate,pending}));
+          appendFileSync(process.env.GITHUB_OUTPUT,'pending='+pending+'\nfrontend='+lock.frontendSha+'\nversion='+(pending?nextVersion(manifest.businessVersion):manifest.businessVersion)+'\n');
+          if(!pending)console.log('NO_UNPUBLISHED_LOCKED_PAIR: not a release acceptance');
+          JS
+      - name: Checkout immutable candidate
+        if: steps.plan.outputs.pending == 'true'
+        shell: bash
+        env:
+          FRONTEND: ${{ steps.plan.outputs.frontend }}
+        run: |
+          set -euo pipefail
+          [[ "$FRONTEND" =~ ^[a-f0-9]{40}$ ]]
+          git merge-base --is-ancestor "$FRONTEND" HEAD
+          git worktree add --detach "$RUNNER_TEMP/release-source-preflight" "$FRONTEND"
+      - name: Verify release notes and history before asking Owner to publish
+        if: steps.plan.outputs.pending == 'true'
+        env:
+          RELEASE_VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; import {readReleaseNotes,releaseNotesFor,restoreReleaseHistory} from "./scripts/release/locked-release-notes.mjs"; const notes=readReleaseNotes(); releaseNotesFor(notes,readLock(),process.env.RELEASE_VERSION); restoreReleaseHistory([],notes);'
+      - name: Verify SH90 exact source transformation and preserve live published process assets
+        if: ${{ !cancelled() && steps.plan.outputs.pending == 'true' }}
+        run: |
+          node --input-type=module -e 'import {verifySh90Preflight} from "./scripts/release/sh90-startup-promotion.mjs"; import {tree,auditPromotion} from "./scripts/release/production-promotion-audit.mjs"; await verifySh90Preflight(process.argv[1],tree,auditPromotion);' "$RUNNER_TEMP/release-source-preflight"
+      - name: Verify full reviewed source and narrow promotion
+        if: ${{ !cancelled() && steps.plan.outputs.pending == 'true' }}
+        run: node scripts/release/production-promotion-audit.mjs "$RUNNER_TEMP/release-source-preflight"
+      - name: Verify immutable staging runtime and Production API route
+        if: ${{ !cancelled() && steps.plan.outputs.pending == 'true' }}
+        run: |
+          set -euo pipefail
+          node scripts/release/locked-release-pages.mjs preflight "$RUNNER_TEMP/release-source-preflight"
+          node scripts/release/production-route-contract.mjs "$RUNNER_TEMP/release-source-preflight" source
+
   release-tests:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
