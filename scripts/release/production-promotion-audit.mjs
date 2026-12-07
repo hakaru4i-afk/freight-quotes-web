@@ -124,5 +124,5 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
     console.log(JSON.stringify({live:manifest.businessVersion,baseline:manifest.frontendSourceCommit,candidate:lock.frontendSha,...report},null,2));
     if(report.failures.length)throw Error('PRODUCTION_PROMOTION_INCOMPLETE');
     if(report.review.length)throw Error('PRODUCTION_PROMOTION_FUNCTIONAL_REVIEW_REQUIRED');
-  }catch(error){if(error?.report)console.error(JSON.stringify(error.report));console.error(error?.code==='A04_UNREVIEWED_SOURCE'?error.code:/^[A-Z0-9_]+$/.test(error?.message||'')?error.message:'PRODUCTION_PROMOTION_AUDIT_FAILED');process.exitCode=1;}
+  }catch(error){if(error?.report)console.error(JSON.stringify(error.report));console.error(error?.code==='A04_UNREVIEWED_SOURCE'?error.code:/^[A-Z0-9_]+$/.test(error?.message||'')?error.message:/^A04_[A-Z0-9_]+$/.test(String(error?.message||'').split('\n')[0])?String(error.message).split('\n')[0]:'PRODUCTION_PROMOTION_AUDIT_FAILED');process.exitCode=1;}
 }

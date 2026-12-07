@@ -79,7 +79,7 @@ jobs:
         with:
           package-manager-cache: false
           node-version: '24'
-      - run: node --test tests/locked-release.test.mjs tests/production-versioned-api-routing.test.mjs tests/package-owner-approval.test.mjs tests/await-package-approval.test.mjs tests/a04-inherited-review.test.mjs
+      - run: node --test tests/locked-release.test.mjs tests/production-versioned-api-routing.test.mjs tests/package-owner-approval.test.mjs tests/await-package-approval.test.mjs tests/a04-inherited-review.test.mjs tests/a04-process-carry.test.mjs tests/a04-package-gate.test.mjs tests/a04-release-contract.test.mjs
       - name: A-04 Read-only exact source review preflight
         if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk'
         run: |
@@ -98,6 +98,26 @@ jobs:
           const report={baseline:{frontendSha:live.frontendSourceCommit,backendSha:live.backendSourceCommit,manifestSha256:manifestIdentity(live)},candidate:lock,publicSources:{baseline:a.size,candidate:b.size,changed:delta(a,b)},changedPaths:changes,sameExcluded,previousReviewCandidate:previous.candidate,generatedProcessManifest:!!live.assets?.['processes/manifest.json']&&!b.has('processes/manifest.json'),samePublic};
           if(manifestIdentity(await readCurrentSite())!==report.baseline.manifestSha256)throw Error('A04_LIVE_BASELINE_CHANGED');
           console.log('A04_SOURCE_REVIEW_PREFLIGHT',JSON.stringify(report));
+          import {verifyReviewedSource,verifyBuilderInput} from './scripts/release/a04-release-contract.mjs';
+          import {captureRoot,readFiles} from './scripts/release/locked-pages-assets.mjs';
+          import {carryA04InheritedProcessRoot,isA04InheritedProcessCarry} from './scripts/release/a04-process-carry.mjs';
+          import {execFileSync} from 'node:child_process';
+          if(isA04InheritedProcessCarry(lock,live)){
+            const candidateDir=process.env.RUNNER_TEMP+'/p0-453-review';
+            execFileSync('git',['worktree','add','--detach',candidateDir,lock.frontendSha],{stdio:'inherit'});
+            try{
+              const verified=verifyReviewedSource(before,after,previous,live,lock);
+              const input=readFiles(candidateDir);verifyBuilderInput(after,input);
+              const snapshot=await captureRoot();
+              if(manifestIdentity(JSON.parse(snapshot.get('production-release-manifest.json')))!==report.baseline.manifestSha256)throw Error('A04_LIVE_BASELINE_CHANGED');
+              carryA04InheritedProcessRoot(input,lock,live,p=>snapshot.get(p));
+              const generated=new Set(['app.js','index.html','portal-feedback-center-20261107.js','build-info.json','release-status.json','site-status.json','production-release-manifest.json']);
+              const differences=[...snapshot].filter(([p,b])=>!generated.has(p)&&!input.get(p)?.equals(b)).map(([p])=>p);
+              if(differences.length)throw Error('A04_UNPRESERVED_ROOT:'+differences.join(','));
+              console.log('A04_SOURCE_AND_ROOT_CARRY_PASS',JSON.stringify({checked:verified.checked,root:snapshot.size-1,processFiles:3}));
+            }finally{execFileSync('git',['worktree','remove',candidateDir],{stdio:'inherit'});}
+          }
+
           JS
       - name: A-04 Verify inherited bytes against the live baseline and locked Staging
         if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk'

@@ -98,3 +98,38 @@ export function carryA04ProcessRoot(files,lock,baseline,readSnapshot){
  files.set(manifestPath,json({...priorManifest,files:names}));
  return files;
 }
+
+// Retain an already-generated process root for the reviewed API-only successor.
+// A different source identity requires a new review, never silent regeneration.
+export const isA04InheritedProcessCarry=(lock,baseline)=>lock?.frontendSha==='ca19cf7722f46745754883ba0a08f24e97419c56'&&lock.backendSha===backend&&baseline?.frontendSourceCommit===frontend&&baseline.backendSourceCommit===backend&&baseline.businessVersion==='SH-01.30.89 v';
+export function carryA04InheritedProcessRoot(files,lock,baseline,readSnapshot){
+ assert.ok(isA04InheritedProcessCarry(lock,baseline),'A04_INHERITED_PROCESS_PAIR_CHANGED');
+ assert.equal(baseline.environment,'production');assert.equal(baseline.publicationState,'PUBLISHED');
+ assert.equal(typeof readSnapshot,'function','A04_INHERITED_PROCESS_SNAPSHOT_REQUIRED');
+ for(const [p,versions] of Object.entries(ids)){
+  if(versions[1]===null){assert.ok(!files.has(p),'A04_INHERITED_PROCESS_UNEXPECTED_SOURCE:'+p);continue;}
+  const b=files.get(p);assert.ok(Buffer.isBuffer(b)&&blob(b)===versions[1],'A04_INHERITED_PROCESS_SOURCE_CHANGED:'+p);
+ }
+ const original=new Map(roots.map(p=>{
+  const b=readSnapshot(p);assert.ok(Buffer.isBuffer(b)&&digest(b)===baseline.assets?.[p],'A04_INHERITED_PROCESS_SNAPSHOT_DIGEST:'+p);
+  return [p,b];
+ }));
+ const model=JSON.parse(original.get(modelPath)),source=JSON.parse(files.get(modelPath));
+ const {p0CarrierRecovery:recovery,...rest}=model;
+ assert.deepEqual(rest,source,'A04_INHERITED_PROCESS_MODEL_DRIFT');
+ assert.equal(recovery?.frontendSourceCommit,prior);assert.equal(recovery.backendSourceCommit,backend);
+ assert.equal(recovery.scope,'carrier-workspace-read-recovery-only');
+ const modelSha=digest(JSON.stringify(model)),sourceSha=digest(JSON.stringify(source));
+ const marker='<footer>Модель '+model.version+' · SHA256 '+sourceSha.slice(0,16)+'.';
+ const candidateMap=files.get(mapPath).toString('utf8');
+ assert.equal(candidateMap.split(marker).length,2,'A04_INHERITED_PROCESS_FOOTER');
+ assert.equal(original.get(mapPath).toString('utf8'),candidateMap.replace(marker,'<footer>Модель '+model.version+' · SHA256 '+modelSha.slice(0,16)+'. Аварийный патч кабинета перевозчика.'),'A04_INHERITED_PROCESS_MAP_DRIFT');
+ const published=JSON.parse(original.get(manifestPath)),stage=JSON.parse(files.get('test/'+manifestPath));
+ assert.deepEqual(published.modelSnapshot,model);assert.equal(published.modelSha256,modelSha);assert.equal(published.version,model.version);
+ const names=stage.files.filter(p=>files.has(p));
+ assert.deepEqual(published.files,names,'A04_INHERITED_PROCESS_INVENTORY_DRIFT');
+ assert.equal(new Set(names).size,names.length);
+ for(const p of names)if(p!==mapPath)assert.ok(Buffer.isBuffer(files.get(p))&&digest(files.get(p))===baseline.assets?.[p],'A04_INHERITED_PROCESS_ASSET_DRIFT:'+p);
+ for(const [p,b] of original)files.set(p,b);
+ return files;
+}
