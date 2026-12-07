@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
-import {readJson, runReceipt} from './locked-evidence-run.mjs';
+import {readJson, runReceipt, weeklyDiagnosticIdentity} from './locked-evidence-run.mjs';
 import {matrixRetryActors} from './retry-cabinet-matrix.mjs';
 import {
   digest,
@@ -665,7 +665,8 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {
   const [before, after, reports, output] = process.argv.slice(2);
   const lock = readLock();
-  const run = runReceipt(lock, 'e2e');
+  const weekly=process.env.GITHUB_EVENT_NAME==='schedule';
+  const run=weekly?weeklyDiagnosticIdentity(lock):runReceipt(lock,'e2e');
   const runtime = readJson(before);
   assert.match(runtime.qaInputSha256, sha64, 'QA_INPUT_ATTESTATION_REQUIRED');
   const {report, pair} = compileE2e(
@@ -679,10 +680,19 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename
     candidateRequiresRoleReports(lock.frontendSha),
   );
   mkdirSync(output);
+  if (weekly) {
+    const verified=JSON.parse(report);
+    assert.equal(verified.scenarios.length,37);
+    const diagnostic={...run,scope:'WEEKLY_REGRESSION_DIAGNOSTIC',authorized:false,status:'PASS',
+      scenarioCount:37,scenarios:verified.scenarios.map(s=>({id:s.id,status:'PASS'}))};
+    writeFileSync(join(output,'weekly-diagnostic.json'),JSON.stringify(diagnostic)+'\n',{flag:'wx',mode:0o600});
+    console.log('WEEKLY_DIAGNOSTIC_37_OF_37_VERIFIED_NO_RELEASE');
+  } else {
   writeFileSync(join(output, 'private-authenticated-e2e.json'), report, {flag: 'wx', mode: 0o600});
   writeFileSync(join(output, 'release-gate-pair.json'), JSON.stringify(pair) + '\n', {
     flag: 'wx',
     mode: 0o600,
   });
   console.log('LOCKED_E2E_37_OF_37_VERIFIED');
+  }
 }

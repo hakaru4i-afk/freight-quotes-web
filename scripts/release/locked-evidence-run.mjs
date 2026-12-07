@@ -24,6 +24,22 @@ export function runReceipt(lock, kind, env = process.env) {
   return {...lock, kind, runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, workflowSha: env.GITHUB_SHA};
 }
 
+ 
+// Weekly diagnostics may attest the same runtime, but cannot mint a release receipt.
+// Keep runReceipt strictly manual for every existing release consumer.
+export function weeklyDiagnosticIdentity(lock, env=process.env, event=readJson(env.GITHUB_EVENT_PATH)) {
+  requireCheck(env.GITHUB_ACTIONS==='true' && env.GITHUB_REPOSITORY===web &&
+    env.GITHUB_REF==='refs/heads/main' && env.GITHUB_EVENT_NAME==='schedule' &&
+    env.GITHUB_ACTOR==='hakaru4i-afk' && env.GITHUB_ACTOR_ID==='349383214' &&
+    env.GITHUB_TRIGGERING_ACTOR==='hakaru4i-afk' &&
+    env.GITHUB_WORKFLOW_REF===web+'/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main' &&
+    env.RUNNER_ENVIRONMENT==='github-hosted' && env.WEEKLY_REGRESSION==='true' &&
+    event?.schedule==='35 5 * * 1' && validId(env.GITHUB_RUN_ID) &&
+    validId(env.GITHUB_RUN_ATTEMPT) && sha40.test(env.GITHUB_SHA),
+    'PROTECTED_WEEKLY_DIAGNOSTIC_REQUIRED');
+  return {...lock, kind:'weekly-diagnostic', runId:env.GITHUB_RUN_ID, attempt:env.GITHUB_RUN_ATTEMPT,
+    workflowSha:env.GITHUB_SHA, releaseAuthorized:false, productionAuthorized:false};
+}
 
 // Do not await the CLI at module scope: locked-qa-package imports checkoutSha from this module.
 async function main() {
