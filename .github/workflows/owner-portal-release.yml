@@ -123,7 +123,8 @@ jobs:
           node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; import {readReleaseNotes,releaseNotesFor,restoreReleaseHistory} from "./scripts/release/locked-release-notes.mjs"; const notes=readReleaseNotes(); releaseNotesFor(notes,readLock(),process.env.RELEASE_VERSION); restoreReleaseHistory([],notes);'
       - name: Verify SH90 exact source transformation and preserve live published process assets
         if: ${{ !cancelled() && steps.plan.outputs.pending == 'true' }}
-        run: node scripts/release/sh90-startup-promotion.mjs "$RUNNER_TEMP/release-source-preflight"
+        run: |
+          node --input-type=module -e 'import {verifySh90Preflight} from "./scripts/release/sh90-startup-promotion.mjs"; import {tree,auditPromotion} from "./scripts/release/production-promotion-audit.mjs"; await verifySh90Preflight(process.argv[1],tree,auditPromotion);' "$RUNNER_TEMP/release-source-preflight"
       - name: Verify full reviewed source and narrow promotion
         if: ${{ !cancelled() && steps.plan.outputs.pending == 'true' }}
         run: node scripts/release/production-promotion-audit.mjs "$RUNNER_TEMP/release-source-preflight"

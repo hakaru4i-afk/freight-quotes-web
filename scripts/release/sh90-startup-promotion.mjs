@@ -2,8 +2,6 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
-import {resolve} from 'node:path';
-import {fileURLToPath} from 'node:url';
 import {patchStartup,patchStartupHtml} from '../../release/p0-443-startup-fix.mjs';
 import {readLock,readCurrentSite} from './locked-release.mjs';
 import {live,readFiles} from './locked-pages-assets.mjs';
@@ -90,12 +88,11 @@ export function reviewSh90Startup(before,after,readBlob,report,lock,manifest){
  const failures=report.failures.filter(x=>!allowed.has(x.path)),review=report.review.filter(x=>!allowed.has(x.path));
  return {...report,failures,review,status:failures.length?'FAIL':review.length?'BLOCKED_DIVERGENT_RUNTIME':'PASS_STALE_OR_MISSING_GUARD_ONLY',promoted:[...report.promoted,...[...allowed.keys()].map(path=>({path,root:path.slice(5),mode:'exact-sh90-startup-and-published-process-preservation'}))]};
 }
-if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
+export async function verifySh90Preflight(source,tree,auditPromotion){
  const lock=readLock();
  if(!isSh90Startup(lock)){console.log('SH90_PROOF_NOT_APPLICABLE');}
  else {
-  const {tree,auditPromotion}=await import('./production-promotion-audit.mjs');
-  const source=process.argv[2],manifest=await readCurrentSite(),before=tree(source,baselineSha),after=tree(source,frontendSha);
+  const manifest=await readCurrentSite(),before=tree(source,baselineSha),after=tree(source,frontendSha);
   const readBlob=id=>execFileSync('git',['-C',source,'cat-file','blob',id],{maxBuffer:32*1024*1024});
   const report=reviewSh90Startup(before,after,readBlob,auditPromotion(before,after,{readBlob}),lock,manifest);
   assert.equal(report.failures.length,0,JSON.stringify(report.failures));assert.equal(report.review.length,0,JSON.stringify(report.review));
