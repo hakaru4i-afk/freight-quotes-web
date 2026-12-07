@@ -109,3 +109,22 @@ test('version-independent generated-root successor preserves live overlay and re
  assert.throws(()=>run(new Map(candidate),p=>original.get(p),{...baseline,publicationState:'DRAFT'}));
  assert.throws(()=>run(new Map(candidate),p=>original.get(p),baseline,p=>p==='business-process-model.json'?bytes({...root,version:'wrong'}):source.get(p)),/A04_PROCESS_PUBLISHED_SOURCE_DRIFT/);
 });
+
+
+test('equivalent-source reviewer accepts exact SH91 application and map deltas without a release-number exception',async()=>{
+ const {reviewEquivalentPromotion}=await import('../scripts/release/production-promotion-audit.mjs');
+ const b=tree('.','ca19cf7722f46745754883ba0a08f24e97419c56'),a=tree('.','d72a1fc828068b02ffc4f900c50a2cc4fad2d862');
+ const ordinary=auditPromotion(b,a,{readBlob});
+ assert.deepEqual([...ordinary.failures,...ordinary.review].map(x=>x.path).sort(),['test/app.js','test/business-process-model.json','test/index.html','test/process-map.html','test/processes/manifest.json'].sort());
+ const result=reviewEquivalentPromotion(b,a,readBlob,ordinary);
+ assert.deepEqual(result.equivalentReviewDiagnostics,[]);
+ assert.equal(result.failures.length,0);assert.equal(result.review.length,0);
+ assert.equal(result.promoted.filter(x=>x.mode==='verified-equivalent-source-delta').length,5);
+ const unrelated={path:'test/unrelated.js',root:'unrelated.js',reason:'MISSING_PRODUCTION_RUNTIME'};
+ const negative=reviewEquivalentPromotion(b,a,readBlob,{...ordinary,failures:[...ordinary.failures,unrelated]});
+ assert.deepEqual(negative.failures,[unrelated]);
+ const modified=a.get('test/app.js').slice(7);
+ const forged=reviewEquivalentPromotion(b,a,id=>id===modified?Buffer.from('forged'):readBlob(id),ordinary);
+ assert.ok([...forged.failures,...forged.review].some(x=>x.path==='test/app.js'));
+ assert.ok([...forged.failures,...forged.review].some(x=>x.path==='test/process-map.html'));
+});
