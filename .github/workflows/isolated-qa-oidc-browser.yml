@@ -218,6 +218,9 @@ jobs:
         with:
           package-manager-cache: false
           node-version: '24'
+      - name: Verify scheduled diagnostic scope after checkout
+        if: env.WEEKLY_REGRESSION == 'true'
+        run: node --input-type=module -e 'import {weeklyDiagnosticIdentity} from "./scripts/release/locked-evidence-run.mjs";weeklyDiagnosticIdentity({});'
       - name: Validate diagnostic selection before credentials
         if: github.event_name == 'workflow_dispatch'
         env:
@@ -282,7 +285,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node --test tests/qa-dependency-planner.test.mjs tests/qa-impact-plan.test.mjs tests/qa-orchestration-rehearsal.test.mjs tests/qa-browser-scale-policy.test.mjs
+          node --test tests/qa-dependency-planner.test.mjs tests/qa-impact-plan.test.mjs tests/qa-orchestration-rehearsal.test.mjs tests/qa-browser-scale-policy.test.mjs tests/weekly-qa-diagnostic.test.mjs
           for file in tests/*.e2e.mjs tests/task12-ci-*.mjs scripts/release/locked-*.mjs; do
             test -f "$file"
             node --check "$file"
@@ -964,7 +967,7 @@ jobs:
         if: env.WEEKLY_REGRESSION == 'true' && success() && steps.qa_acceptance.outputs.complete == 'true' && env.RETRY_SOURCE_RUN_ID == '' && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
         with:
           name: weekly-regression-diagnostic-attempt-${{ github.run_attempt }}
-          path: ${{ env.LOCKED_QA_DIR }}/evidence/*.json
+          path: ${{ env.LOCKED_QA_DIR }}/evidence/weekly-diagnostic.json
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0

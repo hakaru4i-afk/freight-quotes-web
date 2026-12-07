@@ -1,6 +1,6 @@
 import {readFileSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
-import {checkoutSha, readJson, runReceipt} from './locked-evidence-run.mjs';
+import {checkoutSha, readJson, runReceipt, weeklyDiagnosticIdentity} from './locked-evidence-run.mjs';
 import {qaInputSha256, verifyQaPackageProof} from './locked-qa-package.mjs';
 import {requiresRfqSchema} from './locked-rfq-schema.mjs';
 import {requiresFqR01Schema} from './locked-qa-fq-r01-schema.mjs';
@@ -160,7 +160,8 @@ export async function attestRuntime(lock, frontend, proof, token, expectedDeploy
 if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {
   const [mode, frontend, backend, packagePath, receiptPath] = process.argv.slice(2);
   const lock = readLock();
-  runReceipt(lock, 'e2e');
+  if (process.env.GITHUB_EVENT_NAME==='schedule') weeklyDiagnosticIdentity(lock);
+  else runReceipt(lock, 'e2e');
   const input = qaInputSha256(backend, lock);
   checkoutSha(frontend, lock.frontendSha, {cleanPath: 'test'});
   console.log('OFFER_SCORING_SERVED_PAIR_PASS',await verifyServedScoring(frontend,backend,lock));
