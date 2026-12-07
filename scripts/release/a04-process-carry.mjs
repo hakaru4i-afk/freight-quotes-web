@@ -133,3 +133,70 @@ export function carryA04InheritedProcessRoot(files,lock,baseline,readSnapshot){
  for(const [p,b] of original)files.set(p,b);
  return files;
 }
+
+// Normal successors of a generated Production process root: derive the output
+// from the independently reviewed ROOT source and digest-bound live snapshot.
+// Historic one-time migration handlers above are retained for replay only.
+export const needsReviewedProcessCarry=(files,baseline)=>!!baseline?.assets?.[manifestPath]&&!files.has(manifestPath);
+const exactReplace=(s,from,to)=>{
+ assert.equal(s.split(from).length,2,'A04_PROCESS_MARKER_AMBIGUOUS');
+ return s.replace(from,()=>to);
+};
+const modelMarker=m=>'<footer>Модель '+m.version+' · SHA256 '+digest(JSON.stringify(m)).slice(0,16)+'.';
+const safeProcessAsset=p=>typeof p==='string'&&(p===mapPath||p==='business-process-current.svg'||/^processes\/[A-Za-z0-9_.-]+\.svg$/.test(p));
+export function carryReviewedProcessRoot(files,baseline,readSnapshot,readBaselineSource){
+ assert.ok(needsReviewedProcessCarry(files,baseline),'A04_GENERATED_PROCESS_ROOT_REVIEW_REQUIRED');
+ assert.equal(baseline.environment,'production');assert.equal(baseline.publicationState,'PUBLISHED');
+ assert.match(baseline.frontendSourceCommit??'',/^[a-f0-9]{40}$/,'A04_PROCESS_BASELINE_SOURCE_REQUIRED');
+ assert.equal(typeof readSnapshot,'function','A04_PROCESS_SNAPSHOT_REQUIRED');
+ assert.equal(typeof readBaselineSource,'function','A04_PROCESS_BASELINE_SOURCE_REQUIRED');
+ const checked=p=>{const b=readSnapshot(p);assert.ok(Buffer.isBuffer(b)&&digest(b)===baseline.assets?.[p],'A04_PROCESS_SNAPSHOT_DIGEST:'+p);return b;};
+ const source=p=>{const b=readBaselineSource(p);assert.ok(Buffer.isBuffer(b),'A04_PROCESS_BASELINE_SOURCE_REQUIRED:'+p);return b;};
+ const candidate=p=>{const b=files.get(p);assert.ok(Buffer.isBuffer(b),'A04_PROCESS_CANDIDATE_SOURCE_MISSING:'+p);return b;};
+ const previous=JSON.parse(source(modelPath)),published=JSON.parse(checked(modelPath)),next=JSON.parse(candidate(modelPath));
+ const oldManifest=JSON.parse(checked(manifestPath));
+ assert.deepEqual(oldManifest.modelSnapshot,published,'A04_PROCESS_PUBLISHED_SNAPSHOT_DRIFT');
+ assert.equal(oldManifest.version,published.version,'A04_PROCESS_PUBLISHED_VERSION_DRIFT');
+ assert.equal(oldManifest.modelSha256,digest(JSON.stringify(published)),'A04_PROCESS_PUBLISHED_MODEL_DIGEST');
+ // The only supported historic generated addition is the carrier recovery
+ // annotation. Do not carry unknown overlays or discard a published field.
+ const {p0CarrierRecovery:overlay,...plain}=published;
+ const {p0CarrierRecovery:oldOverlay,...oldPlain}=previous;
+ assert.deepEqual(plain,oldPlain,'A04_PROCESS_PUBLISHED_SOURCE_DRIFT');
+ if(oldOverlay!==undefined)assert.deepEqual(overlay,oldOverlay,'A04_PROCESS_OVERLAY_DRIFT');
+ if(overlay!==undefined){
+  assert.match(overlay.frontendSourceCommit??'',/^[a-f0-9]{40}$/);
+  assert.match(overlay.backendSourceCommit??'',/^[a-f0-9]{40}$/);
+  assert.equal(overlay.scope,'carrier-workspace-read-recovery-only','A04_PROCESS_OVERLAY_SCOPE');
+  if(next.p0CarrierRecovery!==undefined)assert.deepEqual(next.p0CarrierRecovery,overlay,'A04_PROCESS_OVERLAY_CHANGED');
+  next.p0CarrierRecovery=overlay;
+ }else assert.equal(next.p0CarrierRecovery,undefined,'A04_PROCESS_UNREVIEWED_OVERLAY');
+ const oldSourceMap=source(mapPath).toString('utf8'),oldPublicMap=checked(mapPath).toString('utf8');
+ const oldMarker=modelMarker(previous),publicMarker=modelMarker(published);
+ const oldParts=oldSourceMap.split(oldMarker);
+ assert.equal(oldParts.length,2,'A04_PROCESS_BASELINE_MARKER');
+ assert.ok(oldPublicMap.startsWith(oldParts[0]+publicMarker)&&oldPublicMap.endsWith(oldParts[1]),'A04_PROCESS_PUBLISHED_MAP_DRIFT');
+ const suffix=oldPublicMap.slice((oldParts[0]+publicMarker).length,oldPublicMap.length-oldParts[1].length);
+ assert.ok(suffix===''||(overlay!==undefined&&suffix===' Аварийный патч кабинета перевозчика.'),'A04_PROCESS_UNKNOWN_MAP_OVERLAY');
+ assert.equal(oldPublicMap,exactReplace(oldSourceMap,oldMarker,publicMarker+suffix),'A04_PROCESS_PUBLISHED_MAP_DRIFT');
+ const candidateModel=JSON.parse(candidate(modelPath));
+ const rootMap=exactReplace(candidate(mapPath).toString('utf8'),modelMarker(candidateModel),modelMarker(next)+suffix);
+ const stageModel=JSON.parse(candidate('test/'+modelPath)),stageManifest=JSON.parse(candidate('test/'+manifestPath));
+ assert.deepEqual(stageManifest.modelSnapshot,stageModel,'A04_PROCESS_STAGE_MODEL_DRIFT');
+ assert.equal(stageManifest.version,stageModel.version);
+ assert.equal(stageManifest.modelSha256,digest(JSON.stringify(stageModel)),'A04_PROCESS_STAGE_MODEL_DIGEST');
+ assert.equal(candidate('test/'+mapPath).toString('utf8').split(modelMarker(stageModel)).length,2,'A04_PROCESS_STAGE_MAP_DIGEST');
+ assert.ok(Array.isArray(oldManifest.files)&&oldManifest.files.length&&new Set(oldManifest.files).size===oldManifest.files.length,'A04_PROCESS_PUBLISHED_INVENTORY');
+ assert.ok(Array.isArray(stageManifest.files)&&new Set(stageManifest.files).size===stageManifest.files.length,'A04_PROCESS_STAGE_INVENTORY');
+ // Retain every previously published diagram; only published ROOT assets are
+ // eligible. Never copy a staging diagram or a private engineering format.
+ const names=stageManifest.files.filter(p=>safeProcessAsset(p)&&files.has(p));
+ for(const p of oldManifest.files){assert.ok(safeProcessAsset(p)&&names.includes(p),'A04_PROCESS_PREVIOUS_ASSET_MISSING:'+p);checked(p);}
+ assert.ok(names.includes(mapPath)&&names.includes('business-process-current.svg'),'A04_PROCESS_ROOT_INVENTORY');
+ for(const p of names)candidate(p);
+ for(const p of next.processes??[])assert.ok(names.includes('processes/'+p.id+'.svg'),'A04_PROCESS_DIAGRAM_MISSING:'+p.id);
+ for(const m of rootMap.matchAll(/<option value="([^"]+)"/g))if(m[1]!=='all')assert.ok(names.includes('processes/cabinet-'+m[1]+'.svg'),'A04_PROCESS_ROLE_DIAGRAM_MISSING:'+m[1]);
+ files.set(modelPath,json(next));files.set(mapPath,Buffer.from(rootMap));
+ files.set(manifestPath,json({...oldManifest,version:next.version,modelSnapshot:next,modelSha256:digest(JSON.stringify(next)),files:names}));
+ return files;
+}
