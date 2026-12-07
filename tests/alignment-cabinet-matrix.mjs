@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';import {readFile} from 'node:fs/promises';import {createHash} from 'node:crypto';
-export async function cabinetMatrix({page,actor,rec,evidenceDir='reports/isolated-rc'}){
+export async function cabinetMatrix({page,actor,rec}){
  const failures=[];rec.cabinetMatrix=[];await page.route('**/qa-axe.min.js',route=>route.fulfill({path:process.env.AXE_CORE_PATH||'/tmp/freight-axe/node_modules/axe-core/axe.min.js',contentType:'text/javascript'}));
  const sizes=[{width:1366,height:768},{width:390,height:844}],languages=[['ru','Русский'],['en','English'],['zh','中文']];
  async function language(lang,label){await page.setViewportSize(sizes[0]);await page.getByRole('button',{name:label,exact:true}).first().click();await page.waitForFunction(l=>document.documentElement.lang.startsWith(l),lang);await page.locator('.cabinet-sidebar nav a[href="#help"],.sw-sidebar nav button').first().waitFor({state:'attached',timeout:30000});}
@@ -10,7 +10,7 @@ export async function cabinetMatrix({page,actor,rec,evidenceDir='reports/isolate
   await page.addScriptTag({url:new URL('./qa-axe.min.js',page.url()).href});
   rec.surfaceDiagnostics??=await page.evaluate(()=>[...document.querySelectorAll('h3')].filter(e=>e.getClientRects().length).slice(0,18).map(e=>({text:e.textContent.slice(0,70),parents:[e,e.parentElement,e.parentElement?.parentElement].filter(Boolean).map(n=>({tag:n.tagName,cls:n.className,bg:getComputedStyle(n).backgroundColor,color:getComputedStyle(n).color,fill:getComputedStyle(n).webkitTextFillColor,opacity:getComputedStyle(n).opacity}))})));
   const axe=await page.evaluate(async()=>{const r=await window.axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa']}});return{passes:r.passes.length,violations:r.violations.map(v=>({id:v.id,impact:v.impact,description:v.description,nodes:v.nodes.map(n=>({target:n.target,summary:n.failureSummary})).slice(0,12)}))};});
-  const screenshot=evidenceDir+'/'+actor+'-matrix-'+lang+'-'+viewport.width+(screen==='help'?'':'-'+screen)+'.png';await page.screenshot({path:screenshot,fullPage:false});
+  const screenshot='reports/isolated-rc/'+actor+'-matrix-'+lang+'-'+viewport.width+(screen==='help'?'':'-'+screen)+'.png';await page.screenshot({path:screenshot,fullPage:false});
   rec.cabinetMatrix.push({lang,screen,...viewport,...layout,axe,screenshot,screenshotSha256:createHash('sha256').update(await readFile(screenshot)).digest('hex')});
   if(axe.violations.length)failures.push({lang,screen,width:viewport.width,violations:axe.violations});
  }

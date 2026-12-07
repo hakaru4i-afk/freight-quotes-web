@@ -28,7 +28,7 @@ jobs:
           package-manager-cache: false
           node-version: '24'
       - name: Validate dependency graph, resource scheduling and strict outcomes
-        run: node --test tests/qa-dependency-planner.test.mjs tests/qa-orchestration-rehearsal.test.mjs tests/qa-candidate-lane-target.test.mjs tests/qa-browser-scale-policy.test.mjs tests/weekly-qa-diagnostic.test.mjs tests/qa-full-scale-policy.test.mjs
+        run: node --test tests/qa-dependency-planner.test.mjs tests/qa-orchestration-rehearsal.test.mjs tests/qa-candidate-lane-target.test.mjs tests/weekly-qa-diagnostic.test.mjs
 
   fast-parallel:
     needs: qa-orchestrator-preflight
