@@ -9,7 +9,7 @@ import {approval, backend, backupRunnerPolicy, backupWorkflow, currentBackupRun,
 import {compileE2e} from '../scripts/release/locked-e2e-evidence.mjs';
 import {verifyScoringBytes,verifyScoringPair,verifyServedScoring} from '../scripts/release/locked-offer-scoring.mjs';
 import {verifyDownloadedPackage,qaPackageFilename,verifyServedAssets} from '../scripts/release/locked-qa-runtime.mjs';
-import {readSchemaVersion, verifyApiEvidence, verifyProductionPackage, verifyAuthContinuity} from '../scripts/release/locked-release-api.mjs';
+import {readSchemaVersion, verifyApiEvidence, verifyProductionPackage, verifyAuthContinuity, enableProductionPermanentDelete} from '../scripts/release/locked-release-api.mjs';
 import {requireReadySchema,assertProductionLinkedAwardSchema,migrationPath,validateMigrationContext,migrateProductionLinkedAwardSchema,reviewedMigrationSql} from '../scripts/release/locked-linked-award-schema.mjs';
 import {assertPreservesEntrypoints, bindPages, publicationRecord, validateApiProof} from '../scripts/release/locked-release-pages.mjs';
 
@@ -819,4 +819,45 @@ test('locked QA readback retries only transient GET failures and never treats HT
  calls=0;await assert.rejects(request('https://example.invalid/health',{}, {read:async()=>{calls++;return new Response(null,{status:502});},pause}),/LOCKED_QA_HTTP_502/);assert.equal(calls,3);
  for(const status of [401,403,404,409,546]){calls=0;await assert.rejects(request('https://example.invalid/health',{}, {read:async()=>{calls++;return new Response(null,{status});},pause}),new RegExp('LOCKED_QA_HTTP_'+status));assert.equal(calls,1);}
  calls=0;const recovered=await request('https://example.invalid/health',{}, {read:async()=>{if(++calls===1)throw new TypeError('fetch failed');return new Response(null,{status:200});},pause});assert.equal(recovered.status,200);assert.equal(calls,2);
+});
+
+
+test('P0 owner permanent delete: production and staging allowed, other environments denied, guards preserved', () => {
+ const before = [
+  'async function drainLegacyStorageDeletionQueue() {',
+  '  if (DEPLOYMENT_ENV !== "staging" || DATA_SCHEMA !== "freight") return;',
+  '  return true;',
+  '}',
+  '  const route_registry = (() => {',
+  '    async function POST(req2) {',
+  '      if (req2.headers.get("origin") !== new URL(req2.url).origin || await getRole() !== "owner" || !actor) return reply({},403);',
+  '      if (!reason) return reply({},400);',
+  '      if (b.action === "delete") {',
+  '        if (DEPLOYMENT_ENV !== "staging")',
+  '          return reply({ error: "Физическое удаление пока доступно только в тестовой среде" }, 403);',
+  '        return one("SELECT freight.purge_order_data_v1(?) AS storage_keys", order);',
+  '      }',
+  '    }',
+  '    return {POST};',
+  '  })();'
+ ].join('\n');
+ const after=enableProductionPermanentDelete(before);
+ assert.ok(after.includes('req2.headers.get("origin") !== new URL(req2.url).origin || await getRole() !== "owner" || !actor'));
+ assert.ok(after.includes('if (!reason)'));
+ assert.ok(after.includes('SELECT freight.purge_order_data_v1(?) AS storage_keys'));
+ assert.doesNotMatch(after,/Физическое удаление пока доступно только в тестовой среде/);
+ const gate=after.match(/if \((!\["staging","production"\]\.includes\(DEPLOYMENT_ENV\))\)\n/)[1];
+ const retry=after.match(/if \((!\["staging","production"\]\.includes\(DEPLOYMENT_ENV\) \|\| DATA_SCHEMA !== "freight")\) return;/)[1];
+ const deny=new Function('DEPLOYMENT_ENV','return '+gate);
+ const skip=new Function('DEPLOYMENT_ENV','DATA_SCHEMA','return '+retry);
+ for(const env of ['production','staging']){
+   assert.equal(deny(env),false);
+   assert.equal(skip(env,'freight'),false);
+   assert.equal(skip(env,'other'),true);
+ }
+ assert.equal(deny('unknown'),true);
+ assert.equal(skip('unknown','freight'),true);
+ assert.throws(()=>enableProductionPermanentDelete(before.replace('if (!reason)','if (false)')),/PERMANENT_DELETE_OWNER_CONTRACT_CHANGED/);
+ assert.throws(()=>enableProductionPermanentDelete(before.replace('await getRole() !== "owner"','false')),/PERMANENT_DELETE_OWNER_CONTRACT_CHANGED/);
+ assert.throws(()=>enableProductionPermanentDelete(before.replace('Физическое удаление пока доступно только в тестовой среде','changed')),/UNREVIEWED_PERMANENT_DELETE_TRANSFORMATION/);
 });

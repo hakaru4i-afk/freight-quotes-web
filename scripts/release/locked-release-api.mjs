@@ -18,6 +18,26 @@ export function verifyEmployeeRoleCatalog(code) {
     'EMPLOYEE_ROLE_CATALOG_INCOMPLETE');
 }
 
+// Preserve the previously reviewed permanent-delete production contract. Fail closed
+// if the backend source changes: the release must not silently keep staging-only gates.
+export function enableProductionPermanentDelete(code) {
+  const replacements = [
+    ['if (DEPLOYMENT_ENV !== "staging" || DATA_SCHEMA !== "freight") return;',
+     'if (!["staging","production"].includes(DEPLOYMENT_ENV) || DATA_SCHEMA !== "freight") return;'],
+    ['if (DEPLOYMENT_ENV !== "staging")\n          return reply({ error: "Физическое удаление пока доступно только в тестовой среде" }, 403);',
+     'if (!["staging","production"].includes(DEPLOYMENT_ENV))\n          return reply({ error: "Операция недоступна в этой среде" }, 403);']
+  ];
+  for (const [before, after] of replacements) {
+    requireCheck(code.split(before).length === 2, 'UNREVIEWED_PERMANENT_DELETE_TRANSFORMATION');
+    code = code.replace(before, after);
+  }
+  const registry = code.split('  const route_registry = (() => {')[1]?.split('    async function POST(req2) {')[1];
+  requireCheck(registry?.includes('req2.headers.get("origin") !== new URL(req2.url).origin || await getRole() !== "owner" || !actor') &&
+    registry.includes('if (!reason)') && registry.includes('SELECT freight.purge_order_data_v1(?) AS storage_keys'),
+    'PERMANENT_DELETE_OWNER_CONTRACT_CHANGED');
+  return code;
+}
+
 export function prepareApi(source, workspace, lock, releaseVersion) {
   const slug = targetFunction(lock);
   requireCheck(/^SH-\d{2}\.\d{2}\.\d{2} v$/.test(releaseVersion), 'INVALID_API_TARGET_RELEASE');
@@ -48,6 +68,7 @@ export function prepareApi(source, workspace, lock, releaseVersion) {
   replace(/release: SOURCE_BUILD, legacyContractRelease:/g,
     'release: SOURCE_BUILD, deploymentId: Deno.env.get("DENO_DEPLOYMENT_ID"), frontendSha: ' + JSON.stringify(lock.frontendSha) +
     ', backendSha: ' + JSON.stringify(lock.backendSha) + ', apiFunction: API_FUNCTION, legacyContractRelease:');
+  code = enableProductionPermanentDelete(code);
   writeFileSync(entry, code);
   return slug;
 }
