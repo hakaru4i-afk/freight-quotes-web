@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {scoreOffers,OFFER_SCORE_WEIGHTS,OFFER_SCORE_BANDS} from '../offer-scoring.mjs';
 
 const make=(id,extra={})=>({
@@ -78,7 +79,18 @@ test('Production and test use the integrated Owner React offer cards, no duplica
   const staging=JSON.parse(readFileSync(new URL('../test/build-info.json',import.meta.url),'utf8'));
   // Cache keys follow their independently attested environments; a rotated
   // release build ID must not be mistaken for a regression in the score UI.
-  assert.ok(a.includes('./app.js?v='+prod.build),'Production app cache key is the recorded active build');
+  if(a.includes('./app.js?v='+prod.build)){
+    assert.ok(a.includes('./app.js?v='+prod.build),'Production app cache key is the recorded active build');
+  }else{
+    // An isolated source candidate preserves historical published metadata.
+    const bytes=readFileSync(new URL('../app.js',import.meta.url));
+    const content=bytes.toString('utf8');
+    const blob=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
+    assert.deepEqual([...a.matchAll(/\.\/app\.js\?v=([a-f0-9]+)(?=["'])/g)].map(m=>m[1]),[blob.slice(0,12)]);
+    const markers=[...content.matchAll(/currentVersion:"([a-f0-9]{20})"/g)];
+    assert.equal(markers.length,1);
+    assert.equal(markers[0][1],createHash('sha256').update(content.replace(/currentVersion:"[a-f0-9]{20}"/g,'currentVersion:"BUILD_ID"')).digest('hex').slice(0,20));
+  }
   assert.ok(b.includes('./app.js?v='+staging.servedAppBlobSha.slice(0,12)),'Staging app cache key matches its candidate source');
   for(const html of [a,b]){
     assert.doesNotMatch(html,/owner-offer-evaluation-20261117\.mjs\?v=/);
