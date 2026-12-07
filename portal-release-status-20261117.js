@@ -78,3 +78,32 @@ let tick=false;new MutationObserver(()=>{if(tick)return;tick=true;requestAnimati
 function start(){document.body.append(root);load();setInterval(load,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })();
+
+/* Temporary GitHub incident notice, 2026-12-07. Independent of release status. */
+(()=>{'use strict';
+const id='lw-github-incident-20261207',key='freight.githubIncident.20261207.dismissed';
+const copy={
+ ru:{title:'Временные технические ограничения',source:'По информации службы поддержки GitHub от 07.12.2026:',actions:'Actions — критический сбой',pages:'Pages — частичное нарушение работы',body:'Возможны задержки обновлений, медленная загрузка и временная недоступность портала. Приносим извинения за неудобства.',link:'Статус GitHub',close:'Закрыть уведомление'},
+ en:{title:'Temporary service disruption',source:'As reported by GitHub Support on 7 Dec 2026:',actions:'Actions — major outage',pages:'Pages — partial outage',body:'Updates may be delayed; portal pages may load slowly or become temporarily unavailable. We apologize for the inconvenience.',link:'GitHub Status',close:'Dismiss notice'},
+ zh:{title:'临时服务异常',source:'根据 GitHub 支持团队于 2026 年 12 月 7 日发布的信息：',actions:'Actions — 严重故障',pages:'Pages — 部分服务中断',body:'更新可能延迟，门户页面可能加载缓慢或暂时无法访问。敬请谅解。',link:'GitHub 服务状态',close:'关闭通知'}
+};
+function start(){
+ if(document.getElementById(id))return;
+ try{if(sessionStorage.getItem(key)==='1')return}catch{}
+ const root=document.createElement('aside');root.id=id;root.setAttribute('role','status');
+ const head=document.createElement('div'),title=document.createElement('strong'),close=document.createElement('button');
+ head.className='lw-incident-head';close.type='button';close.textContent='×';head.append(title,close);
+ const source=document.createElement('p'),actions=document.createElement('p'),pages=document.createElement('p'),body=document.createElement('p'),link=document.createElement('a');
+ actions.className='lw-incident-critical';pages.className='lw-incident-partial';
+ link.href='https://www.githubstatus.com/';link.target='_blank';link.rel='noopener noreferrer';
+ function paint(){
+  const t=copy[(document.documentElement.lang||'ru').slice(0,2)]||copy.ru;
+  title.textContent=t.title;source.textContent=t.source;actions.textContent=t.actions;pages.textContent=t.pages;body.textContent=t.body;link.textContent=t.link;close.setAttribute('aria-label',t.close);
+ }
+ const observer=new MutationObserver(paint);
+ close.addEventListener('click',()=>{try{sessionStorage.setItem(key,'1')}catch{}observer.disconnect();root.remove()});
+ paint();root.append(head,source,actions,pages,body,link);document.body.append(root);
+ observer.observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+})();
