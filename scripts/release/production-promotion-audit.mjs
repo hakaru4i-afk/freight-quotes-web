@@ -9,10 +9,11 @@ import {fileURLToPath} from 'node:url';
 import {readCurrentSite,readLock,sha40} from './locked-release.mjs';
 import {isP0,reviewP0Source} from './p0-carrier-promotion.mjs';
 import {isFqNarrow,reviewFqNarrowSource} from './fq-r01-narrow-promotion.mjs';
-import {requireReviewedBuilderInput} from './a04-release-contract.mjs';
+import {requireReviewedBuilderInput,manifestIdentity} from './a04-release-contract.mjs';
+import {readFiles,captureRoot} from './locked-pages-assets.mjs';
 import {reviewStagingHistoryDelta} from './a04-archive-proof.mjs';
 import {reviewFilterEntrypoints} from './a04-entrypoint-proof.mjs';
-import {isA04ProcessCarry,reviewA04ProcessSource} from './a04-process-carry.mjs';
+import {isA04ProcessCarry,reviewA04ProcessSource,needsReviewedProcessCarry,carryReviewedProcessRoot} from './a04-process-carry.mjs';
 // Match the publishable asset extensions in locked-pages-assets.mjs.
 const runtime=/\.(?:js|mjs|css|html|json|svg|webp|png|jpe?g|gif|ico|wasm|gz|woff2?|ttf|otf|txt)$/i;
 // Environment-specific metadata is generated or explicitly isolated by bindPages;
@@ -106,6 +107,95 @@ export function tree(source,sha){
   }
   return files;
 }
+
+// A narrow, version-independent proof of equivalent edits in independently
+// reviewed root and staging sources. It never approves a pair or masks other
+// findings; a different transformation remains blocked.
+export function reviewEquivalentPromotion(before,after,readBlob,report){
+ const approved=new Set(),diagnostics=[];
+ const read=(tree,path)=>{
+  const id=tree.get(path);assert.match(id??'',/^100644:[a-f0-9]{40}$/);
+  const bytes=readBlob(id.slice(7));assert.ok(Buffer.isBuffer(bytes));
+  assert.equal('100644:'+createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex'),id,'A04_PROMOTION_BLOB_MISMATCH');
+  const text=bytes.toString('utf8');assert.ok(Buffer.from(text,'utf8').equals(bytes));
+  return text;
+ };
+ const replace=(s,from,to)=>{assert.equal(s.split(from).length,2,'A04_PROMOTION_MARKER_AMBIGUOUS');return s.replace(from,()=>to);};
+ const normApp=s=>{
+  const markers=[...s.matchAll(/currentVersion:"[a-f0-9]{20}"/g)];assert.equal(markers.length,1);
+  return replace(s,markers[0][0],'currentVersion:"BUILD_ID"');
+ };
+ const hash=s=>createHash('sha256').update(s).digest('hex');
+ const delta=(a,b)=>{
+  let i=0,j=0;while(i<a.length&&i<b.length&&a[i]===b[i])i++;
+  while(j<a.length-i&&j<b.length-i&&a[a.length-1-j]===b[b.length-1-j])j++;
+  return {from:a.slice(i,a.length-j),to:b.slice(i,b.length-j),left:a.slice(Math.max(0,i-100),i),right:a.slice(a.length-j,a.length-j+100)};
+ };
+ const proof=(name,paths,fn)=>{
+  try{fn();for(const p of paths)approved.add(p);}
+  catch(e){diagnostics.push({scope:name,reason:String(e?.message??'REVIEW_FAILED').split('\n')[0].slice(0,200)});}
+ };
+ const findings=[...report.failures,...report.review];
+ if(findings.some(x=>x.path==='test/app.js'))proof('application-delta',['test/app.js'],()=>{
+  const a=delta(normApp(read(before,'app.js')),normApp(read(after,'app.js')));
+  const b=delta(normApp(read(before,'test/app.js')),normApp(read(after,'test/app.js')));
+  assert.ok(a.from!==a.to&&a.left.length&&a.right.length);
+  assert.deepEqual(a,b,'A04_ENV_APPLICATION_DELTA_MISMATCH');
+ });
+ if(findings.some(x=>x.path==='test/index.html'))proof('application-cache',['test/index.html'],()=>{
+  for(const prefix of ['', 'test/']){
+   const a=read(before,prefix+'index.html'),b=read(after,prefix+'index.html');
+   const keys=s=>[...s.matchAll(/\.\/app\.js\?v=([a-f0-9]{12,40})(?=["'])/g)];
+   const x=keys(a),y=keys(b);assert.equal(x.length,1);assert.equal(y.length,1);
+   assert.equal(replace(a,x[0][0],'./app.js?v=HASH'),replace(b,y[0][0],'./app.js?v=HASH'),'A04_NON_CACHE_HTML_DELTA');
+   assert.ok(after.get(prefix+'app.js')?.slice(7).startsWith(y[0][1]),'A04_APPLICATION_CACHE_MISMATCH');
+  }
+ });
+ const modelPath='business-process-model.json',mapPath='process-map.html',manifestPath='processes/manifest.json';
+ const processPaths=['test/'+modelPath,'test/'+mapPath,'test/'+manifestPath];
+ if(findings.some(x=>processPaths.includes(x.path)))proof('process-description-delta',processPaths,()=>{
+  const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const marker=m=>'<footer>Модель '+m.version+' · SHA256 '+hash(JSON.stringify(m)).slice(0,16)+'.';
+  const edits=[];
+  for(const prefix of ['', 'test/']){
+   const a=JSON.parse(read(before,prefix+modelPath)),b=JSON.parse(read(after,prefix+modelPath));
+   assert.equal(a.processes.length,b.processes.length);const expected=structuredClone(a);
+   let html=read(before,prefix+mapPath);const additions=[];
+   for(const [i,p] of a.processes.entries()){
+    const q=b.processes[i];assert.equal(q.id,p.id);
+    for(const [key,label] of [['actual','Сейчас'],['verification','Проверка']]){
+     if(p[key]===q[key])continue;
+     assert.ok(typeof p[key]==='string'&&typeof q[key]==='string'&&q[key].startsWith(p[key])&&q[key].length>p[key].length,'A04_PROCESS_NON_APPEND_EDIT');
+     additions.push({id:p.id,key,append:q[key].slice(p[key].length)});
+     expected.processes[i][key]=q[key];
+     html=replace(html,'<p><b>'+label+':</b> '+esc(p[key])+'</p>','<p><b>'+label+':</b> '+esc(q[key])+'</p>');
+    }
+   }
+   if(prefix==='test/'){
+    const sig='test/app.js';
+    assert.ok(Object.hasOwn(expected.reviewedSourceSignatures,sig));
+    expected.reviewedSourceSignatures[sig]=hash(normApp(read(after,sig)));
+    const m=JSON.parse(read(before,prefix+manifestPath)),n=JSON.parse(read(after,prefix+manifestPath));
+    assert.deepEqual(m.modelSnapshot,a);assert.equal(m.modelSha256,hash(JSON.stringify(a)));
+    assert.equal(m.version,a.version);assert.equal(n.version,b.version);
+    assert.deepEqual(n,{...m,modelSnapshot:b,modelSha256:hash(JSON.stringify(b))},'A04_PROCESS_STAGE_MANIFEST_DELTA');
+   }
+   assert.deepEqual(b,expected,'A04_PROCESS_UNREVIEWED_MODEL_DELTA');
+   assert.equal(read(after,prefix+mapPath),replace(html,marker(a),marker(b)),'A04_PROCESS_MAP_DELTA');
+   edits.push(additions);
+  }
+  assert.ok(edits[0].length>0);assert.deepEqual(edits[0],edits[1],'A04_PROCESS_ENV_DELTA_MISMATCH');
+  assert.ok(!before.has(manifestPath)&&!after.has(manifestPath),'A04_PROCESS_SOURCE_MANIFEST_UNEXPECTED');
+ });
+ const eligible=x=>approved.has(x.path)&&(
+  x.reason==='DIVERGENT_ENVIRONMENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW'||
+  (x.path==='test/'+manifestPath&&x.reason==='MISSING_PRODUCTION_RUNTIME'));
+ const resolved=findings.filter(eligible);
+ const failures=report.failures.filter(x=>!eligible(x)),review=report.review.filter(x=>!eligible(x));
+ return {...report,failures,review,status:failures.length?'FAIL':review.length?'BLOCKED_DIVERGENT_RUNTIME':'PASS_STALE_OR_MISSING_GUARD_ONLY',
+  promoted:[...report.promoted,...resolved.map(({path,root})=>({path,root,mode:'verified-equivalent-source-delta'}))],equivalentReviewDiagnostics:diagnostics};
+}
+
 if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
   try{
     const source=process.argv[2];assert.ok(source,'CANDIDATE_CHECKOUT_REQUIRED');
@@ -114,9 +204,19 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
     assert.equal(git(source,['rev-parse','HEAD']).trim(),lock.frontendSha,'CANDIDATE_SHA_MISMATCH');
     const before=tree(source,manifest.frontendSourceCommit),after=tree(source,lock.frontendSha);
     const fullSource=requireReviewedBuilderInput({workflowRoot:process.cwd(),workflowSha:process.env.GITHUB_SHA,source,before,after,manifest,lock});
-    const ordinary=auditPromotion(before,after,{readBlob:id=>execFileSync('git',['-C',source,'cat-file','blob',id],{maxBuffer:32*1024*1024})});
+    const readBlob=id=>execFileSync('git',['-C',source,'cat-file','blob',id],{maxBuffer:32*1024*1024});
+    const ordinary=auditPromotion(before,after,{readBlob});
     const rootOnlyFailures=auditRootOnlyChanges(before,after);
-    const reviewed=isP0(lock)?reviewP0Source(source,lock,manifest,ordinary):isFqNarrow(lock)?reviewFqNarrowSource(source,lock,manifest,ordinary):isA04ProcessCarry(lock)?reviewA04ProcessSource(before,after,id=>execFileSync('git',['-C',source,'cat-file','blob',id],{maxBuffer:32*1024*1024}),ordinary,lock,manifest):ordinary;
+    let reviewed=isP0(lock)?reviewP0Source(source,lock,manifest,ordinary):isFqNarrow(lock)?reviewFqNarrowSource(source,lock,manifest,ordinary):isA04ProcessCarry(lock)?reviewA04ProcessSource(before,after,readBlob,ordinary,lock,manifest):ordinary;
+    if(!isP0(lock)&&!isFqNarrow(lock)&&!isA04ProcessCarry(lock)){
+      const files=readFiles(source);
+      if(needsReviewedProcessCarry(files,manifest)){
+        const snapshot=await captureRoot();
+        assert.equal(manifestIdentity(JSON.parse(snapshot.get('production-release-manifest.json'))),manifestIdentity(manifest),'A04_LIVE_BASELINE_CHANGED');
+        carryReviewedProcessRoot(files,manifest,p=>snapshot.get(p),p=>execFileSync('git',['-C',source,'show',manifest.frontendSourceCommit+':'+p],{maxBuffer:32*1024*1024}));
+        reviewed=reviewEquivalentPromotion(before,after,readBlob,ordinary);
+      }
+    }
     // A root-only delta is eligible only after the independently reviewed full
     // source contract above proves its exact before/after identities. Keep the
     // existing narrower staging-promotion requirements as an additional gate.

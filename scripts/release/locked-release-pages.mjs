@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {digest, nextVersion, project, readCurrentSite, readLock, requireCheck, sha40, sha64, site, targetFunction, validId} from './locked-release.mjs';
 import {readSchemaVersion} from './locked-release-api.mjs';
 import {isP0,promoteP0Root} from './p0-carrier-promotion.mjs';
-import {isA04ProcessCarry,carryA04ProcessRoot,isA04InheritedProcessCarry,carryA04InheritedProcessRoot} from './a04-process-carry.mjs';
+import {isA04ProcessCarry,carryA04ProcessRoot,isA04InheritedProcessCarry,carryA04InheritedProcessRoot,needsReviewedProcessCarry,carryReviewedProcessRoot} from './a04-process-carry.mjs';
 import {readReleaseNotes, releaseNotesFor, restoreReleaseHistory} from './locked-release-notes.mjs';
 import {readFiles, captureRoot, rootInventory, stagingFiles, verifyStagingInventory, live} from './locked-pages-assets.mjs';
 import {createStagingPair, stagingPairBytes, stagingPairFile} from './locked-qa-runtime.mjs';
@@ -51,10 +51,10 @@ export function publicationRecord(proof, actions, evidence, backup) {
   return {actions, evidence, backup: {runId: backup.runId, attempt: backup.attempt}};
 }
 
-export function bindPages(files, lock, proof, baseline, currentStatus, publication, now = new Date(), notes, readSnapshot) {
+export function bindPages(files, lock, proof, baseline, currentStatus, publication, now = new Date(), notes, readSnapshot, readBaselineSource) {
   if(isA04ProcessCarry(lock))carryA04ProcessRoot(files,lock,baseline,readSnapshot);
   else if(isA04InheritedProcessCarry(lock,baseline))carryA04InheritedProcessRoot(files,lock,baseline,readSnapshot);
-  else if(!isP0(lock)&&baseline.assets?.['processes/manifest.json']&&!files.has('processes/manifest.json'))throw Error('A04_GENERATED_PROCESS_ROOT_REVIEW_REQUIRED');
+  else if(!isP0(lock)&&needsReviewedProcessCarry(files,baseline))carryReviewedProcessRoot(files,baseline,readSnapshot,readBaselineSource);
   if(isP0(lock)){
     const promoted=promoteP0Root(files,lock,baseline);
     for(const [name,bytes] of promoted)if(!files.get(name)?.equals(bytes))files.set(name,bytes);
@@ -239,7 +239,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
         const publication = publicationRecord(proof, actions, JSON.parse(process.env.RELEASE_EVIDENCE), JSON.parse(process.env.RELEASE_BACKUP));
         const packageTime=process.env.RELEASE_PACKAGE_TIME===undefined?new Date():new Date(process.env.RELEASE_PACKAGE_TIME);
         requireCheck(Number.isFinite(packageTime.getTime())&&(process.env.RELEASE_PACKAGE_TIME===undefined||packageTime.toISOString()===process.env.RELEASE_PACKAGE_TIME),'A04_INVALID_PACKAGE_TIME');
-        const manifest = bindPages(files, lock, proof, baseline, status, publication, packageTime, readReleaseNotes(),p=>readFileSync(join(process.env.RELEASE_ROLLBACK_PATH,p)));
+        const manifest = bindPages(files, lock, proof, baseline, status, publication, packageTime, readReleaseNotes(),p=>readFileSync(join(process.env.RELEASE_ROLLBACK_PATH,p)),p=>execFileSync('git',['-C',source,'show',baseline.frontendSourceCommit+':'+p],{maxBuffer:32*1024*1024}));
         rootInventory(manifest);
         writePages(out, files);
       } else if (mode === 'snapshot-attested') {

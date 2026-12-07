@@ -78,3 +78,53 @@ test('API-only successor preserves exact generated SH89 process files and reject
  assert.throws(()=>carryA04InheritedProcessRoot(new Map(pristine),{...inherited,frontendSha:lock.frontendSha},published,read),/A04_INHERITED_PROCESS_PAIR_CHANGED/);
  assert.deepEqual(new Map([...result].filter(([p])=>p.startsWith('test/'))),new Map([...pristine].filter(([p])=>p.startsWith('test/'))));
 });
+
+
+test('version-independent generated-root successor preserves live overlay and rejects tampering',async()=>{
+ const {carryReviewedProcessRoot,needsReviewedProcessCarry}=await import('../scripts/release/a04-process-carry.mjs');
+ const hash=b=>createHash('sha256').update(b).digest('hex');
+ const bytes=o=>Buffer.from(JSON.stringify(o,null,2)+'\n');
+ const root={version:'arbitrary-source-revision',processes:[{id:'P10',actual:'old'}]};
+ const next={...root,processes:[{id:'P10',actual:'new'}]};
+ const overlay={frontendSourceCommit:'a'.repeat(40),backendSourceCommit:'b'.repeat(40),scope:'carrier-workspace-read-recovery-only'};
+ const published={...root,p0CarrierRecovery:overlay};
+ const map=m=>'<footer>Модель '+m.version+' · SHA256 '+hash(JSON.stringify(m)).slice(0,16)+'. <a>Модель</a></footer>';
+ const paths=['process-map.html','business-process-current.svg','processes/P10.svg'];
+ const inventory=m=>({version:m.version,modelSnapshot:m,modelSha256:hash(JSON.stringify(m)),files:paths});
+ const original=new Map([['business-process-model.json',bytes(published)],['process-map.html',Buffer.from(map(published).replace('. <a>','. Аварийный патч кабинета перевозчика. <a>'))],['processes/manifest.json',bytes(inventory(published))],['business-process-current.svg',Buffer.from('overview')],['processes/P10.svg',Buffer.from('p10')]]);
+ const baseline={environment:'production',publicationState:'PUBLISHED',frontendSourceCommit:'c'.repeat(40),businessVersion:'SH-01.30.99 v',assets:Object.fromEntries([...original].map(([p,b])=>[p,hash(b)]))};
+ const source=new Map([['business-process-model.json',bytes(root)],['process-map.html',Buffer.from(map(root))]]);
+ const candidate=new Map([['business-process-model.json',bytes(next)],['process-map.html',Buffer.from(map(next))],['business-process-current.svg',Buffer.from('overview')],['processes/P10.svg',Buffer.from('p10')],['test/business-process-model.json',bytes(next)],['test/process-map.html',Buffer.from(map(next))],['test/processes/manifest.json',bytes(inventory(next))]]);
+ const run=(f=new Map(candidate),read=p=>original.get(p),base=baseline,old=p=>source.get(p))=>carryReviewedProcessRoot(f,base,read,old);
+ assert.ok(needsReviewedProcessCarry(candidate,baseline));
+ const result=run(),model=JSON.parse(result.get('business-process-model.json'));
+ assert.deepEqual(model,{...next,p0CarrierRecovery:overlay});
+ assert.deepEqual(JSON.parse(result.get('processes/manifest.json')).modelSnapshot,model);
+ assert.ok(result.get('process-map.html').toString().includes(hash(JSON.stringify(model)).slice(0,16)));
+ for(const [p,b] of candidate)if(p.startsWith('test/'))assert.deepEqual(result.get(p),b);
+ for(const p of ['business-process-model.json','process-map.html','processes/manifest.json','processes/P10.svg'])assert.throws(()=>run(new Map(candidate),q=>q===p?Buffer.from('tampered'):original.get(q)),/A04_PROCESS_SNAPSHOT_DIGEST/);
+ const missing=new Map(candidate);missing.delete('processes/P10.svg');assert.throws(()=>run(missing),/A04_PROCESS_PREVIOUS_ASSET_MISSING/);
+ const broken=new Map(candidate);broken.set('test/processes/manifest.json',bytes({...inventory(next),modelSha256:'0'.repeat(64)}));assert.throws(()=>run(broken),/A04_PROCESS_STAGE_MODEL_DIGEST/);
+ const forged=new Map(candidate);forged.set('business-process-model.json',bytes({...next,p0CarrierRecovery:{...overlay,scope:'forged'}}));assert.throws(()=>run(forged),/A04_PROCESS_OVERLAY_CHANGED/);
+ assert.throws(()=>run(new Map(candidate),p=>original.get(p),{...baseline,publicationState:'DRAFT'}));
+ assert.throws(()=>run(new Map(candidate),p=>original.get(p),baseline,p=>p==='business-process-model.json'?bytes({...root,version:'wrong'}):source.get(p)),/A04_PROCESS_PUBLISHED_SOURCE_DRIFT/);
+});
+
+
+test('equivalent-source reviewer accepts exact SH91 application and map deltas without a release-number exception',async()=>{
+ const {reviewEquivalentPromotion}=await import('../scripts/release/production-promotion-audit.mjs');
+ const b=tree('.','ca19cf7722f46745754883ba0a08f24e97419c56'),a=tree('.','d72a1fc828068b02ffc4f900c50a2cc4fad2d862');
+ const ordinary=auditPromotion(b,a,{readBlob});
+ assert.deepEqual([...ordinary.failures,...ordinary.review].map(x=>x.path).sort(),['test/app.js','test/business-process-model.json','test/index.html','test/process-map.html','test/processes/manifest.json'].sort());
+ const result=reviewEquivalentPromotion(b,a,readBlob,ordinary);
+ assert.deepEqual(result.equivalentReviewDiagnostics,[]);
+ assert.equal(result.failures.length,0);assert.equal(result.review.length,0);
+ assert.equal(result.promoted.filter(x=>x.mode==='verified-equivalent-source-delta').length,5);
+ const unrelated={path:'test/unrelated.js',root:'unrelated.js',reason:'MISSING_PRODUCTION_RUNTIME'};
+ const negative=reviewEquivalentPromotion(b,a,readBlob,{...ordinary,failures:[...ordinary.failures,unrelated]});
+ assert.deepEqual(negative.failures,[unrelated]);
+ const modified=a.get('test/app.js').slice(7);
+ const forged=reviewEquivalentPromotion(b,a,id=>id===modified?Buffer.from('forged'):readBlob(id),ordinary);
+ assert.ok([...forged.failures,...forged.review].some(x=>x.path==='test/app.js'));
+ assert.ok([...forged.failures,...forged.review].some(x=>x.path==='test/process-map.html'));
+});
