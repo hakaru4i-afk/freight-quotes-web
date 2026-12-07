@@ -18,9 +18,10 @@ export function matrixRetryActors(report){
 // Verify measured overlap of live browser contexts, not
 // merely the configured concurrency. Every failed actor must have a valid
 // transient-only recovery from the same run and attempt.
-export function verifyParallelMatrix(report,readRetry,runId,attempt){
+export function verifyParallelMatrix(report,readRetry,runId,attempt,expectedConcurrency=2){
+ assert.ok([1,2,4].includes(expectedConcurrency),'INVALID_MATRIX_EXPECTED_CONCURRENCY');
  assert.equal(report.runId,runId);assert.equal(report.runAttempt,attempt);
- assert.equal(report.scenario,'cabinet-read');assert.equal(report.actorConcurrency,2);
+ assert.equal(report.scenario,'cabinet-read');assert.equal(report.actorConcurrency,expectedConcurrency);
  assert.equal(report.mocks,false);assert.equal(report.transport,'TLS_VERIFIED_REAL_HTTP');
  assert.equal(report.immutableSource,true);assert.equal(report.sourceTreeDirty,false);
  const retries=matrixRetryActors(report);
@@ -34,7 +35,7 @@ export function verifyParallelMatrix(report,readRetry,runId,attempt){
  }
  events.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
  let active=0,peak=0;for(const [,delta] of events){active+=delta;assert.ok(active>=0);peak=Math.max(peak,active);}
- assert.equal(active,0);assert.equal(peak,2,'PARALLEL_CONTEXT_OVERLAP_NOT_PROVEN');
+ assert.equal(active,0);assert.equal(peak,expectedConcurrency,'PARALLEL_CONTEXT_OVERLAP_NOT_PROVEN');
  let cells=0;
  for(const role of report.roles){
   let final=role;
