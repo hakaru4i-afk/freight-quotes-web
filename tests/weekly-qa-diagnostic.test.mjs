@@ -21,6 +21,6 @@ test('weekly output cannot be mistaken for protected release evidence',()=>{
  const compiler=readFileSync('scripts/release/locked-e2e-evidence.mjs','utf8');
  const at=workflow.indexOf('name: weekly-regression-diagnostic-attempt-');
  assert.ok(at>0);assert.match(workflow.slice(at,at+220),/evidence\/weekly-diagnostic\.json/);
- assert.match(workflow,/if: env\.WEEKLY_REGRESSION != 'true'[^\n]*\n\s*with:\n\s*name: locked-release-evidence-attempt-/);
- assert.match(compiler,/if \(weekly\) \{[\s\S]*?authorized:false[\s\S]*?weekly-diagnostic\.json[\s\S]*?\} else \{\s*writeFileSync\(join\(output, 'private-authenticated-e2e\.json'/);
+ assert.match(workflow,/if: env\.FULL_SCALE_ONLY != 'true' && env\.WEEKLY_REGRESSION != 'true'[^\n]*\n\s*with:\n\s*name: locked-release-evidence-attempt-/);
+ assert.match(compiler,/else if \(weekly\) \{[\s\S]*?authorized:false[\s\S]*?weekly-diagnostic\.json[\s\S]*?\} else \{\s*writeFileSync\(join\(output, 'private-authenticated-e2e\.json'/);
 });
