@@ -175,6 +175,7 @@
      (o.supplier_order_number?readonly("Номер заказа поставщика",o.supplier_order_number):"")+
      readonly("Выбранный перевозчик",o.carrier_login)+
      readonly("Статус исполнения",x.status==="completed"?"Завершено":!started?"Ожидает принятия":"В работе")+'</div>';
+   html+=renderAssignmentHistory(d);
    if(!started){
      html+='<div class="t2-empty"><h3>Ожидается принятие перевозки</h3><p>Выбранный перевозчик должен сначала нажать «Взять в работу» в разделе «Мои заявки».</p>'+(d.role==="owner"?'<button class="t2-btn" type="button" data-t2-action="take">Взять перевозку в работу как Владелец</button>':carrier?'<a class="t2-btn" href="#carrier-orders">Перейти в «Мои заявки»</a>':'Ожидается действие победившего перевозчика.')+'</div>';
    }else{
@@ -197,6 +198,24 @@
      if(state.busy&&!button.disabled){button.dataset.t2BusyDisabled="true";button.disabled=true;}
      else if(!state.busy&&button.dataset.t2BusyDisabled){button.disabled=false;delete button.dataset.t2BusyDisabled;}
    }
+ }
+ function renderAssignmentHistory(d){
+   if(d.role!=="owner"||!d.shipment?.award_id)return "";
+   const current=String(d.shipment.award_id);
+   const records=(Array.isArray(d.archivedAssignments)?d.archivedAssignments:[]).filter(row=>row?.detail?.awardId&&String(row.detail.awardId)!==current&&row.detail.state?.award_id===row.detail.awardId);
+   if(!records.length)return "";
+   const val=(label,v)=>readonly(label,v==null||v===""?"—":v);
+   let html='<section class="t2-stage" data-t2-assignment-history><h3>История предыдущих назначений</h3><p class="t2-muted">Только просмотр. Данные предыдущих перевозчиков не относятся к текущему исполнению.</p>';
+   for(const row of records){
+     const a=row.detail,s=a.state,r=a.route||{},b=a.booking||{};
+     html+='<details class="t2-stack"><summary>'+esc(s.carrier_login||a.awardId)+'</summary><div class="t2-facts">'+
+       val("Регистрационный номер",a.registration)+val("Номер заявки перевозчика",b.request_number)+val("Назначение",a.awardId)+val("Раунд",a.roundId)+
+       val("Статус",s.status)+val("Ставка",b.amount==null?null:String(b.amount)+" "+String(b.currency||""))+
+       val("Плановое отправление",fmt(s.original_departure))+val("Фактическое отправление",fmt(s.actual_departure))+
+       val("Последнее местоположение",r.last_location)+val("Общий километраж",r.total_km)+val("Оставшийся километраж",r.remaining_km)+
+       val("Архивировано",fmt(row.created_at))+'</div></details>';
+   }
+   return html+'</section>';
  }
  function departurePlans(detail){return (detail?.plans||[]).filter(p=>!p.is_baseline);}
  function renderTab(d,carrier,staff){
