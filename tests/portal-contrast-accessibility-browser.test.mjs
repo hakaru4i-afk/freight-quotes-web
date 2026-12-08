@@ -181,6 +181,16 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
       if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
       requests.push({method:route.request().method(),path:url.pathname});
       if(url.pathname.endsWith("/api/test-cabinets"))return route.fulfill({status:200,headers,json:{environment:"staging",presets:[],users:[]}});
+      // /api/reports has its own contract (see security-gate-real.e2e.mjs).
+      // The generic fixture omitted sources, causing Owner management reports
+      // to throw during rendering and abort the remaining navigation traversal.
+      if(url.pathname.endsWith("/api/reports")&&route.request().method()==="GET"){
+       const allowed=role==="owner";
+       if(!allowed)return route.fulfill({status:403,headers,json:{error:"Forbidden"}});
+       const report={role,owner:true,viewer:"contrast-owner@example.invalid",asof:"2026-12-08T00:00:00.000Z",users:[],rows:[],sources:[]};
+       assert.ok(Array.isArray(report.rows)&&Array.isArray(report.sources),"REPORT_FIXTURE_CONTRACT");
+       return route.fulfill({status:200,headers,json:report});
+      }
       const body={role,owner:role==="owner",events:[],authenticated:true,user:{role},access:{role,owner:role==="owner",permissions:role==="owner"?["workspace.read","requests.manage","reports.read","documents.read"]:["workspace.read","requests.read","documents.read"]},
        carrierPolicy:{blocked:false,level:90},presets:[],users:[],profiles:[],roleProfiles:[],requests:[],bids:[],answers:[],
        selections:[],reports:[],approvals:[],notifications:[],items:[],tasks:[],orders:[],rows:[],categories:[],messages:[],
