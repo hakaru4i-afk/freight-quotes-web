@@ -1,6 +1,6 @@
 {
   "version": "20261205-logic-21-a04-answer-filters",
-  "modelSha256": "a1a8376c578f21ab173b8611d688007685a96d43bbfc997fea2f3a05882143c6",
+  "modelSha256": "0e635adfd5f00f6aa79d79fcf053d162043ed0aeb6d54ed2529f812cb4656022",
   "modelSnapshot": {
     "version": "20261205-logic-21-a04-answer-filters",
     "date": "2026-12-05",
@@ -701,7 +701,7 @@
       ]
     ],
     "reviewedSourceSignatures": {
-      "test/style.css": "ac6f9334e6dd7e7073c341ca1c4055f9657f7fc3f165079e8ba2ed8b85a9dbbb",
+      "test/style.css": "2cb8f60014ec55ba9db1cebfc71b20b461ad3d15aa9e9eb349d7fa34836d62cc",
       "test/task2.css": "acac9a54b070dab22b59c8452bf7f494bc3216eea3abd39f001cc65f70a572ba",
       "test/task2-process-split-20261107.css": "6a56af4c7fa8def2c568a50ec339d4cd8ec0594594a7ea7298f5eb89d43739d0",
       "test/action-layout-hotfix.css": "86974b0594d3dca6530309cdda6c86771078961d1a272066ff5675d75560db11",
