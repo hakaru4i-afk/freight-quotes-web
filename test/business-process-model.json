@@ -698,7 +698,7 @@
     ]
   ],
   "reviewedSourceSignatures": {
-    "test/style.css": "5553514e12a816458605acc1454816756660c03ea6a6ccab556e1b543dc6a12c",
+    "test/style.css": "f8d60fa2af5dc67e8de9b37a7a231e6192260f4ab5d0db54a9ecc31b4bf9a142",
     "test/task2.css": "485478d3260a456f86f8383ca02e6fa3af815ef3fa759cb7db0631ead9825385",
     "test/task2-process-split-20261107.css": "6a56af4c7fa8def2c568a50ec339d4cd8ec0594594a7ea7298f5eb89d43739d0",
     "test/action-layout-hotfix.css": "86974b0594d3dca6530309cdda6c86771078961d1a272066ff5675d75560db11",
