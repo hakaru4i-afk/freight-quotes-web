@@ -51,8 +51,8 @@ const html=(role)=>`<!doctype html><html lang="ru"><meta charset="utf-8"><body>
 // The hidden-text raster supplies the actual composited background, including
 // role gradients and translucent ancestors. Browser CSS supplies text fill,
 // size, weight and effective opacity; foreground is blended over the raster.
-async function readSamples(page, selectors) {
-  const samples=await page.evaluate(selectors=>selectors.map(selector=>{
+async function readSamples(page, selectors, viewportOnly=false) {
+  const samples=await page.evaluate(({selectors,viewportOnly})=>selectors.map(selector=>{
     const el=document.querySelector(selector.replace(/::placeholder$/, ""));
     if(!el)throw Error("Missing sample "+selector);
     const placeholder=selector.endsWith("::placeholder");
@@ -70,14 +70,14 @@ async function readSamples(page, selectors) {
     const clip=el.getBoundingClientRect();
     const left=Math.max(0,rect.left,clip.left);
     const right=Math.min(document.documentElement.scrollWidth,rect.right,clip.right);
-    const y=scrollY+Math.max(0,(Math.max(rect.top,clip.top)+Math.min(rect.bottom,clip.bottom))/2);
+    const y=(viewportOnly?0:scrollY)+Math.max(0,(Math.max(rect.top,clip.top)+Math.min(rect.bottom,clip.bottom))/2);
     if(right<=left||!clip.height)throw Error("Invisible sample "+selector);
-    return {selector,rgba,opacity,y,x:[.15,.5,.85].map(t=>left+(right-left)*t+scrollX),
+    return {selector,text:el.innerText?.trim().slice(0,140),tag:el.tagName,classes:el.className,rgba,opacity,y,x:[.15,.5,.85].map(t=>left+(right-left)*t+(viewportOnly?0:scrollX)),
       threshold:parseFloat(style.fontSize)>=(Number(style.fontWeight)>=700?18.667:24)?3:4.5};
-  }),selectors);
+  }),{selectors,viewportOnly});
   const hide=await page.addStyleTag({content:"@layer lw-audit { *,*::placeholder{-webkit-text-fill-color:transparent!important;text-shadow:none!important} }"});
   let png;
-  try { png=await page.screenshot({fullPage:true,scale:"css"}); }
+  try { png=await page.screenshot({fullPage:!viewportOnly,scale:"css"}); }
   finally { await hide.evaluate(node=>node.remove()); }
   return page.evaluate(async({samples,png})=>{
     const image=await createImageBitmap(new Blob([Uint8Array.from(atob(png),c=>c.charCodeAt(0))],{type:"image/png"}));
@@ -98,9 +98,9 @@ async function readSamples(page, selectors) {
     });
   },{samples,png:png.toString("base64")});
 }
-async function readable(page,selectors) {
- const samples=await readSamples(page,selectors);
- return samples.map(({selector,ratio,threshold,rgba,backgrounds,opacity})=>({selector,ratio,threshold,rgba,backgrounds,opacity}));
+async function readable(page,selectors,viewportOnly=false) {
+ const samples=await readSamples(page,selectors,viewportOnly);
+ return samples.map(({selector,text,tag,classes,ratio,threshold,rgba,backgrounds,opacity})=>({selector,text,tag,classes,ratio,threshold,rgba,backgrounds,opacity}));
 }
 
 test("shared component palettes / text and background at desktop and mobile",{timeout:180000},async()=>{
@@ -176,7 +176,7 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
       if(!(url.origin==="https://ibclzdkxiozbzmniiygv.supabase.co"&&url.pathname.startsWith("/functions/v1/freight-api-qa-rc20261110/api/")))return route.abort();
       const headers={"access-control-allow-origin":origin,"access-control-allow-credentials":"true","access-control-allow-headers":route.request().headers()["access-control-request-headers"]||"content-type"};
       if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
-      const body={role,authenticated:true,user:{role},access:{role,owner:role==="owner",permissions:["workspace.read","requests.read","documents.read"]},
+      const body={role,owner:role==="owner",events:[],authenticated:true,user:{role},access:{role,owner:role==="owner",permissions:["workspace.read","requests.read","documents.read"]},
        carrierPolicy:{blocked:false,level:90},presets:[],users:[],profiles:[],roleProfiles:[],requests:[],bids:[],answers:[],
        selections:[],reports:[],approvals:[],notifications:[],items:[],tasks:[],orders:[],rows:[],categories:[],messages:[],
        chats:[],awards:[],roles:[],counts:{deliveries:0,incidents:0},total:0};
@@ -185,6 +185,7 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
      await page.goto(origin+"/test/");
      const shell=page.locator("[data-cabinet-role]");
      await shell.first().waitFor({state:"visible",timeout:8000});
+     await page.waitForTimeout(1000);
      const toggle=page.locator(".cabinet-menu-toggle").first();
      if(await toggle.isVisible())await toggle.click();
      const menu=".cabinet-sidebar nav a,.sw-sidebar nav button";
@@ -216,21 +217,22 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
       if(await toggle.isVisible()&&!(await page.locator(menu).first().isVisible()))await toggle.click();
       const items=page.locator(menu);
       const index=await items.evaluateAll((nodes,entry)=>nodes.findIndex(el=>el.getAttribute("aria-hidden")!=="true"&&(entry.href?el.getAttribute("href")===entry.href:el.getAttribute("href")===null&&(entry.aria?el.getAttribute("aria-label")===entry.aria:entry.title?el.getAttribute("title")===entry.title:el.textContent.trim()===entry.text))),entry);
-      assert.ok(index>=0,"Navigation disappeared: "+entry.label);
+      assert.ok(index>=0,"Navigation disappeared: "+JSON.stringify(entry)+"; available: "+JSON.stringify(await items.evaluateAll(nodes=>nodes.map(el=>({href:el.getAttribute("href"),label:el.innerText,hidden:el.getAttribute("aria-hidden")})))));
       await items.nth(index).click({timeout:5000});
-      await page.waitForTimeout(250);
+      await page.waitForTimeout(350);
+      if(await page.locator(".cabinet-sidebar.mobile-open").count()&&await toggle.isVisible())await toggle.click();
       await page.evaluate(async()=>{await document.fonts.ready;await Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{})));});
       const targets=await page.evaluate(()=>{
-       const panels=[...document.querySelectorAll(".cabinet-panel,.sw-page")].filter(el=>el.checkVisibility({visibilityProperty:true})&&el.getBoundingClientRect().height>0);
-       const nodes=[...new Set(panels.flatMap(panel=>[...panel.querySelectorAll("h1,h2,h3,h4,p,label,legend,small,summary,th,td,.small,.quiet,.field-help")]))].filter(el=>{
+       const panels=[...document.querySelectorAll(".cabinet-panel,.sw-page,#portal-feedback-root,[role=region][data-section]")].filter(el=>el.checkVisibility({visibilityProperty:true})&&el.getBoundingClientRect().height>0);
+       const nodes=[...new Set(panels.flatMap(panel=>[...panel.querySelectorAll("h1,h2,h3,h4,p,label,legend,small,summary,th,td,button,a,.small,.quiet,.field-help,[data-vc-orders],span,strong,b,div")]))].filter(el=>{
         const r=el.getBoundingClientRect();
         const range=document.createRange();range.selectNodeContents(el);const text=range.getBoundingClientRect();
-        return el.checkVisibility({visibilityProperty:true,opacityProperty:true})&&r.width>0&&r.height>0&&el.innerText.trim()&&![...el.children].some(child=>child.innerText?.trim())&&Math.min(r.right,text.right)>Math.max(0,r.left,text.left)&&Math.min(r.bottom,text.bottom)>Math.max(0,r.top,text.top)&&r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth;
+        return el.checkVisibility({visibilityProperty:true,opacityProperty:true})&&r.width>0&&r.height>0&&el.innerText.trim()&&![...el.children].some(child=>child.innerText?.trim())&&Math.min(r.right,text.right)>Math.max(0,r.left,text.left)&&Math.min(r.bottom,text.bottom)>Math.max(0,r.top,text.top)&&r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth&&(()=>{const x=(Math.max(r.left,text.left)+Math.min(r.right,text.right))/2,y=(Math.max(r.top,text.top)+Math.min(r.bottom,text.bottom))/2;const top=document.elementFromPoint(x,y);return top&&(top===el||el.contains(top));})();
        });
        for(const [i,el] of nodes.entries())el.setAttribute("data-section-contrast-qa",String(i));
        return {panels:panels.length,selectors:nodes.map((_,i)=>'[data-section-contrast-qa="'+i+'"]')};
       });
-      const sectionSamples=targets.selectors.length?await readable(page,targets.selectors):[];
+      const sectionSamples=targets.selectors.length?await readable(page,targets.selectors,true):[];
       sections.push({label:entry.label,href:entry.href,panels:targets.panels,samples:sectionSamples});
       await page.evaluate(()=>document.querySelectorAll("[data-section-contrast-qa]").forEach(el=>el.removeAttribute("data-section-contrast-qa")));
      }
