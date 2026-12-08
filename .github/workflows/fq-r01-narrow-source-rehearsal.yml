@@ -1,0 +1,45 @@
+name: FQ-R01 isolated frontend source checks
+on:
+  push:
+    branches: ['qa/fq-r01-sh91-metadata-check']
+permissions:
+  contents: read
+concurrency:
+  group: fq-r01-narrow-web-source-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify updated documentation and exact source binding
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = c2621e7aa2e08ea532f489630324f7e20c399a5b
+          node scripts/build-process-maps.mjs --check
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync as r} from 'node:fs';
+          import {createHash} from 'node:crypto';
+          const sha=x=>createHash('sha256').update(x).digest('hex');
+          const j=p=>JSON.parse(r(p,'utf8'));
+          const root=j('business-process-model.json'),stage=j('test/business-process-model.json'),meta=j('test/build-info.json');
+          const {rootAssets,...shared}=root.fqR01Candidate;
+          assert.deepEqual(shared,stage.fqR01Candidate);
+          assert.deepEqual(shared,meta.fqR01Candidate);
+          assert.equal(shared.backendSourceCommit,'7be5b14eb4f64869f5a754d8428b066a16fa51d0');
+          assert.equal(shared.sourceVerification,'PENDING_PROTECTED_PAIR_ACCEPTANCE');
+          assert.equal(root.decisions.at(-1),stage.decisions.at(-1));
+          for(const [p,d] of Object.entries(rootAssets))assert.equal(sha(r(p)),d);
+          assert.ok(r('process-map.html','utf8').includes('SHA256 '+sha(JSON.stringify(root)).slice(0,16)));
+          assert.ok(r('process-map.html','utf8').includes(root.decisions.at(-1)));
+          console.log('FQ_R01_CURRENT_MODEL_BINDING_PASS');
+          JS
