@@ -174,11 +174,20 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
       const url=new URL(route.request().url());
       if(url.origin===origin&&url.pathname.startsWith("/test/")){
        const file=url.pathname==="/test/"?"index.html":url.pathname.slice(6);
+       // A source checkout has no deployment receipt. Like task12-role-robots,
+       // supply an explicitly UNATTESTED local marker, never a live release proof.
+       if(file==="active-runtime-pair.json")return route.fulfill({status:200,json:{environment:"staging",productionAuthorized:false,fixture:"unattested-local-source"}});
        try {
         return await route.fulfill({body:readFileSync("test/"+file),contentType:types[file.split(".").at(-1)]||"application/octet-stream"});
        } catch { return route.fulfill({status:404,body:"Fixture asset unavailable"}); }
       }
-      if(!(url.origin==="https://ibclzdkxiozbzmniiygv.supabase.co"&&url.pathname.startsWith("/functions/v1/freight-api-qa-rc20261110/api/")))return route.abort();
+      const qaHost=url.origin==="https://ibclzdkxiozbzmniiygv.supabase.co";
+      const apiRoot="/functions/v1/freight-api-qa-rc20261110";
+      if(qaHost&&url.pathname===apiRoot+"/health"&&route.request().method()==="GET"){
+       // Deliberately not a healthy or attested deployment. No live request.
+       return route.fulfill({status:200,headers:{"access-control-allow-origin":origin,"access-control-allow-credentials":"true"},json:{ok:false,environment:"staging",fixture:"isolated-browser-no-live-api"}});
+      }
+      if(!(qaHost&&url.pathname.startsWith(apiRoot+"/api/")))return route.abort();
       const headers={"access-control-allow-origin":origin,"access-control-allow-credentials":"true","access-control-allow-headers":route.request().headers()["access-control-request-headers"]||"content-type"};
       if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
       requests.push({method:route.request().method(),path:url.pathname});
@@ -198,6 +207,12 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
       if(url.pathname.endsWith("/api/service-level")&&url.searchParams.get("overview")==="1"&&route.request().method()==="GET"){
        if(role!=="owner")return route.fulfill({status:403,headers,json:{error:"Forbidden"}});
        return route.fulfill({status:200,headers,json:{policies:[],rules:[{kind:"completed_on_time",label:"Выполненная перевозка без нарушений",delta:3}]}});
+      }
+      // Team native renderer L0 reads members; the Owner overlay also
+      // consumes creatableRoles (see owner-team-users-browser.test.mjs).
+      if(url.pathname.endsWith("/api/team")&&route.request().method()==="GET"){
+       if(role!=="owner")return route.fulfill({status:403,headers,json:{error:"Forbidden"}});
+       return route.fulfill({status:200,headers,json:{members:[{email:"qa-content",name:"QA Content",role:"content"}],creatableRoles:["carrier","logistic","supplier","designer","content","purchasing","certification"]}});
       }
       const body={role,owner:role==="owner",events:[],authenticated:true,user:{role},access:{role,owner:role==="owner",permissions:role==="owner"?["workspace.read","requests.manage","reports.read","documents.read"]:["workspace.read","requests.read","documents.read"]},
        carrierPolicy:{blocked:false,level:90},presets:[],users:[],profiles:[],roleProfiles:[],requests:[],bids:[],answers:[],
@@ -234,7 +249,10 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
      assert.equal(actualRole,role,"Wrong synthetic cabinet role");
      const entries=await page.locator(menu).evaluateAll(nodes=>nodes.filter(el=>el.checkVisibility({visibilityProperty:true})&&el.getAttribute("aria-hidden")!=="true"&&el.innerText.trim()).map(el=>({label:el.innerText.trim(),href:el.getAttribute("href"),title:el.getAttribute("title"),aria:el.getAttribute("aria-label"),text:el.textContent.trim()})));
      const sections=[];
+     const sectionFailures=[];
      for(const entry of entries){
+      const consoleStart=consoleErrors.length,pageStart=pageErrors.length;
+      try {
       // Only cabinet navigation, never submit, reset, approve or other business actions.
       const toggle=page.locator(".cabinet-menu-toggle").first();
       if(await toggle.isVisible()&&!(await page.locator(menu).first().isVisible()))await toggle.click();
@@ -246,6 +264,10 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
       await page.waitForTimeout(350);
       if(await page.locator(".cabinet-sidebar.mobile-open").count()&&await toggle.isVisible())await toggle.click();
       await page.evaluate(async()=>{await document.fonts.ready;await Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{})));});
+      // Fail on the section that actually crashed, not the next menu click.
+      assert.deepEqual(pageErrors.slice(pageStart),[],"Uncaught section JavaScript error");
+      assert.deepEqual(consoleErrors.slice(consoleStart).filter(message=>/TypeError:|ReferenceError:|RangeError:|SyntaxError:/i.test(message)),[],"Section render error");
+      assert.ok(await page.locator(menu).count(),"Cabinet navigation was unmounted");
       const targets=await page.evaluate(()=>{
        const panels=[...document.querySelectorAll(".cabinet-panel,.sw-page,#portal-feedback-root,[role=region][data-section]")].filter(el=>el.checkVisibility({visibilityProperty:true})&&el.getBoundingClientRect().height>0);
        const nodes=[...new Set(panels.flatMap(panel=>[...panel.querySelectorAll("h1,h2,h3,h4,p,label,legend,small,summary,th,td,button,a,.small,.quiet,.field-help,[data-vc-orders],span,strong,b,div")]))].filter(el=>{
@@ -259,11 +281,21 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
       const sectionSamples=targets.selectors.length?await readable(page,targets.selectors,true):[];
       sections.push({label:entry.label,href:entry.href,panels:targets.panels,samples:sectionSamples});
       await page.evaluate(()=>document.querySelectorAll("[data-section-contrast-qa]").forEach(el=>el.removeAttribute("data-section-contrast-qa")));
+      } catch(error) {
+       const failure={role,viewport,menu:entry.label,href:entry.href,url:page.url(),error:String(error.message).slice(0,1600),consoleErrors:consoleErrors.slice(consoleStart),pageErrors:pageErrors.slice(pageStart),httpErrors:httpErrors.slice(-12),failedRequests:failedRequests.slice(-12)};
+       sectionFailures.push(failure);
+       errors.push(failure);
+       // Collect remaining menus after a fresh isolated shell. A recovery
+       // does NOT pass the failed menu or the failed role/viewport.
+       await page.goto(origin+"/test/");
+       await shell.first().waitFor({state:"visible",timeout:8000});
+       await page.waitForTimeout(1000);
+      }
      }
-     assert.equal(sections.length,entries.length,"Incomplete navigation traversal");
-     assert.deepEqual(pageErrors,[],"Uncaught cabinet JavaScript errors");
+     assert.equal(sections.length+sectionFailures.length,entries.length,"Incomplete navigation traversal");
+     if(!sectionFailures.length)assert.deepEqual(pageErrors,[],"Uncaught cabinet JavaScript errors");
      const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
-     protocol.push({role,viewport,actualRole,samples,sections,overflow});
+     protocol.push({role,viewport,actualRole,samples,sections,overflow,complete:sectionFailures.length===0,sectionFailures});
      if(["owner","carrier","logistic","supplier","content"].includes(role))
       await page.screenshot({path:"portal-contrast-"+viewport.width+"-app-"+role+".png",fullPage:true});
     } catch(error){
@@ -276,10 +308,10 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
   writeFileSync("portal-contrast-app-protocol.json",JSON.stringify({scope:"isolated app navigation",protocol,errors},null,2));
  }
  const violations=protocol.flatMap(({role,viewport,samples,sections})=>[...samples.filter(s=>s.ratio<s.threshold).map(s=>({role,viewport,...s})),...sections.flatMap(section=>section.samples.filter(s=>s.ratio<s.threshold).map(s=>({role,viewport,menu:section.label,...s})))]);
- console.log(JSON.stringify({appRoleViewports:protocol.length,menusVisited:protocol.reduce((n,p)=>n+p.sections.length,0),menuSamples:protocol.reduce((n,p)=>n+p.sections.reduce((m,s)=>m+s.samples.length,0),0),menusWithoutSamples:protocol.flatMap(p=>p.sections.filter(s=>!s.samples.length).map(s=>({role:p.role,width:p.viewport.width,label:s.label}))),errors:errors.length,violations:violations.length}));
+ console.log(JSON.stringify({appRoleViewports:protocol.filter(p=>p.complete).length,attemptedRoleViewports:protocol.length,menusVisited:protocol.reduce((n,p)=>n+p.sections.length,0),menuSamples:protocol.reduce((n,p)=>n+p.sections.reduce((m,s)=>m+s.samples.length,0),0),menusWithoutSamples:protocol.flatMap(p=>p.sections.filter(s=>!s.samples.length).map(s=>({role:p.role,width:p.viewport.width,label:s.label}))),errors:errors.length,violations:violations.length}));
  const overflow=protocol.filter(row=>row.overflow>4).map(({role,viewport,overflow})=>({role,viewport,overflow}));
  const menusWithoutSamples=protocol.flatMap(p=>p.sections.filter(s=>!s.samples.length).map(s=>({role:p.role,viewport:p.viewport,menu:s.label})));
- assert.deepEqual({violations,errors,overflow,menusWithoutSamples,roleViewports:protocol.length},{violations:[],errors:[],overflow:[],menusWithoutSamples:[],roleViewports:16});
+ assert.deepEqual({violations,errors,overflow,menusWithoutSamples,roleViewports:protocol.filter(p=>p.complete).length},{violations:[],errors:[],overflow:[],menusWithoutSamples:[],roleViewports:16});
 });
 
 /* #467: nested forms must use the palette of their closest surface, not the
