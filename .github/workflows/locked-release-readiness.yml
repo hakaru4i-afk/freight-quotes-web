@@ -1,0 +1,48 @@
+name: Locked release readiness (read-only)
+on:
+  workflow_run:
+    workflows: [Release stabilization candidate, Locked API regression, Isolated QA browser with GitHub OIDC]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: locked-release-readiness
+  cancel-in-progress: true
+jobs:
+  readiness:
+    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk') || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.actor.login == 'hakaru4i-afk'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - name: Verify all three exact-pair receipts without release authorization
+        env:
+          WEB_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo '### Exact-pair QA readiness (not release authorization)' >> "$GITHUB_STEP_SUMMARY"
+          printf '\nWorkflow SHA: `%s`\n\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; console.log(JSON.stringify(readLock()))' >> "$GITHUB_STEP_SUMMARY"
+          set +e
+          node scripts/release/locked-release.mjs readiness > "$RUNNER_TEMP/readiness-receipt.json" 2> "$RUNNER_TEMP/readiness-status.log"
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/readiness-status.log"
+          printf '\n```text\n' >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/readiness-status.log" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$status" -eq 0 ]]; then
+            cat "$RUNNER_TEMP/readiness-receipt.json" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          printf '```\n' >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

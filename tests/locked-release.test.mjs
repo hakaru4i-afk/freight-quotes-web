@@ -1016,3 +1016,45 @@ test('release evidence respects bounded Retry-After and fails closed on authoriz
     assert.equal(calls,1);
   }
 });
+
+test('release preflight reports named missing evidence, not a masked generic error', async () => {
+  const {safeEvidenceError} = await import('../scripts/release/locked-release.mjs');
+  for (const kind of ['frontend','backend','e2e']) {
+    const code = 'FRESH_EXACT_PAIR_RUN_NOT_FOUND:' + kind;
+    assert.equal(safeEvidenceError(Error(code)),code);
+  }
+  assert.equal(safeEvidenceError(Error('RELEASE_PROOF_RUN_MISMATCH:release-stabilization.yml')),'RELEASE_PROOF_RUN_MISMATCH:release-stabilization.yml');
+  assert.equal(safeEvidenceError(Error('RELEASE_EVIDENCE_FILE_MISSING:run-receipt.json')),'RELEASE_EVIDENCE_FILE_MISSING:run-receipt.json');
+  assert.equal(safeEvidenceError(Error('private credential token=value')),'LOCKED_RELEASE_PREFLIGHT_FAILED');
+  assert.equal(safeEvidenceError(new SyntaxError('private report contents')),'RELEASE_EVIDENCE_INVALID_JSON');
+});
+
+test('readiness discovers every missing group without approving release or retrying tests', () => {
+  const root=mkdtempSync(join(tmpdir(),'release-readiness-'));
+  try {
+    writeFileSync(join(root,'gh'),'#!/bin/sh\ncase "$1 $2" in "api repos/"*/actions/workflows/*/runs*) printf \'%s\\n\' \'{"workflow_runs":[]}\';; *) exit 99;; esac\n',{mode:0o700});
+    const env={...process.env,PATH:root+delimiter+process.env.PATH,WEB_TOKEN:'mock-read-only',RUNNER_TEMP:root,RELEASE_APPROVAL:'',FRONTEND_RUN_ID:'',BACKEND_RUN_ID:'',E2E_RUN_ID:''};
+    const cli=fileURLToPath(new URL('../scripts/release/locked-release.mjs',import.meta.url));
+    const r=spawnSync(process.execPath,[cli,'readiness'],{encoding:'utf8',timeout:10000,env});
+    assert.equal(r.status,1,r.stderr);
+    assert.equal(r.stdout,'');
+    for(const kind of ['frontend','backend','e2e']) {
+      assert.ok(r.stderr.includes('FRESH_EXACT_PAIR_RUN_NOT_FOUND:'+kind),r.stderr);
+    }
+    assert.match(r.stderr,/RELEASE_EVIDENCE_BLOCKED:FRONTEND:BACKEND:E2E/);
+    const release=spawnSync(process.execPath,[cli,'evidence'],{encoding:'utf8',timeout:10000,env});
+    assert.equal(release.status,1);
+    assert.match(release.stderr,/OWNER_APPROVAL_FOR_EXACT_LOCK_REQUIRED/);
+    assert.doesNotMatch(release.stderr,/RELEASE_EVIDENCE_STATUS/);
+  } finally {rmSync(root,{recursive:true,force:true});}
+});
+
+test('automatic readiness workflow has no publishing or dispatch privileges',()=>{
+  const w=readFileSync('.github/workflows/locked-release-readiness.yml','utf8');
+  assert.match(w,/workflow_run:/);
+  assert.match(w,/types: \[completed\]/);
+  assert.match(w,/actions: read/);
+  assert.match(w,/contents: read/);
+  assert.match(w,/locked-release\.mjs readiness/);
+  assert.doesNotMatch(w,/(?:actions|contents|pages|id-token): write|secrets\.|gh workflow run|deploy-pages/);
+});
