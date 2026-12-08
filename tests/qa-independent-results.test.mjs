@@ -131,8 +131,8 @@ test('cumulative acceptance is isolated from diagnostic modes, requires protecte
 test('weekly regression uses exact protected schedule, requires every scenario, never produces a release artifact',()=>{
  const weekly=blocks.find(b=>b.startsWith('name: Verify weekly schedule identity'));
  assert.ok(weekly?.includes("test \"$GITHUB_ACTOR_ID\" = '349383214'"));
- assert.ok(weekly.includes("test \"$SCHEDULE\" = '35 5 * * 1'"));
- assert.match(workflow,/cron: '35 5 \* \* 1'/);
+ assert.ok(weekly.includes("test \"$SCHEDULE\" = '0 6 1,15 * *'"));
+ assert.match(workflow,/cron: '0 6 1,15 \* \*'/);
  assert.match(workflow,/WEEKLY_REGRESSION: \$\{\{ github.event_name == 'schedule' \}\}/);
  for(const state of ['skipped','cancelled','failure','']){
   const result=run({...good,WEEKLY_REGRESSION:'true',QA_RESULT_CABINET_MATRIX:state});
