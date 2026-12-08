@@ -1,0 +1,54 @@
+name: FQ-R01 isolated frontend source checks
+on:
+  push:
+    branches: ['qa/fq-r01-sh91-passport']
+permissions:
+  contents: read
+concurrency:
+  group: fq-r01-narrow-web-source-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Read current published baseline and inspect exact candidate inventory (no approval)
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = c2621e7aa2e08ea532f489630324f7e20c399a5b
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {execFileSync} from 'node:child_process';
+          import {readCurrentSite} from './scripts/release/locked-release.mjs';
+          import {manifestIdentity} from './scripts/release/a04-release-contract.mjs';
+          import {tree,auditPromotion,reviewEquivalentPromotion} from './scripts/release/production-promotion-audit.mjs';
+          import {sourceInventory,isUnclassifiedSource} from './scripts/release/a04-inventory.mjs';
+          const live=await readCurrentSite();
+          assert.equal(live.businessVersion,'SH-01.30.91 v');
+          assert.equal(live.frontendSourceCommit,'d72a1fc828068b02ffc4f900c50a2cc4fad2d862');
+          assert.equal(live.backendSourceCommit,'6cddebe066eebe6d1c07876d7349eae9acf023d2');
+          const before=tree('.',live.frontendSourceCommit),after=tree('.','c2621e7aa2e08ea532f489630324f7e20c399a5b');
+          const a=sourceInventory(before),b=sourceInventory(after);
+          const paths=[...new Set([...a.keys(),...b.keys()])].sort();
+          const changes=paths.filter(p=>a.get(p)!==b.get(p)).map(path=>({path,before:a.get(path)??null,after:b.get(path)??null}));
+          const logical=[...new Set([...b.keys()].map(p=>p.startsWith('test/')?p.slice(5):p))].sort();
+          const pairs=logical.filter(p=>b.get(p)!==b.get('test/'+p)).map(path=>({path,root:b.get(path)??null,stage:b.get('test/'+path)??null}));
+          const excluded=[...new Set([...before.keys(),...after.keys()])].filter(isUnclassifiedSource).sort().map(path=>({path,before:before.get(path)??null,after:after.get(path)??null}));
+          const previous=JSON.parse(execFileSync('git',['show','4318c13b2fac05476b3ee1f174b50d9694f1c1c6:release/a04-production-contract.json'],{encoding:'utf8'}));
+          assert.equal(previous.candidate.frontendSha,live.frontendSourceCommit);
+          const inherited=new Map(previous.pairs.map(p=>[p.path,p]));
+          const changedPairs=pairs.filter(p=>{const q=inherited.get(p.path);return !q||q.root!==p.root||q.stage!==p.stage});
+          const gone=previous.pairs.filter(p=>!pairs.some(q=>q.path===p.path)).map(p=>p.path);
+          const readBlob=id=>execFileSync('git',['cat-file','blob',id],{maxBuffer:32*1024*1024});
+          const promotion=reviewEquivalentPromotion(before,after,readBlob,auditPromotion(before,after,{readBlob}));
+          assert.equal(manifestIdentity(await readCurrentSite()),manifestIdentity(live));
+          console.log('FQ_R01_PASSPORT_DRAFT '+JSON.stringify({baseline:{frontendSha:live.frontendSourceCommit,backendSha:live.backendSourceCommit,manifestSha256:manifestIdentity(live)},candidate:{frontendSha:'c2621e7aa2e08ea532f489630324f7e20c399a5b',backendSha:'7be5b14eb4f64869f5a754d8428b066a16fa51d0'},counts:{baselinePublishedSources:a.size,candidatePublishedSources:b.size,changes:changes.length,environmentPairs:pairs.length,changedPairs:changedPairs.length,excluded:excluded.length},changes,changedPairs,gone,excludedChanged:excluded.filter(p=>{const q=previous.excluded.find(x=>x.path===p.path);return !q||q.after!==p.before||p.before!==p.after}),promotion,productionAuthorized:false}));
+          JS
