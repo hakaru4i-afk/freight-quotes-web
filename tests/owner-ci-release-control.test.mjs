@@ -240,3 +240,36 @@ test('normal Owner QA uses the existing protected route without the abandoned lo
  assert.ok(real.includes("github.triggering_actor == 'hakaru4i-afk'"));
  assert.match(workflow,/group: owner-portal-production-release/);
 });
+
+test('candidate owner uses the standard classification contract, with no second write on failure',async()=>{
+ const labels=stage.slice(stage.indexOf('const classificationLabels='),stage.indexOf('function visibleFeedbackItems'));
+ const handoff=stage.slice(stage.indexOf('async function runGithubHandoff'),stage.indexOf('function developmentChatPrompt'));
+ const item={id:'task-id',release_date:'2026-12-30'};
+ for(const byLang of ['ru','en','zh']){
+  const calls=[];
+  let reject=false;
+  const entry={register:'developments',recordId:'item-1',taskClassification:{category:'D',priority:'P0'},taskClassificationRecommendation:{category:'C'}};
+  const context={byLang,busy:false,handoffBusy:false,error:'',message:'',data:{owner:true},executionByFeedback:new Map([[item.id,entry]]),render:()=>{},
+   fetchExecutions:async()=>{},load:async()=>{},t:()=>({error:'Error'}),esc:String,ownerHandoffError:String,
+   fetch:async(path,options)=>{assert.equal(path,'/api/owner-register-execution');calls.push(JSON.parse(options.body));return {ok:!reject,json:async()=>reject?{error:'Unknown action'}:{ok:true}};}
+  };
+  runInNewContext(labels+handoff+'globalThis.save=saveTaskClassification;globalThis.start=runGithubHandoff;globalThis.fields=taskClassificationFields;globalThis.summary=taskClassificationSummary;',context);
+  assert.match(context.fields(entry),/value="D" selected/);
+  assert.match(context.fields(entry),/value="P0" selected/);
+  assert.match(context.summary(entry),/P0 —/);
+  assert.doesNotMatch(context.summary(entry),/5–10|10–15|15–30|30–45|45–60/);
+  const classification={category:'G',priority:'P4'};
+  const common={register:'developments',recordId:'item-1'};
+  await context.save(item,classification);
+  await context.start(item,'2026-12-30',classification);
+  assert.deepEqual(calls,[
+   {action:'configure_task_classification',...common,taskClassification:classification},
+   {action:'start',...common,deadline:'2026-12-30',taskClassification:classification},
+   {action:'dispatch',...common}
+  ]);
+  calls.length=0; reject=true;
+  await context.start(item,'2026-12-30',classification);
+  assert.deepEqual(calls,[{action:'start',...common,deadline:'2026-12-30',taskClassification:classification}]);
+  assert.match(context.error,/Unknown action/);
+ }
+});

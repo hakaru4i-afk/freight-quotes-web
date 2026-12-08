@@ -34,7 +34,7 @@ function lockedQaMarkup(item,execution){
  if(!qaEligible(item,execution))return '';
  const w=qaWords[byLang],q=lockedQa.taskId===item.id?lockedQa:{status:'unknown'};
  const url=typeof q.url==='string'&&/^https:\/\/github\.com\/hakaru4i-afk\/freight-quotes-web\/actions\/runs\/[1-9][0-9]*$/.test(q.url)?q.url:'';
- return '<section class="pf-release-guard" aria-label="'+esc(w.title)+'"><h4>'+esc(w.title)+'</h4><p role="status">'+esc(w[q.status]||w.unknown)+'</p>'+verifiedCountsMarkup(q.workflowSteps,fr()[11])+(url?'<p><a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(w.log)+'</a></p>':'')+'<button class="pf-primary" type="button" data-pf="start-locked-qa" '+(busy||q.status!=='not_started'?'disabled':'')+'>'+esc(w.launch)+'</button></section>';
+ return '<section class="pf-release-guard" aria-label="'+esc(w.title)+'"><h4>'+esc(w.title)+'</h4><p role="status">'+esc(w[q.status]||w.unknown)+'</p>'+verifiedCountsMarkup(q.workflowSteps,classificationText()[10])+(url?'<p><a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(w.log)+'</a></p>':'')+'<button class="pf-primary" type="button" data-pf="start-locked-qa" '+(busy||q.status!=='not_started'?'disabled':'')+'>'+esc(w.launch)+'</button></section>';
 }
 const releaseWords={
  ru:{prepare:'Запустить проверки',preflightQueued:'Проверяются базовые тесты, E2E на main и свежая резервная копия',prepareHelp:'Подготовка запускает только тесты; итоги появятся в X/4.',testsSummary:'Ожидаются тесты',readySummary:'Проверки пройдены, можно выпускать',blocked:'Ожидается завершение разработки (100%).',candidateMissing:'Кандидат выпуска не привязан к этой заявке: 4 проверки ещё не подготовлены.',candidateInvalid:'Для выпуска не указаны корректные SHA и четыре группы проверок.',checksPending:'Не все проверки frontend, backend, E2E и восстановления завершились успешно.',checksUnavailable:'Подтверждение проверок из GitHub сейчас недоступно.',devComplete:'Выпуск доступен после завершения разработки (100%).',title:'Публикация обновления',launch:'Выпустить обновление',running:'Выпуск выполняется',unstarted:'Нажмите кнопку для запуска проверок и публикации',queued:'Запрос принят GitHub; ожидается запуск',in_progress:'Выполняются проверки и публикация',failed:'Выпуск остановлен. Откройте журнал GitHub Actions',published:'Публикация подтверждена GitHub Actions',unknown:'Статус GitHub временно недоступен',journal:'Журнал выпуска'},
@@ -188,25 +188,24 @@ function matchesFeedbackNumber(item,query){
  return code.includes(value);
 }
 
-const frLabels={
- ru:[['Минимальная','Лёгкая','Стандартная','Сложная','Критическая','Инфраструктурная','Глобальная'],['Блокирующий','Критический','Высокий','Обычный','Низкий'],'Категория A–G','Приоритет P0–P4','Рекомендация','Утверждено Владельцем','Минимум QA: защищённая полная приёмка до проверки diff и зависимостей','Целевое время QA/выпуска','Сохранить категорию и приоритет','Не утверждено','Проверки GitHub','Шаги выпуска','Последняя активность','Отдельный план','Поэтапно'],
- en:[['Minimal','Light','Standard','Complex','Critical','Infrastructure','Global'],['Blocking','Critical','High','Normal','Low'],'Category A–G','Priority P0–P4','Recommendation','Owner approved','QA minimum: protected full acceptance until diff and dependencies are verified','Target QA/release time','Save category and priority','Not approved','GitHub checks','Release steps','Last activity','Separate plan','Phased'],
- zh:[['最小','轻量','标准','复杂','关键','基础设施','全局'],['阻塞','关键','高','普通','低'],'类别 A–G','优先级 P0–P4','系统建议','所有者已批准','验证差异及依赖前须完整受保护验收','测试与发布目标时间','保存类别和优先级','未批准','GitHub 检查','发布步骤','最后活动','独立计划','分阶段']
+const classificationLabels={
+ ru:[['Минимальная','Лёгкая','Стандартная','Сложная','Критическая','Инфраструктурная','Глобальная'],['Блокирующий','Критический','Высокий','Обычный','Низкий'],'Категория A–G','Приоритет P0–P4','Рекомендация','Утверждено Владельцем','Минимум QA: защищённая полная приёмка до проверки diff и зависимостей','Сохранить категорию и приоритет','Не утверждено','Проверки GitHub','Шаги выпуска','Последняя активность'],
+ en:[['Minimal','Light','Standard','Complex','Critical','Infrastructure','Global'],['Blocking','Critical','High','Normal','Low'],'Category A–G','Priority P0–P4','Recommendation','Owner approved','QA minimum: protected full acceptance until diff and dependencies are verified','Save category and priority','Not approved','GitHub checks','Release steps','Last activity'],
+ zh:[['最小','轻量','标准','复杂','关键','基础设施','全局'],['阻塞','关键','高','普通','低'],'类别 A–G','优先级 P0–P4','系统建议','所有者已批准','验证差异及依赖前须完整受保护验收','保存类别和优先级','未批准','GitHub 检查','发布步骤','最后活动']
 };
-const fr=()=>frLabels[byLang]||frLabels.ru;
-const frClass=c=>/^[A-G]$/.test(String(c||''))?c+' — '+fr()[0][c.charCodeAt(0)-65]:fr()[9];
-const frPriority=c=>/^P[0-4]$/.test(String(c||''))?c+' — '+fr()[1][Number(c[1])]:fr()[9];
+const classificationText=()=>classificationLabels[byLang]||classificationLabels.ru;
+const classificationCategory=c=>/^[A-G]$/.test(String(c||''))?c+' — '+classificationText()[0][c.charCodeAt(0)-65]:classificationText()[8];
+const classificationPriority=c=>/^P[0-4]$/.test(String(c||''))?c+' — '+classificationText()[1][Number(c[1])]:classificationText()[8];
 function taskClassificationSummary(e){
- const p=e?.fastRelease,r=e?.fastReleaseRecommendation,code=p?.effectiveCategory||r?.category;
- const target=({A:'5–10',B:'10–15',C:'15–30',D:'30–45',E:'45–60'})[code]||(code==='G'?fr()[14]:code==='F'?fr()[13]:'—');
- return '<section class="pf-codex-progress"><strong>'+esc(fr()[4])+'</strong><p>'+esc(frClass(r?.category))+' · '+esc(r?.reason||fr()[9])+'</p><p>'+esc(fr()[5])+': '+esc(p?frClass(p.category)+' / '+frPriority(p.priority):fr()[9])+'</p><p>'+esc(fr()[6])+': '+esc(frClass(code))+'</p><small>'+esc(fr()[7])+': '+esc(target)+'</small></section>';
+ const p=e?.taskClassification,r=e?.taskClassificationRecommendation,code=p?.effectiveCategory||r?.category;
+ return '<section class="pf-codex-progress"><strong>'+esc(classificationText()[4])+'</strong><p>'+esc(classificationCategory(r?.category))+' · '+esc(r?.reason||classificationText()[8])+'</p><p>'+esc(classificationText()[5])+': '+esc(p?classificationCategory(p.category)+' / '+classificationPriority(p.priority):classificationText()[8])+'</p><p>'+esc(classificationText()[6])+': '+esc(classificationCategory(code))+'</p></section>';
 }
 function taskClassificationFields(e){
- const category=e?.fastRelease?.category||e?.fastReleaseRecommendation?.category||'',priority=e?.fastRelease?.priority||'';
- return '<label>'+esc(fr()[2])+'<select name="taskCategory" required><option value="">—</option>'+Array.from('ABCDEFG').map(c=>'<option value="'+c+'"'+(category===c?' selected':'')+'>'+esc(frClass(c))+'</option>').join('')+'</select></label>'+
- '<label>'+esc(fr()[3])+'<select name="taskPriority" required><option value="">—</option>'+['P0','P1','P2','P3','P4'].map(c=>'<option value="'+c+'"'+(priority===c?' selected':'')+'>'+esc(frPriority(c))+'</option>').join('')+'</select></label>';
+ const category=e?.taskClassification?.category||e?.taskClassificationRecommendation?.category||'',priority=e?.taskClassification?.priority||'';
+ return '<label>'+esc(classificationText()[2])+'<select name="taskCategory" required><option value="">—</option>'+Array.from('ABCDEFG').map(c=>'<option value="'+c+'"'+(category===c?' selected':'')+'>'+esc(classificationCategory(c))+'</option>').join('')+'</select></label>'+
+ '<label>'+esc(classificationText()[3])+'<select name="taskPriority" required><option value="">—</option>'+['P0','P1','P2','P3','P4'].map(c=>'<option value="'+c+'"'+(priority===c?' selected':'')+'>'+esc(classificationPriority(c))+'</option>').join('')+'</select></label>';
 }
-const frSelection=form=>({category:form.elements.taskCategory.value,priority:form.elements.taskPriority.value});
+const classificationSelection=form=>({category:form.elements.taskCategory.value,priority:form.elements.taskPriority.value});
 function verifiedCountsMarkup(counts,title){
  if(!counts||!Number.isInteger(counts.total)||counts.total<1)return '';
  const keys=['pass','fail','skip','blocked','running','pending','cancelled'];
@@ -216,7 +215,7 @@ function verifiedCountsMarkup(counts,title){
 }
 function taskPriorityQueueOrder(a,b){
  const ea=executionByFeedback.get(a.id),eb=executionByFeedback.get(b.id);
- const rank=x=>/^P[0-4]$/.test(x?.fastRelease?.priority||'')?Number(x.fastRelease.priority[1]):5;
+ const rank=x=>/^P[0-4]$/.test(x?.taskClassification?.priority||'')?Number(x.taskClassification.priority[1]):5;
  const deadline=(e,i)=>e?.deadline||i.release_date||'9999-12-31';
  return rank(ea)-rank(eb)||deadline(ea,a).localeCompare(deadline(eb,b))||String(a.created_at||'').localeCompare(String(b.created_at||''));
 }
@@ -230,16 +229,15 @@ function queueCheckSummary(){
  if(!rows.length)return missing;
  const keys=['pass','fail','skip','blocked','running','pending','cancelled','total'];
  const total=Object.fromEntries(keys.map(k=>[k,rows.reduce((n,x)=>n+(Number.isInteger(x[k])?x[k]:0),0)]));
- return verifiedCountsMarkup(total,fr()[10]+' ('+rows.length+'/'+active.length+')')+missing;
+ return verifiedCountsMarkup(total,classificationText()[9]+' ('+rows.length+'/'+active.length+')')+missing;
 }
-// Keep the existing wire contract until coordinated Backend migration is accepted.
 async function saveTaskClassification(item,classification){
  if(busy||!data.owner)return;
  const e=executionByFeedback.get(item.id);if(!e?.recordId)return;
  busy=true;error='';render();
- try{const response=await fetch('/api/owner-register-execution',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'configure_fast_release',register:e.register,recordId:e.recordId,fastRelease:classification})});
+ try{const response=await fetch('/api/owner-register-execution',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'configure_task_classification',register:e.register,recordId:e.recordId,taskClassification:classification})});
  const out=await response.json();if(!response.ok||!out.ok)throw Error(out.error||'HTTP '+response.status);
- message=fr()[5];
+ message=classificationText()[5];
  }catch(err){error=t().error+': '+err.message;}
  finally{busy=false;await fetchExecutions();render();}
 }
@@ -267,7 +265,7 @@ function itemsList(){
  const search='<label class="pf-number-search">'+esc(feedbackSearchLabel())+'<input id="pf-number-search" type="search" value="'+esc(searchQuery)+'" placeholder="IM-2026-000001" aria-label="'+esc(feedbackSearchLabel())+'" maxlength="40"></label>';
  return filters+search+'<div class="pf-list">'+(rows.length?rows.map(i=>'<button type="button" class="pf-item '+(selected===i.id?'pf-selected':'')+'" data-pf-id="'+esc(i.id)+'" aria-label="'+esc(i.code)+'">'+
  '<span class="pf-item-top"><strong>'+esc(i.code)+'</strong>'+badge(i)+'</span><span class="pf-item-type">'+esc(categoryLabels[i.category]||i.category)+' · '+esc(registerLabels[i.journal]||"")+'</span>'+
- (data.owner&&!isArchived(i)?'<span class="pf-item-meta">'+esc(frClass(executionByFeedback.get(i.id)?.fastRelease?.category)+' / '+frPriority(executionByFeedback.get(i.id)?.fastRelease?.priority))+'</span>':'')+
+ (data.owner&&!isArchived(i)?'<span class="pf-item-meta">'+esc(classificationCategory(executionByFeedback.get(i.id)?.taskClassification?.category)+' / '+classificationPriority(executionByFeedback.get(i.id)?.taskClassification?.priority))+'</span>':'')+
  '<span class="pf-description">'+esc(i.description)+'</span><span class="pf-item-meta">'+esc(data.owner?i.sender_role+" · "+i.sender_login:formatTime(i.created_at))+'</span>'+
  (i.release_date?'<span class="pf-release">'+esc(t().date)+': '+esc(i.release_date)+'</span>':'')+
  '</button>').join(""):'<div class="pf-empty">'+esc(t().empty)+'</div>')+'</div>';
@@ -289,7 +287,7 @@ function detail(){
  const taskRunUrl=typeof execution?.githubRunUrl==='string'&&/^https:\/\/github\.com\/hakaru4i-afk\/freight-quotes-web\/actions\/runs\/[0-9]+$/.test(execution.githubRunUrl)?execution.githubRunUrl:'';
  const deadlineStage=deadlineState(item,execution);
  const deadlinePanel=!archived&&!alreadyPublished&&deadlineStage?'<p class="pf-deadline-state" role="status">'+esc(deadlineStage)+'</p>':'';
- const progressPanel=!archived&&execution?'<section class="pf-codex-progress" aria-label="'+esc(developmentLabel)+'"><strong>'+esc(developmentLabel)+'</strong><p role="status">'+esc(progressText)+'</p>'+backendEvidenceMarkup(execution)+verifiedCountsMarkup(execution.checkProgress,fr()[10])+(execution.lastActivity?'<small>'+esc(fr()[12])+': '+esc(formatTime(execution.lastActivity))+'</small>':'')+
+ const progressPanel=!archived&&execution?'<section class="pf-codex-progress" aria-label="'+esc(developmentLabel)+'"><strong>'+esc(developmentLabel)+'</strong><p role="status">'+esc(progressText)+'</p>'+backendEvidenceMarkup(execution)+verifiedCountsMarkup(execution.checkProgress,classificationText()[9])+(execution.lastActivity?'<small>'+esc(classificationText()[11])+': '+esc(formatTime(execution.lastActivity))+'</small>':'')+
   (!alreadyPublished&&execution.lastError&&!(githubRegistered&&String(execution.lastError).startsWith('CODEX_'))?'<p role="alert">'+esc((codexErrorLabels[byLang]||codexErrorLabels.ru)[execution.lastError]||execution.lastError)+'</p>':'')+
   (taskRunUrl?'<a href="'+esc(taskRunUrl)+'" target="_blank" rel="noopener noreferrer">GitHub Actions</a>':'')+'</section>':'';
  const words=byLang==='en'?{send:'Start development',tip:'Creates a GitHub issue and branch without Codex or paid API. To implement code, paste the copied prompt into ChatGPT.',date:'Completion deadline',copy:'Copy task for ChatGPT',registered:'Task registered in GitHub. To implement the code, paste the task into ChatGPT.',issues:'Open GitHub issues'}:
@@ -315,7 +313,7 @@ function detail(){
  const releaseControls=releaseEligible?lockedQaMarkup(item,execution)+'<section class="pf-release-guard" aria-label="'+esc(lines.title)+'">'+
   '<h4>'+esc(lines.title)+'</h4>'+
   (runState.status!=='not_started'||!execution?'<p class="'+(isConfirmed?'pf-ci-success':'pf-ci-wait')+'" role="status">'+esc(notice)+'</p>':'')+
-  '<small>'+esc(releaseStageWords[byLang].help)+'</small>'+verifiedCountsMarkup(runState.workflowSteps,fr()[11])+
+  '<small>'+esc(releaseStageWords[byLang].help)+'</small>'+verifiedCountsMarkup(runState.workflowSteps,classificationText()[10])+
   (actionUrl&&actionUrl!==releaseWorkflow?'<p><a href="'+esc(actionUrl)+'" target="_blank" rel="noopener noreferrer">'+esc(lines.journal)+'</a></p>':'')+
   (intent&&!exactIntent?'<p><a href="'+releaseWorkflow+'" target="_blank" rel="noopener noreferrer">'+esc(intentLines.open)+'</a></p>'+
     '<small>'+esc(intentLines.fields)+'</small><dl><dt>task_id</dt><dd><code>'+esc(runState.taskId)+'</code></dd><dt>request_id</dt><dd><code>'+esc(runState.requestId)+'</code></dd></dl>':
@@ -352,7 +350,7 @@ function detail(){
  '<dt>'+esc(t().created)+'</dt><dd>'+esc(formatTime(item.created_at))+'</dd>'+
  (item.release_date?'<dt>'+esc(t().date)+'</dt><dd>'+esc(item.release_date)+'</dd>':'')+
  (item.owner_note?'<dt>'+esc(t().note)+'</dt><dd>'+esc(item.owner_note)+'</dd>':'')+'</dl>'+
- progressPanel+(data.owner&&!archived&&execution?taskClassificationSummary(execution):'')+(data.owner&&!archived&&!handoff&&execution&&['new','in_progress'].includes(execution.decision)?'<form id="pf-task-classification-edit" class="pf-form" data-id="'+esc(item.id)+'">'+taskClassificationFields(execution)+'<button class="pf-secondary" type="submit" '+(busy||handoffBusy?'disabled':'')+'>'+esc(fr()[8])+'</button></form>':'')+deadlinePanel+handoffPanel+workflowPanel+publishedPanel+releaseControls+updateControls+'<h4>'+esc(t().history)+'</h4><ol class="pf-history">'+ev.map(e=>'<li><span>'+esc(formatTime(e.created_at))+' · '+esc(statusLabels[e.status]||e.status)+'</span><small>'+esc(registerLabels[e.journal]||"")+' · '+esc(e.actor_login)+'</small><p>'+esc(e.description)+'</p></li>').join("")+'</ol></article>';
+ progressPanel+(data.owner&&!archived&&execution?taskClassificationSummary(execution):'')+(data.owner&&!archived&&!handoff&&execution&&['new','in_progress'].includes(execution.decision)?'<form id="pf-task-classification-edit" class="pf-form" data-id="'+esc(item.id)+'">'+taskClassificationFields(execution)+'<button class="pf-secondary" type="submit" '+(busy||handoffBusy?'disabled':'')+'>'+esc(classificationText()[7])+'</button></form>':'')+deadlinePanel+handoffPanel+workflowPanel+publishedPanel+releaseControls+updateControls+'<h4>'+esc(t().history)+'</h4><ol class="pf-history">'+ev.map(e=>'<li><span>'+esc(formatTime(e.created_at))+' · '+esc(statusLabels[e.status]||e.status)+'</span><small>'+esc(registerLabels[e.journal]||"")+' · '+esc(e.actor_login)+'</small><p>'+esc(e.description)+'</p></li>').join("")+'</ol></article>';
 }
 function render(){
  const r=root();if(!r)return;
@@ -455,7 +453,7 @@ async function runGithubHandoff(item,deadline,classification){
  }
  handoffBusy=true;error='';message='';render();
  const call=async action=>{
-  const response=await fetch('/api/owner-register-execution',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,register:execution.register,recordId:execution.recordId,...(action==='start'?{deadline,fastRelease:classification}:{})})});
+  const response=await fetch('/api/owner-register-execution',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,register:execution.register,recordId:execution.recordId,...(action==='start'?{deadline,taskClassification:classification}:{})})});
   const result=await response.json().catch(()=>({}));
   if(!response.ok||result.ok!==true)throw Error([result.error||'HTTP '+response.status,result.detail].filter(Boolean).join(': '));
   return result;
@@ -589,11 +587,11 @@ document.addEventListener("submit",ev=>{
   if(item)void ownerReviewAction(item,'return_for_rework',f.elements.reason.value);
  }
  if(ev.target.id==='pf-task-classification-edit'){
-  ev.preventDefault();const form=ev.target,item=data.items.find(i=>i.id===form.dataset.id);if(item)void saveTaskClassification(item,frSelection(form));
+  ev.preventDefault();const form=ev.target,item=data.items.find(i=>i.id===form.dataset.id);if(item)void saveTaskClassification(item,classificationSelection(form));
  }
  if(ev.target.id==='pf-development-handoff'){
   ev.preventDefault();const form=ev.target,item=data.items.find(i=>i.id===form.dataset.id);
-  if(item)void runGithubHandoff(item,form.elements.deadline.value,frSelection(form));
+  if(item)void runGithubHandoff(item,form.elements.deadline.value,classificationSelection(form));
  }
 });
 let pending=false;
