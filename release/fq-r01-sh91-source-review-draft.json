@@ -3404,5 +3404,41 @@
     "Adoption of exact pair in protected main histories",
     "Protected reviewed contract and release notes for exact pair",
     "Protected runtime QA including carrier_history, backup, owner package approval, publication"
-  ]
+  ],
+  "blockersVerified20261208": {
+    "engineeringRevision": "4318c13b2fac05476b3ee1f174b50d9694f1c1c6",
+    "status": "RELEASE_BLOCKED",
+    "currentCandidate": {
+      "frontendSha": "c2621e7aa2e08ea532f489630324f7e20c399a5b",
+      "backendSha": "7be5b14eb4f64869f5a754d8428b066a16fa51d0"
+    },
+    "obsoletePairReferences": [
+      {
+        "path": "scripts/release/fq-r01-narrow-promotion.mjs",
+        "purpose": "exact environment promotion proof"
+      },
+      {
+        "path": "tests/task12-business-api.e2e.mjs",
+        "purpose": "authenticated replacement acceptance"
+      },
+      {
+        "path": "scripts/release/maintenance-provider-fq-r01.mjs",
+        "purpose": "protected compile-only preparation"
+      },
+      {
+        "path": ".github/workflows/maintenance-provider-bundle-only.yml",
+        "purpose": "exact source checkout for provider preparation"
+      },
+      {
+        "path": "docs/fq-r01-production-cutover.md",
+        "purpose": "historical cutover instructions"
+      }
+    ],
+    "productionGuard": {
+      "path": "scripts/release/locked-release-api.mjs",
+      "condition": "requireCheck(!requiresFqR01Schema(source), 'FQ_R01_PRODUCTION_SCHEMA_TRANSITION_NOT_AUTHORIZED')",
+      "conclusion": "Current normal publication intentionally refuses FQ-R01 schema. Existing protected transition is not implemented according to docs/fq-r01-production-cutover.md. Do not bypass, manually migrate production, or treat synthetic migration PASS as production cutover proof."
+    },
+    "required": "Update exact current-pair bindings within existing mechanisms; independently verify seven promotion differences; prepare reviewed protected production schema cutover including complete writer fence, encrypted backup, rollback/forward recovery, and post-migration readback. No architecture experiment #430."
+  }
 }
