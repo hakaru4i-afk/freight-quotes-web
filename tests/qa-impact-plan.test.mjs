@@ -327,13 +327,13 @@ test('independent recovery probes bind original order and round and current runt
  assert.throws(()=>verifyReviewedProbes({...input,security:{...security,runtime:{...retry.runtime,version:49}}}));
 });
 
-test('protected QA inventory accepts unique real job and only declared skipped auxiliary modes',()=>{
+test('protected QA inventory accepts unique real job and only the skipped maintenance job',()=>{
  const real={name:'real-qa',status:'completed',conclusion:'failure'};
- const aux=['maintenance-rehearsal','fast-release-prepare','fast-release-frontend','fast-release-backend','fast-release-infrastructure-result'].map(name=>({name,status:'completed',conclusion:'skipped'}));
- const maintenance=aux[0];
- for(const jobs of [[real],[maintenance,real],[...aux,real]])assert.equal(selectRealQaJob({total_count:jobs.length,jobs}),real);
- for(const jobs of [[real,real],[maintenance],[real,{...maintenance,conclusion:'success'}],[real,{...maintenance,name:'unknown'}],[real,maintenance,maintenance],[real,...aux,aux[1]],[real,...aux.slice(0,4),{...aux[4],conclusion:'failure'}],[real,{...aux[1],status:'in_progress'}]])assert.throws(()=>selectRealQaJob({total_count:jobs.length,jobs}));
- assert.throws(()=>selectRealQaJob({total_count:7,jobs:[real,...aux]}),/INVENTORY_INCOMPLETE/);
+ const maintenance={name:'maintenance-rehearsal',status:'completed',conclusion:'skipped'};
+ for(const jobs of [[real],[maintenance,real]])assert.equal(selectRealQaJob({total_count:jobs.length,jobs}),real);
+ const retired=['fast-release-prepare','fast-release-frontend','fast-release-backend','fast-release-infrastructure-result'].map(name=>({...maintenance,name}));
+ for(const jobs of [[real,real],[maintenance],[real,{...maintenance,conclusion:'success'}],[real,{...maintenance,name:'unknown'}],[real,maintenance,maintenance],[real,{...maintenance,status:'in_progress'}],...retired.map(job=>[real,job]),[real,...retired]])assert.throws(()=>selectRealQaJob({total_count:jobs.length,jobs}));
+ assert.throws(()=>selectRealQaJob({total_count:3,jobs:[real,maintenance]}),/INVENTORY_INCOMPLETE/);
 });
 test('reviewed inventory correction preserves only identical application and exact selector blobs',()=>{
  const lock={frontendSha:a,backendSha:b};
