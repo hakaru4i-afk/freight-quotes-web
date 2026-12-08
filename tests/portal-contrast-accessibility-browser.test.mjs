@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync,writeFileSync} from "node:fs";
+import {createHash} from "node:crypto";
 import {chromium} from "playwright";
 
 // Match the real cascade, including late role/component styles.
@@ -214,8 +215,23 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
        if(role!=="owner")return route.fulfill({status:403,headers,json:{error:"Forbidden"}});
        return route.fulfill({status:200,headers,json:{members:[{email:"qa-content",name:"QA Content",role:"content"}],creatableRoles:["carrier","logistic","supplier","designer","content","purchasing","certification"]}});
       }
+      // Explicit contracts for Owner-only data; never represent an API failure as successful empty data.
+      if(role==="owner"&&route.request().method()==="GET"){
+       if(url.pathname.endsWith("/api/engineering-registers")){
+        const name=url.searchParams.get("name"),markdown="Synthetic contrast QA archive "+name;
+        const record={register:name,id:"contrast-"+name,sourceTaskKey:"contrast-"+name,title:"Тестовая запись контрастности",description:"Проверка читаемости записи",area:"Документы",roles:["owner"],priority:"P2",status:"awaiting_decision",detectedAt:"2026-12-08",version:"SH-01.30.59 v",responsible:"QA",expected:"Читаемый текст",impact:"Контраст",reason:"QA",verification:"Изолированная фикстура"};
+        return route.fulfill({status:200,headers,json:{ok:true,name,markdown,sha256:createHash("sha256").update(markdown).digest("hex"),records:[record],liveRevision:"synthetic-"+name}});
+       }
+       if(url.pathname.endsWith("/api/owner-register-execution"))return route.fulfill({status:200,headers,json:{ok:true,items:[]}});
+       if(url.pathname.endsWith("/api/portal-feedback"))return route.fulfill({status:200,headers,json:{ok:true,owner:true,items:[],events:[],hasMore:false}});
+       if(url.pathname.endsWith("/api/partner-inquiries"))return route.fulfill({status:200,headers,json:{ok:true,items:[],nextOffset:null}});
+       if(url.pathname.endsWith("/api/process-models")){
+        const raw=readFileSync("test/business-process-model.json","utf8");
+        return route.fulfill({status:200,headers,json:{approvedModel:JSON.parse(raw),approvedHash:createHash("sha256").update(raw).digest("hex"),revisions:[],nextOffset:null}});
+       }
+      }
       const body={role,owner:role==="owner",events:[],authenticated:true,user:{role},access:{role,owner:role==="owner",permissions:role==="owner"?["workspace.read","requests.manage","reports.read","documents.read"]:["workspace.read","requests.read","documents.read"]},
-       carrierPolicy:{blocked:false,level:90},presets:[],users:[],profiles:[],roleProfiles:[],requests:[],bids:[],answers:[],
+       carrierPolicy:{blocked:false,level:90},presets:[],users:[],profiles:[],roleProfiles:[],catalog:[{key:"workspace.read",group:"Рабочий кабинет",label:"Чтение кабинета"}],requests:[],bids:[],answers:[],
        selections:[],reports:[],approvals:[],notifications:[],items:[],tasks:[],orders:[],rows:[],categories:[],messages:[],
        chats:[],awards:[],roles:[],counts:{deliveries:0,incidents:0},total:0};
       return route.fulfill({status:200,headers,json:body});
@@ -247,7 +263,7 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
      }
      const actualRole=await shell.first().getAttribute("data-cabinet-role");
      assert.equal(actualRole,role,"Wrong synthetic cabinet role");
-     const entries=await page.locator(menu).evaluateAll(nodes=>nodes.filter(el=>el.checkVisibility({visibilityProperty:true})&&el.getAttribute("aria-hidden")!=="true"&&el.innerText.trim()).map(el=>({label:el.innerText.trim(),href:el.getAttribute("href"),title:el.getAttribute("title"),aria:el.getAttribute("aria-label"),text:el.textContent.trim()})));
+     const entries=await page.locator(menu).evaluateAll(nodes=>nodes.filter(el=>el.checkVisibility({visibilityProperty:true})&&el.getAttribute("aria-hidden")!=="true"&&el.innerText.trim()).map(el=>({label:el.innerText.trim(),href:el.getAttribute("href"),register:el.dataset.owRegister||null,title:el.getAttribute("title"),aria:el.getAttribute("aria-label"),text:el.textContent.trim()})));
      const sections=[];
      const sectionFailures=[];
      for(const entry of entries){
@@ -257,11 +273,21 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
       const toggle=page.locator(".cabinet-menu-toggle").first();
       if(await toggle.isVisible()&&!(await page.locator(menu).first().isVisible()))await toggle.click();
       const items=page.locator(menu);
-      const index=await items.evaluateAll((nodes,entry)=>nodes.findIndex(el=>el.getAttribute("aria-hidden")!=="true"&&(entry.href?el.getAttribute("href")===entry.href:el.getAttribute("href")===null&&(entry.aria?el.getAttribute("aria-label")===entry.aria:entry.title?el.getAttribute("title")===entry.title:el.textContent.trim()===entry.text))),entry);
+      const index=await items.evaluateAll((nodes,entry)=>nodes.findIndex(el=>el.getAttribute("aria-hidden")!=="true"&&(entry.register?el.dataset.owRegister===entry.register:entry.href?el.getAttribute("href")===entry.href:el.getAttribute("href")===null&&(entry.aria?el.getAttribute("aria-label")===entry.aria:entry.title?el.getAttribute("title")===entry.title:el.textContent.trim()===entry.text))),entry);
       assert.ok(index>=0,"Navigation disappeared: "+JSON.stringify(entry)+"; available: "+JSON.stringify(await items.evaluateAll(nodes=>nodes.map(el=>({href:el.getAttribute("href"),label:el.innerText,hidden:el.getAttribute("aria-hidden")})))));
       await items.nth(index).click({timeout:5000});
       await shell.first().waitFor({state:"visible",timeout:8000});
       await page.waitForTimeout(350);
+      if(entry.register){
+       await page.waitForFunction(name=>new URL(location.href).searchParams.get("ownerView")===name,entry.register);
+       const workspace=page.locator("#ow-workspace");
+       await workspace.waitFor({state:"visible",timeout:8000});
+       if(["remarks","developments","updates","acceptance"].includes(entry.register)){
+        await page.locator("#ow-workspace[data-archive-ready='true']").waitFor({timeout:8000});
+       }
+       if(entry.register==="process")await workspace.locator("svg [data-editor-node]").first().waitFor({timeout:8000});
+       if(entry.register==="cooperation")await workspace.locator("#lw-owner-inquiries .lw-owner-list").waitFor({timeout:8000});
+      }
       if(await page.locator(".cabinet-sidebar.mobile-open").count()&&await toggle.isVisible())await toggle.click();
       await page.evaluate(async()=>{await document.fonts.ready;await Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{})));});
       // Fail on the section that actually crashed, not the next menu click.
@@ -269,7 +295,7 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
       assert.deepEqual(consoleErrors.slice(consoleStart).filter(message=>/TypeError:|ReferenceError:|RangeError:|SyntaxError:/i.test(message)),[],"Section render error");
       assert.ok(await page.locator(menu).count(),"Cabinet navigation was unmounted");
       const targets=await page.evaluate(()=>{
-       const panels=[...document.querySelectorAll(".cabinet-panel,.sw-page,#portal-feedback-root,[role=region][data-section]")].filter(el=>el.checkVisibility({visibilityProperty:true})&&el.getBoundingClientRect().height>0);
+       const panels=[...document.querySelectorAll(".cabinet-panel,.sw-page,#portal-feedback-root,#ow-workspace,[role=region][data-section]")].filter(el=>el.checkVisibility({visibilityProperty:true})&&el.getBoundingClientRect().height>0);
        const nodes=[...new Set(panels.flatMap(panel=>[...panel.querySelectorAll("h1,h2,h3,h4,p,label,legend,small,summary,th,td,button,a,.small,.quiet,.field-help,[data-vc-orders],span,strong,b,div")]))].filter(el=>{
         const r=el.getBoundingClientRect();
         const range=document.createRange();range.selectNodeContents(el);const text=range.getBoundingClientRect();
