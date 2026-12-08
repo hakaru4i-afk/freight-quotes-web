@@ -73,7 +73,13 @@ async function readSamples(page, selectors, viewportOnly=false) {
     const right=Math.min(document.documentElement.scrollWidth,rect.right,clip.right);
     const y=(viewportOnly?0:scrollY)+Math.max(0,(Math.max(rect.top,clip.top)+Math.min(rect.bottom,clip.bottom))/2);
     if(right<=left||!clip.height)throw Error("Invisible sample "+selector);
-    return {selector,text:el.innerText?.trim().slice(0,140),tag:el.tagName,classes:el.className,rgba,opacity,y,x:[.15,.5,.85].map(t=>left+(right-left)*t+(viewportOnly?0:scrollX)),
+    const points=viewportOnly&&!placeholder?[...range.getClientRects()].flatMap(line=>{
+      const l=Math.max(0,line.left,clip.left),r=Math.min(innerWidth,line.right,clip.right);
+      const top=Math.max(0,line.top,clip.top),bottom=Math.min(innerHeight,line.bottom,clip.bottom);
+      return r>l&&bottom>top?[.15,.5,.85].map(f=>({x:l+(r-l)*f,y:(top+bottom)/2})):[];
+    }):[.15,.5,.85].map(f=>({x:left+(right-left)*f+(viewportOnly?0:scrollX),y}));
+    if(!points.length)throw Error("No visible text line for "+selector);
+    return {selector,text:el.innerText?.trim().slice(0,140),tag:el.tagName,classes:el.className,rgba,opacity,points,
       threshold:parseFloat(style.fontSize)>=(Number(style.fontWeight)>=700?18.667:24)?3:4.5};
   }),{selectors,viewportOnly});
   const hide=await page.addStyleTag({content:"@layer lw-audit { *,*::placeholder{-webkit-text-fill-color:transparent!important;text-shadow:none!important} }"});
@@ -90,7 +96,7 @@ async function readSamples(page, selectors, viewportOnly=false) {
       .reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);
     return samples.map(sample=>{
       const alpha=sample.opacity*sample.rgba[3]/255;
-      const backgrounds=sample.x.map(x=>[...ctx.getImageData(Math.floor(x),Math.floor(sample.y),1,1).data].slice(0,3));
+      const backgrounds=sample.points.map(({x,y})=>[...ctx.getImageData(Math.floor(x),Math.floor(y),1,1).data].slice(0,3));
       const ratio=Math.min(...backgrounds.map(bg=>{
         const a=luminance(bg),b=luminance(bg.map((v,i)=>v*(1-alpha)+sample.rgba[i]*alpha));
         return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
@@ -231,7 +237,7 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
        }
       }
       const body={role,owner:role==="owner",events:[],authenticated:true,user:{role},access:{role,owner:role==="owner",permissions:role==="owner"?["workspace.read","requests.manage","reports.read","documents.read"]:["workspace.read","requests.read","documents.read"]},
-       carrierPolicy:{blocked:false,level:90},presets:[],users:[],profiles:[],roleProfiles:[],catalog:[{key:"workspace.read",group:"Рабочий кабинет",label:"Чтение кабинета"}],requests:[],bids:[],answers:[],
+       carrierPolicy:{blocked:false,level:90},presets:[],users:[],profiles:[],roleProfiles:[],catalog:[{key:"workspace.read",group:"Рабочий кабинет",label:"Чтение кабинета"}],history:[],requests:[],bids:[],answers:[],
        selections:[],reports:[],approvals:[],notifications:[],items:[],tasks:[],orders:[],rows:[],categories:[],messages:[],
        chats:[],awards:[],roles:[],counts:{deliveries:0,incidents:0},total:0};
       return route.fulfill({status:200,headers,json:body});

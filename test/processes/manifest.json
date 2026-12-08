@@ -1,6 +1,6 @@
 {
   "version": "20261205-logic-21-a04-answer-filters",
-  "modelSha256": "4599a136095149ac0c6a202617be53e4fdff7327914eea0306397ecda4231c13",
+  "modelSha256": "d28f159a42d30171bbae160e94ff3507da43439b02d07278af827b8127ea725d",
   "modelSnapshot": {
     "version": "20261205-logic-21-a04-answer-filters",
     "date": "2026-12-05",
@@ -701,8 +701,8 @@
       ]
     ],
     "reviewedSourceSignatures": {
-      "test/style.css": "2cb8f60014ec55ba9db1cebfc71b20b461ad3d15aa9e9eb349d7fa34836d62cc",
-      "test/task2.css": "acac9a54b070dab22b59c8452bf7f494bc3216eea3abd39f001cc65f70a572ba",
+      "test/style.css": "5553514e12a816458605acc1454816756660c03ea6a6ccab556e1b543dc6a12c",
+      "test/task2.css": "485478d3260a456f86f8383ca02e6fa3af815ef3fa759cb7db0631ead9825385",
       "test/task2-process-split-20261107.css": "6a56af4c7fa8def2c568a50ec339d4cd8ec0594594a7ea7298f5eb89d43739d0",
       "test/action-layout-hotfix.css": "86974b0594d3dca6530309cdda6c86771078961d1a272066ff5675d75560db11",
       "test/transport-application.css": "8c1633145fccf4539d83b808a7a4a654352c1fae75df523c8287dcf1cc7cde29",
@@ -718,7 +718,7 @@
       "test/lw-public-cooperation-20261108.css": "3d84bda6b1cbb3ccbff46ed8113cd627a91b01a39bb16332f3b6184253c3dc1a",
       "test/current-workspace-help-20261108.css": "bccbd77613aa1483e549fccdf16d5437c6eae5581a3a46f1b892ec322ad12285",
       "test/owner-workspace-compact-20261108.css": "804250b3863fc7354605d3afef07b3760e91a28ee8edae8300e8b0ca60f4651c",
-      "test/owner-command-center-20261108.css": "f3a00bc16cc9c821189f73c4aeb800b2e484af0845bbc64ac0e1b9150154b2b5",
+      "test/owner-command-center-20261108.css": "51689eb4a51028ccb39da802840cfb052d82942c7031cd1e6b814f29c33d91ed",
       "test/owner-registers-20261111.css": "36003be4c0853fb1decf7c1dbeca0ae12e446880d6d2d3f5bba58c4faaea6dd1",
       "test/role-help-20261111.css": "cd0da8bad35221bb4c1193fb94628e73ad09fb606dafae0ed8de0ce34b086af9",
       "test/portal-contrast-accessibility-20261108.css": "de07f084b1964d8394af75b570ff447d0d36446c252c305b2b029423e866a63e",
@@ -737,7 +737,7 @@
       "test/owner-team-users-20261117.css": "2b0146ed84d868d1a0b0f1bf55892b79a4d311b61db0991729720553a85c6a4c",
       "test/portal-release-status-20261117.css": "935bd66cf987466b04e6ef07a9f3089be393fb5b4d8c13529ef9a9e5f2c1bdfb",
       "test/owner-audit-explanations-20261117.css": "e708b7dcc33f1bd01f36f5ed521c3baf21b150ac7fdf34f7d6ce46e84418ce3c",
-      "test/offer-score-methodology-20261117.css": "1259329b2bf82d72279ef2df24bcdd8b6013fd2b9bac2348fa001c48a887d25e",
+      "test/offer-score-methodology-20261117.css": "1bd5b4c1f42f46bce3853e4fead6a195b08151e5bef773ab68dae06c421e9988",
       "test/owner-register-task-actions-20261121.css": "f8300e1eb786dd9592629508df7703621a87aff066ba78231637307726e26984",
       "test/lw-hover-safe-20261108.css": "da00cd35149a1346fdd5c20e573224ee6258c0bbbded287bf609431b8575ef46",
       "test/app.js": "4410fa83dccb945aceafc252dd0b7a1dfb660868f7f74d123eefeee2e905626b",

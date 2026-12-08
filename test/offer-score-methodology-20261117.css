@@ -43,3 +43,9 @@
 .staff-portal[data-cabinet-role="owner"].lw-cc-active .cabinet-panel .offer-methodology-r2{background:var(--pr-surface)!important;color:var(--pr-text)!important}
 .staff-portal[data-cabinet-role="owner"].lw-cc-active .cabinet-panel .offer-methodology-r2 :is(h3,p,summary,th,td,strong,span,small){color:var(--pr-text)!important;-webkit-text-fill-color:currentColor!important}
 .staff-portal[data-cabinet-role="owner"].lw-cc-active .cabinet-panel .offer-methodology-table :is(th,td){background:#fff!important}
+
+/* Keep the entire multiline methodology text over one opaque light surface. */
+.staff-portal[data-cabinet-role="owner"].lw-cc-active .cabinet-panel .offer-methodology-r2 .offer-methodology-details{background:#edf4fd!important;color:#18344f!important;min-width:0;max-width:100%;overflow-x:auto}
+.staff-portal[data-cabinet-role="owner"].lw-cc-active .cabinet-panel .offer-methodology-table{display:table!important;width:100%!important;max-width:100%!important;table-layout:fixed!important;background:#fff!important;border-collapse:collapse!important}
+.staff-portal[data-cabinet-role="owner"].lw-cc-active .cabinet-panel .offer-methodology-table :is(thead,tbody,tr,th,td){background:#fff!important;background-image:none!important;color:#18344f!important;-webkit-text-fill-color:currentColor!important}
+.staff-portal[data-cabinet-role="owner"].lw-cc-active .cabinet-panel .offer-methodology-table :is(th,td){white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important;max-width:none!important;position:static!important}
