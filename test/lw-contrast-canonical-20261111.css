@@ -65,3 +65,15 @@
 }
 #root [data-cabinet-role] .chat-workspace .chat-conversation em{color:#fff!important;-webkit-text-fill-color:currentColor!important;background:#176a47!important;}
 #root [data-cabinet-role] .lw-ved-chat-layout .lw-ved-chat-send-row [data-error="true"]{color:#ab2c2c!important;-webkit-text-fill-color:currentColor!important;}
+
+/* #467: field hints inherit the current surface, and VED chat has a complete
+   light-surface contract, not only the inner conversation. */
+:where([data-cabinet-role]){--surface-hint:var(--pr-text)}
+#root [data-cabinet-role="logistic"] #lw-ved-chat-page {
+  --pr-text:#18344f;--pr-muted:#435a70;--pr-surface:#fff;--surface-hint:#435a70;
+  --ink:#18344f;--muted:#435a70;
+  color:var(--pr-text);background:var(--pr-surface);color-scheme:light;
+}
+#root [data-cabinet-role] #lw-ved-chat-page :is(.lw-ved-chat-page-heading p,[data-vc-orders]){
+  color:var(--portal-light-muted);-webkit-text-fill-color:currentColor;
+}
