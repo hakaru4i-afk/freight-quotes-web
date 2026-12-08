@@ -68,18 +68,24 @@ export async function readCurrentSite(fetcher = fetch) {
   return manifest;
 }
 
-export function verifyCandidateEvidence(lock, {pair, regression, security, e2e}) {
-  requireCheck(pair?.frontendSha === lock.frontendSha && pair?.servedFrontendSha === lock.frontendSha &&
-    pair?.backendSha === lock.backendSha && sha64.test(pair?.apiBundleSha256) && pair?.servedApiVerified === true,
-  'TESTED_RUNTIME_PAIR_MISMATCH');
+function verifyFrontendReport(lock, regression) {
   requireCheck(regression?.commit === lock.frontendSha && regression?.checks?.FAIL === 0 &&
     regression?.checks?.BLOCKED === 0 && Array.isArray(regression.scenarios) &&
     regression.scenarios.length === ids.length && ids.every(id =>
       regression.scenarios.some(x => x.id === id && ['PARTIAL', 'PASS'].includes(x.status))), 'FRONTEND_REGRESSION_MISSING');
+}
+
+function verifyBackendReport(security) {
   requireCheck(security?.status === 'PASS' && Array.isArray(security.checks) &&
     security.checks.every(check => check.status === 'PASS') &&
     ['private_tables_and_RLS', 'mutation_rolls_back_rows_and_schema'].every(id => security.checks.some(check => check.id === id)),
   'BACKEND_SECURITY_OR_SCHEMA_PROOF_MISSING');
+}
+
+function verifyRuntimeReport(lock, pair, e2e) {
+  requireCheck(pair?.frontendSha === lock.frontendSha && pair?.servedFrontendSha === lock.frontendSha &&
+    pair?.backendSha === lock.backendSha && sha64.test(pair?.apiBundleSha256) && pair?.servedApiVerified === true,
+  'TESTED_RUNTIME_PAIR_MISMATCH');
   const list = e2e?.scenarios;
   requireCheck(e2e?.frontendSha === lock.frontendSha && e2e?.backendSha === lock.backendSha &&
     e2e?.environment === 'isolated-qa' && e2e?.authorized === true && Array.isArray(e2e.criticalDefects) &&
@@ -90,7 +96,23 @@ export function verifyCandidateEvidence(lock, {pair, regression, security, e2e})
   'AUTHENTICATED_37_SCENARIOS_MISSING');
 }
 
+export function verifyCandidateEvidence(lock, {pair, regression, security, e2e}) {
+  verifyFrontendReport(lock, regression);
+  verifyBackendReport(security);
+  verifyRuntimeReport(lock, pair, e2e);
+}
+
 // Retry only evidence reads. Never replay a mutating command or reuse a partial ZIP.
+export function safeEvidenceError(error) {
+  const message = String(error?.message ?? '');
+  if (/^[A-Z0-9_:.-]+$/.test(message)) return message;
+  if (/^(?:FRESH_EXACT_PAIR_RUN_NOT_FOUND|UNTRUSTED_RELEASE_PROOF_RUN|RELEASE_PROOF_ARTIFACT_MISSING_OR_EXPIRED|RELEASE_RUN_RECEIPT_MISMATCH|REGRESSION_SOURCE_OR_REPORT_MISMATCH):(frontend|backend|e2e)$/.test(message)) return message;
+  if (/^RELEASE_PROOF_RUN_MISMATCH:(?:release-stabilization|locked-backend-regression|isolated-qa-oidc-browser|issue29-production-backup-gate)\.yml$/.test(message)) return message;
+  if (/^RELEASE_EVIDENCE_FILE_MISSING:(?:task12-robot-matrix|schema-transition-rehearsal|run-receipt|release-gate-pair|private-authenticated-e2e)\.json$/.test(message)) return message;
+  if (error instanceof SyntaxError) return 'RELEASE_EVIDENCE_INVALID_JSON';
+  return 'LOCKED_RELEASE_PREFLIGHT_FAILED';
+}
+
 export function evidenceFailure(error) {
   const stderr = String(error.stderr ?? '');
   const status = /\bHTTP ([1-5]\d{2})\b/i.exec(stderr)?.[1];
@@ -279,12 +301,19 @@ export function verifyE2eReceipt(lock, pair, e2eBytes, run, backendReceipt) {
     sha64.test(pair.servedIndexSha256) && sha64.test(pair.servedAppSha256), 'E2E_RUNTIME_RECEIPT_MISMATCH');
 }
 
-function fetchEvidence(lock, env) {
+export function fetchEvidence(lock, env, {report = () => {}} = {}) {
   const token = env.WEB_TOKEN;
   const root = mkdtempSync(resolve(env.RUNNER_TEMP, 'locked-candidate-evidence-'));
   try {
     const runs = {};
+    const failures = [];
+    const record = (kind, error) => {
+      const code = safeEvidenceError(error);
+      failures.push(kind);
+      report({kind, status:'BLOCKED', code});
+    };
     for (const [kind, workflow] of Object.entries(evidenceWorkflows)) {
+      try {
       const given = env[kind.toUpperCase() + '_RUN_ID'];
       const id = given || findEvidenceRun(lock, evidenceGithubJson(kind.toUpperCase() + '_DISCOVERY', 'repos/' + web + '/actions/workflows/' + workflow.path +
         '/runs?branch=main&event=workflow_dispatch&per_page=30', token).workflow_runs, sha => {
@@ -307,6 +336,7 @@ function fetchEvidence(lock, env) {
       requireCheck(current.run_attempt === run.run_attempt && current.status === 'completed' &&
         current.conclusion === 'success', 'RELEASE_PROOF_RUN_CHANGED:' + kind);
       runs[kind] = run;
+      } catch (error) { record(kind, error); }
     }
     const bytes = (kind, name) => {
       const files = readdirSync(resolve(root, kind), {withFileTypes: true});
@@ -314,15 +344,42 @@ function fetchEvidence(lock, env) {
       return readFileSync(resolve(root, kind, name));
     };
     const read = (kind, name) => JSON.parse(bytes(kind, name));
-    const regression = bytes('frontend', 'task12-robot-matrix.json');
-    const security = bytes('backend', 'schema-transition-rehearsal.json');
-    const backendReceipt = read('backend', 'run-receipt.json');
-    const pair = read('e2e', 'release-gate-pair.json');
-    const e2e = bytes('e2e', 'private-authenticated-e2e.json');
-    verifyRegressionReceipt(lock, 'frontend', read('frontend', 'run-receipt.json'), runs.frontend, regression);
-    verifyRegressionReceipt(lock, 'backend', backendReceipt, runs.backend, security);
-    verifyE2eReceipt(lock, pair, e2e, runs.e2e, backendReceipt);
-    verifyCandidateEvidence(lock, {pair, regression: JSON.parse(regression), security: JSON.parse(security), e2e: JSON.parse(e2e)});
+    let regression, security, backendReceipt, pair, e2e;
+    const check = (kind, verify) => {
+      if (!runs[kind]) return;
+      try {
+        verify();
+        report({kind, status:'VERIFIED_INDEPENDENT', runId:String(runs[kind].id)});
+      } catch (error) { record(kind, error); }
+    };
+    check('frontend', () => {
+      regression = bytes('frontend', 'task12-robot-matrix.json');
+      verifyRegressionReceipt(lock, 'frontend', read('frontend', 'run-receipt.json'), runs.frontend, regression);
+      verifyFrontendReport(lock, JSON.parse(regression));
+    });
+    check('backend', () => {
+      security = bytes('backend', 'schema-transition-rehearsal.json');
+      backendReceipt = read('backend', 'run-receipt.json');
+      verifyRegressionReceipt(lock, 'backend', backendReceipt, runs.backend, security);
+      verifyBackendReport(JSON.parse(security));
+    });
+    check('e2e', () => {
+      pair = read('e2e', 'release-gate-pair.json');
+      e2e = bytes('e2e', 'private-authenticated-e2e.json');
+      verifyRunReceipt(lock, 'e2e', pair, runs.e2e);
+      verifyRuntimeReport(lock, pair, JSON.parse(e2e));
+      // Full E2E receipt verification needs the independently verified Backend receipt.
+      if (backendReceipt && !failures.includes('backend')) verifyE2eReceipt(lock, pair, e2e, runs.e2e, backendReceipt);
+    });
+    if (failures.length) throw Error('RELEASE_EVIDENCE_BLOCKED:' + [...new Set(failures)].map(k=>k.toUpperCase()).join(':'));
+    try {
+      verifyE2eReceipt(lock, pair, e2e, runs.e2e, backendReceipt);
+      verifyCandidateEvidence(lock, {pair, regression: JSON.parse(regression), security: JSON.parse(security), e2e: JSON.parse(e2e)});
+    } catch (error) {
+      report({kind:'pair',status:'BLOCKED',code:safeEvidenceError(error)});
+      throw error;
+    }
+    report({kind:'pair',status:'PASS'});
     return Object.fromEntries(Object.entries(runs).map(([kind, run]) => [kind, {
       runId: String(run.id), attempt: String(run.run_attempt), workflowSha: run.head_sha
     }]));
@@ -532,7 +589,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
       }
       case 'evidence':
         requireCheck(env.RELEASE_APPROVAL === approval(lock), 'OWNER_APPROVAL_FOR_EXACT_LOCK_REQUIRED');
-        console.log(JSON.stringify(fetchEvidence(lock, env)));
+        console.log(JSON.stringify(fetchEvidence(lock, env, {report: item => console.error('RELEASE_EVIDENCE_STATUS ' + JSON.stringify(item))})));
+        break;
+      case 'readiness':
+        console.log(JSON.stringify(fetchEvidence(lock, env, {report: item => console.error('RELEASE_EVIDENCE_STATUS ' + JSON.stringify(item))})));
         break;
       case 'backup': {
         const receipt = JSON.stringify(await dispatchBackup(env));
@@ -544,7 +604,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
         throw Error('INVALID_RELEASE_COMMAND');
     }
   } catch (error) {
-    console.error(String(error.message).match(/^[A-Z0-9_:.-]+$/) ? error.message : 'LOCKED_RELEASE_PREFLIGHT_FAILED');
+    console.error(safeEvidenceError(error));
     process.exitCode = 1;
   }
 }
