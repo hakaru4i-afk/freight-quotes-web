@@ -224,3 +224,36 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
  const overflow=protocol.filter(row=>row.overflow>4).map(({role,viewport,overflow})=>({role,viewport,overflow}));
  assert.deepEqual({violations:violations.slice(0,12),errors,overflow},{violations:[],errors:[],overflow:[]});
 });
+
+/* #467: nested forms must use the palette of their closest surface, not the
+   outer cabinet. Exercise the actual password-reset component structure. */
+test("nested Owner notice form follows its own surface at desktop and mobile",{timeout:60000},async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
+   const page=await browser.newPage({viewport,reducedMotion:"reduce"});
+   try{
+    await page.setContent(html("owner"));
+    for(const styles of css)await page.addStyleTag({content:styles});
+    await page.locator(".cabinet-panel").first().evaluate(panel=>{
+     const item=document.createElement("article");item.className="notice";
+     item.innerHTML='<b>Тестовая запись</b><div><form class="section" id="nested-form"><p><b id="nested-title">Новый пароль</b></p><div class="grid"><label class="field" id="nested-label">Новый пароль<input type="password" name="password"></label><label class="field">Повторите пароль<input type="password" name="repeat"></label></div><p class="small" id="nested-hint">Не менее 12 символов.</p><div class="bar"><button class="btn" type="button">Заменить пароль</button><button class="btn secondary" type="button">Отмена</button></div></form></div>';
+     panel.querySelector(".card").append(item);
+    });
+    const results=await page.evaluate(()=>{
+     const form=document.querySelector("#nested-form");
+     const rgb=s=>{const m=s.match(/\\d+(?:\\.\\d+)?/g);if(!m||m.length<3)throw Error("Unsupported color "+s);return m.slice(0,3).map(Number)};
+     const lum=s=>rgb(s).map(n=>n/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4).reduce((a,n,i)=>a+n*[.2126,.7152,.0722][i],0);
+     const bg=getComputedStyle(form).backgroundColor;
+     return ["#nested-title","#nested-label","#nested-hint"].map(selector=>{
+      const style=getComputedStyle(document.querySelector(selector));
+      const fg=style.webkitTextFillColor||style.color;
+      const a=lum(fg),b=lum(bg);
+      return {selector,fg,bg,ratio:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+     });
+    });
+    for(const sample of results)assert.ok(sample.ratio>=4.5,JSON.stringify({viewport,...sample}));
+   }finally{await page.close()}
+  }
+ }finally{await browser.close()}
+});

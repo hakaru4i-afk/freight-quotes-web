@@ -338,7 +338,7 @@ body.lw-cc-owner-view .test-cabinets a{
  color:var(--pr-text)!important;min-width:0;
 }
 .staff-portal[data-cabinet-role="owner"].lw-cc-active .cabinet-panel:not([data-section="overview"]) :is(.tablewrap,.section){
- background-color:#102a45;border-color:#31516f;color:var(--pr-text);
+ background-color:var(--pr-surface);border-color:var(--pr-line);color:var(--pr-text);
 }
 .staff-portal[data-cabinet-role="owner"].lw-cc-active .cabinet-panel:not([data-section="overview"]) :is(.card,.shipment-card){
  color:var(--pr-text);border-color:var(--pr-line);
