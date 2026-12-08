@@ -157,7 +157,7 @@ export function verifyRunReceipt(lock, kind, receipt, run) {
 
 
 export const evidenceWorkflows = {
-  frontend: {path: 'release-stabilization.yml', jobs: ['lock', 'regression', 'complete-regression'], artifact: 'locked-frontend-regression'},
+  frontend: {path: 'release-stabilization.yml', jobs: ['lock', 'regression', 'complete-regression', 'protected-contrast-ru-light', 'protected-contrast-ru-dark', 'protected-contrast-en-light', 'protected-contrast-en-dark', 'protected-contrast-zh-light', 'protected-contrast-zh-dark'], artifact: 'locked-frontend-regression'},
   backend: {path: 'locked-backend-regression.yml', jobs: ['regression', 'backup-safety', 'schema-transition'], artifact: 'locked-backend-regression'},
   e2e: {path: 'isolated-qa-oidc-browser.yml', jobs: ['real-qa'], artifact: 'locked-release-evidence'}
 };

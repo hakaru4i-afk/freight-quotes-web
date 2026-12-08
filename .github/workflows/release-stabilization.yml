@@ -27,6 +27,52 @@ jobs:
           git merge-base --is-ancestor "$frontend" "$GITHUB_SHA"
           echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
 
+  contrast:
+    needs: lock
+    name: protected-contrast-${{ matrix.language }}-${{ matrix.scheme }}
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [ru, en, zh]
+        scheme: [light, dark]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          path: candidate
+          ref: ${{ needs.lock.outputs.frontend }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.1.0
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - name: Install pinned browser in trusted dispatch checkout
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Require contrast PASS on the exact locked frontend
+        working-directory: candidate
+        env:
+          LOCKED_FRONTEND_SHA: ${{ needs.lock.outputs.frontend }}
+          CONTRAST_LOCALE: ${{ matrix.language }}
+          CONTRAST_COLOR_SCHEME: ${{ matrix.scheme }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$LOCKED_FRONTEND_SHA"
+          test "$(git -C .. rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --quiet HEAD --
+          test -f ../tests/portal-contrast-accessibility-browser.test.mjs
+          test ! -L ../tests/portal-contrast-accessibility-browser.test.mjs
+          # Test harness comes from trusted main, assets from the immutable candidate.
+          node --test ../tests/portal-contrast-accessibility-browser.test.mjs
+          git diff --quiet HEAD --
+
   regression:
     needs: lock
     runs-on: ubuntu-24.04
