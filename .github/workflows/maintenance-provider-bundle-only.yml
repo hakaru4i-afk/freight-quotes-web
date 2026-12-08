@@ -128,7 +128,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          ref: c2621e7aa2e08ea532f489630324f7e20c399a5b
+          ref: 7216364ccf34c9e79f6e1d0ad4cb02bcd52d08eb
           path: candidate-web
           fetch-depth: 0
           persist-credentials: false

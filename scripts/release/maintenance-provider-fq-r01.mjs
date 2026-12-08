@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os';
 import {pathToFileURL} from 'node:url';
 import {readLock,readCurrentSite} from './locked-release.mjs';
 const project='ooclsrndeygojtofuyte',api='https://api.supabase.com/v1/projects/'+project+'/functions';
-const backendSha='7be5b14eb4f64869f5a754d8428b066a16fa51d0',frontendSha='c2621e7aa2e08ea532f489630324f7e20c399a5b';
+const backendSha='7be5b14eb4f64869f5a754d8428b066a16fa51d0',frontendSha='7216364ccf34c9e79f6e1d0ad4cb02bcd52d08eb';
 const validSlug=/^(?:freight-api(?:-release-[a-f0-9]{31,32})?|freight-geo-import)$/;
 const need=(ok,code)=>{if(!ok)throw Error(code);};
 export function inventory(value){

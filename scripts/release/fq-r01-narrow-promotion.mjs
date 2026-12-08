@@ -91,7 +91,7 @@ export function reviewFqNarrowSource(source,lock,baseline,report){
 
  
 // SH91 successor: same fail-closed exact-source review, independent of the historical SH88 receipt.
-export const fqSh91Frontend='c2621e7aa2e08ea532f489630324f7e20c399a5b',fqSh91Backend='7be5b14eb4f64869f5a754d8428b066a16fa51d0';
+export const fqSh91Frontend='7216364ccf34c9e79f6e1d0ad4cb02bcd52d08eb',fqSh91Backend='7be5b14eb4f64869f5a754d8428b066a16fa51d0';
 export const isFqSh91=lock=>lock?.frontendSha===fqSh91Frontend&&lock.backendSha===fqSh91Backend;
 const fqSh91Baseline={frontendSha:'d72a1fc828068b02ffc4f900c50a2cc4fad2d862',backendSha:'6cddebe066eebe6d1c07876d7349eae9acf023d2'};
 const fqSh91Hashes=Object.freeze({

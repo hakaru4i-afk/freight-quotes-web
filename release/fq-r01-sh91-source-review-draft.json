@@ -10,7 +10,7 @@
     "manifestSha256": "8d1e60728f83df07755f444891158f79088cd4fe7cd0f5adc90e7f2c673f9f67"
   },
   "candidate": {
-    "frontendSha": "c2621e7aa2e08ea532f489630324f7e20c399a5b",
+    "frontendSha": "7216364ccf34c9e79f6e1d0ad4cb02bcd52d08eb",
     "backendSha": "7be5b14eb4f64869f5a754d8428b066a16fa51d0"
   },
   "counts": {
@@ -3397,7 +3397,13 @@
     "backend": "https://github.com/hakaru4i-afk/freight-quotes/actions/runs/47976633329",
     "migration": "https://github.com/hakaru4i-afk/freight-quotes/actions/runs/47976533992",
     "metadata": "https://github.com/hakaru4i-afk/freight-quotes-web/actions/runs/47978254038",
-    "staticReview": "Root and staging JS line additions/removals match (panel and i18n); index normalized cache keys only; model graphs and overview unchanged; one common appended decision; both HTML maps only decision and digest changes; staging manifest inventory unchanged. Existing promotion guard still reports unresolved findings; this is not its approval."
+    "staticReview": "Root and staging JS line additions/removals match (panel and i18n); index normalized cache keys only; model graphs and overview unchanged; one common appended decision; both HTML maps only decision and digest changes; staging manifest inventory unchanged. Existing promotion guard still reports unresolved findings; this is not its approval.",
+    "priorCandidateTreeProof": {
+      "previousFrontend": "c2621e7aa2e08ea532f489630324f7e20c399a5b",
+      "finalFrontend": "7216364ccf34c9e79f6e1d0ad4cb02bcd52d08eb",
+      "tree": "2881d6236f4bf77d4762913483a764ecb9632c47",
+      "note": "Single-parent exact source candidate, unchanged 17-file delta; run 47988831050 verified prior SHA. New pair requires exact receipt."
+    }
   },
   "remaining": [
     "Existing protected promotion gate must approve current candidate, not old SH88 pair",
@@ -3409,7 +3415,7 @@
     "engineeringRevision": "4318c13b2fac05476b3ee1f174b50d9694f1c1c6",
     "status": "RELEASE_BLOCKED",
     "currentCandidate": {
-      "frontendSha": "c2621e7aa2e08ea532f489630324f7e20c399a5b",
+      "frontendSha": "7216364ccf34c9e79f6e1d0ad4cb02bcd52d08eb",
       "backendSha": "7be5b14eb4f64869f5a754d8428b066a16fa51d0"
     },
     "obsoletePairReferences": [
@@ -3442,7 +3448,7 @@
     "required": "Update exact current-pair bindings within existing mechanisms; independently verify seven promotion differences; prepare reviewed protected production schema cutover including complete writer fence, encrypted backup, rollback/forward recovery, and post-migration readback. No architecture experiment #430."
   },
   "proposedBindingChanges": {
-    "status": "DRAFT_NOT_TESTED_NOT_MERGED",
+    "status": "DRAFT_REBOUND_EXACT_FINAL_PAIR",
     "paths": [
       "scripts/release/fq-r01-narrow-promotion.mjs",
       "scripts/release/production-promotion-audit.mjs",
