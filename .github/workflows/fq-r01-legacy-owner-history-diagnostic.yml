@@ -1,0 +1,21 @@
+name: FQ-R01 Owner archive UI diagnostic
+on:
+  push:
+    branches: [qa/fq-r01-legacy-owner-history]
+permissions:
+  contents: read
+jobs:
+  archive-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8d322f74baa8b6066e44c1c6e5046f5c24e7e680
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: git rev-parse HEAD && node --test tests/fq-r01-legacy-owner-history.test.mjs
+      - run: npm install --no-save --package-lock=false playwright@1.56.1 && npx playwright install --with-deps chromium
+      - run: node --test tests/fq-r01-legacy-owner-history-browser.test.mjs
