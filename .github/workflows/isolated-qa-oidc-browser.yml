@@ -2,7 +2,7 @@ name: Isolated QA browser with GitHub OIDC
 run-name: ${{ inputs.qa_request != '' && format('Locked QA {0}', inputs.qa_request) || 'Isolated QA browser with GitHub OIDC' }}
 on:
   schedule:
-    - cron: '35 5 * * 1' # Monday 08:35 Minsk; diagnostic only
+    - cron: '0 6 1,15 * *' # 1st and 15th at 09:00 Minsk (06:00 UTC); diagnostic only
   workflow_dispatch:
     inputs:
       qa_request:
@@ -203,7 +203,7 @@ jobs:
           SCHEDULE: ${{ github.event.schedule }}
         run: |
           set -euo pipefail
-          test "$SCHEDULE" = '35 5 * * 1'
+          test "$SCHEDULE" = '0 6 1,15 * *'
           test "$GITHUB_ACTOR" = 'hakaru4i-afk'
           test "$GITHUB_ACTOR_ID" = '349383214'
           test "$GITHUB_TRIGGERING_ACTOR" = 'hakaru4i-afk'
@@ -957,7 +957,7 @@ jobs:
           name: weekly-regression-diagnostic-attempt-${{ github.run_attempt }}
           path: ${{ env.LOCKED_QA_DIR }}/evidence/weekly-diagnostic.json
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 35
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: env.CUMULATIVE_MODE != 'true' && (always())
         with:

@@ -34,7 +34,7 @@ export function weeklyDiagnosticIdentity(lock, env=process.env, event=readJson(e
     env.GITHUB_TRIGGERING_ACTOR==='hakaru4i-afk' &&
     env.GITHUB_WORKFLOW_REF===web+'/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main' &&
     env.RUNNER_ENVIRONMENT==='github-hosted' && env.WEEKLY_REGRESSION==='true' &&
-    event?.schedule==='35 5 * * 1' && validId(env.GITHUB_RUN_ID) &&
+    event?.schedule==='0 6 1,15 * *' && validId(env.GITHUB_RUN_ID) &&
     validId(env.GITHUB_RUN_ATTEMPT) && sha40.test(env.GITHUB_SHA),
     'PROTECTED_WEEKLY_DIAGNOSTIC_REQUIRED');
   return {...lock, kind:'weekly-diagnostic', runId:env.GITHUB_RUN_ID, attempt:env.GITHUB_RUN_ATTEMPT,
