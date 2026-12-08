@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   archive-ui:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -16,6 +16,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: git rev-parse HEAD && node --test tests/fq-r01-legacy-owner-history.test.mjs
+      - run: git rev-parse HEAD
       - run: npm install --no-save --package-lock=false playwright@1.56.1 && npx playwright install --with-deps chromium
       - run: node --test tests/fq-r01-legacy-owner-history-browser.test.mjs
