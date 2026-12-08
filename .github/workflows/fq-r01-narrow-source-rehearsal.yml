@@ -1,0 +1,38 @@
+name: FQ-R01 isolated frontend source checks
+on:
+  push:
+    branches: ['qa/fq-r01-sh91-source']
+permissions:
+  contents: read
+concurrency:
+  group: fq-r01-narrow-web-source-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify exact SH91 source and syntax
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = d9b7ce769579f4e7147170ca2b7b74e542f3d736
+          test "$(git rev-parse HEAD:app.js)" = "$(git rev-parse d72a1fc828068b02ffc4f900c50a2cc4fad2d862:app.js)"
+          test "$(git rev-parse HEAD:test/app.js)" = "$(git rev-parse d72a1fc828068b02ffc4f900c50a2cc4fad2d862:test/app.js)"
+          for f in task2-panel.js task2-panel-sidebar-only-20261107.js test/task2-panel.js test/task2-panel-sidebar-only-20261107.js task2-i18n.js test/task2-i18n.js; do node --check "$f"; done
+          cmp task2-panel.js task2-panel-sidebar-only-20261107.js
+          cmp test/task2-panel.js test/task2-panel-sidebar-only-20261107.js
+      - name: Check Owner history
+        run: node --test tests/fq-r01-owner-history.test.mjs
+      - name: Rehearse existing staging stamp
+        run: node scripts/stamp-staging-rc.mjs --write
+      - name: Retain stamp diff for inspection only
+        if: always()
+        run: git diff --stat && git diff -- test/build-info.json test/site-status.json
