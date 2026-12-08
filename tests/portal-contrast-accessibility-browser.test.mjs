@@ -4,6 +4,15 @@ import {readFileSync,writeFileSync} from "node:fs";
 import {createHash} from "node:crypto";
 import {chromium} from "playwright";
 
+// Each CI job runs one real browser language and OS color preference.
+// Preserve the baseline Russian/light run and its independent assertions.
+const auditLanguage=process.env.CONTRAST_LOCALE||"ru";
+const auditScheme=process.env.CONTRAST_COLOR_SCHEME||"light";
+assert.ok(["ru","en","zh"].includes(auditLanguage),"Unknown contrast locale");
+assert.ok(["light","dark"].includes(auditScheme),"Unknown contrast color preference");
+const auditDocumentLanguage=auditLanguage==="zh"?"zh-CN":auditLanguage;
+const browserOptions={locale:auditDocumentLanguage,colorScheme:auditScheme};
+
 // Match the real cascade, including late role/component styles.
 const entry=readFileSync("test/index.html","utf8");
 const files=[...entry.matchAll(/<link\s+rel="stylesheet"\s+href="\.\/([^"?]+)(?:\?[^"]*)?"/g)].map(match=>match[1]);
@@ -148,7 +157,7 @@ test("shared component palettes / text and background at desktop and mobile",{ti
  const layoutFailures=[];
  try{
   for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
-   const page=await browser.newPage({viewport});
+   const page=await browser.newPage({viewport,...browserOptions});
    try{
     for(const role of roles){
      await page.goto("about:blank");
@@ -202,7 +211,8 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
  try {
   for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
    for(const role of roles){
-    const page=await browser.newPage({viewport,reducedMotion:"reduce"});
+    const page=await browser.newPage({viewport,reducedMotion:"reduce",...browserOptions});
+    await page.addInitScript(language=>{localStorage.setItem("freight-language",language);},auditLanguage);
     const pageErrors=[];const consoleErrors=[];const requests=[];const httpErrors=[];const failedRequests=[];
     page.on("response",response=>{if(!response.ok()){const url=new URL(response.url());httpErrors.push({method:response.request().method(),path:url.origin+url.pathname,status:response.status()});}});
     page.on("requestfailed",request=>{const url=new URL(request.url());failedRequests.push({method:request.method(),path:url.origin+url.pathname,error:request.failure()?.errorText});});
@@ -301,6 +311,8 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
      }
      const actualRole=await shell.first().getAttribute("data-cabinet-role");
      assert.equal(actualRole,role,"Wrong synthetic cabinet role");
+     assert.equal(await page.locator("html").getAttribute("lang"),auditDocumentLanguage,"Wrong active document language");
+     assert.equal(await page.evaluate(scheme=>matchMedia("(prefers-color-scheme: "+scheme+")").matches,auditScheme),true,"Wrong browser color preference");
      const entries=await page.locator(menu).evaluateAll(nodes=>nodes.filter(el=>el.checkVisibility({visibilityProperty:true})&&el.getAttribute("aria-hidden")!=="true"&&el.innerText.trim()).map(el=>({label:el.innerText.trim(),href:el.getAttribute("href"),register:el.dataset.owRegister||null,title:el.getAttribute("title"),aria:el.getAttribute("aria-label"),text:el.textContent.trim()})));
      const sections=[];
      const sectionFailures=[];
@@ -407,10 +419,10 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
   }
  } finally {
   await browser.close();
-  writeFileSync("portal-contrast-app-protocol.json",JSON.stringify({scope:"isolated app navigation",protocol,errors},null,2));
+  writeFileSync("portal-contrast-app-protocol.json",JSON.stringify({scope:"isolated app navigation",language:auditLanguage,colorScheme:auditScheme,protocol,errors},null,2));
  }
  const violations=protocol.flatMap(({role,viewport,samples,sections})=>[...samples.filter(s=>s.ratio<s.threshold).map(s=>({role,viewport,...s})),...sections.flatMap(section=>[...section.samples,...(section.overlaySamples||[])].filter(s=>s.ratio<s.threshold).map(s=>({role,viewport,menu:section.label,...s})))]);
- console.log(JSON.stringify({appRoleViewports:protocol.filter(p=>p.complete).length,attemptedRoleViewports:protocol.length,menusVisited:protocol.reduce((n,p)=>n+p.sections.length,0),menuSamples:protocol.reduce((n,p)=>n+p.sections.reduce((m,s)=>m+s.samples.length,0),0),menusWithoutSamples:protocol.flatMap(p=>p.sections.filter(s=>!s.samples.length).map(s=>({role:p.role,width:p.viewport.width,label:s.label}))),errors:errors.length,violations:violations.length}));
+ console.log(JSON.stringify({language:auditLanguage,colorScheme:auditScheme,appRoleViewports:protocol.filter(p=>p.complete).length,attemptedRoleViewports:protocol.length,menusVisited:protocol.reduce((n,p)=>n+p.sections.length,0),menuSamples:protocol.reduce((n,p)=>n+p.sections.reduce((m,s)=>m+s.samples.length,0),0),menusWithoutSamples:protocol.flatMap(p=>p.sections.filter(s=>!s.samples.length).map(s=>({role:p.role,width:p.viewport.width,label:s.label}))),errors:errors.length,violations:violations.length}));
  const overflow=protocol.filter(row=>row.overflow>4).map(({role,viewport,overflow})=>({role,viewport,overflow}));
  const menusWithoutSamples=protocol.flatMap(p=>p.sections.filter(s=>!s.samples.length).map(s=>({role:p.role,viewport:p.viewport,menu:s.label})));
  assert.deepEqual({violations,errors,overflow,menusWithoutSamples,roleViewports:protocol.filter(p=>p.complete).length},{violations:[],errors:[],overflow:[],menusWithoutSamples:[],roleViewports:16});
@@ -422,7 +434,7 @@ test("nested Owner notice form follows its own surface at desktop and mobile",{t
  const browser=await chromium.launch({headless:true});
  try{
   for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
-   const page=await browser.newPage({viewport,reducedMotion:"reduce"});
+   const page=await browser.newPage({viewport,reducedMotion:"reduce",...browserOptions});
    try{
     await page.setContent(html("owner"));
     for(const styles of css)await page.addStyleTag({content:styles});
