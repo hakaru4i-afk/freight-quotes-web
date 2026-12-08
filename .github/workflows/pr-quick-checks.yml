@@ -225,13 +225,71 @@ jobs:
         run: |
           test "$MATRIX_RESULT" = success
 
-  browser-fixture-regression:
+  contrast-locales:
     needs: qa-orchestrator-preflight
-    name: Targeted browser fixture regression
+    name: Contrast language and browser palette / ${{ matrix.language }}-${{ matrix.scheme }}
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {language: ru, scheme: dark}
+          - {language: en, scheme: light}
+          - {language: en, scheme: dark}
+          - {language: zh, scheme: light}
+          - {language: zh, scheme: dark}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Detect changes requiring contrast regression
+        id: changed
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git diff --name-only "$BASE_SHA...$HEAD_SHA" > /tmp/contrast-diff.txt
+          if grep -Eq '\.(css|html|js|mjs)$' /tmp/contrast-diff.txt; then
+            echo "contrast=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "contrast=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        if: steps.changed.outputs.contrast == 'true'
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - name: Install existing browser toolchain
+        if: steps.changed.outputs.contrast == 'true'
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Verify isolated role navigation and contrast
+        if: steps.changed.outputs.contrast == 'true'
+        env:
+          CONTRAST_LOCALE: ${{ matrix.language }}
+          CONTRAST_COLOR_SCHEME: ${{ matrix.scheme }}
+        run: node --test tests/portal-contrast-accessibility-browser.test.mjs
+
+  browser-fixture-regression:
+    needs: [qa-orchestrator-preflight, contrast-locales]
+    name: Targeted browser fixture regression
+    if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Require all independent contrast locale jobs
+        env:
+          PREFLIGHT: ${{ needs.qa-orchestrator-preflight.result }}
+          LOCALES: ${{ needs.contrast-locales.result }}
+        run: |
+          set -euo pipefail
+          test "$PREFLIGHT" = success
+          test "$LOCALES" = success
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
@@ -244,6 +302,11 @@ jobs:
         run: |
           set -euo pipefail
           git diff --name-only "$BASE_SHA...$HEAD_SHA" > /tmp/fixture-diff.txt
+          if grep -Eq '\.(css|html|js|mjs)$' /tmp/fixture-diff.txt; then
+            echo "contrast=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "contrast=false" >> "$GITHUB_OUTPUT"
+          fi
           if grep -Fxq 'scripts/release/locked-browser-fixtures.mjs' /tmp/fixture-diff.txt; then
             echo "locked_fixture=true" >> "$GITHUB_OUTPUT"
           else
@@ -275,12 +338,12 @@ jobs:
             echo "startup=false" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        if: steps.changed.outputs.locked_fixture == 'true' || steps.changed.outputs.run == 'true' || steps.changed.outputs.transport == 'true' || steps.changed.outputs.process_editor == 'true' || steps.changed.outputs.owner_transport == 'true' || steps.changed.outputs.startup == 'true'
+        if: steps.changed.outputs.locked_fixture == 'true' || steps.changed.outputs.run == 'true' || steps.changed.outputs.transport == 'true' || steps.changed.outputs.process_editor == 'true' || steps.changed.outputs.owner_transport == 'true' || steps.changed.outputs.startup == 'true' || steps.changed.outputs.contrast == 'true'
         with:
           package-manager-cache: false
           node-version: '24'
       - name: Install existing browser test toolchain
-        if: steps.changed.outputs.locked_fixture == 'true' || steps.changed.outputs.run == 'true' || steps.changed.outputs.transport == 'true' || steps.changed.outputs.process_editor == 'true' || steps.changed.outputs.owner_transport == 'true' || steps.changed.outputs.startup == 'true'
+        if: steps.changed.outputs.locked_fixture == 'true' || steps.changed.outputs.run == 'true' || steps.changed.outputs.transport == 'true' || steps.changed.outputs.process_editor == 'true' || steps.changed.outputs.owner_transport == 'true' || steps.changed.outputs.startup == 'true' || steps.changed.outputs.contrast == 'true'
         run: |
           npm install --no-save --ignore-scripts playwright@1.56.1
           npx playwright install --with-deps chromium
@@ -321,6 +384,9 @@ jobs:
       - name: Verify repeated startup and fail-closed access in both candidate bundles
         if: steps.changed.outputs.startup == 'true'
         run: node --test tests/p0-443-startup-browser.test.mjs
+      - name: Verify shared role palettes and nested form contrast
+        if: steps.changed.outputs.contrast == 'true'
+        run: node --test tests/portal-contrast-accessibility-browser.test.mjs
       - name: Consolidated legacy candidate staff and shared chat browser fixtures
         if: github.head_ref == 'integration/issue94-legacy' && (steps.changed.outputs.run == 'true' || steps.changed.outputs.transport == 'true')
         run: node --test --test-concurrency=2 tests/owner-team-users-browser.test.mjs tests/emergency-chat-preservation-browser.test.mjs tests/chat-unread-contrast.test.mjs

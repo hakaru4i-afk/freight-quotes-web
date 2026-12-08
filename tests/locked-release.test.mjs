@@ -156,6 +156,27 @@ function actionsFixture(kind) {
   return {run, jobs: {total_count: jobs.length, jobs}, artifacts: {total_count: artifacts.length, artifacts}, receipt};
 }
 
+test('all six protected contrast jobs are mandatory on the same release run and attempt', () => {
+  const {run, jobs, artifacts} = actionsFixture('frontend');
+  const required = ['ru-light','ru-dark','en-light','en-dark','zh-light','zh-dark'].map(x=>'protected-contrast-'+x);
+  const workflow = readFileSync(new URL('../.github/workflows/release-stabilization.yml', import.meta.url),'utf8');
+  assert.ok(workflow.includes('name: protected-contrast-'+ '${{ matrix.language }}-${{ matrix.scheme }}'));
+  assert.ok(workflow.includes('language: [ru, en, zh]') && workflow.includes('scheme: [light, dark]'));
+  assert.ok(workflow.includes('node --test ../tests/portal-contrast-accessibility-browser.test.mjs'));
+  assert.ok(workflow.includes('test "$(git rev-parse HEAD)" = "$LOCKED_FRONTEND_SHA"'));
+  assert.ok(required.every(name=>evidenceWorkflows.frontend.jobs.includes(name)));
+  const check = rows => verifyEvidenceRun('frontend',run,{total_count:rows.length,jobs:rows},artifacts,run.id,now);
+  assert.equal(check(jobs.jobs),'locked-frontend-regression-attempt-2');
+  for(const name of required){
+    assert.throws(()=>check(jobs.jobs.filter(job=>job.name!==name)),/REQUIRED_RELEASE_JOB_NOT_PASSED/);
+    for(const conclusion of ['failure','skipped','cancelled','neutral']){
+      assert.throws(()=>check(jobs.jobs.map(job=>job.name===name?{...job,conclusion}:job)),/REQUIRED_RELEASE_JOB_NOT_PASSED/);
+    }
+    assert.throws(()=>check(jobs.jobs.map(job=>job.name===name?{...job,run_attempt:1}:job)),/REQUIRED_RELEASE_JOB_NOT_PASSED/);
+    assert.throws(()=>check([...jobs.jobs,jobs.jobs.find(job=>job.name===name)]),/REQUIRED_RELEASE_JOB_NOT_PASSED/);
+  }
+});
+
 test('dispatch SHA and exact candidate SHA have separate verified identities', () => {
   const {run, jobs, artifacts, receipt} = actionsFixture('frontend');
   const checkRun = (runData = run, jobData = jobs, artifactData = artifacts) =>

@@ -1,6 +1,6 @@
 {
   "environment": "staging",
-  "version": "29d2d6f3ec419f4e89f0",
+  "version": "eb600da2592232a4a3b8",
   "releaseVersion": "SH-01.30.59 v",
   "ownerReleaseVersion": "OW-01.30.52 v",
   "releaseNotice": "release-status.json",
@@ -27,7 +27,7 @@
   "stagingPatch": "SH-01.30.50 v candidate: canonical archives, cooperation and process drafts; RELEASE_BLOCKED. Full acceptance remains open.",
   "patchSourceBranch": "fix/issue47-complete-staging",
   "patchSourceCommit": "5a7b3bce66565dfc9de76e3fb746e4a8d2d89986",
-  "servedAppBlobSha": "18cbf70afeb709f203c9e2f10b78f748b874874a",
+  "servedAppBlobSha": "5d3f85f3210e4752acc02124153523ae0c38ad5f",
   "sourceHashNote": "Original Task1 bundle provenance retained. The staging API deployment and served asset hashes are recorded separately.",
   "task2Complete": false,
   "task2": {
@@ -71,8 +71,8 @@
     },
     "frontendCandidateComponents": {
       "app.js": {
-        "gitBlob": "18cbf70afeb709f203c9e2f10b78f748b874874a",
-        "sha256": "4a453f538a83742a05569fead75bc70fd6ca1cbf3167cb03031c5f8bd16745ae"
+        "gitBlob": "5d3f85f3210e4752acc02124153523ae0c38ad5f",
+        "sha256": "bc9d131671832fc352e5f47fd92a114af6518c990d70cd469648cc75c5fa1fe2"
       },
       "task2-panel.js": {
         "gitBlob": "e27b3d0f22b436fd1ef9ecc0eb49932e08972007",
@@ -182,7 +182,7 @@
         "sha256": "ec7d228a72aae3ee4120b77e58acdbc7dd9408753225bb89e6ec9ab89dc2b40d"
       }
     },
-    "styleSha": "cf021f5d09aa658537b208609e0f48e7ff399014",
+    "styleSha": "8e00e650b28f25faaa27900e9d6972d7fd332c60",
     "historicalStagingBuildNote20261109": "09.11.2026 staging: API v84, frontend Task2 8289e37. VED shared chat uses /api/chats with owner/carrier, manual messages and files; no automatic template messages from document uploads/requests. VED can assign typed document requests to named enabled logistic; migration applied. Only VED logistic-class account currently enabled so actual addressed task E2E remains blocked by missing other active recipient. Production unchanged.",
     "historicalBackendRuntimeFields": {
       "backendBundleSHA256": "14123b2abde4e7379bcd6739b99a575193752fa803818a408d0a588c8bea0cb6",
@@ -226,7 +226,7 @@
     "verificationScope": "HISTORICAL_FEATURE_EVIDENCE",
     "currentRuntimeRef": "stabilizationQa20261110"
   },
-  "servedStyleBlobSha": "c9ac990e6e2631bdc1d7c1cb01fbfd07a63384aa",
+  "servedStyleBlobSha": "651e62eec1654cd4e497e61462a138fc3b76f2de",
   "carrierWorkspace": {
     "issue": 47,
     "requirements": [
@@ -592,12 +592,12 @@
     "blobSha": "516d6ad7209f653e66a4ebeb5c1c63a8148e383f",
     "status": "CANDIDATE_SPA_MOUNT_FIX"
   },
-  "stagingAssetBuildId": "29d2d6f3ec419f4e89f0",
+  "stagingAssetBuildId": "eb600da2592232a4a3b8",
   "currentAssetSha256": {
     "action-layout-hotfix.css": "86974b0594d3dca6530309cdda6c86771078961d1a272066ff5675d75560db11",
     "alignment-help-20261111.js": "279833eb3a91385bd2df8f0410f3ddf8038dcd6ceb8733abcaefcee5cacc3672",
     "alignment-role-help.json": "e58fafaf4fa0ffb268167650e0d50a5c649bb3066548e9c6662de8a13f8297a3",
-    "app.js": "4a453f538a83742a05569fead75bc70fd6ca1cbf3167cb03031c5f8bd16745ae",
+    "app.js": "bc9d131671832fc352e5f47fd92a114af6518c990d70cd469648cc75c5fa1fe2",
     "backup-maintenance-client.js": "4b26d89e125451e3aa1afa11fd98c7b2ca0deba26cadcb18238b21eac4e13594",
     "carrier-acceptance-workflow-20261107.css": "929353a9a86ca9128a9b99c51240112c26e73d39dc7741fb206d08c9d5ea53e3",
     "carrier-acceptance-workflow-20261107.js": "686b4ba2b95d92fa7807c8ba388d5bb6ddbe3332da4b966405d0a86994054a91",
@@ -621,7 +621,7 @@
     "late-bid-staging-3ff2c9ab03f5.js": "a40954e7d5cd36ce7d9fd055529e6a37bdf343e81c428e431c61890fe81268d2",
     "lw-approved-dark-20261108.css": "1fb30c728691ea7459ef0622d3fe510f080f8cdc79cea9add5431863681e9748",
     "lw-approved-dark-20261108.js": "fcae5ead0dbbbcbaa600c2db03689890e0b7a244eec540ee5ef878df71bb0029",
-    "lw-contrast-canonical-20261111.css": "dcd5721152755d126102aaf34e1ec2c8d895620b16f7da59cbf5ee64c8f55129",
+    "lw-contrast-canonical-20261111.css": "b3cedd0766e4bbf3588107456144bb2f05a393c1c45c9c6dad031a2d131552f9",
     "lw-hover-safe-20261108.css": "da00cd35149a1346fdd5c20e573224ee6258c0bbbded287bf609431b8575ef46",
     "lw-pending-tasks-all-roles-20261109.css": "c24e7e0af2cead92bed054cc4974f59fda88b06696ba48bc0cbdb9fe6d73870f",
     "lw-pending-tasks-all-roles-20261109.js": "9d57ec33fcece1cc39ad4b2d786ebc709bea9078b0a0f1b6d8125643392eb3fd",
@@ -634,12 +634,12 @@
     "lw2-staging-20261107.css": "6f1bd4d26407198fcebe0823d2cba2c2d52455025a8d5b2e580200bd8925a852",
     "lw2-staging-20261107.js": "d455c5d28b7c20c037e99a4d4fdefed8b8faa73932d6bffec683e49cd50c62d6",
     "offer-edit-modal-readability-20261108.css": "ac402655682dfe32bca0b35b39a55a5dc3b391b16b44b9a226644c0c7369fd65",
-    "offer-score-methodology-20261117.css": "1259329b2bf82d72279ef2df24bcdd8b6013fd2b9bac2348fa001c48a887d25e",
+    "offer-score-methodology-20261117.css": "1bd5b4c1f42f46bce3853e4fead6a195b08151e5bef773ab68dae06c421e9988",
     "offer-score-methodology-20261117.js": "f9c6988fabd6b11f75094e565f9b1b5c029e4e4afa69c61e52f83eac4db3bb48",
     "owner-answer-filters-20261124.js": "5234bd9adf517aff091d86f9de8b673024f371c05ea16ed0a7191bfa12150df6",
     "owner-audit-explanations-20261117.css": "e708b7dcc33f1bd01f36f5ed521c3baf21b150ac7fdf34f7d6ce46e84418ce3c",
     "owner-audit-explanations-20261117.mjs": "6dd7f42cc84d524692123f2544f42b03a61591effd253d43498416cf06e1a8f9",
-    "owner-command-center-20261108.css": "b0c2a7b468be7d6b967698115d2e5c91e5166a8c42232f386b332837c1355cd3",
+    "owner-command-center-20261108.css": "51689eb4a51028ccb39da802840cfb052d82942c7031cd1e6b814f29c33d91ed",
     "owner-command-center-20261108.js": "5af8a9e5ce377e25f683cbd19e42796cf4641b0cdedeae90e1b650498bcf5886",
     "owner-register-task-actions-20261121.css": "f8300e1eb786dd9592629508df7703621a87aff066ba78231637307726e26984",
     "owner-register-task-actions-20261121.js": "e2e88e336d85472baae66b60f842a6f3eb5114b19f28bfc3d14240a902d80217",
@@ -668,7 +668,7 @@
     "role-report-charts.mjs": "98f202dc9ab01a9ad55aa5213e8b21f9ded04e74943d8168e3e95c83f3ce22c2",
     "staging-api-region.mjs": "b16d116ff434addf7019a9632e1d4f2db5f1d089d1ea016c751fd5ff63c8e7b9",
     "staging-transport-20261111.js": "6538f303259d71d66847afbf24e37c55e1ff7e3ba4b8b7ae5d0db0486ce89a24",
-    "style.css": "ac6f9334e6dd7e7073c341ca1c4055f9657f7fc3f165079e8ba2ed8b85a9dbbb",
+    "style.css": "f8d60fa2af5dc67e8de9b37a7a231e6192260f4ab5d0db54a9ecc31b4bf9a142",
     "task2-contrast-hotfix.css": "eaf63a6e55af6ae0d5e478970648e0375bb6f9fab6cf7d8470fd6cacab4dbe8b",
     "task2-execution-layout-20261114.css": "99eb0217cf1b2c2f2afc155fe10d90c2d7ab157cd5f3518e3ffdb84703e348c3",
     "task2-guidance-42dc6ccc8a20.js": "25135c8dc74b165f5dca54bcf3a6de8d36157961248280a197b5a5fa6b836ed3",
@@ -676,7 +676,7 @@
     "task2-i18n.js": "902210f1137acd037fe40254ec1a5cf16ec00bf6dcd5639a08c1f1bdd45f6d0a",
     "task2-panel-sidebar-only-20261107.js": "939cd5cfddbd12d2cd7b6e1cddfd81483c73018dc1eda70ea42713fc5d4b13ff",
     "task2-process-split-20261107.css": "6a56af4c7fa8def2c568a50ec339d4cd8ec0594594a7ea7298f5eb89d43739d0",
-    "task2.css": "acac9a54b070dab22b59c8452bf7f494bc3216eea3abd39f001cc65f70a572ba",
+    "task2.css": "485478d3260a456f86f8383ca02e6fa3af815ef3fa759cb7db0631ead9825385",
     "transport-application.css": "8c1633145fccf4539d83b808a7a4a654352c1fae75df523c8287dcf1cc7cde29",
     "transport-readability-20261107.css": "21947d36ce00f94025588eae5b255a7c9c00d4bef1269db826de7b5e8c7ef919",
     "ved-single-workspace-20261108.css": "68837f2b8ae30c0b36f7bb2bba36186e86f7a81f13b1f007871738dbeb7211b7",
@@ -711,7 +711,7 @@
   "sourceCommitKind": "HISTORICAL_ORIGINAL_BUNDLE",
   "sourceHashKind": "HISTORICAL_ORIGINAL_BUNDLE",
   "builtAtKind": "HISTORICAL_ORIGINAL_BUNDLE_BUILD",
-  "assetBuildRecordedAt": "2026-12-06T18:52:14.000Z",
+  "assetBuildRecordedAt": "2026-12-08T10:33:04.739Z",
   "processModelVersion": "20261205-logic-21-a04-answer-filters",
   "mapGeocode01": {
     "issue": 50,

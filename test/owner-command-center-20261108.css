@@ -46,7 +46,7 @@
 #lw-owner-command .lw-cc-kpi.violet{border-color:#594a96;background:linear-gradient(140deg,#36306d,#1c2750)}
 #lw-owner-command .lw-cc-kpi.violet .lw-cc-icon{background:#5b3ea5;border-color:#8867cf}
 #lw-owner-command .lw-cc-kpi.teal{border-color:#197c8a;background:linear-gradient(140deg,#0a5669,#102a45)}
-#lw-owner-command .lw-cc-kpi.teal .lw-cc-icon{background:#077988;border-color:#20aabd}
+#lw-owner-command .lw-cc-kpi.teal .lw-cc-icon{background:#075e70;border-color:#20aabd}
 #lw-owner-command .lw-cc-kpi.rose{border-color:#87455b;background:linear-gradient(140deg,#633044,#33203b)}
 #lw-owner-command .lw-cc-kpi.rose .lw-cc-icon{background:#893348;border-color:#b0586b}
 #lw-owner-command .lw-cc-kpi-info{min-width:0;display:grid;gap:4px}
@@ -103,7 +103,7 @@
 #lw-owner-command .lw-cc-tablebar{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px}
 #lw-owner-command .lw-cc-tablist{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
 #lw-owner-command .lw-cc-tab{padding:7px 10px;border-radius:9px;background:#1a3856;color:#cbdff2;border:1px solid #345473;font-size:11px;font-weight:650}
-#lw-owner-command .lw-cc-tab[aria-selected="true"]{color:#fff;background:linear-gradient(100deg,#0876ba,#159fff);border-color:#55baff;box-shadow:0 0 12px #168de42c}
+#lw-owner-command .lw-cc-tab[aria-selected="true"]{color:#fff;background:linear-gradient(100deg,#075487,#12669d);border-color:#55baff;box-shadow:0 0 12px #168de42c}
 #lw-owner-command .lw-cc-create{border-radius:9px;padding:9px 12px;background:linear-gradient(120deg,#ffbf59,#e49a34);color:#1c1d23!important;border:1px solid #ffd28e;font-size:11px;font-weight:800;white-space:nowrap}
 #lw-owner-command .lw-cc-table-scroll{overflow-x:auto;max-width:100%;flex:1}
 #lw-owner-command table{border-collapse:collapse;width:100%;min-width:635px;text-align:left;table-layout:auto}
@@ -338,7 +338,7 @@ body.lw-cc-owner-view .test-cabinets a{
  color:var(--pr-text)!important;min-width:0;
 }
 .staff-portal[data-cabinet-role="owner"].lw-cc-active .cabinet-panel:not([data-section="overview"]) :is(.tablewrap,.section){
- background-color:#102a45;border-color:#31516f;color:var(--pr-text);
+ background-color:var(--pr-surface);border-color:var(--pr-line);color:var(--pr-text);
 }
 .staff-portal[data-cabinet-role="owner"].lw-cc-active .cabinet-panel:not([data-section="overview"]) :is(.card,.shipment-card){
  color:var(--pr-text);border-color:var(--pr-line);
@@ -368,20 +368,20 @@ body.lw-cc-owner-view .test-cabinets a{
 /* OWNER-COMMAND-04 QA contrast correction: old green/grey helper colors were
    unreadable when the Owner navigated from the overview to dark form pages. */
 .staff-portal[data-cabinet-role="owner"].lw-cc-active .cabinet-panel:not([data-section="overview"])
- :is(h1,h2,h3,h4,label,legend,.field>.field-label):not(:where(#task2-root *,#ow-workspace *,#lw-current-help *,.notice *,.release-history *)){
+ :is(h1,h2,h3,h4,label,legend,.field>.field-label):not(:where(#task2-root *,#ow-workspace *,#lw-current-help *,.notice *,.release-history *,.offer-methodology-r2 *)){
  color:#edf6ff!important;
 }
 .staff-portal[data-cabinet-role="owner"].lw-cc-active .cabinet-panel:not([data-section="overview"])
- :is(.field-help,.lw-field-help,.form-hint,.hint,.quiet,.small,.help-text):not(:where(#task2-root *,#ow-workspace *,#lw-current-help *,.notice *,.release-history *)){
+ :is(.field-help,.lw-field-help,.form-hint,.hint,.quiet,.small,.help-text,.field small):not(:where(#task2-root *,#ow-workspace *,#lw-current-help *,.notice *,.release-history *,.offer-methodology-r2 *)){
  color:#bdd7ec!important;opacity:1!important;
 }
 .staff-portal[data-cabinet-role="owner"].lw-cc-active .cabinet-panel:not([data-section="overview"])
- :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea):not(:where(#task2-root *,#ow-workspace *,#lw-current-help *,.notice *,.release-history *)){
+ :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea):not(:where(#task2-root *,#ow-workspace *,#lw-current-help *,.notice *,.release-history *,.offer-methodology-r2 *)){
  color:#f3f9ff!important;background:#0d2540!important;
  border:1px solid #446989!important;
 }
 .staff-portal[data-cabinet-role="owner"].lw-cc-active .cabinet-panel:not([data-section="overview"])
- :is(input,textarea):not(:where(#task2-root *,#ow-workspace *,#lw-current-help *,.notice *,.release-history *))::placeholder{
+ :is(input,textarea):not(:where(#task2-root *,#ow-workspace *,#lw-current-help *,.notice *,.release-history *,.offer-methodology-r2 *))::placeholder{
  color:#a9c5df!important;opacity:1!important;
 }
 

@@ -257,6 +257,20 @@ jobs:
             npx playwright install chromium
           fi
           node tests/p0-carrier-root-browser.mjs candidate-web
+      - name: Require contrast regression PASS on the exact locked frontend before backup
+        if: inputs.publish
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C candidate-web rev-parse HEAD)" = "${{ steps.lock.outputs.frontend }}"
+          npm install --no-save --ignore-scripts playwright@1.56.1
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            npx playwright install --with-deps chromium
+          else
+            npx playwright install chromium
+          fi
+          trusted="$PWD"
+          (cd candidate-web; node --test --test-name-pattern='shared component palettes|nested Owner notice' "$trusted/tests/portal-contrast-accessibility-browser.test.mjs")
       - name: Check that the immutable frontend includes the staging runtime
         run: node scripts/release/locked-release-pages.mjs preflight candidate-web
       - name: Reject incompatible production API path before backup
