@@ -164,6 +164,9 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
   for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
    for(const role of roles){
     const page=await browser.newPage({viewport,reducedMotion:"reduce"});
+    const pageErrors=[];const consoleErrors=[];const requests=[];
+    page.on("pageerror",error=>pageErrors.push(String(error.stack||error.message).slice(0,800)));
+    page.on("console",message=>{if(message.type()==="error")consoleErrors.push(message.text().slice(0,500));});
     try {
      await page.route("**/*",async route=>{
       const url=new URL(route.request().url());
@@ -176,7 +179,9 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
       if(!(url.origin==="https://ibclzdkxiozbzmniiygv.supabase.co"&&url.pathname.startsWith("/functions/v1/freight-api-qa-rc20261110/api/")))return route.abort();
       const headers={"access-control-allow-origin":origin,"access-control-allow-credentials":"true","access-control-allow-headers":route.request().headers()["access-control-request-headers"]||"content-type"};
       if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
-      const body={role,owner:role==="owner",events:[],authenticated:true,user:{role},access:{role,owner:role==="owner",permissions:["workspace.read","requests.read","documents.read"]},
+      requests.push({method:route.request().method(),path:url.pathname});
+      if(url.pathname.endsWith("/api/test-cabinets"))return route.fulfill({status:200,headers,json:{environment:"staging",presets:[],users:[]}});
+      const body={role,owner:role==="owner",events:[],authenticated:true,user:{role},access:{role,owner:role==="owner",permissions:role==="owner"?["workspace.read","requests.manage","reports.read","documents.read"]:["workspace.read","requests.read","documents.read"]},
        carrierPolicy:{blocked:false,level:90},presets:[],users:[],profiles:[],roleProfiles:[],requests:[],bids:[],answers:[],
        selections:[],reports:[],approvals:[],notifications:[],items:[],tasks:[],orders:[],rows:[],categories:[],messages:[],
        chats:[],awards:[],roles:[],counts:{deliveries:0,incidents:0},total:0};
@@ -219,6 +224,7 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
       const index=await items.evaluateAll((nodes,entry)=>nodes.findIndex(el=>el.getAttribute("aria-hidden")!=="true"&&(entry.href?el.getAttribute("href")===entry.href:el.getAttribute("href")===null&&(entry.aria?el.getAttribute("aria-label")===entry.aria:entry.title?el.getAttribute("title")===entry.title:el.textContent.trim()===entry.text))),entry);
       assert.ok(index>=0,"Navigation disappeared: "+JSON.stringify(entry)+"; available: "+JSON.stringify(await items.evaluateAll(nodes=>nodes.map(el=>({href:el.getAttribute("href"),label:el.innerText,hidden:el.getAttribute("aria-hidden")})))));
       await items.nth(index).click({timeout:5000});
+      await shell.first().waitFor({state:"visible",timeout:8000});
       await page.waitForTimeout(350);
       if(await page.locator(".cabinet-sidebar.mobile-open").count()&&await toggle.isVisible())await toggle.click();
       await page.evaluate(async()=>{await document.fonts.ready;await Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{})));});
@@ -237,12 +243,13 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
       await page.evaluate(()=>document.querySelectorAll("[data-section-contrast-qa]").forEach(el=>el.removeAttribute("data-section-contrast-qa")));
      }
      assert.equal(sections.length,entries.length,"Incomplete navigation traversal");
+     assert.deepEqual(pageErrors,[],"Uncaught cabinet JavaScript errors");
      const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
      protocol.push({role,viewport,actualRole,samples,sections,overflow});
      if(["owner","carrier","logistic","supplier","content"].includes(role))
       await page.screenshot({path:"portal-contrast-"+viewport.width+"-app-"+role+".png",fullPage:true});
     } catch(error){
-     errors.push({role,viewport,error:String(error.message).split("\n")[0]});
+     errors.push({role,viewport,error:String(error.message).split("\n")[0],url:page.url(),pageErrors:pageErrors.slice(-8),consoleErrors:consoleErrors.slice(-8),requests:requests.slice(-12),body:(await page.locator("body").innerText().catch(()=>"")).slice(0,500)});
     } finally { await page.close(); }
    }
   }
