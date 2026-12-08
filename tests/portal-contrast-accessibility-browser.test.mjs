@@ -164,7 +164,9 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
   for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
    for(const role of roles){
     const page=await browser.newPage({viewport,reducedMotion:"reduce"});
-    const pageErrors=[];const consoleErrors=[];const requests=[];
+    const pageErrors=[];const consoleErrors=[];const requests=[];const httpErrors=[];const failedRequests=[];
+    page.on("response",response=>{if(!response.ok()){const url=new URL(response.url());httpErrors.push({method:response.request().method(),path:url.origin+url.pathname,status:response.status()});}});
+    page.on("requestfailed",request=>{const url=new URL(request.url());failedRequests.push({method:request.method(),path:url.origin+url.pathname,error:request.failure()?.errorText});});
     page.on("pageerror",error=>pageErrors.push(String(error.stack||error.message).slice(0,800)));
     page.on("console",message=>{if(message.type()==="error")consoleErrors.push(message.text().slice(0,500));});
     try {
@@ -190,6 +192,12 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
        const report={role,owner:true,viewer:"contrast-owner@example.invalid",asof:"2026-12-08T00:00:00.000Z",users:[],rows:[],sources:[]};
        assert.ok(Array.isArray(report.rows)&&Array.isArray(report.sources),"REPORT_FIXTURE_CONTRACT");
        return route.fulfill({status:200,headers,json:report});
+      }
+      // Owner Service Level overview is not a generic list. Cd reads both
+      // arrays directly; a 200 without rules/policies is a malformed fixture.
+      if(url.pathname.endsWith("/api/service-level")&&url.searchParams.get("overview")==="1"&&route.request().method()==="GET"){
+       if(role!=="owner")return route.fulfill({status:403,headers,json:{error:"Forbidden"}});
+       return route.fulfill({status:200,headers,json:{policies:[],rules:[{kind:"completed_on_time",label:"Выполненная перевозка без нарушений",delta:3}]}});
       }
       const body={role,owner:role==="owner",events:[],authenticated:true,user:{role},access:{role,owner:role==="owner",permissions:role==="owner"?["workspace.read","requests.manage","reports.read","documents.read"]:["workspace.read","requests.read","documents.read"]},
        carrierPolicy:{blocked:false,level:90},presets:[],users:[],profiles:[],roleProfiles:[],requests:[],bids:[],answers:[],
@@ -259,7 +267,7 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
      if(["owner","carrier","logistic","supplier","content"].includes(role))
       await page.screenshot({path:"portal-contrast-"+viewport.width+"-app-"+role+".png",fullPage:true});
     } catch(error){
-     errors.push({role,viewport,error:String(error.message).split("\n")[0],url:page.url(),pageErrors:pageErrors.slice(-8),consoleErrors:consoleErrors.slice(-8),requests:requests.slice(-12),body:(await page.locator("body").innerText().catch(()=>"")).slice(0,500)});
+     errors.push({role,viewport,error:String(error.message).split("\n")[0],url:page.url(),pageErrors:pageErrors.slice(-8),consoleErrors:consoleErrors.slice(-8),requests:requests.slice(-12),httpErrors,failedRequests,body:(await page.locator("body").innerText().catch(()=>"")).slice(0,500)});
     } finally { await page.close(); }
    }
   }
