@@ -242,7 +242,7 @@ test("nested Owner notice form follows its own surface at desktop and mobile",{t
     });
     const results=await page.evaluate(()=>{
      const form=document.querySelector("#nested-form");
-     const rgb=s=>{const m=s.match(/\\d+(?:\\.\\d+)?/g);if(!m||m.length<3)throw Error("Unsupported color "+s);return m.slice(0,3).map(Number)};
+     const rgb=s=>{const m=s.match(/\d+(?:\.\d+)?/g);if(!m||m.length<3)throw Error("Unsupported color "+s);return m.slice(0,3).map(Number)};
      const lum=s=>rgb(s).map(n=>n/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4).reduce((a,n,i)=>a+n*[.2126,.7152,.0722][i],0);
      const bg=getComputedStyle(form).backgroundColor;
      return ["#nested-title","#nested-label","#nested-hint"].map(selector=>{
