@@ -88,3 +88,129 @@ export function reviewFqNarrowSource(source,lock,baseline,report){
  }
  return {status:'PASS_EXACT_FQ_R01_SOURCE_CONTRACT',changed:report.changed,failures:[],review:[],promoted:expected.map(path=>({path,root:path.slice(5),mode:'reviewed-exact-environment-specific-delta'})),browserAcceptanceCertified:false,productionAuthorized:false};
 }
+
+ 
+// SH91 successor: same fail-closed exact-source review, independent of the historical SH88 receipt.
+export const fqSh91Frontend='c2621e7aa2e08ea532f489630324f7e20c399a5b',fqSh91Backend='7be5b14eb4f64869f5a754d8428b066a16fa51d0';
+export const isFqSh91=lock=>lock?.frontendSha===fqSh91Frontend&&lock.backendSha===fqSh91Backend;
+const fqSh91Baseline={frontendSha:'d72a1fc828068b02ffc4f900c50a2cc4fad2d862',backendSha:'6cddebe066eebe6d1c07876d7349eae9acf023d2'};
+const fqSh91Hashes=Object.freeze({
+  "business-process-model.json": [
+    "87c6bb2e362142344d7bc8fb4b5ade3f7a9b3477",
+    "308c85d98e9b999370b95f27af4a5b1867f64b09"
+  ],
+  "index.html": [
+    "7af674f47e3794913f26a40ee59cc777b72c983c",
+    "7f3f7e362da9563ee5c67b4a7e1ade6e8a992ed5"
+  ],
+  "process-map.html": [
+    "e5148e0ea7ec15d1c3712025d3fa3fa69996b21c",
+    "3238c8a6680112abce623c38c9842d642a615fa5"
+  ],
+  "task2-i18n.js": [
+    "7fb40d45fee46447d4262f9b08f07f566bfbdb30",
+    "27b899ac821c537c661027f24bc083ecad55031a"
+  ],
+  "task2-panel-sidebar-only-20261107.js": [
+    "73f989bb1c8fe548fea7926189b70c2c89485e76",
+    "0a989efbcfa6b4ec78b291208ced69df6b1e243a"
+  ],
+  "task2-panel.js": [
+    null,
+    "0a989efbcfa6b4ec78b291208ced69df6b1e243a"
+  ],
+  "test/app.js": [
+    "1934c8155c73293b2f7e0ea8b0f63c3ebe5a7b73",
+    "05bfd00560cacfe2e85af22673a7f2951d091dd7"
+  ],
+  "test/build-info.json": [
+    "4725143741c16193a006545fa7797dfdbaabc900",
+    "58dcfcaac8ee765b9a4a0aaf6c0da8988be77bdc"
+  ],
+  "test/business-process-model.json": [
+    "239fe98e0e097e4895f5dde83d667a28fa528b97",
+    "9ddfc945b439cbe29cc20b110ed692ecd155bc57"
+  ],
+  "test/index.html": [
+    "8cc55f29e3d3bb9c85470fd963431a7140166734",
+    "7de1f8ac7b0402794f76cd0ff7ecb0161ce9c19d"
+  ],
+  "test/process-map.html": [
+    "f7042527e9afa8a1685535f2aa63895aa2baedee",
+    "441145f8fae38d1267d5c7e71e098d9653ff1d24"
+  ],
+  "test/processes/manifest.json": [
+    "ae795d21c466f64ac6cc5888e2334c70307d881f",
+    "ed5d00f5a8bce4e9be5dd44f16e6c393c46efd60"
+  ],
+  "test/site-status.json": [
+    "87ef95a3b7b2578d0a1d9c3c363fdd0a7cd040bf",
+    "3966e4900b785b29c4ef4e63358227af8a47121c"
+  ],
+  "test/task2-i18n.js": [
+    "784d55894f6bf6cb475cf6cc7e79b939c231db6c",
+    "66600f814448c651d916e9bfaacd6c3a6e674a64"
+  ],
+  "test/task2-panel-sidebar-only-20261107.js": [
+    "ac771cfa54fde0eca85cf9fd47a569396cbb32a2",
+    "e27b3d0f22b436fd1ef9ecc0eb49932e08972007"
+  ],
+  "test/task2-panel.js": [
+    "ac771cfa54fde0eca85cf9fd47a569396cbb32a2",
+    "e27b3d0f22b436fd1ef9ecc0eb49932e08972007"
+  ]
+});
+export function reviewFqSh91Source(source,lock,baseline,report,generatedRootVerified){
+ assert.ok(isFqSh91(lock),'FQ_R01_SH91_LOCK_MISMATCH');
+ assert.equal(baseline.businessVersion,'SH-01.30.91 v');
+ assert.equal(baseline.frontendSourceCommit,fqSh91Baseline.frontendSha);
+ assert.equal(baseline.backendSourceCommit,fqSh91Baseline.backendSha);
+ assert.equal(generatedRootVerified,true,'FQ_R01_GENERATED_ROOT_NOT_VERIFIED');
+ const git=(...args)=>execFileSync('git',['-C',source,...args],{encoding:'utf8',maxBuffer:32*1024*1024});
+ assert.equal(git('rev-parse','HEAD').trim(),fqSh91Frontend);
+ assert.equal(git('status','--porcelain','--untracked-files=no').trim(),'');
+ for(const [p,ids] of Object.entries(fqSh91Hashes)){
+  for(const [i,sha] of [fqSh91Baseline.frontendSha,fqSh91Frontend].entries()){
+   const actual=git('ls-tree',sha,'--',p).trim();
+   assert.equal(actual,ids[i]===null?'':'100644 blob '+ids[i]+'\t'+p,'FQ_R01_ASSET_IDENTITY_CHANGED:'+p);
+  }
+ }
+ const expected=['test/business-process-model.json','test/index.html','test/process-map.html','test/processes/manifest.json','test/task2-i18n.js','test/task2-panel-sidebar-only-20261107.js','test/task2-panel.js'].sort();
+ const findings=[...report.failures,...report.review];
+ assert.deepEqual(findings.map(x=>x.path).sort(),expected,'FQ_R01_UNKNOWN_PROMOTION_DIFFERENCE');
+ assert.equal(report.changed,8);
+ assert.deepEqual(report.promoted.map(x=>[x.path,x.mode]),[['test/app.js','verified-generated-build-marker-only']]);
+ const old=p=>git('show',fqSh91Baseline.frontendSha+':'+p),next=p=>git('show',fqSh91Frontend+':'+p);
+ const delta=p=>git('diff','--no-ext-diff','--unified=0',fqSh91Baseline.frontendSha,fqSh91Frontend,'--',p).split('\n').filter(l=>/^[+-]/.test(l)&&!/^--- |^\+\+\+ /.test(l));
+ for(const name of ['task2-panel-sidebar-only-20261107.js','task2-i18n.js'])assert.deepEqual(delta(name),delta('test/'+name),'FQ_R01_ENV_DELTA_MISMATCH:'+name);
+ assert.equal(next('app.js'),old('app.js'));
+ assert.equal(appNorm(next('test/app.js')),appNorm(old('test/app.js')));
+ const decision=JSON.parse(next('test/business-process-model.json')).decisions.at(-1);
+ assert.ok(decision.startsWith('08.12.2026, FQ-R01:'));
+ for(const prefix of ['', 'test/']){
+  assert.equal(next(prefix+'task2-panel.js'),next(prefix+'task2-panel-sidebar-only-20261107.js'));
+  assert.equal(htmlNorm(next(prefix+'index.html')),htmlNorm(old(prefix+'index.html')));
+  for(const name of ['app.js','task2-panel-sidebar-only-20261107.js','task2-i18n.js']){
+   const matches=[...next(prefix+'index.html').matchAll(new RegExp(name.replaceAll('.','\\.')+'\\?v=([a-f0-9]+)','g'))];
+   assert.equal(matches.length,1);
+   const id=git('rev-parse',fqSh91Frontend+':'+prefix+name).trim();
+   assert.ok(matches[0][1].length>=12&&id.startsWith(matches[0][1]),'FQ_R01_STALE_CACHE:'+prefix+name);
+  }
+  const a=JSON.parse(old(prefix+'business-process-model.json')),b=JSON.parse(next(prefix+'business-process-model.json'));
+  assert.deepEqual(b.decisions,[...a.decisions,decision]);
+  assert.deepEqual(b.processes,a.processes);assert.deepEqual(b.overview,a.overview);
+  assert.equal(b.fqR01Candidate.backendSourceCommit,fqSh91Backend);
+  assert.equal(b.fqR01Candidate.baseFrontendCommit,fqSh91Baseline.frontendSha);
+  assert.equal(b.fqR01Candidate.baseBackendCommit,fqSh91Baseline.backendSha);
+  assert.equal(b.fqR01Candidate.sourceVerification,'PENDING_PROTECTED_PAIR_ACCEPTANCE');
+  const norm=s=>s.replace('<li>'+decision+'</li>','').replace(/SHA256 [a-f0-9]{16}/g,'SHA256 DIGEST');
+  assert.equal(norm(next(prefix+'process-map.html')),norm(old(prefix+'process-map.html')));
+  assert.ok(next(prefix+'process-map.html').includes('<li>'+decision+'</li>'));
+  assert.ok(next(prefix+'process-map.html').includes('SHA256 '+digest(JSON.stringify(b)).slice(0,16)));
+ }
+ const m=JSON.parse(next('test/processes/manifest.json')),previous=JSON.parse(old('test/processes/manifest.json'));
+ assert.deepEqual(m.files,previous.files);
+ assert.deepEqual(m.modelSnapshot,JSON.parse(next('test/business-process-model.json')));
+ assert.equal(m.modelSha256,digest(JSON.stringify(m.modelSnapshot)));
+ return {...report,status:'PASS_EXACT_FQ_R01_SH91_SOURCE_CONTRACT',failures:[],review:[],promoted:[...report.promoted,...findings.map(({path,root})=>({path,root,mode:'reviewed-exact-environment-specific-delta'}))],browserAcceptanceCertified:false,productionAuthorized:false};
+}

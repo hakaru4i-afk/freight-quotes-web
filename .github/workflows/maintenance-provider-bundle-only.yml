@@ -128,7 +128,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          ref: 1ea6e81aa2557fe165af13d353891d4c124fdcdf
+          ref: c2621e7aa2e08ea532f489630324f7e20c399a5b
           path: candidate-web
           fetch-depth: 0
           persist-credentials: false
@@ -156,7 +156,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: hakaru4i-afk/freight-quotes
-          ref: fcde6f8915a788dc0548bcd013c6d0b120ec5b62
+          ref: 7be5b14eb4f64869f5a754d8428b066a16fa51d0
           path: provider-source
           token: ${{ secrets.BACKEND_RELEASE_TOKEN }}
           persist-credentials: false
@@ -173,7 +173,7 @@ jobs:
           package-manager-cache: false
       - name: Verify exact candidate and compile-only harness
         run: |
-          test "$(git -C provider-source rev-parse HEAD)" = fcde6f8915a788dc0548bcd013c6d0b120ec5b62
+          test "$(git -C provider-source rev-parse HEAD)" = 7be5b14eb4f64869f5a754d8428b066a16fa51d0
           test "$(git -C provider-compiler rev-parse HEAD)" = a2d79dbcb13eb63966f88354361a46d2432a54ac
           (cd provider-compiler; node --test tests/maintenance-provider-bundles.test.mjs)
           node --test scripts/release/maintenance-provider-fq-r01.test.mjs

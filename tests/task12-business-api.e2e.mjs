@@ -144,8 +144,8 @@ if(process.argv.includes('--fq-r01-only')){
  assert.equal(process.env.GITHUB_EVENT_NAME,'workflow_dispatch');
  assert.equal(process.env.GITHUB_WORKFLOW_REF,'hakaru4i-afk/freight-quotes-web/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main');
  assert.equal(runtime?.function,'freight-api-qa-rc20261110');
- assert.equal(runtime?.frontendSha,'1ea6e81aa2557fe165af13d353891d4c124fdcdf');
- assert.equal(runtime?.backendSha,'fcde6f8915a788dc0548bcd013c6d0b120ec5b62');
+ assert.equal(runtime?.frontendSha,'c2621e7aa2e08ea532f489630324f7e20c399a5b');
+ assert.equal(runtime?.backendSha,'7be5b14eb4f64869f5a754d8428b066a16fa51d0');
  const order=makeOrder('FQ-R01');
  const deadline=()=>new Date(Date.now()+3*60000+3*3600000).toISOString().slice(0,16);
  const registry=async round=>ok(await call('owner','/api/registry?kind=request&id='+encodeURIComponent(round)));
