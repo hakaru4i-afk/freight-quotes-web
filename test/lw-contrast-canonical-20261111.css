@@ -77,3 +77,13 @@
 #root [data-cabinet-role] #lw-ved-chat-page :is(.lw-ved-chat-page-heading p,[data-vc-orders]){
   color:var(--portal-light-muted);-webkit-text-fill-color:currentColor;
 }
+
+/* #467: feedback is an explicit light surface in every role. */
+#portal-feedback-root .pf-shell{
+  --pr-text:var(--portal-light-ink);--pr-muted:var(--portal-light-muted);
+  --pr-surface:var(--portal-light-surface);--surface-hint:var(--portal-light-muted);
+  --ink:var(--portal-light-ink);--muted:var(--portal-light-muted);
+}
+#portal-feedback-root .pf-shell .lw-field-help{
+  color:var(--surface-hint)!important;-webkit-text-fill-color:currentColor!important;
+}
