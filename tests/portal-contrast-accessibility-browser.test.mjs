@@ -79,7 +79,11 @@ async function readSamples(page, selectors, viewportOnly=false) {
       return r>l&&bottom>top?[.15,.5,.85].map(f=>({x:l+(r-l)*f,y:(top+bottom)/2})):[];
     }):[.15,.5,.85].map(f=>({x:left+(right-left)*f+(viewportOnly?0:scrollX),y}));
     if(!points.length)throw Error("No visible text line for "+selector);
-    return {selector,text:el.innerText?.trim().slice(0,140),tag:el.tagName,classes:el.className,rgba,opacity,points,
+    const pointHits=viewportOnly?points.map(({x,y})=>{
+      const top=document.elementFromPoint(x,y);
+      return {x,y,own:!!top&&(top===el||el.contains(top)),cover:top?.closest("#lw-release-status,#lw-dev-notices")?.id||null,tag:top?.tagName||null,id:top?.id||null};
+    }):[];
+    return {selector,text:el.innerText?.trim().slice(0,140),tag:el.tagName,classes:el.className,rgba,opacity,points,pointHits,
       threshold:parseFloat(style.fontSize)>=(Number(style.fontWeight)>=700?18.667:24)?3:4.5};
   }),{selectors,viewportOnly});
   const hide=await page.addStyleTag({content:"@layer lw-audit { *,*::placeholder{-webkit-text-fill-color:transparent!important;text-shadow:none!important} }"});
@@ -107,7 +111,7 @@ async function readSamples(page, selectors, viewportOnly=false) {
 }
 async function readable(page,selectors,viewportOnly=false) {
  const samples=await readSamples(page,selectors,viewportOnly);
- return samples.map(({selector,text,tag,classes,ratio,threshold,rgba,backgrounds,opacity})=>({selector,text,tag,classes,ratio,threshold,rgba,backgrounds,opacity}));
+ return samples.map(({selector,text,tag,classes,ratio,threshold,rgba,backgrounds,opacity,pointHits})=>({selector,text,tag,classes,ratio,threshold,rgba,backgrounds,opacity,pointHits}));
 }
 
 test("shared component palettes / text and background at desktop and mobile",{timeout:180000},async()=>{
@@ -300,18 +304,56 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
       assert.deepEqual(pageErrors.slice(pageStart),[],"Uncaught section JavaScript error");
       assert.deepEqual(consoleErrors.slice(consoleStart).filter(message=>/TypeError:|ReferenceError:|RangeError:|SyntaxError:/i.test(message)),[],"Section render error");
       assert.ok(await page.locator(menu).count(),"Cabinet navigation was unmounted");
-      const targets=await page.evaluate(()=>{
+      const methodology=entry.href==="#offers"&&role==="owner";
+      const overlaySamples=[];
+      if(methodology){
+       // An unattested local checkout deliberately displays the release warning.
+       // Measure the warning, then use the same collapse action as a real user.
+       const banner=page.locator("#lw-release-status");
+       const close=banner.locator('[data-release-toggle="close"]');
+       if(await close.isVisible()){
+        const noticeSelectors=await banner.evaluate(root=>{
+         const nodes=[...root.querySelectorAll("strong,button,a,.lw-release-version,li,.lw-release-subtitle")].filter(el=>el.checkVisibility({visibilityProperty:true})&&el.innerText.trim());
+         nodes.forEach((el,i)=>el.setAttribute("data-notice-contrast-qa",String(i)));
+         return nodes.map((_,i)=>'[data-notice-contrast-qa="'+i+'"]');
+        });
+        assert.ok(noticeSelectors.length,"Visible release warning has no samples");
+        overlaySamples.push(...await readable(page,noticeSelectors,true));
+        await close.click();
+        await banner.locator('[data-release-toggle="open"]').waitFor({state:"visible",timeout:5000});
+        overlaySamples.push(...await readable(page,['#lw-release-status [data-release-toggle="open"]'],true));
+       }
+      }
+      const targets=await page.evaluate(methodology=>{
        const panels=[...document.querySelectorAll(".cabinet-panel,.sw-page,#portal-feedback-root,#ow-workspace,[role=region][data-section]")].filter(el=>el.checkVisibility({visibilityProperty:true})&&el.getBoundingClientRect().height>0);
        const nodes=[...new Set(panels.flatMap(panel=>[...panel.querySelectorAll("h1,h2,h3,h4,p,label,legend,small,summary,th,td,button,a,.small,.quiet,.field-help,[data-vc-orders],span,strong,b,div")]))].filter(el=>{
         const r=el.getBoundingClientRect();
         const range=document.createRange();range.selectNodeContents(el);const text=range.getBoundingClientRect();
-        return el.checkVisibility({visibilityProperty:true,opacityProperty:true})&&r.width>0&&r.height>0&&el.innerText.trim()&&![...el.children].some(child=>child.innerText?.trim())&&Math.min(r.right,text.right)>Math.max(0,r.left,text.left)&&Math.min(r.bottom,text.bottom)>Math.max(0,r.top,text.top)&&r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth&&(()=>{const x=(Math.max(r.left,text.left)+Math.min(r.right,text.right))/2,y=(Math.max(r.top,text.top)+Math.min(r.bottom,text.bottom))/2;const top=document.elementFromPoint(x,y);return top&&(top===el||el.contains(top));})();
+        return (!methodology||!el.closest(".offer-methodology-table"))&&el.checkVisibility({visibilityProperty:true,opacityProperty:true})&&r.width>0&&r.height>0&&el.innerText.trim()&&![...el.children].some(child=>child.innerText?.trim())&&Math.min(r.right,text.right)>Math.max(0,r.left,text.left)&&Math.min(r.bottom,text.bottom)>Math.max(0,r.top,text.top)&&r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth&&(()=>{const x=(Math.max(r.left,text.left)+Math.min(r.right,text.right))/2,y=(Math.max(r.top,text.top)+Math.min(r.bottom,text.bottom))/2;const top=document.elementFromPoint(x,y);return top&&(top===el||el.contains(top));})();
        });
        for(const [i,el] of nodes.entries())el.setAttribute("data-section-contrast-qa",String(i));
        return {panels:panels.length,selectors:nodes.map((_,i)=>'[data-section-contrast-qa="'+i+'"]')};
-      });
+      },methodology);
       const sectionSamples=targets.selectors.length?await readable(page,targets.selectors,true):[];
-      sections.push({label:entry.label,href:entry.href,panels:targets.panels,samples:sectionSamples});
+      if(methodology){
+       const cells=page.locator(".offer-methodology-table :is(th,td)");
+       await cells.first().waitFor({state:"visible",timeout:8000});
+       const count=await cells.count();
+       assert.equal(count,24,"All seven methodology rows plus header must be measured");
+       for(let i=0;i<count;i++){
+        const cell=cells.nth(i);
+        await cell.evaluate((el,index)=>{el.setAttribute("data-methodology-contrast-qa",String(index));el.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});},i);
+        const selector='[data-methodology-contrast-qa="'+i+'"]';
+        const measured=await readable(page,[selector],true);
+        assert.equal(measured.length,1,"Missing methodology cell "+i);
+        assert.ok(measured[0].pointHits.length>0&&measured[0].pointHits.every(hit=>hit.own),"Methodology text occluded: "+JSON.stringify({index:i,text:measured[0].text,hits:measured[0].pointHits}));
+        sectionSamples.push(...measured);
+       }
+       assert.equal(sectionSamples.filter(s=>s.selector.startsWith("[data-methodology-contrast-qa")).length,24,"Incomplete methodology sampling");
+       await cells.first().evaluate(el=>el.scrollIntoView({block:"start",inline:"nearest",behavior:"instant"}));
+       await page.evaluate(()=>document.querySelectorAll("[data-methodology-contrast-qa],[data-notice-contrast-qa]").forEach(el=>{el.removeAttribute("data-methodology-contrast-qa");el.removeAttribute("data-notice-contrast-qa");}));
+      }
+      sections.push({label:entry.label,href:entry.href,panels:targets.panels,samples:sectionSamples,overlaySamples});
       await page.evaluate(()=>document.querySelectorAll("[data-section-contrast-qa]").forEach(el=>el.removeAttribute("data-section-contrast-qa")));
       } catch(error) {
        const failure={role,viewport,menu:entry.label,href:entry.href,url:page.url(),error:String(error.message).slice(0,1600),consoleErrors:consoleErrors.slice(consoleStart),pageErrors:pageErrors.slice(pageStart),httpErrors:httpErrors.slice(-12),failedRequests:failedRequests.slice(-12)};
@@ -339,7 +381,7 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
   await browser.close();
   writeFileSync("portal-contrast-app-protocol.json",JSON.stringify({scope:"isolated app navigation",protocol,errors},null,2));
  }
- const violations=protocol.flatMap(({role,viewport,samples,sections})=>[...samples.filter(s=>s.ratio<s.threshold).map(s=>({role,viewport,...s})),...sections.flatMap(section=>section.samples.filter(s=>s.ratio<s.threshold).map(s=>({role,viewport,menu:section.label,...s})))]);
+ const violations=protocol.flatMap(({role,viewport,samples,sections})=>[...samples.filter(s=>s.ratio<s.threshold).map(s=>({role,viewport,...s})),...sections.flatMap(section=>[...section.samples,...(section.overlaySamples||[])].filter(s=>s.ratio<s.threshold).map(s=>({role,viewport,menu:section.label,...s})))]);
  console.log(JSON.stringify({appRoleViewports:protocol.filter(p=>p.complete).length,attemptedRoleViewports:protocol.length,menusVisited:protocol.reduce((n,p)=>n+p.sections.length,0),menuSamples:protocol.reduce((n,p)=>n+p.sections.reduce((m,s)=>m+s.samples.length,0),0),menusWithoutSamples:protocol.flatMap(p=>p.sections.filter(s=>!s.samples.length).map(s=>({role:p.role,width:p.viewport.width,label:s.label}))),errors:errors.length,violations:violations.length}));
  const overflow=protocol.filter(row=>row.overflow>4).map(({role,viewport,overflow})=>({role,viewport,overflow}));
  const menusWithoutSamples=protocol.flatMap(p=>p.sections.filter(s=>!s.samples.length).map(s=>({role:p.role,viewport:p.viewport,menu:s.label})));
