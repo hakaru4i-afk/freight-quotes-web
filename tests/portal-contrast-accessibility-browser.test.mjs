@@ -153,7 +153,7 @@ test("shared component palettes / text and background at desktop and mobile",{ti
 
 // Run the actual staging bundle in an isolated browser session. All network
 // calls are fulfilled locally, including auth, so no staging data is read or changed.
-test("staging app role shells with synthetic sessions at both viewports",{timeout:240000},async()=>{
+test("staging app role shells with synthetic sessions at both viewports",{timeout:360000},async()=>{
  const browser=await chromium.launch({headless:true});
  const protocol=[];
  const errors=[];
@@ -206,8 +206,35 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
       await page.locator(selector).scrollIntoViewIfNeeded();
       samples.push(...await readable(page,[selector]));
      }
+     const actualRole=await shell.first().getAttribute("data-cabinet-role");
+     assert.equal(actualRole,role,"Wrong synthetic cabinet role");
+     const entries=await page.locator(menu).evaluateAll(nodes=>nodes.filter(el=>el.checkVisibility({visibilityProperty:true})&&el.innerText.trim()).map(el=>({label:el.innerText.trim(),href:el.getAttribute("href")})));
+     const sections=[];
+     for(const entry of entries){
+      // Only cabinet navigation, never submit, reset, approve or other business actions.
+      const toggle=page.locator(".cabinet-menu-toggle").first();
+      if(await toggle.isVisible()&&!(await page.locator(menu).first().isVisible()))await toggle.click();
+      const items=page.locator(menu);
+      const index=await items.evaluateAll((nodes,entry)=>nodes.findIndex(el=>el.innerText.trim()===entry.label&&el.getAttribute("href")===entry.href),entry);
+      assert.ok(index>=0,"Navigation disappeared: "+entry.label);
+      await items.nth(index).click({timeout:5000});
+      await page.evaluate(async()=>{await document.fonts.ready;await Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{})));});
+      const targets=await page.evaluate(()=>{
+       const panels=[...document.querySelectorAll(".cabinet-panel,.sw-page")].filter(el=>el.checkVisibility({visibilityProperty:true})&&el.getBoundingClientRect().height>0);
+       const nodes=[...new Set(panels.flatMap(panel=>[...panel.querySelectorAll("h1,h2,h3,h4,p,label,legend,small,summary,th,td,.small,.quiet,.field-help")]))].filter(el=>{
+        const r=el.getBoundingClientRect();
+        return el.checkVisibility({visibilityProperty:true,opacityProperty:true})&&r.width>0&&r.height>0&&el.innerText.trim()&&![...el.children].some(child=>child.innerText?.trim())&&r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth;
+       });
+       for(const [i,el] of nodes.entries())el.setAttribute("data-section-contrast-qa",String(i));
+       return {panels:panels.length,selectors:nodes.map((_,i)=>'[data-section-contrast-qa="'+i+'"]')};
+      });
+      const sectionSamples=targets.selectors.length?await readable(page,targets.selectors):[];
+      sections.push({label:entry.label,href:entry.href,panels:targets.panels,samples:sectionSamples});
+      await page.evaluate(()=>document.querySelectorAll("[data-section-contrast-qa]").forEach(el=>el.removeAttribute("data-section-contrast-qa")));
+     }
+     assert.equal(sections.length,entries.length,"Incomplete navigation traversal");
      const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
-     protocol.push({role,viewport,actualRole:await shell.first().getAttribute("data-cabinet-role"),samples,overflow});
+     protocol.push({role,viewport,actualRole,samples,sections,overflow});
      if(["owner","carrier","logistic","supplier","content"].includes(role))
       await page.screenshot({path:"portal-contrast-"+viewport.width+"-app-"+role+".png",fullPage:true});
     } catch(error){
@@ -219,8 +246,8 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
   await browser.close();
   writeFileSync("portal-contrast-app-protocol.json",JSON.stringify({scope:"isolated app navigation",protocol,errors},null,2));
  }
- const violations=protocol.flatMap(({role,viewport,samples})=>samples.filter(s=>s.ratio<s.threshold).map(s=>({role,viewport,...s})));
- console.log(JSON.stringify({appRoleViewports:protocol.length,errors:errors.length,violations:violations.length}));
+ const violations=protocol.flatMap(({role,viewport,samples,sections})=>[...samples.filter(s=>s.ratio<s.threshold).map(s=>({role,viewport,...s})),...sections.flatMap(section=>section.samples.filter(s=>s.ratio<s.threshold).map(s=>({role,viewport,menu:section.label,...s})))]);
+ console.log(JSON.stringify({appRoleViewports:protocol.length,menusVisited:protocol.reduce((n,p)=>n+p.sections.length,0),menuSamples:protocol.reduce((n,p)=>n+p.sections.reduce((m,s)=>m+s.samples.length,0),0),menusWithoutSamples:protocol.flatMap(p=>p.sections.filter(s=>!s.samples.length).map(s=>({role:p.role,width:p.viewport.width,label:s.label}))),errors:errors.length,violations:violations.length}));
  const overflow=protocol.filter(row=>row.overflow>4).map(({role,viewport,overflow})=>({role,viewport,overflow}));
  assert.deepEqual({violations:violations.slice(0,12),errors,overflow},{violations:[],errors:[],overflow:[]});
 });
