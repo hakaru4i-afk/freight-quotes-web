@@ -1,0 +1,58 @@
+name: FQ-R01 isolated frontend source checks
+on:
+  push:
+    branches: ['qa/fq-r01-sh91-final-binding']
+permissions:
+  contents: read
+concurrency:
+  group: fq-r01-narrow-web-source-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify the changed existing bindings and exact source review without deployment
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 4988966cd93c5976850e7508dcbf89f8610cbb3b
+          for f in scripts/release/fq-r01-narrow-promotion.mjs scripts/release/production-promotion-audit.mjs scripts/release/maintenance-provider-fq-r01.mjs tests/task12-business-api.e2e.mjs; do node --check "$f"; done
+          test "$(git rev-parse 7216364ccf34c9e79f6e1d0ad4cb02bcd52d08eb^{tree})" = "$(git rev-parse c2621e7aa2e08ea532f489630324f7e20c399a5b^{tree})"
+          test "$(git rev-parse 7216364ccf34c9e79f6e1d0ad4cb02bcd52d08eb^)" = d72a1fc828068b02ffc4f900c50a2cc4fad2d862
+          git worktree add --detach "$RUNNER_TEMP/fq-r01-candidate" 7216364ccf34c9e79f6e1d0ad4cb02bcd52d08eb
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {execFileSync} from 'node:child_process';
+          import {readCurrentSite} from './scripts/release/locked-release.mjs';
+          import {manifestIdentity} from './scripts/release/a04-release-contract.mjs';
+          import {tree,auditPromotion} from './scripts/release/production-promotion-audit.mjs';
+          import {captureRoot,readFiles} from './scripts/release/locked-pages-assets.mjs';
+          import {needsReviewedProcessCarry,carryReviewedProcessRoot} from './scripts/release/a04-process-carry.mjs';
+          import {isFqSh91,reviewFqSh91Source} from './scripts/release/fq-r01-narrow-promotion.mjs';
+          const source=process.env.RUNNER_TEMP+'/fq-r01-candidate';
+          const lock={frontendSha:'7216364ccf34c9e79f6e1d0ad4cb02bcd52d08eb',backendSha:'7be5b14eb4f64869f5a754d8428b066a16fa51d0'};
+          const live=await readCurrentSite();
+          const git=(...args)=>execFileSync('git',['-C',source,...args],{maxBuffer:32*1024*1024});
+          const before=tree(source,live.frontendSourceCommit),after=tree(source,lock.frontendSha);
+          const ordinary=auditPromotion(before,after,{readBlob:id=>git('cat-file','blob',id)});
+          assert.ok(isFqSh91(lock));assert.ok(!isFqSh91({...lock,backendSha:live.backendSourceCommit}));
+          assert.throws(()=>reviewFqSh91Source(source,lock,live,ordinary,false),/FQ_R01_GENERATED_ROOT_NOT_VERIFIED/);
+          const files=readFiles(source);
+          assert.ok(needsReviewedProcessCarry(files,live));
+          const snapshot=await captureRoot();
+          assert.equal(manifestIdentity(JSON.parse(snapshot.get('production-release-manifest.json'))),manifestIdentity(live));
+          carryReviewedProcessRoot(files,live,p=>snapshot.get(p),p=>git('show',live.frontendSourceCommit+':'+p));
+          const result=reviewFqSh91Source(source,lock,live,ordinary,true);
+          assert.equal(result.productionAuthorized,false);
+          assert.equal(result.failures.length+result.review.length,0);
+          assert.equal(manifestIdentity(await readCurrentSite()),manifestIdentity(live));
+          console.log('FQ_R01_SH91_EXISTING_BINDINGS_PASS',JSON.stringify(result));
+          JS
