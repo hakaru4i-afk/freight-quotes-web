@@ -8,7 +8,7 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {readCurrentSite,readLock,sha40} from './locked-release.mjs';
 import {isP0,reviewP0Source} from './p0-carrier-promotion.mjs';
-import {isFqNarrow,reviewFqNarrowSource} from './fq-r01-narrow-promotion.mjs';
+import {isFqNarrow,reviewFqNarrowSource,isFqSh91,reviewFqSh91Source} from './fq-r01-narrow-promotion.mjs';
 import {requireReviewedBuilderInput,manifestIdentity} from './a04-release-contract.mjs';
 import {readFiles,captureRoot} from './locked-pages-assets.mjs';
 import {reviewStagingHistoryDelta} from './a04-archive-proof.mjs';
@@ -214,7 +214,7 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
         const snapshot=await captureRoot();
         assert.equal(manifestIdentity(JSON.parse(snapshot.get('production-release-manifest.json'))),manifestIdentity(manifest),'A04_LIVE_BASELINE_CHANGED');
         carryReviewedProcessRoot(files,manifest,p=>snapshot.get(p),p=>execFileSync('git',['-C',source,'show',manifest.frontendSourceCommit+':'+p],{maxBuffer:32*1024*1024}));
-        reviewed=reviewEquivalentPromotion(before,after,readBlob,ordinary);
+        reviewed=isFqSh91(lock)?reviewFqSh91Source(source,lock,manifest,ordinary,true):reviewEquivalentPromotion(before,after,readBlob,ordinary);
       }
     }
     // A root-only delta is eligible only after the independently reviewed full
