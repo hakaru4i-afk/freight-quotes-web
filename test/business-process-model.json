@@ -737,5 +737,12 @@
   },
   "reviewedBackendSourceCommit": "fba3d5a566f931906e834f55b65143b1552f6abb",
   "previousVersion": "20261201-logic-18",
-  "technicalContext": "Кандидат FE PR129 / backend PR102, source bec4fa5596a32cfdba01253388f3039ad5ebdd42. Проверены 276 backend tests и PostgreSQL; UI Owner/Carrier и RU/EN/ZH проверены отдельно. Это не hosted authenticated E2E. Published FE main1e1e4fb, production API46, staging API115, QA44; source binding shared115 не подтверждён. Полная приёмка и публикация остаются RELEASE_BLOCKED. 28.11: процесс P03 — кандидат #94, Backend e1c1ea3; защищённая приёмка и финальная связка не подтверждены."
+  "technicalContext": "Кандидат FE PR129 / backend PR102, source bec4fa5596a32cfdba01253388f3039ad5ebdd42. Проверены 276 backend tests и PostgreSQL; UI Owner/Carrier и RU/EN/ZH проверены отдельно. Это не hosted authenticated E2E. Published FE main1e1e4fb, production API46, staging API115, QA44; source binding shared115 не подтверждён. Полная приёмка и публикация остаются RELEASE_BLOCKED. 28.11: процесс P03 — кандидат #94, Backend e1c1ea3; защищённая приёмка и финальная связка не подтверждены.",
+  "fqR01Candidate": {
+    "scope": "FQ-R01 only; SH91 unlock and prior published corrections preserved; candidate not released",
+    "backendSourceCommit": "7be5b14eb4f64869f5a754d8428b066a16fa51d0",
+    "baseFrontendCommit": "d72a1fc828068b02ffc4f900c50a2cc4fad2d862",
+    "baseBackendCommit": "6cddebe066eebe6d1c07876d7349eae9acf023d2",
+    "sourceVerification": "PENDING_PROTECTED_PAIR_ACCEPTANCE"
+  }
 }
