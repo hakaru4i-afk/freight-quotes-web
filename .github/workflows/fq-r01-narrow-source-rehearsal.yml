@@ -1,0 +1,27 @@
+name: FQ-R01 isolated frontend source checks
+on:
+  push:
+    branches: ['qa/fq-r01-sh91-map-check']
+permissions:
+  contents: read
+concurrency:
+  group: fq-r01-narrow-web-source-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify exact stamped candidate without repeating successful tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = e29a7595659a980076758c1b1bc1380f4026f2a1
+          node scripts/build-process-maps.mjs --check
