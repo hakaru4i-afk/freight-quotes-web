@@ -111,6 +111,34 @@ async function readSamples(page, selectors, viewportOnly=false) {
 }
 async function readable(page,selectors,viewportOnly=false) {
  const samples=await readSamples(page,selectors,viewportOnly);
+ if(viewportOnly){
+  for(let i=0;i<samples.length;i++){
+   const first=samples[i];
+   if(first.pointHits.every(hit=>hit.own))continue;
+   const target=page.locator(first.selector);
+   // Measure the original text at a different genuine scroll position.
+   // No hidden overlay, CSS override, dropped point or reduced threshold.
+   const initialScroll=await target.evaluate(el=>{
+    const positions=[];
+    for(let n=el.parentElement;n;n=n.parentElement)if(n.scrollHeight>n.clientHeight||n.scrollWidth>n.clientWidth)positions.push([n,n.scrollLeft,n.scrollTop]);
+    window.__contrastAuditScroll=positions;
+    return [scrollX,scrollY];
+   });
+   let resolved=false;
+   try{
+    for(const block of ["center","start","end"]){
+     await target.evaluate((el,block)=>el.scrollIntoView({block,inline:"nearest",behavior:"instant"}),block);
+     const [retry]=await readSamples(page,[first.selector],true);
+     if(retry.pointHits.length>=first.pointHits.length&&retry.pointHits.every(hit=>hit.own)){
+      samples[i]=retry;resolved=true;break;
+     }
+    }
+   }finally{
+    await page.evaluate(([x,y])=>{for(const [el,left,top] of window.__contrastAuditScroll||[])if(el.isConnected)el.scrollTo({left,top,behavior:"instant"});window.scrollTo({left:x,top:y,behavior:"instant"});delete window.__contrastAuditScroll;},initialScroll);
+   }
+   assert.ok(resolved,"Text remains occluded: "+JSON.stringify({selector:first.selector,text:first.text,points:first.pointHits}));
+  }
+ }
  return samples.map(({selector,text,tag,classes,ratio,threshold,rgba,backgrounds,opacity,pointHits})=>({selector,text,tag,classes,ratio,threshold,rgba,backgrounds,opacity,pointHits}));
 }
 
@@ -306,7 +334,7 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
       assert.ok(await page.locator(menu).count(),"Cabinet navigation was unmounted");
       const methodology=entry.href==="#offers"&&role==="owner";
       const overlaySamples=[];
-      if(methodology){
+      {
        // An unattested local checkout deliberately displays the release warning.
        // Measure the warning, then use the same collapse action as a real user.
        const banner=page.locator("#lw-release-status");
