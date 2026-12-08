@@ -328,7 +328,7 @@ jobs:
         run: node --test tests/p0-443-startup-browser.test.mjs
       - name: Verify shared role palettes and nested form contrast
         if: steps.changed.outputs.contrast == 'true'
-        run: node --test --test-name-pattern='shared component palettes|nested Owner notice' tests/portal-contrast-accessibility-browser.test.mjs
+        run: node --test tests/portal-contrast-accessibility-browser.test.mjs
       - name: Consolidated legacy candidate staff and shared chat browser fixtures
         if: github.head_ref == 'integration/issue94-legacy' && (steps.changed.outputs.run == 'true' || steps.changed.outputs.transport == 'true')
         run: node --test --test-concurrency=2 tests/owner-team-users-browser.test.mjs tests/emergency-chat-preservation-browser.test.mjs tests/chat-unread-contrast.test.mjs
