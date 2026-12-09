@@ -222,3 +222,25 @@ test('compact manual QA menu validates diagnostic mode and source IDs before cre
  assert.ok(workflow.includes("(inputs.diagnostic_mode == 'cumulative') && inputs.source_run_id"));
  assert.ok(workflow.includes("(inputs.diagnostic_mode == 'cumulative') && inputs.second_run_id"));
 });
+
+test('standard QA denies retired-smoke malformed login without issuing credentials',async()=>{
+ const {verifyMalformedQaLogin}=await import('./helpers/qa-malformed-login.mjs');
+ let calls=0;
+ const denial={status:400,setCookiePresent:false,data:{error:'Invalid login'}};
+ assert.deepEqual(await verifyMalformedQaLogin(async(route,body,token,options)=>{
+  calls++;
+  assert.equal(route,'/api/auth');
+  assert.equal(body.action,'login');
+  assert.deepEqual([body.login,body.password],['qa-invalid-format@example.invalid','synthetic-non-credential']);
+  assert.equal(token,undefined);
+  assert.deepEqual(options,{redirect:'error'});
+  return denial;
+ }),{result:'PASS',status:400,sessionCredentialIssued:false});
+ assert.equal(calls,1);
+ for(const edit of [
+  {status:200},{status:401},{setCookiePresent:true},{setCookiePresent:undefined},
+  {data:null},{data:[]},{data:{}},{data:{ok:true,error:'x'}},
+  {data:{error:'x',sessionToken:'not-a-real-credential'}},{data:{error:'x',sessionToken:null}}
+ ])await assert.rejects(verifyMalformedQaLogin(async()=>({...denial,...edit})),/QA_MALFORMED_LOGIN_NOT_DENIED/);
+ await assert.rejects(verifyMalformedQaLogin(async()=>{throw Error('mock transport error');}),/mock transport error/);
+});
