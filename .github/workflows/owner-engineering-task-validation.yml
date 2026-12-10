@@ -72,3 +72,67 @@ jobs:
           node scripts/run-owner-task-tests.mjs source
       - name: Explicitly exclude deployment from task acceptance
         run: echo 'TASK_TEST_PASS_IS_NOT_PRODUCTION_RELEASE_APPROVAL'
+
+  credential-dispatch-readback:
+    # One-time bounded test on the existing candidate; no checkout, no deployment.
+    if: github.event_name == 'pull_request' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.event.pull_request.number == 473 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && github.head_ref == 'cleanup/retire-fast-release-20261208' && github.base_ref == 'main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions: {}
+    steps:
+      - name: Verify actual dispatch and private Checks receipt with both new credentials
+        shell: bash
+        env:
+          OWNER_TOKEN: ${{ secrets.OWNER_REGISTER_TOKEN_V2 }}
+          RELEASE_TOKEN: ${{ secrets.BACKEND_RELEASE_TOKEN_V2 }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const repo='hakaru4i-afk/freight-quotes';
+          const branch='cleanup/retire-fast-release-20261208';
+          const sha='de9b707be20b273ceb42a8b5b1f33c18332e0397';
+          const workflow='owner-register-execution-stage2.yml';
+          const path='.github/workflows/'+workflow;
+          const base='https://api.github.com/repos/'+repo;
+          const validId=n=>Number.isSafeInteger(n)&&n>0;
+          const delay=ms=>new Promise(r=>setTimeout(r,ms));
+          async function api(token,url,body){
+            assert.ok(token,'TOKEN_MISSING');
+            const r=await fetch(url,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(15000)});
+            if(!r.ok)throw Error('HTTP_'+r.status);
+            if(r.status===204)throw Error('DISPATCH_WITHOUT_RECEIPT_DO_NOT_RETRY');
+            return r.json();
+          }
+          function identity(r,id){
+            return r.id===id&&r.workflow_id===426303834&&r.path===path&&r.repository?.full_name===repo&&r.head_repository?.full_name===repo&&r.head_sha===sha&&r.head_branch===branch&&r.event==='workflow_dispatch'&&r.actor?.login==='hakaru4i-afk'&&r.triggering_actor?.login==='hakaru4i-afk'&&r.run_attempt===1;
+          }
+          for(const [label,token] of [['OWNER',process.env.OWNER_TOKEN],['RELEASE',process.env.RELEASE_TOKEN]]){
+            const ref=await api(token,base+'/git/ref/heads/'+branch);
+            assert.equal(ref?.object?.sha,sha,'CANDIDATE_CHANGED');
+            const dispatch=await api(token,base+'/actions/workflows/'+workflow+'/dispatches',{ref:branch,return_run_details:true});
+            const id=dispatch?.workflow_run_id;
+            assert.ok(validId(id),'DISPATCH_RECEIPT_MISSING_DO_NOT_RETRY');
+            console.log(label+'_DISPATCH_PASS run='+id);
+            let r;
+            for(let i=0;i<40;i++){
+              r=await api(token,base+'/actions/runs/'+id);
+              assert.ok(identity(r,id),'UNTRUSTED_RUN_IDENTITY');
+              if(r.status==='completed')break;
+              await delay(3000);
+            }
+            assert.equal(r.status,'completed','RUN_PENDING');
+            assert.equal(r.conclusion,'success','READBACK_RUN_NOT_SUCCESSFUL');
+            const j=await api(token,base+'/actions/runs/'+id+'/attempts/1/jobs?per_page=100');
+            assert.equal(j.total_count,2,'UNEXPECTED_JOB_COUNT');
+            assert.equal(j.jobs.length,2,'INCOMPLETE_JOB_LIST');
+            const read=j.jobs.find(x=>x.name==='backend-checks-readback');
+            const skipped=j.jobs.find(x=>x.name==='owner-register-execution');
+            assert.ok(read?.status==='completed'&&read.conclusion==='success'&&read.head_sha===sha&&read.run_attempt===1&&read.run_id===id&&validId(read.id),'NATIVE_CHECKS_NOT_VERIFIED');
+            assert.equal(skipped?.conclusion,'skipped','SOURCE_TEST_JOB_NOT_SKIPPED');
+            const again=await api(token,base+'/actions/runs/'+id);
+            assert.ok(identity(again,id)&&again.status==='completed'&&again.conclusion==='success','RUN_CHANGED');
+            console.log(label+'_PRIVATE_CHECKS_RECEIPT_PASS run='+id+' job='+read.id);
+          }
+          console.log('BOTH_DISPATCH_AND_READBACK_PASS; NO_DEPLOYMENT; NOT_RELEASE_APPROVAL');
+          JS
