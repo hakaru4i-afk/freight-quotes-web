@@ -1,0 +1,169 @@
+name: Owner portal maintenance (protected Pages)
+run-name: Portal maintenance ${{ inputs.mode || 'candidate test' }}
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/owner-portal-maintenance.yml'
+      - 'scripts/release/maintenance-pages.mjs'
+      - 'scripts/release/maintenance-banner.html'
+      - 'tests/maintenance-pages.test.mjs'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Включить или снять заглушку'
+        type: choice
+        required: true
+        options: [enable, disable]
+      confirmation:
+        description: 'Подтверждение Владельца'
+        type: choice
+        required: true
+        options: ['CONFIRM MAINTENANCE']
+      restore_run_id:
+        description: 'Только для disable: Run ID включения заглушки'
+        type: string
+        required: false
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('maintenance-pr-{0}', github.event.pull_request.number) || 'owner-portal-production-release' }}
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: node --test tests/maintenance-pages.test.mjs
+      - name: Verify actual standalone screen on desktop and mobile
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.56.1
+          npx playwright install --with-deps chromium
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {chromium} from 'playwright';
+          import {readFileSync} from 'node:fs';
+          const browser=await chromium.launch();
+          try{
+            for(const width of [1440,390]){
+              const page=await browser.newPage({viewport:{width,height:844}});
+              await page.setContent(readFileSync('scripts/release/maintenance-banner.html','utf8'));
+              for(const [id,title] of [['ru','Идут технические работы'],['en','Technical maintenance in progress'],['zh','系统正在维护中']]){
+                await page.locator('label[for="'+id+'"]').click();
+                assert.equal(await page.locator('h1:visible').textContent(),title);
+                assert.equal(await page.locator('h1:visible').count(),1);
+                assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+              }
+              assert.equal(await page.locator('script,form,iframe').count(),0);
+              await page.close();
+            }
+          }finally{await browser.close();}
+          JS
+  backup:
+    needs: test
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.mode == 'enable' && inputs.confirmation == 'CONFIRM MAINTENANCE' && inputs.restore_run_id == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Existing protected backup and restore proof
+        env:
+          BACKEND_RELEASE_TOKEN: ${{ secrets.BACKEND_RELEASE_TOKEN }}
+          RELEASE_BACKUP_RUNNER: github
+        run: node scripts/release/locked-release.mjs backup
+  pages:
+    needs: [test, backup]
+    if: >-
+      always() && !cancelled() && needs.test.result == 'success' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'hakaru4i-afk/freight-quotes-web' &&
+      github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' &&
+      github.triggering_actor == 'hakaru4i-afk' &&
+      inputs.confirmation == 'CONFIRM MAINTENANCE' &&
+      ((inputs.mode == 'enable' && inputs.restore_run_id == '' && needs.backup.result == 'success') ||
+       (inputs.mode == 'disable' && needs.backup.result == 'skipped' && inputs.restore_run_id != ''))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment: github-pages
+    permissions:
+      contents: read
+      actions: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify trusted maintenance activation run
+        if: inputs.mode == 'disable'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESTORE_RUN_ID: ${{ inputs.restore_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RESTORE_RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RESTORE_RUN_ID" | jq -e '.path == ".github/workflows/owner-portal-maintenance.yml" and .head_branch == "main" and .event == "workflow_dispatch" and .actor.login == "hakaru4i-afk" and .triggering_actor.login == "hakaru4i-afk" and .conclusion == "success" and .display_title == "Portal maintenance enable"'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        if: inputs.mode == 'disable'
+        with:
+          name: maintenance-original-pages
+          run-id: ${{ inputs.restore_run_id }}
+          github-token: ${{ github.token }}
+          path: .maintenance-original
+      - name: Prepare verified exact live snapshot and static overlay or restore
+        env:
+          MODE: ${{ inputs.mode }}
+          RESTORE_RUN_ID: ${{ inputs.restore_run_id }}
+        run: node scripts/release/maintenance-pages.mjs "$MODE"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: inputs.mode == 'enable'
+        with:
+          name: maintenance-original-pages
+          path: .maintenance-before/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
+        with:
+          name: maintenance-fallback
+          path: .maintenance-before
+          retention-days: 7
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
+        with:
+          name: maintenance-target
+          path: .maintenance-pages
+      - name: Reject drift before Pages deploy
+        run: node scripts/release/maintenance-pages.mjs check-before
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+        id: deployment
+        with:
+          artifact_name: maintenance-target
+      - name: Verify live screen and preserved staging
+        id: verify
+        run: node scripts/release/maintenance-pages.mjs verify
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+        id: fallback
+        if: failure() && steps.deployment.outcome == 'success' && steps.verify.outcome == 'failure'
+        with:
+          artifact_name: maintenance-fallback
+      - name: Verify fallback
+        if: failure() && steps.fallback.outcome == 'success'
+        run: node scripts/release/maintenance-pages.mjs verify-before
