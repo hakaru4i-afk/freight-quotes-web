@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import test from 'node:test';
 import {isolateQaTransactions, qaInputSha256, verifyQaPackageProof} from '../scripts/release/locked-qa-package.mjs';
 import {stagingArtifact, verifyExpectedDeployment, verifyStagingProof, verifyStagingRun} from '../scripts/release/locked-qa-provenance.mjs';
-import {attestQaApi, verifyDownloadedHashes} from '../scripts/release/locked-qa-runtime.mjs';
+import {preflightQaSchema, attestQaApi, verifyDownloadedHashes} from '../scripts/release/locked-qa-runtime.mjs';
 import {digest, qaFunction, qaProject, qaRun, web} from '../scripts/release/locked-release.mjs';
 
 const lock = {frontendSha: 'a'.repeat(40), backendSha: 'b'.repeat(40)};
@@ -282,4 +282,41 @@ test('legacy candidate cannot enter protected QA with FQ-R01 schema, absent read
  await assert.rejects(attestQaApi(lock,required,'synthetic',undefined,read(false)),/QA_LEGACY_SCHEMA_RUNTIME_NOT_READY/);
  await assert.rejects(attestQaApi(lock,required,'synthetic',undefined,read(undefined)),/QA_LEGACY_SCHEMA_RUNTIME_NOT_READY/);
  assert.deepEqual(await attestQaApi(lock,required,'synthetic',undefined,read(true)),deployment);
+});
+
+test('staging preflight stops incompatible legacy schema before any deployment; missing proof uses read-only catalog only',async t=>{
+ const work=mkdtempSync(join(tmpdir(),'qa-schema-preflight-'));t.after(()=>rmSync(work,{recursive:true,force:true}));
+ const meta={slug:qaFunction,status:'ACTIVE',verify_jwt:false,id:deployment.id,version:deployment.version,ezbr_sha256:deployment.bundle};
+ const health={ok:true,projectRef:qaProject,environment:'staging',qaRun,backendSha:lock.backendSha,deploymentId:[qaProject,deployment.id,deployment.version].join('_')};
+ const read=(extra,wrong=false)=>async url=>Response.json(url.endsWith('/health')?{...health,...extra,...(wrong?{projectRef:'production'}:{})}:meta);
+ const noPost=async()=>assert.fail('no query/deploy permitted when runtime proof is present');
+ await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({legacyQaSchemaReady:false}),post:noPost}),/QA_SCHEMA_PREFLIGHT_NOT_READY:legacyQaSchemaReady/);
+ await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({legacyQaSchemaReady:true},true),post:noPost}),/QA_SCHEMA_PREFLIGHT_RUNTIME_IDENTITY_INVALID/);
+ assert.deepEqual(await preflightQaSchema(work,'synthetic',{read:read({legacyQaSchemaReady:true}),post:noPost}),{mode:'legacy',rfq:false,productionAuthorized:false});
+ const row={keys_ready:true,legacy_columns:true,container_ready:true,no_fq_r01_indexes:true,legacy_guard:true,legacy_booking_guard:true,legacy_booking_index:true,private_ready:true};
+ const post=async(url,opts)=>{
+   assert.equal(url,'https://api.supabase.com/v1/projects/'+qaProject+'/database/query/read-only');
+   assert.equal(opts.method,'POST');
+   const {query}=JSON.parse(opts.body);assert.match(query,/^SELECT/);assert.match(query,/freight_qa_rc20261110/);assert.doesNotMatch(query,/freight\./);
+   return Response.json([row]);
+ };
+ assert.deepEqual(await preflightQaSchema(work,'synthetic',{read:read({}),post}),{mode:'legacy',rfq:false,productionAuthorized:false});
+ await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({}),post:async()=>new Response('',{status:403})}),/QA_SCHEMA_PREFLIGHT_READ_ONLY_HTTP_403/);
+ await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({}),post:async()=>Response.json([{...row,keys_ready:false}])}),/QA_SCHEMA_PREFLIGHT_NOT_READY/);
+ const dir=join(work,'src','transport-application');mkdirSync(dir,{recursive:true});
+ writeFileSync(join(dir,'task2-snapshot-read.mjs'),'assignmentArchive');mkdirSync(join(work,'staging','fq-r01'),{recursive:true});writeFileSync(join(work,'staging','fq-r01','migration.sql'),'fixture');
+ await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({fqR01SchemaReady:false}),post:noPost}),/QA_SCHEMA_PREFLIGHT_NOT_READY:fqR01SchemaReady/);
+ assert.deepEqual(await preflightQaSchema(work,'synthetic',{read:read({fqR01SchemaReady:true}),post:noPost}),{mode:'fqR01',rfq:false,productionAuthorized:false});
+ writeFileSync(join(dir,'supplier-rfq.mjs'),'fixture');
+ await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({fqR01SchemaReady:true,rfqSchemaReady:false}),post:noPost}),/QA_SCHEMA_PREFLIGHT_NOT_READY:rfqSchemaReady/);
+ assert.deepEqual(await preflightQaSchema(work,'synthetic',{read:read({fqR01SchemaReady:true,rfqSchemaReady:true}),post:noPost}),{mode:'fqR01',rfq:true,productionAuthorized:false});
+});
+
+test('protected staging preflight runs before assembly, API deployment and Pages publication',()=>{
+ const wf=readFileSync(new URL('../.github/workflows/locked-qa-staging.yml',import.meta.url),'utf8');
+ const pre=wf.indexOf('node scripts/release/locked-staging.mjs preflight candidate-backend');
+ const assemble=wf.indexOf('node scripts/release/locked-staging.mjs package candidate-web');
+ const deploy=wf.indexOf('node scripts/release/locked-staging.mjs prepare-api candidate-backend');
+ assert.ok(pre>=0&&pre<assemble&&assemble<deploy);
+ assert.match(wf.slice(pre,assemble),/Assemble staging assets/);
 });
