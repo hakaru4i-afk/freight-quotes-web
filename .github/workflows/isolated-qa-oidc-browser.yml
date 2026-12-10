@@ -21,6 +21,7 @@ on:
           - legacy_retry
           - carrier_history
           - maintenance
+          - broker_probe
           - cabinets
           - published_root
           - retry
@@ -35,6 +36,10 @@ on:
         description: "ID повторного запуска — только для режима cumulative; иначе пусто"
         type: string
         default: ''
+      broker_proof:
+        description: "Только broker_probe: версия:SHA256:normal или версия:SHA256:blocked"
+        type: string
+        default: ''
 concurrency:
   # Hold the same lease as staging and production publication throughout QA.
   group: owner-portal-production-release
@@ -44,8 +49,24 @@ permissions:
   contents: read
   id-token: write
 jobs:
+  broker-probe:
+    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'broker_probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk'
+    environment: isolated-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Verify exactly one synthetic session against the reviewed QA broker
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node tests/qa-broker-probe.mjs
   real-qa:
-    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && !(inputs.diagnostic_mode == 'maintenance') && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk') || github.event_name == 'schedule')
+    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && !(inputs.diagnostic_mode == 'maintenance') && !(inputs.diagnostic_mode == 'broker_probe') && inputs.broker_proof == '' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk') || github.event_name == 'schedule')
     environment: isolated-qa
     # The isolated credentials broker requires a GitHub-hosted OIDC identity.
     runs-on: ubuntu-24.04 # Playwright 1.56.1 supports Ubuntu 24.04; avoid rolling image incompatibility
