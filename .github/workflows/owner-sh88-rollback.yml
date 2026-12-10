@@ -43,7 +43,7 @@ jobs:
       - name: Fresh encrypted production backup and isolated restore proof
         id: backup
         env:
-          BACKEND_RELEASE_TOKEN: ${{ secrets.BACKEND_RELEASE_TOKEN }}
+          BACKEND_RELEASE_TOKEN: ${{ secrets.BACKEND_RELEASE_TOKEN_V2 }}
           RELEASE_BACKUP_RUNNER: github
         run: node scripts/release/locked-release.mjs backup
   restore:

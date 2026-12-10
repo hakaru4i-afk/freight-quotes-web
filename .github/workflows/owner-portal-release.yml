@@ -306,7 +306,7 @@ jobs:
       - name: Capture, encrypt and verify recovery on the protected backup workflow
         id: backup
         env:
-          BACKEND_RELEASE_TOKEN: ${{ secrets.BACKEND_RELEASE_TOKEN }}
+          BACKEND_RELEASE_TOKEN: ${{ secrets.BACKEND_RELEASE_TOKEN_V2 }}
           RELEASE_BACKUP_RUNNER: ${{ inputs.backup_runner || 'auto' }}
         run: node scripts/release/locked-release.mjs backup
 
@@ -403,7 +403,7 @@ jobs:
           repository: hakaru4i-afk/freight-quotes
           path: candidate-backend
           ref: ${{ needs.verify.outputs.backend }}
-          token: ${{ secrets.BACKEND_RELEASE_TOKEN }}
+          token: ${{ secrets.BACKEND_RELEASE_TOKEN_V2 }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
