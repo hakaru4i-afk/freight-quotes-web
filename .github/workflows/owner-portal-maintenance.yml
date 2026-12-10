@@ -1,5 +1,5 @@
 name: Owner portal maintenance (protected Pages)
-run-name: Portal maintenance ${{ inputs.mode || 'candidate test' }}
+run-name: Portal maintenance ${{ inputs.mode || (github.event_name == 'issue_comment' && 'enable') || 'candidate test' }}
 on:
   pull_request:
     paths:
@@ -7,6 +7,8 @@ on:
       - 'scripts/release/maintenance-pages.mjs'
       - 'scripts/release/maintenance-banner.html'
       - 'tests/maintenance-pages.test.mjs'
+  issue_comment:
+    types: [created]
   workflow_dispatch:
     inputs:
       mode:
@@ -30,7 +32,42 @@ concurrency:
   group: ${{ github.event_name == 'pull_request' && format('maintenance-pr-{0}', github.event.pull_request.number) || 'owner-portal-production-release' }}
   cancel-in-progress: false
 jobs:
+  authorize:
+    if: >-
+      github.repository == 'hakaru4i-afk/freight-quotes-web' &&
+      github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' &&
+      github.triggering_actor == 'hakaru4i-afk' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.confirmation == 'CONFIRM MAINTENANCE') ||
+       (github.event_name == 'issue_comment' && github.event.action == 'created' && github.event.issue.number == 474 && !github.event.issue.pull_request && github.event.comment.user.id == 349383214 && github.event.comment.user.login == 'hakaru4i-afk' && github.event.comment.user.type == 'User' && github.event.comment.author_association == 'OWNER' && github.event.sender.id == 349383214 && github.event.comment.body == 'ВКЛЮЧИТЬ ЗАГЛУШКУ' && github.run_attempt == 1))
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    outputs:
+      mode: ${{ steps.command.outputs.mode }}
+      restore_run_id: ${{ steps.command.outputs.restore_run_id }}
+    steps:
+      - name: Validate exact Owner command without interpreting comment as code
+        id: command
+        env:
+          REQUEST_MODE: ${{ inputs.mode }}
+          RESTORE_RUN_ID: ${{ inputs.restore_run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == issue_comment ]]; then
+            jq -e '.action=="created" and .issue.number==474 and (.issue.pull_request|not) and .sender.id==349383214 and .comment.user.id==349383214 and .comment.user.login=="hakaru4i-afk" and .comment.user.type=="User" and .comment.author_association=="OWNER" and .comment.body=="ВКЛЮЧИТЬ ЗАГЛУШКУ"' "$GITHUB_EVENT_PATH" >/dev/null
+            REQUEST_MODE=enable
+            RESTORE_RUN_ID=
+          fi
+          case "$REQUEST_MODE" in
+            enable) [[ -z "$RESTORE_RUN_ID" ]] ;;
+            disable) [[ "$RESTORE_RUN_ID" =~ ^[1-9][0-9]*$ ]] ;;
+            *) exit 1 ;;
+          esac
+          printf 'mode=%s\nrestore_run_id=%s\n' "$REQUEST_MODE" "$RESTORE_RUN_ID" >> "$GITHUB_OUTPUT"
   test:
+    needs: authorize
+    if: always() && !cancelled() && (github.event_name == 'pull_request' || needs.authorize.result == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -67,8 +104,8 @@ jobs:
           }finally{await browser.close();}
           JS
   backup:
-    needs: test
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.mode == 'enable' && inputs.confirmation == 'CONFIRM MAINTENANCE' && inputs.restore_run_id == ''
+    needs: [authorize, test]
+    if: always() && !cancelled() && needs.authorize.result == 'success' && needs.test.result == 'success' && needs.authorize.outputs.mode == 'enable'
     runs-on: ubuntu-latest
     timeout-minutes: 85
     steps:
@@ -85,16 +122,14 @@ jobs:
           RELEASE_BACKUP_RUNNER: github
         run: node scripts/release/locked-release.mjs backup
   pages:
-    needs: [test, backup]
+    needs: [authorize, test, backup]
     if: >-
-      always() && !cancelled() && needs.test.result == 'success' &&
-      github.event_name == 'workflow_dispatch' &&
+      always() && !cancelled() && needs.authorize.result == 'success' && needs.test.result == 'success' &&
       github.repository == 'hakaru4i-afk/freight-quotes-web' &&
       github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' &&
       github.triggering_actor == 'hakaru4i-afk' &&
-      inputs.confirmation == 'CONFIRM MAINTENANCE' &&
-      ((inputs.mode == 'enable' && inputs.restore_run_id == '' && needs.backup.result == 'success') ||
-       (inputs.mode == 'disable' && needs.backup.result == 'skipped' && inputs.restore_run_id != ''))
+      ((needs.authorize.outputs.mode == 'enable' && needs.backup.result == 'success') ||
+       (needs.authorize.outputs.mode == 'disable' && needs.backup.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     environment: github-pages
@@ -112,28 +147,28 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Verify trusted maintenance activation run
-        if: inputs.mode == 'disable'
+        if: needs.authorize.outputs.mode == 'disable'
         env:
           GH_TOKEN: ${{ github.token }}
-          RESTORE_RUN_ID: ${{ inputs.restore_run_id }}
+          RESTORE_RUN_ID: ${{ needs.authorize.outputs.restore_run_id }}
         run: |
           set -euo pipefail
           [[ "$RESTORE_RUN_ID" =~ ^[1-9][0-9]*$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RESTORE_RUN_ID" | jq -e '.path == ".github/workflows/owner-portal-maintenance.yml" and .head_branch == "main" and .event == "workflow_dispatch" and .actor.login == "hakaru4i-afk" and .triggering_actor.login == "hakaru4i-afk" and .conclusion == "success" and .display_title == "Portal maintenance enable"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RESTORE_RUN_ID" | jq -e '.path == ".github/workflows/owner-portal-maintenance.yml" and .head_branch == "main" and (.event == "workflow_dispatch" or .event == "issue_comment") and .actor.login == "hakaru4i-afk" and .triggering_actor.login == "hakaru4i-afk" and .conclusion == "success" and .display_title == "Portal maintenance enable"'
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        if: inputs.mode == 'disable'
+        if: needs.authorize.outputs.mode == 'disable'
         with:
           name: maintenance-original-pages
-          run-id: ${{ inputs.restore_run_id }}
+          run-id: ${{ needs.authorize.outputs.restore_run_id }}
           github-token: ${{ github.token }}
           path: .maintenance-original
       - name: Prepare verified exact live snapshot and static overlay or restore
         env:
-          MODE: ${{ inputs.mode }}
-          RESTORE_RUN_ID: ${{ inputs.restore_run_id }}
+          MODE: ${{ needs.authorize.outputs.mode }}
+          RESTORE_RUN_ID: ${{ needs.authorize.outputs.restore_run_id }}
         run: node scripts/release/maintenance-pages.mjs "$MODE"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: inputs.mode == 'enable'
+        if: needs.authorize.outputs.mode == 'enable'
         with:
           name: maintenance-original-pages
           path: .maintenance-before/
