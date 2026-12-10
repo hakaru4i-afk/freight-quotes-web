@@ -61,7 +61,11 @@ export async function probe(env, event, transport = fetch, record = () => {}) {
     return r;
   }
   async function api(path, body, session) {
-    return request(base+'freight-api-qa-rc20261110'+path,{ method:body?'POST':'GET',
+    const endpoint = new URL(base+'freight-api-qa-rc20261110'+path);
+    // Pin session reads up front; the QA API redirects authenticated calls
+    // made outside the DB region. Never follow a redirect with credentials.
+    endpoint.searchParams.set('forceFunctionRegion',region);
+    return request(endpoint,{ method:body?'POST':'GET',
       headers:{Origin:origin,'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session}:{})},
       body:body?JSON.stringify(body):undefined });
   }

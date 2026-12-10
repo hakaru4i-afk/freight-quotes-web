@@ -12,6 +12,10 @@ function model(o={}){
  let closed=false;const calls=[];
  const transport=async(u,x)=>{
    const url=new URL(u);
+   if(url.pathname.startsWith('/functions/v1/freight-api-qa-rc20261110/')){
+     assert.equal(url.searchParams.get('forceFunctionRegion'),'eu-central-1');
+     assert.equal(x.redirect,'error');
+   }
    const reply=(status,data)=>({status,json:async()=>data,headers:new Map([['sb-request-id','fixture-request-id-123'],['x-sb-edge-region',o.wrongRegion?'us-east-1':'eu-central-1']])});
    if(url.hostname==='api.supabase.com')return reply(200,{slug:'freight-qa-credential-broker',version:o.version??10,
     ezbr_sha256:digest,status:'ACTIVE',verify_jwt:false});
