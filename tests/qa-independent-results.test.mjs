@@ -213,6 +213,10 @@ test('manual diagnostics use one exclusive choice and preserve ordinary and Owne
  const realCondition=protectedQa.match(/^    if: (.+)$/m)?.[1];
  assert.ok(realCondition?.includes("!(inputs.diagnostic_mode == 'broker_probe')"));
  assert.ok(realCondition?.includes("inputs.broker_proof == ''"));
+ assert.match(probeJob,/vars\.FREIGHT_QA_BROKER_WINDOW != ''/);
+ assert.match(probeJob,/Persist cleanup intent before any live request/);
+ assert.ok(realCondition?.includes("vars.FREIGHT_QA_BROKER_WINDOW == ''"));
+ assert.match(source.slice(source.indexOf('  maintenance-rehearsal:\n')),/if: vars\.FREIGHT_QA_BROKER_WINDOW == ''/);
 });
 
 

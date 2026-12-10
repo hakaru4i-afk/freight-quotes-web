@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 const repo = 'hakaru4i-afk/freight-quotes-web';
 const owner = 'hakaru4i-afk', ownerId = '349383214';
@@ -7,6 +8,7 @@ const slug = 'freight-qa-credential-broker';
 const base = 'https://' + project + '.supabase.co/functions/v1/';
 const origin = 'https://hakaru4i-afk.github.io';
 const actor = 'carrierA';
+const region = 'eu-central-1';
 const hex = x => typeof x === 'string' && /^[a-f0-9]{64}$/.test(x);
 function requireFact(value, code) { if (!value) throw Error(code); }
 export function context(env, event) {
@@ -20,17 +22,22 @@ export function context(env, event) {
   requireFact(inputs.diagnostic_mode === 'broker_probe' && match && Number(match[1]) > 9
     && Object.entries(inputs).every(([k,v]) => ['diagnostic_mode','broker_proof'].includes(k) || v === ''),
   'BROKER_INPUT_REJECTED');
+  requireFact(env.FREIGHT_QA_BROKER_WINDOW === match[1]+':'+match[2]+':'+region,'BROKER_WINDOW_MISMATCH');
   return { version: Number(match[1]), digest: match[2], phase: match[3] };
 }
-export async function probe(env, event, transport = fetch) {
+export function intent(env,event){
+  return {...context(env,event),project,slug,actor,region,runId:env.GITHUB_RUN_ID,attempt:env.GITHUB_RUN_ATTEMPT};
+}
+export async function probe(env, event, transport = fetch, record = () => {}) {
   const { version, digest, phase } = context(env, event);
   const oidcUrl = new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL);
   requireFact(oidcUrl.protocol === 'https:' && !oidcUrl.port && !oidcUrl.username && !oidcUrl.password
     && oidcUrl.hostname.endsWith('.actions.githubusercontent.com'), 'BROKER_OIDC_HOST_REJECTED');
   requireFact(env.SUPABASE_ACCESS_TOKEN && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN, 'BROKER_REQUIRED_ACCESS_MISSING');
   oidcUrl.searchParams.set('audience','freight-isolated-qa-credentials');
-  async function request(url, options={}) {
+  async function request(url, options={}, observe=()=>{}) {
     const r = await transport(url, {...options,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000)});
+    observe(r);
     return { status:r.status, data:await r.json() };
   }
   async function attest() {
@@ -43,8 +50,15 @@ export async function probe(env, event, transport = fetch) {
     const identity = await request(oidcUrl,{headers:{Authorization:'Bearer '+env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}});
     requireFact(identity.status === 200 && typeof identity.data.value === 'string' && identity.data.value,
       'BROKER_OIDC_UNAVAILABLE');
-    return request(base+slug,{ method:'POST', headers:{Authorization:'Bearer '+identity.data.value,
-      'Content-Type':'application/json'},body:JSON.stringify({action,actor}) });
+    const r = await request(base+slug+'?forceFunctionRegion='+region,{method:'POST',
+      headers:{Authorization:'Bearer '+identity.data.value,'Content-Type':'application/json'},
+      body:JSON.stringify({action,actor})}, response=>{
+      const requestId=response.headers?.get('sb-request-id'), servedRegion=response.headers?.get('x-sb-edge-region');
+      requireFact(typeof requestId==='string' && /^[a-zA-Z0-9-]{16,80}$/.test(requestId)
+        && servedRegion===region,'BROKER_RUNTIME_WITNESS_MISSING_KEEP_QA_CLOSED');
+      record({action,requestId,region:servedRegion,status:response.status});
+    });
+    return r;
   }
   async function api(path, body, session) {
     return request(base+'freight-api-qa-rc20261110'+path,{ method:body?'POST':'GET',
@@ -61,13 +75,15 @@ export async function probe(env, event, transport = fetch) {
   if (phase === 'blocked') {
     requireFact(await maintenance(),'BROKER_BARRIER_NOT_HELD');
     let blocked;
-    try { blocked = await broker('issue'); }
+    // This first-attempt blocked run has never issued a lease. Its own finish
+    // must not write even if the barrier is absent: the broker rejects foreign leases.
+    try { blocked = await broker('finish'); }
     catch { throw Error('BROKER_BLOCKED_OUTCOME_UNKNOWN_KEEP_QA_CLOSED'); }
     requireFact(blocked.status === 503 && blocked.data.code === 'BACKUP_MAINTENANCE',
       'BROKER_BARRIER_FAILED_KEEP_QA_CLOSED');
     requireFact(await maintenance(),'BROKER_BARRIER_RELEASED_EARLY');
     await attest();
-    return 'BROKER_503_OBSERVED_REQUIRES_DB_READBACK';
+    return 'BROKER_503_OBSERVED_PENDING_PROVIDER_AND_DB_READBACK';
   }
   requireFact(!(await maintenance()),'BROKER_NORMAL_PHASE_BLOCKED');
   let session;
@@ -96,10 +112,21 @@ export async function probe(env, event, transport = fetch) {
     }
   }
   await attest();
-  return 'BROKER_OIDC_LIFECYCLE_PASS';
+  return 'BROKER_LIFECYCLE_OBSERVED_PENDING_PROVIDER_AND_DB_READBACK';
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try { console.log(await probe(process.env,JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')))); }
+  try {
+    const env=process.env, event=JSON.parse(readFileSync(env.GITHUB_EVENT_PATH,'utf8'));
+    const intentPath=join(env.RUNNER_TEMP,'freight-qa-broker-intent.json');
+    const proof=JSON.stringify(intent(env,event));
+    if(process.argv[2]==='--intent') writeFileSync(intentPath,proof,{flag:'wx',mode:0o600});
+    else {
+      requireFact(readFileSync(intentPath,'utf8')===proof,'BROKER_INTENT_MISMATCH');
+      const log=join(env.RUNNER_TEMP,'freight-qa-broker-requests.ndjson');
+      const record=x=>appendFileSync(log,JSON.stringify(x)+'\n',{mode:0o600});
+      console.log(await probe(env,event,fetch,record));
+    }
+  }
   catch (e) {
     const message = e instanceof Error && /^BROKER_[A-Z_]+$/.test(e.message)
       ? e.message : 'BROKER_PROBE_UNVERIFIED_KEEP_QA_CLOSED';
