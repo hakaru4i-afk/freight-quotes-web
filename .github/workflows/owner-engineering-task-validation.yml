@@ -72,3 +72,57 @@ jobs:
           node scripts/run-owner-task-tests.mjs source
       - name: Explicitly exclude deployment from task acceptance
         run: echo 'TASK_TEST_PASS_IS_NOT_PRODUCTION_RELEASE_APPROVAL'
+
+  credential-compatibility-readback:
+    # Temporary candidate-only readback; no checkout, no deployments, no token output.
+    if: github.event_name == 'pull_request' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.event.pull_request.number == 473 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && github.head_ref == 'cleanup/retire-fast-release-20261208' && github.base_ref == 'main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Read-only compatibility of proposed replacement credentials
+        shell: bash
+        env:
+          OWNER_TOKEN: ${{ secrets.OWNER_REGISTER_TOKEN_V2 }}
+          RELEASE_TOKEN: ${{ secrets.BACKEND_RELEASE_TOKEN_V2 }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          const repo = 'hakaru4i-afk/';
+          const owner = process.env.OWNER_TOKEN;
+          const release = process.env.RELEASE_TOKEN;
+          let failures=0;
+          async function get(label,token,path,check=()=>true){
+            if(!token){console.log(label+' MISSING');failures++;return null;}
+            try{
+              const r=await fetch('https://api.github.com/'+path,{
+                headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},
+                redirect:'error',signal:AbortSignal.timeout(12000)
+              });
+              if(!r.ok){console.log(label+' HTTP_'+r.status);failures++;return null;}
+              const data=await r.json();
+              if(!check(data)){console.log(label+' INVALID_RESPONSE');failures++;return null;}
+              console.log(label+' PASS');
+              return data;
+            }catch{console.log(label+' REQUEST_FAILED');failures++;return null;}
+          }
+          for(const [label,token] of [['OWNER',owner],['BACKUP',release]]){
+            await get(label+'_IDENTITY',token,'user',x=>x.login==='hakaru4i-afk');
+          }
+          for(const name of ['freight-quotes','freight-quotes-web']){
+            const base='repos/'+repo+name;
+            const ref=await get('OWNER_MAIN_'+name,owner,base+'/git/ref/heads/main',x=>/^[a-f0-9]{40}$/.test(x?.object?.sha||''));
+            await get('OWNER_PR_'+name,owner,base+'/pulls?state=all&per_page=1',Array.isArray);
+            await get('OWNER_ACTIONS_'+name,owner,base+'/actions/runs?per_page=1',x=>Array.isArray(x.workflow_runs));
+            if(ref)await get('OWNER_CHECK_RUNS_'+name,owner,base+'/commits/'+ref.object.sha+'/check-runs?per_page=1',x=>Array.isArray(x.check_runs));
+          }
+          const web='repos/'+repo+'freight-quotes-web';
+          await get('OWNER_ISSUES',owner,web+'/issues?state=all&per_page=1',Array.isArray);
+          const backend='repos/'+repo+'freight-quotes';
+          await get('BACKUP_MAIN',release,backend+'/git/ref/heads/main',x=>/^[a-f0-9]{40}$/.test(x?.object?.sha||''));
+          await get('BACKUP_WORKFLOW',release,backend+'/actions/workflows/issue29-production-backup-gate.yml',x=>Number.isSafeInteger(x.id));
+          await get('BACKUP_RUNS',release,backend+'/actions/workflows/issue29-production-backup-gate.yml/runs?per_page=1',x=>Array.isArray(x.workflow_runs));
+          console.log('READ_ONLY_CREDENTIAL_FAILURES='+failures);
+          console.log('WRITE_PERMISSIONS_NOT_EXERCISED; PRODUCTION_UNCHANGED');
+          if(failures)process.exitCode=1;
+          JS
