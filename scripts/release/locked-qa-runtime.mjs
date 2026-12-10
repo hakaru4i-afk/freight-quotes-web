@@ -2,8 +2,9 @@ import {readFileSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {checkoutSha, readJson, runReceipt, weeklyDiagnosticIdentity} from './locked-evidence-run.mjs';
 import {qaInputSha256, verifyQaPackageProof} from './locked-qa-package.mjs';
-import {requiresRfqSchema} from './locked-rfq-schema.mjs';
-import {requiresFqR01Schema} from './locked-qa-fq-r01-schema.mjs';
+import {requiresRfqSchema, rfqCatalog, rfqState} from './locked-rfq-schema.mjs';
+import {requiresFqR01Schema, fqR01Catalog} from './locked-qa-fq-r01-schema.mjs';
+import {legacyQaSchemaQuery} from './locked-qa-legacy-schema.mjs';
 import {findStagingProof, verifyExpectedDeployment} from './locked-qa-provenance.mjs';
 import {verifyServedScoring} from './locked-offer-scoring.mjs';
 import {digest, qaFunction, qaProject, qaRun, readLock, requireCheck, sha64, stagingUrl} from './locked-release.mjs';
@@ -77,6 +78,59 @@ export async function verifyServedAssets(frontend, read = request) {
     return [name, digest(bytes)];
   }));
   return Object.fromEntries(entries);
+}
+
+// Candidate-dependent, read-only preflight before any API build or deployment.
+const preflightFields = {
+ legacy: ['keys_ready','legacy_columns','container_ready','no_fq_r01_indexes','legacy_guard','legacy_booking_guard','legacy_booking_index','private_ready'],
+ fqR01: ['keys_ready','columns_ready','indexes_ready','old_key_absent','guard_ready','private_ready','booking_ready']
+};
+export async function preflightQaSchema(source, token, {read=request, post=fetch}={}) {
+ requireCheck(token,'QA_PROVIDER_READBACK_CREDENTIAL_REQUIRED');
+ const fq=requiresFqR01Schema(source), rfq=requiresRfqSchema(source);
+ const mode=fq?'fqR01':'legacy', flag=fq?'fqR01SchemaReady':'legacyQaSchemaReady';
+ const management='https://api.supabase.com/v1/projects/'+qaProject;
+ const headers={Authorization:'Bearer '+token};
+ const url=management+'/functions/'+qaFunction;
+ const metadata=await (await read(url,headers)).json();
+ requireCheck(metadata.slug===qaFunction&&metadata.status==='ACTIVE'&&metadata.verify_jwt===false&&
+   /^[a-f0-9-]{36}$/.test(metadata.id)&&Number.isSafeInteger(metadata.version)&&metadata.version>0&&sha64.test(metadata.ezbr_sha256),
+   'QA_SCHEMA_PREFLIGHT_PROVIDER_IDENTITY_INVALID');
+ const health=await (await read('https://'+qaProject+'.supabase.co/functions/v1/'+qaFunction+'/health')).json();
+ requireCheck(health.ok===true&&health.projectRef===qaProject&&health.environment==='staging'&&health.qaRun===qaRun&&
+   /^[a-f0-9]{40}$/.test(health.backendSha)&&health.deploymentId===[qaProject,metadata.id,metadata.version].join('_'),
+   'QA_SCHEMA_PREFLIGHT_RUNTIME_IDENTITY_INVALID');
+ // Existing fixed runtime probe is restricted-role, read-only. A negative result must not be overridden.
+ // If the prior candidate has no applicable probe, use only the fixed catalog SELECT on the
+ // provider's read-only endpoint; missing permission blocks rather than expanding credentials.
+ const catalog=async query=>{
+   const response=await post(management+'/database/query/read-only',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({query}),redirect:'error',signal:AbortSignal.timeout(30000)});
+   requireCheck(response.ok,'QA_SCHEMA_PREFLIGHT_READ_ONLY_HTTP_'+response.status);
+   const rows=await response.json();
+   requireCheck(Array.isArray(rows)&&rows.length===1,'QA_SCHEMA_PREFLIGHT_CATALOG_INVALID');
+   return rows;
+ };
+ const role='freight_qa_'+qaRun+'_runner', schema='freight_qa_'+qaRun;
+ const legacy=legacyQaSchemaQuery.replaceAll('current_user::regrole',"to_regrole('"+role+"')").replace("current_user='"+role+"'","to_regrole('"+role+"') IS NOT NULL");
+ const check=async (key,query,fields)=>{
+   if(Object.hasOwn(health,key))requireCheck(health[key]===true,'QA_SCHEMA_PREFLIGHT_NOT_READY:'+key);
+   else {
+     const rows=await catalog(query);
+     requireCheck(fields.every(k=>rows[0][k]===true),'QA_SCHEMA_PREFLIGHT_NOT_READY:'+key);
+   }
+ };
+ await check(flag,fq?fqR01Catalog():legacy,preflightFields[mode]);
+ if(rfq){
+   if(Object.hasOwn(health,'rfqSchemaReady'))requireCheck(health.rfqSchemaReady===true,'QA_SCHEMA_PREFLIGHT_NOT_READY:rfqSchemaReady');
+   else {
+     requireCheck(rfqState(await catalog(rfqCatalog('staging')))==='ready','QA_SCHEMA_PREFLIGHT_NOT_READY:rfqSchemaReady');
+     const rows=await catalog("SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_class WHERE oid=pg_catalog.to_regclass('"+schema+".supplier_rfq_requests') AND relowner=pg_catalog.to_regrole('"+role+"') AND NOT relforcerowsecurity) AS owner_ready");
+     requireCheck(rows[0].owner_ready===true,'QA_SCHEMA_PREFLIGHT_RFQ_OWNER_INVALID');
+   }
+ }
+ const confirm=await (await read(url,headers)).json();
+ requireCheck(confirm.id===metadata.id&&confirm.version===metadata.version&&confirm.ezbr_sha256===metadata.ezbr_sha256,'QA_SCHEMA_PREFLIGHT_PROVIDER_CHANGED');
+ return {mode,rfq,productionAuthorized:false};
 }
 
 export async function attestQaApi(lock, proof, token, expectedDeployment, read = request) {
