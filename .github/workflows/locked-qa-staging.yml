@@ -199,6 +199,15 @@ jobs:
           token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Read-only isolated QA schema compatibility preflight before build or deployment
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C candidate-backend sparse-checkout disable
+          git -C candidate-backend restore --source=HEAD --worktree -- .
+          node scripts/release/locked-staging.mjs preflight candidate-backend
       - name: Assemble staging assets and preserve every inventoried live production asset
         shell: bash
         run: |
