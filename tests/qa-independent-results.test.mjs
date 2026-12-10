@@ -204,7 +204,19 @@ test('manual diagnostics use one exclusive choice and preserve ordinary and Owne
  assert.doesNotMatch(source,/^  local-owner-qa:/m);
  for(const mode of ['carrier_history','maintenance'])assert.ok(source.includes('k==="diagnostic_mode"&&v==="'+mode+'"'));
  assert.ok(source.includes('UNKNOWN_QA_DIAGNOSTIC_MODE'));
- assert.deepEqual([...header.matchAll(/^      ([a-z0-9_]+):/gm)].map(x=>x[1]),['qa_request','diagnostic_mode','source_run_id','second_run_id']);
+ assert.deepEqual([...header.matchAll(/^      ([a-z0-9_]+):/gm)].map(x=>x[1]),['qa_request','diagnostic_mode','source_run_id','second_run_id','broker_proof']);
+ assert.match(header,/broker_proof:\n[\s\S]*?type: string\n\s*default: ''/);
+ const probeJob=source.slice(source.indexOf('  broker-probe:\n'),source.indexOf('  real-qa:\n'));
+ assert.match(probeJob,/github\.event_name == 'workflow_dispatch'/);
+ assert.match(probeJob,/inputs\.diagnostic_mode == 'broker_probe'/);
+ assert.match(probeJob,/github\.actor_id == '349383214'/);
+ const realCondition=protectedQa.match(/^    if: (.+)$/m)?.[1];
+ assert.ok(realCondition?.includes("!(inputs.diagnostic_mode == 'broker_probe')"));
+ assert.ok(realCondition?.includes("inputs.broker_proof == ''"));
+ assert.match(probeJob,/vars\.FREIGHT_QA_BROKER_WINDOW != ''/);
+ assert.match(probeJob,/Persist cleanup intent before any live request/);
+ assert.ok(realCondition?.includes("vars.FREIGHT_QA_BROKER_WINDOW == ''"));
+ assert.match(source.slice(source.indexOf('  maintenance-rehearsal:\n')),/if: vars\.FREIGHT_QA_BROKER_WINDOW == ''/);
 });
 
 

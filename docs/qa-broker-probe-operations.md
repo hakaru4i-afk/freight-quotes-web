@@ -1,0 +1,64 @@
+# Task 2.5: isolated broker cutover and recovery
+
+This is staging only. An Actions success for the probe is not an authorization
+to restore the schema, close the QA window, or publish production.
+
+## Before opening the window
+
+- Independently review the exact Frontend and Backend candidate SHA and the
+  archived v9 package in the private Backend evidence. In staging, confirm
+  project `ibclzdkxiozbzmniiygv`, broker slug `freight-qa-credential-broker`,
+  active revision, package files and digests, and the QA API revision. Confirm
+  the incident operator can reach the authorized staging management and
+  database surfaces. No production project or credentials may be used.
+- Keep OIDC browser, Task 1 + Task 2 observer, locked staging, and published
+  browser workflows disabled. Check all active and queued Actions states.
+  Also exclude other direct writers to the QA schema. Do not start if any
+  are active. Establish and preserve the closed admission/drain window.
+- At the staging-only switch, freeze other deployments. Deploy the reviewed
+  three-file source bundle with the same entry point, import map and custom
+  GitHub OIDC validation as the archived v9. Read back the live source,
+  provider revision and digest. Set repository Actions variable
+  `FREIGHT_QA_BROKER_WINDOW` to `revision:provider-sha256:eu-central-1` and
+  read it back while the workflow is still disabled. Both regular jobs are
+  excluded by any nonempty value. Only afterwards enable the OIDC workflow
+  for the two controlled dispatches, leaving the other workflows disabled.
+
+## Proof and recovery
+
+- Dispatch `broker_probe` with `revision:provider-sha256:normal`, once. The
+  intent artifact is uploaded before any broker call. For each observable
+  response join the sanitized request ID and region from the request artifact
+  with the staging Functions invocation log; confirm the actual deployment
+  ID/revision matches the independently approved bundle. A missing log or
+  mismatched region/revision is not proof. Optional HTTP headers or the
+  Management API alone are not runtime identity.
+- Before the blocked phase capture counts and deterministic row digests of
+  the affected staging tables in a read-only transaction. Hold the existing
+  QA advisory barrier, dispatch `revision:provider-sha256:blocked` as a fresh
+  run. That run only attempts `finish` and has never issued a lease: the
+  reviewed broker rejects foreign leases even when the barrier is absent.
+  Require the exact 503, join the invocation to the same deployment, and
+  compare the five tables (accounts, sessions, ci_credential_leases, requests,
+  notifications) before/after before accepting "no write". Release the
+  diagnostic barrier by rollback. Do not publish raw records or secrets.
+- On cancellation, timeout, malformed response or missing proof, disable the
+  OIDC workflow again and leave the variable set. Wait for in-flight calls to
+  drain. Use the durable intent (project, actor, run ID and attempt) to check
+  the exact synthetic account, its sessions and its lease under staging-only
+  database access. A missing result or lease mismatch is not a successful
+  cleanup. If the run still owns a live lease or left sessions, use the
+  approved guarded staging recovery procedure to revoke those sessions,
+  invalidate that synthetic credential and close only that run's lease.
+  Re-read independently; never clear the variable based on timeout alone.
+- If the candidate fails and rollback is needed, with admission still closed
+  rebuild from the archived v9 source and manifest with the same project/slug,
+  entry point, import map and custom OIDC validation. Read back all three
+  files and config against the archived source. The provider may allocate a
+  new revision number; do not require it to be literally v9. Do not reopen
+  the QA workflow until cleanup, the rollback identity and the independent
+  decision have been recorded. No production action is authorized by rollback.
+- After successful normal and blocked proofs, disable the OIDC workflow and
+  verify the queue is empty. Keep the existing protected QA schema transition
+  and independent acceptance separate; clearing the window variable and
+  reopening ordinary workflows must be separate, deliberate operations.
