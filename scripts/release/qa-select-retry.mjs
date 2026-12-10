@@ -11,7 +11,8 @@ import {verifyReuseGit,verifyReuseRuntime,verifyReviewedBackendSource} from './q
 const names=Object.keys(qaGroupDependencies);
 // Ordinary protected QA must have one real job. Other declared modes must
 // have been skipped, not executed. Unknown or repeated jobs fail closed.
-const retryAuxiliaryJobs=new Set(['maintenance-rehearsal','fast-release-prepare','fast-release-frontend','fast-release-backend','fast-release-infrastructure-result']);
+// Retired workflow inventories are not eligible for retry; select fresh ordinary QA.
+const retryAuxiliaryJobs=new Set(['maintenance-rehearsal']);
 export function selectRealQaJob(inventory){
  assert.ok(Array.isArray(inventory.jobs),'RETRY_JOB_INVENTORY_INVALID');
  assert.equal(inventory.total_count,inventory.jobs.length,'RETRY_JOB_INVENTORY_INCOMPLETE');

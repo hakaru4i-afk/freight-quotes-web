@@ -168,18 +168,11 @@ test('cabinet-only executes exactly the matrix, preserves cleanup and cannot emi
  assert.ok(workflow.indexOf('name: Verify revocation and remove private runner files')<workflow.indexOf('name: Verify measured parallel cabinet execution'));
 });
 
-test('final Fast Release diagnostic isolates real Owner probe from every business group and release artifact',()=>{
- const guard="env.FAST_RELEASE_ONLY != 'true'";
- const probe=blocks.find(b=>b.includes('        id: fast_release_probe\n'));
- assert.ok(probe?.includes("if: env.FAST_RELEASE_ONLY == 'true'"));
- for(const b of blocks.filter(b=>b.includes('continue-on-error: true')))assert.ok(b.includes(guard),b.split('\n')[0]);
- for(const b of blocks.filter(b=>/name: (?:locked-release-evidence-attempt-|qa-retry-source-attempt-|weekly-regression-diagnostic-attempt-)|name: Require every independent acceptance result/.test(b)))assert.ok(b.includes(guard));
- assert.ok(probe.includes("QA_BROWSER_ACTORS: owner")&&probe.includes("QA_BROWSER_FAST_RELEASE: 'true'")&&probe.includes('owner-ci-release-control.test.mjs')&&probe.includes('owner-portal-release.test.mjs')&&probe.includes('qa-oidc-policy.test.mjs'));
- const conflict=blocks.find(b=>b.startsWith('name: Reject conflicting diagnostic modes'));
- assert.ok(conflict.includes("env.FAST_RELEASE_ONLY == 'true'")&&conflict.includes("env.CABINET_ONLY == 'true'"));
- const final=blocks.find(b=>b.startsWith('name: Confirm final Fast Release diagnostic'));
- assert.ok(final.includes("test \"$PROBE_OUTCOME\" = success")&&final.includes('FAST_RELEASE_TARGETED_DIAGNOSTIC_PASS_NO_PUBLICATION'));
- assert.ok(workflow.indexOf('name: Verify revocation and remove private runner files')<workflow.indexOf('name: Confirm final Fast Release diagnostic'));
+test('retired experimental diagnostic modes cannot run or bypass ordinary acceptance',()=>{
+ assert.doesNotMatch(workflow,/FAST_RELEASE_ONLY|fast_release_probe|fast-release-prepare|legacy_polling/);
+ assert.doesNotMatch(workflow,/^\s*- infrastructure$/m);
+ assert.ok(workflow.includes('  real-qa:\n')&&workflow.includes('QA_REQUEST_MIXED_DIAGNOSTIC_MODE'));
+ assert.ok(workflow.includes('name: Require every independent acceptance result'));
 });
 
 test('reviewed E2E pairs retain parallel execution on targeted retries only when both groups are selected',()=>{
@@ -204,12 +197,12 @@ test('manual diagnostics use one exclusive choice and preserve ordinary and Owne
  const header=source.split('\npermissions:')[0];
  assert.match(header,/diagnostic_mode:\n[\s\S]*?type: choice[\s\S]*?default: none/);
  for(const legacy of ['cleanup_only','security_only','remaining_only','retry_failed_chain','fq_r01_only','maintenance_only','fast_release_only','fast_release_live_only','cabinet_only','production_root_only'])assert.ok(!header.includes('      '+legacy+':'));
- for(const mode of ['cleanup','security','remaining','legacy_retry','carrier_history','maintenance','infrastructure','legacy_polling','cabinets','published_root'])assert.ok(source.includes("inputs.diagnostic_mode == '"+mode+"'"));
+ for(const mode of ['cleanup','security','remaining','legacy_retry','carrier_history','maintenance','cabinets','published_root'])assert.ok(source.includes("inputs.diagnostic_mode == '"+mode+"'"));
  const protectedQa=source.slice(source.indexOf('  real-qa:\n'));
  assert.equal((protectedQa.match(/key==='diagnostic_mode'&&v==='none'/g)||[]).length,1);
  assert.ok(protectedQa.includes('QA_REQUEST_MIXED_DIAGNOSTIC_MODE'));
  assert.doesNotMatch(source,/^  local-owner-qa:/m);
- for(const mode of ['infrastructure','carrier_history','maintenance'])assert.ok(source.includes('k==="diagnostic_mode"&&v==="'+mode+'"'));
+ for(const mode of ['carrier_history','maintenance'])assert.ok(source.includes('k==="diagnostic_mode"&&v==="'+mode+'"'));
  assert.ok(source.includes('UNKNOWN_QA_DIAGNOSTIC_MODE'));
  assert.deepEqual([...header.matchAll(/^      ([a-z0-9_]+):/gm)].map(x=>x[1]),['qa_request','diagnostic_mode','source_run_id','second_run_id']);
 });
@@ -220,12 +213,34 @@ test('compact manual QA menu validates diagnostic mode and source IDs before cre
  const source=step?.match(/<<'JS'\n([\s\S]*?)\n          JS/)?.[1];
  assert.ok(source);
  const run=(mode,first='',second='')=>spawnSync(process.execPath,['--input-type=module','-e',source],{encoding:'utf8',env:{...process.env,DIAGNOSTIC_MODE:mode,SOURCE_RUN_ID:first,SECOND_RUN_ID:second}});
- for(const mode of ['','none','cleanup','security','remaining','legacy_retry','carrier_history','maintenance','infrastructure','legacy_polling','cabinets','published_root'])assert.equal(run(mode).status,0,mode);
+ for(const mode of ['','none','cleanup','security','remaining','legacy_retry','carrier_history','maintenance','cabinets','published_root'])assert.equal(run(mode).status,0,mode);
  for(const mode of ['retry','performance']){assert.equal(run(mode,'123').status,0);assert.notEqual(run(mode).status,0);assert.notEqual(run(mode,'123','456').status,0);}
  assert.equal(run('cumulative','123','456').status,0);
- for(const args of [['cumulative','123','123'],['cumulative','123',''],['none','123'],['none','','456'],['unknown'],['retry','abc']])assert.notEqual(run(...args).status,0,args.join(':'));
+ for(const args of [['cumulative','123','123'],['cumulative','123',''],['none','123'],['none','','456'],['unknown'],['infrastructure'],['legacy_polling'],['retry','abc']])assert.notEqual(run(...args).status,0,args.join(':'));
  assert.ok(workflow.includes("(inputs.diagnostic_mode == 'retry') && inputs.source_run_id"));
  assert.ok(workflow.includes("(inputs.diagnostic_mode == 'performance') && inputs.source_run_id"));
  assert.ok(workflow.includes("(inputs.diagnostic_mode == 'cumulative') && inputs.source_run_id"));
  assert.ok(workflow.includes("(inputs.diagnostic_mode == 'cumulative') && inputs.second_run_id"));
+});
+
+test('standard QA denies retired-smoke malformed login without issuing credentials',async()=>{
+ const {verifyMalformedQaLogin}=await import('./helpers/qa-malformed-login.mjs');
+ let calls=0;
+ const denial={status:400,setCookiePresent:false,data:{error:'Invalid login'}};
+ assert.deepEqual(await verifyMalformedQaLogin(async(route,body,token,options)=>{
+  calls++;
+  assert.equal(route,'/api/auth');
+  assert.equal(body.action,'login');
+  assert.deepEqual([body.login,body.password],['qa-invalid-format@example.invalid','synthetic-non-credential']);
+  assert.equal(token,undefined);
+  assert.deepEqual(options,{redirect:'error'});
+  return denial;
+ }),{result:'PASS',status:400,sessionCredentialIssued:false});
+ assert.equal(calls,1);
+ for(const edit of [
+  {status:200},{status:401},{setCookiePresent:true},{setCookiePresent:undefined},
+  {data:null},{data:[]},{data:{}},{data:{ok:true,error:'x'}},
+  {data:{error:'x',sessionToken:'not-a-real-credential'}},{data:{error:'x',sessionToken:null}}
+ ])await assert.rejects(verifyMalformedQaLogin(async()=>({...denial,...edit})),/QA_MALFORMED_LOGIN_NOT_DENIED/);
+ await assert.rejects(verifyMalformedQaLogin(async()=>{throw Error('mock transport error');}),/mock transport error/);
 });

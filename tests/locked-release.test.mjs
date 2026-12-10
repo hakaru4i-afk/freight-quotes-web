@@ -1058,3 +1058,16 @@ test('automatic readiness workflow has no publishing or dispatch privileges',()=
   assert.match(w,/locked-release\.mjs readiness/);
   assert.doesNotMatch(w,/(?:actions|contents|pages|id-token): write|secrets\.|gh workflow run|deploy-pages/);
 });
+
+
+test('replacement release credential is wired only to existing protected release consumers',()=>{
+  const expected={".github/workflows/owner-portal-release.yml":2,".github/workflows/owner-sh88-rollback.yml":1,".github/workflows/maintenance-provider-bundle-only.yml":3,".github/workflows/employee-roles-emergency-20261127.yml":1};
+  for(const [path,count] of Object.entries(expected)){
+    const w=readFileSync(path,'utf8');
+    assert.equal(w.split('secrets.BACKEND_RELEASE_TOKEN_V2 }}').length-1,count,path);
+    assert.equal(w.includes('secrets.BACKEND_RELEASE_TOKEN }}'),false,path);
+  }
+  const release=readFileSync('.github/workflows/owner-portal-release.yml','utf8');
+  assert.ok(release.includes('BACKEND_RELEASE_TOKEN: $'+'{{ secrets.BACKEND_RELEASE_TOKEN_V2 }}'));
+  assert.ok(release.includes('secrets.BACKEND_QA_READ_TOKEN'));
+});

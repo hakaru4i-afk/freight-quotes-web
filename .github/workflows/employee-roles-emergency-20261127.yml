@@ -43,7 +43,7 @@ jobs:
           repository: hakaru4i-afk/freight-quotes
           path: p0-backend
           ref: 9e0624217a5df84c321db12df3248d8665cf8693
-          token: ${{ secrets.BACKEND_RELEASE_TOKEN }}
+          token: ${{ secrets.BACKEND_RELEASE_TOKEN_V2 }}
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:

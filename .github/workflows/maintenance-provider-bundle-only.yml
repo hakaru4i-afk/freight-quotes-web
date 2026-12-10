@@ -63,7 +63,7 @@ jobs:
           repository: hakaru4i-afk/freight-quotes
           ref: a2d79dbcb13eb63966f88354361a46d2432a54ac
           path: provider-source
-          token: ${{ secrets.BACKEND_RELEASE_TOKEN }}
+          token: ${{ secrets.BACKEND_RELEASE_TOKEN_V2 }}
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
@@ -158,14 +158,14 @@ jobs:
           repository: hakaru4i-afk/freight-quotes
           ref: 7be5b14eb4f64869f5a754d8428b066a16fa51d0
           path: provider-source
-          token: ${{ secrets.BACKEND_RELEASE_TOKEN }}
+          token: ${{ secrets.BACKEND_RELEASE_TOKEN_V2 }}
           persist-credentials: false
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: hakaru4i-afk/freight-quotes
           ref: a2d79dbcb13eb63966f88354361a46d2432a54ac
           path: provider-compiler
-          token: ${{ secrets.BACKEND_RELEASE_TOKEN }}
+          token: ${{ secrets.BACKEND_RELEASE_TOKEN_V2 }}
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:

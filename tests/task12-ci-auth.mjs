@@ -1,8 +1,9 @@
 import{ensureAddressedLogistic}from'./qa-addressed-logistic-profile.mjs';
+import{verifyMalformedQaLogin}from'./helpers/qa-malformed-login.mjs';
 import {mkdir,readFile,writeFile,rm} from 'node:fs/promises';
 const path='/tmp/freight-ci-qa/sessions.json',base='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-api-qa-rc20261110';
 const actors={owner:['OWNER','owner'],carrierA:['CARRIER_A','carrier'],carrierB:['CARRIER_B','carrier'],ved:['VED','logistic'],logistic:['LOGISTIC','logistic'],supplier:['SUPPLIER','supplier'],supplierB:['SUPPLIER_B','supplier'],designer:['DESIGNER','designer'],content:['CONTENT','content'],purchasing:['PURCHASING','purchasing'],certification:['CERTIFICATION','certification']};
-async function request(route,body,token){const r=await fetch(base+route,{method:body?'POST':'GET',headers:{Origin:'https://hakaru4i-afk.github.io','Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(45000)});return{status:r.status,data:await r.json(),requestId:r.headers.get('x-freight-request-id')};}
+async function request(route,body,token,{redirect}={}){const r=await fetch(base+route,{method:body?'POST':'GET',headers:{Origin:'https://hakaru4i-afk.github.io','Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(45000),redirect});return{status:r.status,data:await r.json(),requestId:r.headers.get('x-freight-request-id'),setCookiePresent:r.headers.has('set-cookie')};}
 async function readSessions(){
  try{const saved=JSON.parse(await readFile(path,'utf8'));
  if(!saved||typeof saved!=='object'||Array.isArray(saved)||Object.entries(saved).some(([actor,token])=>!Object.hasOwn(actors,actor)||typeof token!=='string'||! /^[a-f0-9]{64}$/.test(token)))throw Error('INVALID_QA_SESSION_FILE');
@@ -44,6 +45,8 @@ if(process.argv.includes('--logout')||process.argv.includes('--verify-revoked'))
   if(missing.length)throw Error('MISSING_PROTECTED_QA_BINDINGS:'+missing.join(','));
   for(const [id,[prefix]]of Object.entries(actors))if(process.env['QA_'+prefix+'_LOGIN']!=='rc20261110-'+id.toLowerCase())throw Error('QA_LOGIN_SCOPE_MISMATCH:'+id);
   const h=await request('/health');if(h.status!==200||h.data.qaRun!=='rc20261110'||h.data.projectRef!=='ibclzdkxiozbzmniiygv')throw Error('QA_ISOLATION_NOT_VERIFIED');
+  report.malformedLogin=await verifyMalformedQaLogin(request);
+  console.log('QA_MALFORMED_LOGIN_REJECTED',400);
   await mkdir('/tmp/freight-ci-qa',{recursive:true,mode:0o700});await writeFile('/tmp/freight-ci-qa/actors.json',JSON.stringify(Object.fromEntries(Object.entries(actors).map(([id,[prefix,role]])=>[id,{login:process.env['QA_'+prefix+'_LOGIN'],role}]))),{mode:0o600});const sessions={};
   for(const [id,[prefix,role]]of Object.entries(actors)){
    const auth=await request('/api/auth',{action:'login',login:process.env['QA_'+prefix+'_LOGIN'],password:process.env['QA_'+prefix+'_PASSWORD']});
