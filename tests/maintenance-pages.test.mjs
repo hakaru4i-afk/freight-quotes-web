@@ -29,3 +29,17 @@ test('reject drift, unknown files, executable templates and mismatched restore',
  assert.throws(()=>makeMaintenance(original,Buffer.from('<!doctype html><script>1</script>'),'123'));
  const other=fixture();const m=JSON.parse(other.get('production-release-manifest.json'));m.frontendBuild='other';other.set('production-release-manifest.json',Buffer.from(JSON.stringify(m)));assert.throws(()=>verifyRestore(active,other,'123'));
 });
+
+test('unauthorized comments never enter shared production queue; protected backup holds same queue as deploy',()=>{
+ const workflow=readFileSync('.github/workflows/owner-portal-maintenance.yml','utf8');
+ assert.doesNotMatch(workflow,/^concurrency:/m);
+ assert.equal([...workflow.matchAll(/group: owner-portal-production-release/g)].length,1);
+ const pages=workflow.slice(workflow.indexOf('  pages:\\n'.replace('\\\\n','\\n')));
+ assert.match(pages,/needs: \\[authorize, test\\]/);
+ assert.match(pages,/needs\\.authorize\\.result == 'success'/);
+ assert.match(pages,/needs\\.test\\.result == 'success'/);
+ assert.ok(pages.indexOf('group: owner-portal-production-release')<pages.indexOf('Existing protected backup and restore proof'));
+ assert.ok(pages.indexOf('Existing protected backup and restore proof')<pages.indexOf('Prepare verified exact live snapshot'));
+ assert.ok(pages.indexOf('Prepare verified exact live snapshot')<pages.indexOf('actions/deploy-pages@'));
+ assert.match(workflow,/github\\.event\\.comment\\.user\\.id == 349383214/);
+});

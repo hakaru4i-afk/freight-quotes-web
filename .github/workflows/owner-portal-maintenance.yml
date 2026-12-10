@@ -28,9 +28,6 @@ on:
         default: ''
 permissions:
   contents: read
-concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('maintenance-pr-{0}', github.event.pull_request.number) || 'owner-portal-production-release' }}
-  cancel-in-progress: false
 jobs:
   authorize:
     if: >-
@@ -103,35 +100,21 @@ jobs:
             }
           }finally{await browser.close();}
           JS
-  backup:
-    needs: [authorize, test]
-    if: always() && !cancelled() && needs.authorize.result == 'success' && needs.test.result == 'success' && needs.authorize.outputs.mode == 'enable'
-    runs-on: ubuntu-latest
-    timeout-minutes: 85
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - name: Existing protected backup and restore proof
-        env:
-          BACKEND_RELEASE_TOKEN: ${{ secrets.BACKEND_RELEASE_TOKEN }}
-          RELEASE_BACKUP_RUNNER: github
-        run: node scripts/release/locked-release.mjs backup
   pages:
-    needs: [authorize, test, backup]
+    needs: [authorize, test]
     if: >-
       always() && !cancelled() && needs.authorize.result == 'success' && needs.test.result == 'success' &&
       github.repository == 'hakaru4i-afk/freight-quotes-web' &&
       github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' &&
       github.triggering_actor == 'hakaru4i-afk' &&
-      ((needs.authorize.outputs.mode == 'enable' && needs.backup.result == 'success') ||
-       (needs.authorize.outputs.mode == 'disable' && needs.backup.result == 'skipped'))
+      (needs.authorize.outputs.mode == 'enable' || needs.authorize.outputs.mode == 'disable')
+    # The job is admitted only after the Owner command and tests succeeded.
+    # Hold the SAME production queue for backup, snapshot, deployment and readback.
+    concurrency:
+      group: owner-portal-production-release
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 125
     environment: github-pages
     permissions:
       contents: read
@@ -146,6 +129,12 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Existing protected backup and restore proof
+        if: needs.authorize.outputs.mode == 'enable'
+        env:
+          BACKEND_RELEASE_TOKEN: ${{ secrets.BACKEND_RELEASE_TOKEN }}
+          RELEASE_BACKUP_RUNNER: github
+        run: node scripts/release/locked-release.mjs backup
       - name: Verify trusted maintenance activation run
         if: needs.authorize.outputs.mode == 'disable'
         env:
