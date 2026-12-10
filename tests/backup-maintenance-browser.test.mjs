@@ -30,6 +30,10 @@ async function fixture(t){
  t.after(async()=>{await browser.close();await new Promise(ok=>srv.close(ok))});
  const page=await browser.newPage({viewport:{width:1366,height:900}});
  const posted=[],errors=[],failedRequests=[];let maintenance=false, pauseOnNextWrite=true; const accepted=[];
+ // A synthetic session is local to this intercepted QA origin; no real credentials.
+ const token="a".repeat(64),origin="http://127.0.0.1:"+srv.address().port;
+ const profile={authenticated:true,role:"owner",login:"qa-maintenance-owner",name:"QA Owner",permissions:["workspace.read","requests.manage","documents.read"]};
+ await page.addInitScript(({token,origin})=>{if(location.origin===origin&&window===window.top)localStorage.setItem("freight-staging-ibclzdkxiozbzmniiygv-session-persistent-v1",token);},{token,origin});
  page.on("console",m=>{if(m.type()==="error")errors.push("console: "+m.text().slice(0,300)+" "+m.location().url)});
  page.on("requestfailed",r=>failedRequests.push(r.url()+": "+r.failure()?.errorText));
  page.on("pageerror",e=>errors.push(e.message));
@@ -40,8 +44,11 @@ async function fixture(t){
   if(req.method()==="OPTIONS")return route.fulfill({status:204,headers:{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"*","Access-Control-Allow-Methods":"GET,POST,OPTIONS"}});
   if(path==="/api/backup-maintenance")return respond(200,{protocol:"freight-backup-admission-v1",maintenance});
   if(path==="/api/test-cabinets")return respond(200,{environment:"staging",presets:[],users:[]});
-  if(path==="/api/session")return respond(200,{role:"owner"});
-  if(path==="/api/access")return respond(200,{access:{owner:true,permissions:["workspace.read","requests.manage","documents.read"]},users:[],roles:[],profiles:[],roleProfiles:[]});
+  if(path==="/api/session"||path==="/api/access"){
+   if(req.headers().authorization!=="Bearer "+token)return respond(401,{authenticated:false,role:null,error:"QA_SESSION_REQUIRED"});
+   if(path==="/api/session")return respond(200,profile);
+   return respond(200,{...profile,access:{...profile,owner:true},users:[],roles:[],profiles:[],roleProfiles:[]});
+  }
   if(path==="/api/data")return respond(200,{role:"owner",bids:[],answers:[],selections:[],reports:[],approvals:[],notifications:[],requests:[]});
   if(path==="/api/documents"&&req.method()==="GET")return respond(200,{files:[],access:"QA-ISOLATED-ONLY"});
   if(path==="/api/workload")return respond(200,{total:0,requests:0,shipments:0,categories:[],counts:{deliveries:0,incidents:0},items:[]});

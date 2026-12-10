@@ -1,9 +1,23 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {readFiles} from '../scripts/release/locked-pages-assets.mjs';
 import {auditPromotion,tree} from '../scripts/release/production-promotion-audit.mjs';
 import {p0Frontend,p0Backend,p0Baseline,promoteP0Root,reviewP0Source} from '../scripts/release/p0-carrier-promotion.mjs';
-const source=process.argv[2]||'candidate-web';
+// The release workflow supplies its own immutable candidate checkout. Generic
+// source CI has no candidate-web directory: materialize the SAME historical
+// commit in a temporary detached worktree, never substitute the PR checkout.
+const supplied=process.argv[2];
+const temp=supplied?null:mkdtempSync(join(tmpdir(),'fq-p0-source-'));
+const source=supplied||join(temp,'candidate-web');
+let attached=false;
+try{
+ if(temp){
+  execFileSync('git',['worktree','add','--detach',source,p0Frontend],{stdio:['ignore','pipe','pipe']});
+  attached=true;
+ }
 const lock={frontendSha:p0Frontend,backendSha:p0Backend};
 const baseline={businessVersion:'SH-01.30.87 v',frontendSourceCommit:p0Baseline,backendSourceCommit:p0Backend};
 assert.equal(execFileSync('git',['-C',source,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),p0Frontend);
@@ -31,3 +45,9 @@ assert.throws(()=>reviewP0Source(source,lock,baseline,{...original,failures:[...
 assert.equal(auditPromotion(tree(source,p0Baseline),tree(source,p0Frontend)).status,'FAIL','GENERAL_GUARD_MUST_REMAIN_FAIL_CLOSED');
 console.log(JSON.stringify(report,null,2));
 console.log('P0_PROMOTION_ROOT_PACKAGE_AND_NEGATIVE_TESTS_PASS');
+}finally{
+ if(temp){
+  if(attached)execFileSync('git',['worktree','remove','--force',source],{stdio:['ignore','pipe','pipe']});
+  rmSync(temp,{recursive:true,force:true});
+ }
+}
