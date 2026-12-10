@@ -4,7 +4,7 @@ import {checkoutSha, readJson, runReceipt, weeklyDiagnosticIdentity} from './loc
 import {qaInputSha256, verifyQaPackageProof} from './locked-qa-package.mjs';
 import {requiresRfqSchema, rfqCatalog, rfqState} from './locked-rfq-schema.mjs';
 import {requiresFqR01Schema, fqR01Catalog} from './locked-qa-fq-r01-schema.mjs';
-import {legacyQaSchemaQuery} from './locked-qa-legacy-schema.mjs';
+import {legacyQaQuery,legacyQaTarget} from './locked-qa-legacy-schema.mjs';
 import {findStagingProof, verifyExpectedDeployment} from './locked-qa-provenance.mjs';
 import {verifyServedScoring} from './locked-offer-scoring.mjs';
 import {digest, qaFunction, qaProject, qaRun, readLock, requireCheck, sha64, stagingUrl} from './locked-release.mjs';
@@ -85,9 +85,12 @@ const preflightFields = {
  legacy: ['keys_ready','legacy_columns','container_ready','no_fq_r01_indexes','legacy_guard','legacy_booking_guard','legacy_booking_index','private_ready'],
  fqR01: ['keys_ready','columns_ready','indexes_ready','old_key_absent','guard_ready','private_ready','booking_ready']
 };
-export async function preflightQaSchema(source, token, {read=request, post=fetch}={}) {
+export async function preflightQaSchema(source, token, {read=request, post=fetch, lock}={}) {
  requireCheck(token,'QA_PROVIDER_READBACK_CREDENTIAL_REQUIRED');
  const fq=requiresFqR01Schema(source), rfq=requiresRfqSchema(source);
+ const {role,schema,run}=legacyQaTarget(lock);
+ const dedicated=run!==qaRun;
+ if(dedicated)requireCheck(!fq&&!rfq,'TASK25_ISOLATED_SOURCE_SCHEMA_MISMATCH');
  const mode=fq?'fqR01':'legacy', flag=fq?'fqR01SchemaReady':'legacyQaSchemaReady';
  const management='https://api.supabase.com/v1/projects/'+qaProject;
  const headers={Authorization:'Bearer '+token};
@@ -110,10 +113,10 @@ export async function preflightQaSchema(source, token, {read=request, post=fetch
    requireCheck(Array.isArray(rows)&&rows.length===1,'QA_SCHEMA_PREFLIGHT_CATALOG_INVALID');
    return rows;
  };
- const role='freight_qa_'+qaRun+'_runner', schema='freight_qa_'+qaRun;
- const legacy=legacyQaSchemaQuery.replaceAll('current_user::regrole',"to_regrole('"+role+"')").replace("current_user='"+role+"'","to_regrole('"+role+"') IS NOT NULL");
+ const legacy=legacyQaQuery(lock).replaceAll('current_user::regrole',"to_regrole('"+role+"')").replace("current_user='"+role+"'","to_regrole('"+role+"') IS NOT NULL");
  const check=async (key,query,fields)=>{
-   if(Object.hasOwn(health,key))requireCheck(health[key]===true,'QA_SCHEMA_PREFLIGHT_NOT_READY:'+key);
+   const sameSchema=health.qaDataSchema===schema||(!dedicated&&health.qaDataSchema===undefined);
+   if(sameSchema&&Object.hasOwn(health,key))requireCheck(health[key]===true,'QA_SCHEMA_PREFLIGHT_NOT_READY:'+key);
    else {
      const rows=await catalog(query);
      requireCheck(fields.every(k=>rows[0][k]===true),'QA_SCHEMA_PREFLIGHT_NOT_READY:'+key);
@@ -151,6 +154,9 @@ export async function attestQaApi(lock, proof, token, expectedDeployment, read =
   requireCheck(health.ok === true && health.projectRef === qaProject && health.environment === 'staging' &&
     health.qaRun === qaRun && health.backendSha === lock.backendSha &&
     health.deploymentId === [qaProject, metadata.id, metadata.version].join('_'), 'SERVED_QA_API_RUNTIME_MISMATCH');
+  const target=legacyQaTarget(lock);
+  requireCheck(health.qaDataSchema===target.schema||(target.run===qaRun&&health.qaDataSchema===undefined),
+    'SERVED_QA_DATA_SCHEMA_MISMATCH');
   if(proof.rfqSchemaRequired===true)requireCheck(health.rfqSchemaReady===true,'RFQ_QA_SCHEMA_RUNTIME_NOT_READY');
    if(proof.fqR01SchemaRequired===true)requireCheck(health.fqR01SchemaReady===true,'FQ_R01_QA_SCHEMA_RUNTIME_NOT_READY');
    if(proof.fqR01SchemaRequired===false)requireCheck(health.legacyQaSchemaReady===true,'QA_LEGACY_SCHEMA_RUNTIME_NOT_READY');

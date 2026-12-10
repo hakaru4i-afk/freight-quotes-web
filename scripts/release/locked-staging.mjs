@@ -119,7 +119,7 @@ async function verifyStagingApi(frontend,source,receipt,output,lock,env) {
 
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
  const [mode,a,b,c,d]=process.argv.slice(2),lock=readLock();runReceipt(lock,'qa-staging');
- if(mode==='preflight'){checkoutSha(a,lock.backendSha,{cleanPath:'src'});console.log('ISOLATED_QA_SCHEMA_PREFLIGHT_PASS',JSON.stringify(await preflightQaSchema(a,process.env.SUPABASE_ACCESS_TOKEN)));}
+ if(mode==='preflight'){checkoutSha(a,lock.backendSha,{cleanPath:'src'});console.log('ISOLATED_QA_SCHEMA_PREFLIGHT_PASS',JSON.stringify(await preflightQaSchema(a,process.env.SUPABASE_ACCESS_TOKEN,{lock})));}
  else if(mode==='package')await packageStage(a,b,c,lock);
  else if(mode==='verify-root')console.log('PRODUCTION_ROOT_UNCHANGED',await assertRootUnchanged(readJson(a),lock));
  else if(mode==='prepare-api')await prepareStagingApi(a,b,c,lock,process.env);

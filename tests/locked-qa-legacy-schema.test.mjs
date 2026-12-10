@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {attachIsolatedLegacyQaHealth,isolatedLegacyQaHealthSource,legacyQaSchemaQuery} from '../scripts/release/locked-qa-legacy-schema.mjs';
+import {attachIsolatedLegacyQaHealth,isolatedLegacyQaHealthSource,legacyQaSchemaQuery,legacyQaTarget} from '../scripts/release/locked-qa-legacy-schema.mjs';
 const fields=['keys_ready','legacy_columns','container_ready','no_fq_r01_indexes','legacy_guard','legacy_booking_guard','legacy_booking_index','private_ready'];
 const ready=Object.fromEntries(fields.map(k=>[k,true]));
 function probe(rows,{fail=false}={}){
@@ -21,4 +21,19 @@ test('only the reviewed injection anchors and one schema mode are allowed',()=>{
  const source='Deno.serve(async (incoming) => { return {service: "freight-quotes", release: SOURCE_BUILD, other:true}; });';
  const transformed=attachIsolatedLegacyQaHealth(source);assert.match(transformed,/legacyQaSchemaReady: await qaLegacySchemaReady\(\)/);
  for(const invalid of [transformed,'',source+source,source+'\nqaFqR01SchemaReady'])assert.throws(()=>attachIsolatedLegacyQaHealth(invalid),/QA_LEGACY_UNREVIEWED_HEALTH_TRANSFORMATION/);
+});
+
+test('the exact 2.5 pair alone binds health and its runtime role to the new QA schema',()=>{
+ const exact={frontendSha:'86de69c26830354251ff26f346e1a02afd93d4f6',backendSha:'8e71a8383503337061f1a11a06aabf74313a0da5'};
+ const target=legacyQaTarget(exact);
+ assert.equal(target.schema,'freight_qa_task25dec10');
+ assert.equal(target.bucket,'freight-documents-qa-task25dec10');
+ for(const sha of ['frontendSha','backendSha']){
+  assert.equal(legacyQaTarget({...exact,[sha]:'1'.repeat(40)}).schema,'freight_qa_rc20261110');
+ }
+ const source='Deno.serve(async (incoming) => { return {service: "freight-quotes", release: SOURCE_BUILD, other:true}; });';
+ const transformed=attachIsolatedLegacyQaHealth(source,exact);
+ assert.match(transformed,/qaDataSchema: "freight_qa_task25dec10"/);
+ assert.match(transformed,/SET LOCAL ROLE freight_qa_task25dec10_runner/);
+ assert.doesNotMatch(transformed,/freight_qa_rc20261110/);
 });

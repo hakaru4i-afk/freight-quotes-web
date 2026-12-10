@@ -301,8 +301,24 @@ test('staging preflight stops incompatible legacy schema before any deployment; 
    return Response.json([row]);
  };
  assert.deepEqual(await preflightQaSchema(work,'synthetic',{read:read({}),post}),{mode:'legacy',rfq:false,productionAuthorized:false});
+ assert.deepEqual(await preflightQaSchema(work,'synthetic',{
+   read:read({qaDataSchema:'freight_qa_task25dec10',legacyQaSchemaReady:false}),post
+ }),{mode:'legacy',rfq:false,productionAuthorized:false});
  await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({}),post:async()=>new Response('',{status:403})}),/QA_SCHEMA_PREFLIGHT_READ_ONLY_HTTP_403/);
  await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({}),post:async()=>Response.json([{...row,keys_ready:false}])}),/QA_SCHEMA_PREFLIGHT_NOT_READY/);
+ const exactPair={frontendSha:'86de69c26830354251ff26f346e1a02afd93d4f6',backendSha:'8e71a8383503337061f1a11a06aabf74313a0da5'};
+ const dedicatedPost=async(url,opts)=>{
+   const {query}=JSON.parse(opts.body);
+   assert.match(query,/WHERE n.nspname='freight_qa_task25dec10'/);
+   assert.doesNotMatch(query,/freight_qa_rc20261110|\bfreight\./);
+   return Response.json([row]);
+ };
+ assert.deepEqual(await preflightQaSchema(work,'synthetic',{
+   lock:exactPair,read:read({legacyQaSchemaReady:false}),post:dedicatedPost
+ }),{mode:'legacy',rfq:false,productionAuthorized:false});
+ await assert.rejects(preflightQaSchema(work,'synthetic',{
+   lock:exactPair,read:read({qaDataSchema:'freight_qa_task25dec10',legacyQaSchemaReady:false}),post:noPost
+ }),/QA_SCHEMA_PREFLIGHT_NOT_READY:legacyQaSchemaReady/);
  const dir=join(work,'src','transport-application');mkdirSync(dir,{recursive:true});
  writeFileSync(join(dir,'task2-snapshot-read.mjs'),'assignmentArchive');mkdirSync(join(work,'staging','fq-r01'),{recursive:true});writeFileSync(join(work,'staging','fq-r01','migration.sql'),'fixture');
  await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({fqR01SchemaReady:false}),post:noPost}),/QA_SCHEMA_PREFLIGHT_NOT_READY:fqR01SchemaReady/);
