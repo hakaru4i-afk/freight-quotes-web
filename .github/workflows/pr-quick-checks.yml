@@ -150,7 +150,7 @@ jobs:
         run: node --test tests/role-report-charts.test.mjs
       - name: QA workflow and retry regressions
         if: matrix.group == 'release'
-        run: node --test tests/qa-independent-results.test.mjs tests/fetch-with-retry.test.mjs tests/qa-carrier-fixture.test.mjs
+        run: node --test tests/qa-independent-results.test.mjs tests/fetch-with-retry.test.mjs tests/qa-carrier-fixture.test.mjs tests/qa-broker-probe.test.mjs
       - name: Verify the exact-pair QA impact planner and fail-closed receipts
         if: matrix.group == 'release'
         run: node --test tests/qa-impact-plan.test.mjs tests/retry-cabinet-matrix.test.mjs tests/compose-release-tree.test.mjs
