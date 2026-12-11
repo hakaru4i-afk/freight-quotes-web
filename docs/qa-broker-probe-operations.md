@@ -92,6 +92,23 @@ credentials are issued. A missing case is a blocker, not permission to use
 shared QA or skip SECURITY. Prepare only the approved synthetic fixture data
 via a separately reviewed, scoped staging operation; do not copy business data.
 
+The proposal at `scripts/release/task25-security-rehearsal.mjs` generates
+SQL with a final ROLLBACK only. It reconstructs three test cases from fixed
+synthetic inputs, not from shared snapshots. It includes a read-only archive
+link for the finalized privacy case and neither creates a live auction nor
+restores source orders, documents or selections. The pinned Backend's terminal
+detail path reads the prepared snapshot; it does not require resolving a
+live auction award. Review the generated SQL, verify the exact staging
+project and an exclusive window, and use a strict client before any remote
+dry run. Permanent writes are not included in this proposal.
+
+Fixture presence does not replace the linked-auction schema contract needed
+by the other SECURITY and BUSINESS scenarios. This staging contour must
+also have the pinned award-history migration's column, constraints, indexes
+and guards; review an explicitly staging-scoped adaptation separately. Never
+execute the original migration with its default `freight` schema on this
+contour or disable the existing guards to make a rehearsal pass.
+
 Before entry and each handoff, read back the window value and verify relevant
 current and historical QA, staging, maintenance and release queues have no
 other pending, queued, requested, waiting, or in-progress runs. Keep unrelated
