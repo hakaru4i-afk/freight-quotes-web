@@ -1,8 +1,18 @@
+// Matches pinned Backend 8e71a838 src/transport-application/database-target.mjs.
+// Hosted opaque provider API keys go only in apikey; no legacy or bearer fallback.
+export function task25StorageServiceHeaders(readEnv) {
+  let keys;
+  try { keys=JSON.parse(readEnv('SUPABASE_SECRET_KEYS')); } catch { keys=null; }
+  const key=keys&&typeof keys==='object'&&!Array.isArray(keys)&&Object.hasOwn(keys,'default')?keys.default:null;
+  if(typeof key!=='string'||!/^sb_secret_[A-Za-z0-9_-]+$/.test(key))throw Error('TASK25_STORAGE_SECRET_CONFIGURATION_INVALID');
+  return {apikey:key};
+}
+
 // Embedded in the dedicated-only broker from reviewed source. All targets are
 // constants or derived from the signed GitHub run, never taken from HTTP input.
-export async function cleanupTask25Probe({tx,schema,bucket,project,fixture,runId,request=fetch,serviceKey,requireVisible=false}) {
+export async function cleanupTask25Probe({tx,schema,bucket,project,fixture,runId,request=fetch,readEnv,requireVisible=false}) {
   if (schema !== 'freight_qa_task25dec10' || bucket !== 'freight-documents-qa-task25dec10' ||
-      project !== 'ibclzdkxiozbzmniiygv' || !serviceKey ||
+      project !== 'ibclzdkxiozbzmniiygv' || typeof readEnv!=='function' ||
       !/^[1-9][0-9]{0,17}$/.test(runId) || fixture.order !== 'QA-CI-'+runId+'-TASK25-PROBE' ||
       !/^[a-f0-9-]{36}$/.test(fixture.id) || fixture.objectKey !== 'documents/'+fixture.id ||
       fixture.uploadKey !== fixture.id+':0' || fixture.filename !== 'task25-storage-probe.txt') {
@@ -15,7 +25,7 @@ export async function cleanupTask25Probe({tx,schema,bucket,project,fixture,runId
       r.object_key!==fixture.objectKey || r.upload_key!==fixture.uploadKey)) throw Error('TASK25_CLEANUP_UNEXPECTED_DOCUMENT');
   const base = 'https://'+project+'.supabase.co/storage/v1/object/';
   const object = base+'authenticated/'+bucket+'/'+fixture.objectKey;
-  const headers = {Authorization:'Bearer '+serviceKey,apikey:serviceKey,'Cache-Control':'no-cache'};
+  const headers = {...task25StorageServiceHeaders(readEnv),'Cache-Control':'no-cache'};
   const call = (url,options={}) => request(url,{...options,headers:{...headers,...options.headers},
     redirect:'error',cache:'no-store',signal:AbortSignal.timeout(7000)});
   const missing = async response => {

@@ -1,5 +1,6 @@
 import {task25,task25DeploymentFromReceipt} from '../scripts/release/locked-qa-task25.mjs';
 import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
+import {verifyBrowserHealth} from './helpers/isolated-qa-acceptance.mjs';
 // Real isolated HTTP/Storage proof; no response fixtures and no production URLs.
 import assert from'node:assert/strict';import{readFile,writeFile,mkdir}from'node:fs/promises';import{createHash,randomUUID}from'node:crypto';
 import {readLock} from '../scripts/release/locked-release.mjs';
@@ -107,7 +108,10 @@ async function linkedMarket(kind,amountB){
  };
 }
 async function supplier(actor){const key='supply_'+actor;if(!state[key]){state[key]={requestId:randomUUID(),order:'QA_ONLY_SG_SUPPLY_'+actor.toUpperCase()+'_'+state.nonce};await checkpoint();}const record=state[key];if(!record.id){const form=new FormData();for(const[k,v]of Object.entries({action:'create',order:record.order,supplier:actors[actor].login,requestId:record.requestId,kind:'proforma'}))form.set(k,v);form.set('file',new Blob([Buffer.from('SYNTHETIC QA signed proforma '+actor+' '+state.nonce+'\n')],{type:'text/plain'}),'qa-signed-proforma.txt');const r=await call('owner','/api/supplier-orders',form);assert.equal(r.status,200);record.id=r.data.id;await checkpoint();}return record;}
-const health=await call(null,'/health');assert.equal(health.status,200);assert.equal(health.data.qaRun,'rc20261110');assert.equal(health.data.projectRef,'ibclzdkxiozbzmniiygv');for(const a of ['owner','carrierA','carrierB','supplier','supplierB','ved','logistic'])assert.ok(sessions[a]&&actors[a]);
+const health=await call(null,'/health');assert.equal(health.status,200);
+if(process.env.QA_TASK25_ROUTE==='true')verifyBrowserHealth(health.data,runtime,{dedicated:true});
+else{assert.equal(health.data.qaRun,'rc20261110');assert.equal(health.data.projectRef,'ibclzdkxiozbzmniiygv');}
+for(const a of ['owner','carrierA','carrierB','supplier','supplierB','ved','logistic'])assert.ok(sessions[a]&&actors[a]);
 let exclusiveA,exclusiveB,supplyA,supplyB,market,cancelMarket;
 await check('fixtures-real-owner-assignments',async()=>{exclusiveA=await retainedExclusive('exclusiveA','carrierA');exclusiveB=await retainedExclusive('exclusiveB','carrierB');supplyA=await supplier('supplier');supplyB=await supplier('supplierB');const finishMarket=await linkedMarket('CLOSE_TIE_V2',1000),finishCancel=await linkedMarket('CANCEL_V2',900);market=await finishMarket();cancelMarket=await finishCancel();});
 if(exclusiveA&&exclusiveB)for(const[actor,mine,foreign]of [['carrierA',exclusiveA,exclusiveB],['carrierB',exclusiveB,exclusiveA]])await check(actor+'-cross-id-list-export-notifications',async()=>{assert.equal((await call(actor,'/api/tenders?id='+mine.id)).status,200);for(const path of ['/api/tenders?id='+foreign.id,'/api/tenders?protocol='+foreign.id,'/api/requests?order='+foreign.order,'/api/documents?order='+foreign.order,'/api/bids?id='+foreign.id])denied(await call(actor,path));for(const path of ['/api/tenders','/api/tenders?search='+foreign.order+'&export=csv','/api/carrier','/api/chats']){const r=await call(actor,path);assert.equal(r.status,200);assertPrivate(r.data,[foreign.id,foreign.order]);}denied(await call(actor,'/api/tenders',{action:'offer',id:foreign.id,requestId:randomUUID(),amount:100,days:5,terms:'Must not be inserted'}));});

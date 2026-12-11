@@ -1,3 +1,5 @@
+import {exactBrokerAction,brokerRuntimeId} from './helpers/task25-broker-binding.mjs';
+import {attestCleanupBroker} from '../scripts/release/locked-qa-task25-broker-deploy.mjs';
 import {protectedQaEvent} from './helpers/protected-qa-event.mjs';
 import {appendFileSync,readFileSync,renameSync,rmSync,writeFileSync} from 'node:fs';
 import {weeklyDiagnosticIdentity} from '../scripts/release/locked-evidence-run.mjs';
@@ -31,7 +33,7 @@ try {
     console.log('QA_OIDC_CLEANUP_NOT_NEEDED');
     process.exit(0);
   }
-  let deploymentId;
+  let deploymentId,brokerProof,brokerDeploymentId;
   if(dedicated){
     if(!['workflow_dispatch','schedule'].includes(process.env.GITHUB_EVENT_NAME)||
       process.env.GITHUB_ACTOR!=='hakaru4i-afk'||process.env.GITHUB_ACTOR_ID!=='349383214'||
@@ -39,7 +41,10 @@ try {
     if(process.env.GITHUB_EVENT_NAME==='schedule')weeklyDiagnosticIdentity(lock);
     const proofFile=process.env.QA_BROWSER_BACKEND_PROOF_FILE;
     if(!proofFile)throw Error('TASK25_QA_RECEIPT_REQUIRED');
-    deploymentId=task25DeploymentFromReceipt(JSON.parse(readFileSync(proofFile,'utf8')));
+    const proof=JSON.parse(readFileSync(proofFile,'utf8'));
+    deploymentId=task25DeploymentFromReceipt(proof);
+    brokerProof=proof.broker;
+    brokerDeploymentId=brokerRuntimeId(brokerProof);
     if(!finish){
       const url=task25FunctionUrl(task25.api);
       url.pathname+='/health';
@@ -47,38 +52,44 @@ try {
       if(!response.ok)throw Error('TASK25_QA_HEALTH_UNAVAILABLE');
       assertTask25Health(await response.json(),deploymentId);
     }
-    if(saved&&(saved.deploymentId!==deploymentId||saved.runId!==process.env.GITHUB_RUN_ID||
+    if(saved&&(saved.deploymentId!==deploymentId||saved.brokerDeploymentId!==brokerDeploymentId||saved.workflowSha!==process.env.GITHUB_SHA||saved.runId!==process.env.GITHUB_RUN_ID||
       saved.attempt!==process.env.GITHUB_RUN_ATTEMPT||!Array.isArray(saved.actors)))throw Error('TASK25_QA_INTENT_MISMATCH');
   }else if(saved&&!Array.isArray(saved))throw Error('QA_OIDC_INTENT_MISMATCH');
   const issued=dedicated?saved?.actors??[]:saved??[];
   if(issued.some(actor=>!Object.hasOwn(actors,actor)))throw Error('QA_OIDC_INTENT_INVALID');
   const target=finish?[...issued]:Object.keys(actors);
   const endpoint=dedicated?task25FunctionUrl(task25.broker):legacyEndpoint;
-  const persist=()=>saveState(dedicated?{deploymentId,runId:process.env.GITHUB_RUN_ID,
+  const persist=()=>saveState(dedicated?{deploymentId,brokerDeploymentId,workflowSha:process.env.GITHUB_SHA,runId:process.env.GITHUB_RUN_ID,
     attempt:process.env.GITHUB_RUN_ATTEMPT,actors:issued}:issued);
   if(!process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN||!process.env.ACTIONS_ID_TOKEN_REQUEST_URL)
     throw Error('GITHUB_OIDC_PERMISSION_REQUIRED');
-  let failure;
+  let failure,drifted=false,recoveryReadback;
   for(const actor of target){
     try {
-      const url=new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
-      if(url.protocol!=='https:')throw Error('HTTPS_IDENTITY_REQUIRED');
-      url.searchParams.set('audience','freight-isolated-qa-credentials');
-      const identityResponse=await fetch(url,{headers:{Authorization:'Bearer '+process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN},
-        redirect:'error',signal:AbortSignal.timeout(30000)});
-      if(!identityResponse.ok)throw Error('GITHUB_IDENTITY_UNAVAILABLE');
-      const {value:identity}=await identityResponse.json();
-      if(!identity)throw Error('GITHUB_IDENTITY_EMPTY');
       if(dedicated&&!finish&&!issued.includes(actor)){
         issued.push(actor);
         persist();
       }
-      const r=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+identity,'Content-Type':'application/json'},
-        body:JSON.stringify({action:finish?'finish':'issue',actor,...(dedicated?{deploymentId}:{})}),
-        redirect:'error',signal:AbortSignal.timeout(45000)});
-      const data=await r.json();
-      if(!r.ok||!data.ok)throw Error('QA_BROKER_'+r.status+'_'+String(data.error||'UNAVAILABLE').replace(/[^A-Z_]/g,'').slice(0,60));
-      if(dedicated&&data.qaDataSchema!==task25.schema)throw Error('TASK25_QA_BROKER_IDENTITY_MISMATCH');
+      const action=finish?'finish':'issue';
+      const invoke=async expectedBrokerId=>{
+        const url=new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+        if(url.protocol!=='https:')throw Error('HTTPS_IDENTITY_REQUIRED');
+        url.searchParams.set('audience','freight-isolated-qa-credentials');
+        const identityResponse=await fetch(url,{headers:{Authorization:'Bearer '+process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN},
+          redirect:'error',signal:AbortSignal.timeout(30000)});
+        if(!identityResponse.ok)throw Error('GITHUB_IDENTITY_UNAVAILABLE');
+        const {value:identity}=await identityResponse.json();
+        if(!identity)throw Error('GITHUB_IDENTITY_EMPTY');
+        const r=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+identity,'Content-Type':'application/json'},
+          body:JSON.stringify({action,actor,...(dedicated?{deploymentId,brokerDeploymentId:expectedBrokerId}:{})}),
+          redirect:'error',signal:AbortSignal.timeout(45000)});
+        return {ok:r.ok,status:r.status,region:r.headers.get('x-sb-edge-region'),data:await r.json()};
+      };
+      const result=dedicated?await exactBrokerAction({action,expected:brokerProof,invoke,readback:()=>
+        recoveryReadback??=attestCleanupBroker(lock,process.env.SUPABASE_ACCESS_TOKEN)}):await invoke();
+      const {data,status,ok,changed}=result;
+      if(!ok||!data.ok)throw Error('QA_BROKER_'+status+'_'+String(data.error||'UNAVAILABLE').replace(/[^A-Z_]/g,'').slice(0,60));
+      drifted ||= changed===true;
       if(finish){
         if(data.closed!==true)throw Error('QA_BROKER_CLOSURE_REQUIRED');
         issued.splice(issued.indexOf(actor),1);
@@ -99,6 +110,7 @@ try {
   }
   if(failure)throw failure;
   if(finish)rmSync(state,{force:true});
+  if(drifted)throw Error('TASK25_QA_BROKER_DRIFT_CLEANED_NOT_ACCEPTED');
 }catch(error){
   console.log('QA_OIDC_BLOCKED',String(error.message).replace(/[^A-Z0-9_:]/g,'').slice(0,180));
   process.exitCode=1;

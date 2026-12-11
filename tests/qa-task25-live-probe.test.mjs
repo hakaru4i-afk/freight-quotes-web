@@ -1,3 +1,4 @@
+import {brokerRuntimeId,exactBrokerAction} from './helpers/task25-broker-binding.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {cleanupReadbackSql,probeIdentity,probeLifecycle} from './qa-task25-live-probe.mjs';
@@ -5,7 +6,7 @@ import {verifyProbeRun,verifyProbeReceipt} from './qa-task25-probe-evidence.mjs'
 import {task25} from '../scripts/release/locked-qa-task25.mjs';
 
 import {task25ProbeFixture,bindTask25ProbeUpload} from '../scripts/release/task25-probe-upload.mjs';
-import {cleanupTask25Probe} from '../scripts/release/task25-probe-physical.mjs';
+import {cleanupTask25Probe,task25StorageServiceHeaders} from '../scripts/release/task25-probe-physical.mjs';
 
 const lock={frontendSha:task25.frontendSha,backendSha:task25.backendSha};
 const repo='hakaru4i-afk/freight-quotes-web',workflow='.github/workflows/isolated-qa-oidc-browser.yml';
@@ -120,13 +121,14 @@ test('physical cleanup verifies exact private provider object and bounded metada
  const expected='Synthetic QA Storage probe '+intent.runId+'\n';
  let object=expected, metadata=[{id:id.id,name:id.filename,object_key:id.objectKey,upload_key:id.uploadKey}],access=[{order_code:id.order}];
  const calls=[];
- const invoke=(opts={})=>cleanupTask25Probe({...task25,fixture:id,runId:intent.runId,serviceKey:'test-only',
+ const invoke=(opts={})=>cleanupTask25Probe({...task25,fixture:id,runId:intent.runId,readEnv:n=>n==='SUPABASE_SECRET_KEYS'?'{"default":"sb_secret_fixture_only"}':undefined,
    tx:{unsafe:async (q,v)=>{
      if(q.startsWith('SELECT id'))return metadata;
      if(q.startsWith('DELETE FROM') && q.includes('order_documents')){assert.deepEqual(v,[id.order,id.id,id.filename,id.objectKey,id.uploadKey]);metadata=[];}
      if(q.startsWith('DELETE FROM') && q.includes('order_access')){assert.deepEqual(v,[id.order]);access=[];}
      return access;
-   }},request:async (url,{method,body})=>{
+   }},request:async (url,{method,body,headers})=>{
+     assert.equal(headers.apikey,'sb_secret_fixture_only');assert.ok(!Object.hasOwn(headers,'Authorization'));
      calls.push(method||'GET');
      assert.match(url,/^https:\/\/ibclzdkxiozbzmniiygv\.supabase\.co\/storage\/v1\/object\//);
      if(method==='DELETE'){
@@ -199,4 +201,39 @@ test('protected PREPARE receipt matches the full live API package and broker ide
   {...receipt,broker:{...broker,hashes:{'index.ts':sha('e')}}},{...receipt,unexpected:true}]){
   assert.throws(()=>verifyPrepareReceipt(bad,live,intent),/PREPARE_RECEIPT_RUNTIME_MISMATCH/);
  }
+});
+
+test('opaque Storage key uses only apikey and fails closed without a valid default',()=>{
+ const from=v=>n=>n==='SUPABASE_SECRET_KEYS'?v:'legacy_key_should_not_be_read';
+ assert.deepEqual(task25StorageServiceHeaders(from('{"default":"sb_secret_fixture_only"}')),{apikey:'sb_secret_fixture_only'});
+ for(const bad of [undefined,'invalid','[]','{"secondary":"sb_secret_other"}','{"default":"jwt.legacy.signature"}'])
+  assert.throws(()=>task25StorageServiceHeaders(from(bad)),/STORAGE_SECRET_CONFIGURATION_INVALID/);
+});
+
+test('every dedicated broker action pins the invoking revision; only finish can rebind after exact byte attestation',async()=>{
+ const hash='f'.repeat(64), expected={project:task25.project,slug:task25.broker,id:id.id,version:1,bundle:hash,
+  hashes:Object.fromEntries(['deno.json','index.ts','locked-qa-task25.mjs','policy.mjs'].map(k=>[k,hash]))};
+ const newer={...expected,version:2};
+ const mismatch={status:409,ok:false,region:task25.region,data:{error:'QA_BROKER_REVISION_MISMATCH'}};
+ const ack=brokerDeploymentId=>({status:200,ok:true,region:task25.region,data:{ok:true,qaDataSchema:task25.schema,brokerDeploymentId}});
+ const initial=brokerRuntimeId(expected), active=brokerRuntimeId(newer);
+ for(const action of ['issue','finish','expire_fixture_deadline']){
+  const invoke=async v=>{assert.equal(v,initial);return ack(v);};
+  assert.equal((await exactBrokerAction({action,expected,invoke})).changed,false);
+  await assert.rejects(exactBrokerAction({action,expected,invoke:async()=>ack(active)}),/IDENTITY_MISMATCH/);
+ }
+ let reads=0;
+ const readback=async()=>{reads++;return newer;};
+ for(const action of ['issue','expire_fixture_deadline']){
+  assert.equal((await exactBrokerAction({action,expected,invoke:async()=>mismatch,readback})).ok,false);
+ }
+ assert.equal(reads,0);
+ const calls=[];
+ const result=await exactBrokerAction({action:'finish',expected,readback,invoke:async v=>{
+  calls.push(v);return v===initial?mismatch:ack(v);
+ }});
+ assert.deepEqual(calls,[initial,active]);
+ assert.equal(result.changed,true);
+ await assert.rejects(exactBrokerAction({action:'finish',expected,invoke:async()=>mismatch,
+  readback:async()=>({...newer,hashes:{...newer.hashes,'index.ts':'a'.repeat(64)}})}),/CLEANUP_BYTES_MISMATCH/);
 });

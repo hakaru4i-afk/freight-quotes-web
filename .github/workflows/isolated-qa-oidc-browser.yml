@@ -1035,6 +1035,8 @@ jobs:
         run: node tests/task12-ci-auth.mjs --logout --defer-cleanup
       - name: Close issued synthetic QA credentials and revoke their sessions
         if: env.CUMULATIVE_MODE != 'true' && (always())
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ env.QA_TASK25_FULL_REQUESTED == 'true' && secrets.SUPABASE_ACCESS_TOKEN || '' }}
         run: node tests/task12-ci-oidc-bindings.mjs --finish
       - name: Verify revocation and remove private runner files
         if: env.CUMULATIVE_MODE != 'true' && (always())

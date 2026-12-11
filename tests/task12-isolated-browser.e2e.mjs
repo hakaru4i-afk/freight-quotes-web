@@ -7,7 +7,7 @@ import {runActors,cabinetParallelism,verifyPrivateDenials} from './helpers/qa-pa
 import {businessReadScope,reviewedGroupOperation} from './helpers/qa-reviewed-browser-scope.mjs';
 import {cabinetMatrix} from "./alignment-cabinet-matrix.mjs";
 import {alignmentScenarios} from "./alignment-real-scenarios.mjs";
-import {fixtureOrder,requireBusinessFixture,tenderCheck,browserRuntimeReceipt,isolatedHealthRequest,verifyBrowserHealth} from './helpers/isolated-qa-acceptance.mjs';
+import {fixtureOrder,requireBusinessFixture,tenderCheck,browserRuntimeReceipt,isolatedHealthRequest,verifyBrowserHealth,task25BrowserHealthView,task25BrowserPairView} from './helpers/isolated-qa-acceptance.mjs';
 /** Real local candidate UI + real isolated Edge API. No mocked server responses.
  * Node transports HTTPS with the environment CA and proxy; Chromium loads local
  * candidate assets. No TLS checks are disabled and no machine trust is changed.
@@ -43,7 +43,10 @@ const metadata=qaRun==='carrier124nov18'
 const proofFile=process.env.QA_BROWSER_BACKEND_PROOF_FILE;
 const runtime=proofFile?JSON.parse(await readFile(proofFile,'utf8')):undefined;
 const dedicated=process.env.QA_TASK25_ROUTE==='true';
-if(dedicated)task25DeploymentFromReceipt(runtime);
+if(dedicated){
+ task25DeploymentFromReceipt(runtime);
+ assert.equal(qaRun,task25.gatewayRun,'TASK25_BROWSER_GATEWAY_ALIAS_REQUIRED');
+}
 const actualFunction=dedicated?task25.api:qaFunction;
 if(runtime){
  const proof=runtime;
@@ -150,14 +153,26 @@ try{await runActors(actors,async actor=>{
    const r=await fetchWithRetry(url.href,{redirect:'error',cache:'no-store'});const bytes=Buffer.from(await r.arrayBuffer());
    const name=decodeURIComponent(url.pathname.slice('/freight-quotes-web/test/'.length))||'index.html';
    if(r.ok){const local=resolve(root,'test',name);assert.ok(local.startsWith(root+'/test/'));if(lockedCandidate||/\.(?:html|js|mjs|css|svg|ttf|png)$/.test(name)||name==='build-info.json')assert.deepEqual(bytes,await readFile(local),'Published asset differs: '+name);report.servedAssetHashes[name]=createHash('sha256').update(bytes).digest('hex');}
-   const headers=Object.fromEntries(r.headers);delete headers['content-encoding'];delete headers['content-length'];await route.fulfill({status:r.status,headers,body:bytes});return;
+   const headers=Object.fromEntries(r.headers);delete headers['content-encoding'];delete headers['content-length'];
+   // Hash and compare the raw receipt above; only the frozen browser gets an alias view.
+   let body=bytes;
+   if(dedicated&&r.ok&&name==='active-runtime-pair.json'){
+    body=Buffer.from(JSON.stringify(task25BrowserPairView(JSON.parse(bytes.toString('utf8')),runtime)));
+    headers['x-freight-qa-presentation']='gateway-alias';
+   }
+   await route.fulfill({status:r.status,headers,body});return;
   }
   if(isolatedHealthRequest(url.href,req.method(),qaFunction)){
    // Read the actual isolated public health endpoint, without browser credentials.
    const r=await fetchWithRetry(url.href,{redirect:'error',cache:'no-store'});
    assert.equal(r.status,200,'ISOLATED_BROWSER_HEALTH_HTTP');
-   const body=Buffer.from(await r.arrayBuffer());verifyBrowserHealth(JSON.parse(body.toString('utf8')),runtime);
+   const raw=Buffer.from(await r.arrayBuffer()),health=JSON.parse(raw.toString('utf8'));
    const headers=Object.fromEntries(r.headers);delete headers['content-encoding'];delete headers['content-length'];headers['access-control-allow-origin']=origin;
+   let body=raw;
+   if(dedicated){
+    body=Buffer.from(JSON.stringify(task25BrowserHealthView(health,runtime)));
+    headers['x-freight-qa-presentation']='gateway-alias';
+   }else verifyBrowserHealth(health,runtime);
    await route.fulfill({status:r.status,headers,body});return;
   }
   if(map50&&url.hostname==='router.project-osrm.org'&&url.pathname.startsWith('/route/v1/driving/')&&req.method()==='GET'){

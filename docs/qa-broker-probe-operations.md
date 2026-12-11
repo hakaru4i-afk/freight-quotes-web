@@ -86,6 +86,12 @@ receipt. If the previous upload's state remains ambiguous, stop with the
 marker intact and reconcile the exact Storage object, session and lease before
 any new probe. Only a new successful first-attempt probe can qualify for FULL.
 
+The dedicated FULL source preflight verifies the three retained synthetic
+SECURITY tenders and their exact participants in the dedicated schema before
+credentials are issued. A missing case is a blocker, not permission to use
+shared QA or skip SECURITY. Prepare only the approved synthetic fixture data
+via a separately reviewed, scoped staging operation; do not copy business data.
+
 Before entry and each handoff, read back the window value and verify relevant
 current and historical QA, staging, maintenance and release queues have no
 other pending, queued, requested, waiting, or in-progress runs. Keep unrelated

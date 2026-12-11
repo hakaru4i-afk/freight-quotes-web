@@ -227,6 +227,8 @@ async function attestDedicated(mode,frontend,backend,packagePath,receiptPath,loc
   const input=qaTask25InputSha256(backend,lock);
   let expected,expectedBroker,proof;
   if(mode==='select-and-attest'){
+    const {verifyTask25SecurityFixtures}=await import('./locked-qa-task25-fixtures.mjs');
+    await verifyTask25SecurityFixtures(lock,process.env.SUPABASE_ACCESS_TOKEN);
     const tmp=mkdtempSync(join(tmpdir(),'task25-api-attestation-'));
     try{proof=buildTask25QaApi(backend,join(tmp,'api'),lock);}
     finally{rmSync(tmp,{recursive:true,force:true});}
