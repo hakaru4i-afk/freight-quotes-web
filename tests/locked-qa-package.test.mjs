@@ -175,7 +175,7 @@ test('locked staging and portable evidence use independent hosted Linux runners 
 
 test('mobile staging dispatch requires an explicit selection and defaults to no deployment',()=>{
  const workflow=readFileSync(new URL('../.github/workflows/locked-qa-staging.yml',import.meta.url),'utf8');
- assert.match(workflow,/options: \['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION'\]/);
+ assert.match(workflow,/options: \['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION', 'RECOVER STAGING', 'PREPARE ISOLATED 2\.5'\]/);
  assert.match(workflow,/default: 'CANCEL'/);
  assert.match(workflow,/inputs\.confirmation == 'STAGING ONLY'/);
  assert.doesNotMatch(workflow,/inputs\.confirmation == 'CANCEL'/);
@@ -192,6 +192,14 @@ test('mobile staging dispatch requires an explicit selection and defaults to no 
  assert.match(staging,/SELECTION_INPUTS_REQUIRE_PREPARE_SELECTION/);
  assert.match(deployment,/needs: prepare/);
  assert.match(deployment,/needs\.prepare\.result == 'success'/);
+ const task25=workflow.match(/^  task25-route:\n([\s\S]*)/m)?.[1]||'';
+ assert.match(task25,/if: [^\n]*github\.event_name == 'workflow_dispatch'/);
+ assert.match(task25,/if: [^\n]*github\.ref == 'refs\/heads\/main'/);
+ assert.match(task25,/if: [^\n]*github\.actor == 'hakaru4i-afk'/);
+ assert.match(task25,/if: [^\n]*github\.triggering_actor == 'hakaru4i-afk'/);
+ assert.match(task25,/if: [^\n]*inputs\.confirmation == 'PREPARE ISOLATED 2\.5'/);
+ assert.match(task25,/environment: isolated-qa/);
+ assert.doesNotMatch(task25,/deploy-pages|pages: write/);
 });
 
 test('SH78 isolated package sets restricted role before all three transaction search paths',()=>{
