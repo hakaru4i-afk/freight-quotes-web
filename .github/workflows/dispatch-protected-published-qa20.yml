@@ -8,8 +8,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: owner-protected-published-qa20-dispatch
-  cancel-in-progress: false
+  group: owner-protected-published-qa20-source-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
   source-validation:
     if: >-
