@@ -34,11 +34,11 @@ test('seals private source and binds it to the same run and credential',async()=
 test('failed staging restores exact previous bytes and health, OK before mutation does not write',async()=>{
  const f=fixture(),snapshot=await captureQaRollback(f.client,planned);
  await assertQaBeforeDeploy(f.client,snapshot);
- assert.equal(await restoreQaApi(f.client,snapshot,{pause}),81);
+ assert.equal((await restoreQaApi(f.client,snapshot,{pause})).version,81);
  assert.equal(f.writes(),0);
  f.replace(candidate);
  await assert.rejects(assertQaBeforeDeploy(f.client,snapshot),/CHANGED_SINCE_BACKUP/);
- assert.equal(await restoreQaApi(f.client,snapshot,{pause}),83);
+ assert.equal((await restoreQaApi(f.client,snapshot,{pause})).version,83);
  assert.equal(f.writes(),1);
 });
 
@@ -57,5 +57,5 @@ test('protected workflow saves encrypted rollback before mutation and covers dow
  const workflow=readFileSync('.github/workflows/locked-qa-staging.yml','utf8');
  assert.ok(workflow.indexOf('id: rollback_backup')<workflow.indexOf('prepare-api candidate-backend'));
  assert.match(workflow,/rollback-api:[\s\S]*needs: \[prepare, deploy, verify\][\s\S]*needs.verify.result != 'success'/);
- assert.match(workflow,/path: \$\{\{ env.LOCKED_STAGE_DIR \}\}\/rollback.enc/);
+ assert.match(workflow,/path: \|\s*\$\{\{ env.LOCKED_STAGE_DIR \}\}\/rollback.enc/);
 });

@@ -114,7 +114,7 @@ export async function restoreQaApi(client,snapshot,{pause=ms=>new Promise(done=>
     packageName(restored.import_map_path,restored)==='deno.json'&&matches(await client.files(restored),files),'QA_ROLLBACK_PACKAGE_MISMATCH');
    requireCheck(JSON.stringify(healthIdentity(await client.health(),restored))===JSON.stringify(snapshot.health)&&
     sameDeployment(restored,await client.metadata()),'QA_ROLLBACK_PREVIOUS_SCHEMA_MISMATCH');
-   return restored.version;
+   return restored;
   }catch(error){if(attempt===11)throw error;await pause(5000);}
  }
 }

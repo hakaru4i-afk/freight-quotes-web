@@ -1,8 +1,9 @@
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {join,dirname,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {digest,qaProject,qaFunction,readLock,requireCheck} from './locked-release.mjs';
+import {digest,ghJson,qaProject,qaFunction,readLock,requireCheck} from './locked-release.mjs';
 import {assertQaBeforeDeploy,captureQaRollback,openRollback,qaRollbackProvider,restoreQaApi,sealRollback} from './locked-qa-rollback.mjs';
+import {captureQaPages,packageQaRecovery,verifyQaRecoveredPages,verifyRootFiles,assertRecoverablePages} from './locked-qa-pages-rollback.mjs';
 import {matchesTask25Pair,task25} from './locked-qa-task25.mjs';
 import {checkoutSha,runReceipt,readJson} from './locked-evidence-run.mjs';
 import {captureRoot, stagingFiles, live} from './locked-pages-assets.mjs';
@@ -82,7 +83,10 @@ async function planQaRollback(source,api,snapshotFile,lock,env){
  const token=env.SUPABASE_ACCESS_TOKEN;
  requireCheck(token,'QA_PROVIDER_CREDENTIAL_REQUIRED');
  const snapshot=await captureQaRollback(qaRollbackProvider(provider,token),proof);
- writeFileSync(snapshotFile,sealRollback(snapshot,runReceipt(lock,'qa-staging'),token),{flag:'wx',mode:0o600});
+ snapshot.pages=await captureQaPages(snapshot);
+ const origin=runReceipt(lock,'qa-staging');
+ writeFileSync(snapshotFile,sealRollback(snapshot,origin,token),{flag:'wx',mode:0o600});
+ writeFileSync(join(dirname(snapshotFile),'rollback-origin.json'),JSON.stringify(origin)+'\n',{flag:'wx'});
  console.log('QA_ROLLBACK_SNAPSHOT_SEALED',snapshot.previous.version,snapshot.previous.ezbr_sha256);
 }
 
@@ -146,9 +150,29 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
  else if(mode==='rollback-api'){
   requireCheck(matchesTask25Pair(lock),'QA_ROLLBACK_PAIR_REQUIRED');
   const token=process.env.SUPABASE_ACCESS_TOKEN;
-  const snapshot=openRollback(readFileSync(a),runReceipt(lock,'qa-staging'),token);
-  console.log('QA_PREVIOUS_API_AND_SCHEMA_VERIFIED',await restoreQaApi(qaRollbackProvider(provider,token),snapshot));
+  const origin=readJson(b);
+  const recovery=process.env.QA_RECOVERY_SOURCE_RUN;
+  const expected=recovery||process.env.GITHUB_RUN_ID;
+  requireCheck(origin.runId===expected&&origin.kind==='qa-staging'&&
+   origin.frontendSha===lock.frontendSha&&origin.backendSha===lock.backendSha,'QA_RECOVERY_ORIGIN_MISMATCH');
+  if(recovery){
+   requireCheck(origin.attempt===process.env.QA_RECOVERY_SOURCE_ATTEMPT,'QA_RECOVERY_ATTEMPT_MISMATCH');
+   const run=ghJson('repos/hakaru4i-afk/freight-quotes-web/actions/runs/'+recovery+'/attempts/'+origin.attempt,process.env.GH_TOKEN);
+   requireCheck(String(run.id)===recovery&&String(run.run_attempt)===origin.attempt&&run.head_sha===origin.workflowSha&&
+    run.head_branch==='main'&&run.event==='workflow_dispatch'&&run.path==='.github/workflows/locked-qa-staging.yml'&&
+    run.repository?.full_name==='hakaru4i-afk/freight-quotes-web'&&run.actor?.login==='hakaru4i-afk'&&
+    run.status==='completed'&&['failure','cancelled','timed_out'].includes(run.conclusion),'QA_RECOVERY_UNTRUSTED_ORIGIN');
+  }else requireCheck(origin.workflowSha===process.env.GITHUB_SHA&&Number(origin.attempt)<=Number(process.env.GITHUB_RUN_ATTEMPT),'QA_RECOVERY_ATTEMPT_MISMATCH');
+  const snapshot=openRollback(readFileSync(a),origin,token);
+  await assertRecoverablePages(snapshot.pages,lock);
+  verifyRootFiles(await captureRoot(),snapshot.pages.root);
+  const restored=await restoreQaApi(qaRollbackProvider(provider,token),snapshot);
+  const receipt=await packageQaRecovery(snapshot.pages,restored,c);
+  writeFileSync(d,JSON.stringify(receipt)+'\n',{flag:'wx'});
+  console.log('QA_PREVIOUS_API_AND_SCHEMA_VERIFIED',restored.version);
  }
+ else if(mode==='verify-rollback-root')verifyRootFiles(await captureRoot(),readJson(a).root);
+ else if(mode==='verify-rollback-pages')await verifyQaRecoveredPages(readJson(a));
  else if(mode==='write-pair')writeStagingPair(a,b,c,lock);
  else if(mode==='verify-api')await verifyStagingApi(a,b,c,d,lock,process.env);
  else throw Error('UNKNOWN_LOCKED_STAGING_COMMAND');
