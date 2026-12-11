@@ -121,14 +121,14 @@ test('physical cleanup verifies exact private provider object and bounded metada
  const expected='Synthetic QA Storage probe '+intent.runId+'\n';
  let object=expected, metadata=[{id:id.id,name:id.filename,object_key:id.objectKey,upload_key:id.uploadKey}],access=[{order_code:id.order}];
  const calls=[];
- const invoke=(opts={})=>cleanupTask25Probe({...task25,fixture:id,runId:intent.runId,readEnv:n=>n==='SUPABASE_SECRET_KEYS'?'{"default":"sb_secret_fixture_only"}':undefined,
+ const invoke=(opts={})=>cleanupTask25Probe({...task25,fixture:id,runId:intent.runId,readEnv:n=>n==='SUPABASE_SECRET_KEYS'?'{"default":"sb_secret_mock"}':undefined,
    tx:{unsafe:async (q,v)=>{
      if(q.startsWith('SELECT id'))return metadata;
      if(q.startsWith('DELETE FROM') && q.includes('order_documents')){assert.deepEqual(v,[id.order,id.id,id.filename,id.objectKey,id.uploadKey]);metadata=[];}
      if(q.startsWith('DELETE FROM') && q.includes('order_access')){assert.deepEqual(v,[id.order]);access=[];}
      return access;
    }},request:async (url,{method,body,headers})=>{
-     assert.equal(headers.apikey,'sb_secret_fixture_only');assert.ok(!Object.hasOwn(headers,'Authorization'));
+     assert.equal(headers.apikey,'sb_secret_mock');assert.ok(!Object.hasOwn(headers,'Authorization'));
      calls.push(method||'GET');
      assert.match(url,/^https:\/\/ibclzdkxiozbzmniiygv\.supabase\.co\/storage\/v1\/object\//);
      if(method==='DELETE'){
@@ -205,8 +205,8 @@ test('protected PREPARE receipt matches the full live API package and broker ide
 
 test('opaque Storage key uses only apikey and fails closed without a valid default',()=>{
  const from=v=>n=>n==='SUPABASE_SECRET_KEYS'?v:'legacy_key_should_not_be_read';
- assert.deepEqual(task25StorageServiceHeaders(from('{"default":"sb_secret_fixture_only"}')),{apikey:'sb_secret_fixture_only'});
- for(const bad of [undefined,'invalid','[]','{"secondary":"sb_secret_other"}','{"default":"jwt.legacy.signature"}'])
+ assert.deepEqual(task25StorageServiceHeaders(from('{"default":"sb_secret_mock"}')),{apikey:'sb_secret_mock'});
+ for(const bad of [undefined,'invalid','[]','{"secondary":"synthetic-secondary-credential"}','{"default":"jwt.legacy.signature"}'])
   assert.throws(()=>task25StorageServiceHeaders(from(bad)),/STORAGE_SECRET_CONFIGURATION_INVALID/);
 });
 
