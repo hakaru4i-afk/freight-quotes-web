@@ -22,6 +22,7 @@ on:
           - carrier_history
           - maintenance
           - broker_probe
+          - task25_probe
           - task25_full
           - cabinets
           - published_root
@@ -30,7 +31,7 @@ on:
           - performance
         default: none
       source_run_id:
-        description: "ID исходного запуска — только для режимов retry, cumulative и performance; иначе пусто"
+        description: "ID исходного запуска — только для режимов retry, cumulative и performance; для task25_full — ID успешной пробы"
         type: string
         default: ''
       second_run_id:
@@ -83,8 +84,55 @@ jobs:
           path: ${{ runner.temp }}/freight-qa-broker-requests.ndjson
           if-no-files-found: ignore
           retention-days: 7
+  task25-probe:
+    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_probe' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk'
+    environment: isolated-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      FREIGHT_QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - name: Record the isolated intent before issuing credentials
+        id: intent
+        run: |
+          node tests/qa-task25-live-probe.mjs --intent
+          node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; console.log("backend="+readLock().backendSha)' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: task25-probe-intent-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/task25-probe-intent.json
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          ref: ${{ steps.intent.outputs.backend }}
+          path: candidate-backend
+          token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify isolated OIDC, one Storage object and session revocation
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node tests/qa-task25-live-probe.mjs candidate-backend
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: task25-probe-result-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/task25-probe-result.json
+          if-no-files-found: error
+          retention-days: 7
   real-qa:
-    if: vars.FREIGHT_QA_BROKER_WINDOW == '' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && !(inputs.diagnostic_mode == 'maintenance') && !(inputs.diagnostic_mode == 'broker_probe') && inputs.broker_proof == '' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk') || github.event_name == 'schedule')
+    if: vars.FREIGHT_QA_BROKER_WINDOW == '' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && !(inputs.diagnostic_mode == 'maintenance') && !(inputs.diagnostic_mode == 'broker_probe') && !(inputs.diagnostic_mode == 'task25_probe') && inputs.broker_proof == '' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk') || github.event_name == 'schedule')
     environment: isolated-qa
     # The isolated credentials broker requires a GitHub-hosted OIDC identity.
     runs-on: ubuntu-24.04 # Playwright 1.56.1 supports Ubuntu 24.04; avoid rolling image incompatibility
@@ -146,7 +194,7 @@ jobs:
           const first=process.env.SOURCE_RUN_ID||'',second=process.env.SECOND_RUN_ID||'';
           assert.ok(['none','cleanup','security','remaining','legacy_retry','carrier_history','maintenance','cabinets','published_root','task25_full','retry','cumulative','performance'].includes(mode),'UNKNOWN_QA_DIAGNOSTIC_MODE');
           if(mode==='task25_full')assert.equal(process.env.OWNER_QA_REQUEST||'','','TASK25_FULL_REQUIRES_STANDALONE_DISPATCH');
-          if(['retry','cumulative','performance'].includes(mode))assert.match(first,/^[1-9][0-9]*$/,'QA_SOURCE_RUN_ID_REQUIRED');
+          if(['retry','cumulative','performance','task25_full'].includes(mode))assert.match(first,/^[1-9][0-9]*$/,'QA_SOURCE_RUN_ID_REQUIRED');
           else assert.equal(first,'','UNEXPECTED_QA_SOURCE_RUN_ID');
           if(mode==='cumulative'){
             assert.match(second,/^[1-9][0-9]*$/,'QA_SECOND_RUN_ID_REQUIRED');
@@ -250,6 +298,25 @@ jobs:
               echo "BASH_ENV=$output/task25-shell"
             fi
           } >> "$GITHUB_ENV"
+      - name: Verify the protected task 2.5 probe run before FULL
+        if: env.QA_TASK25_ROUTE == 'true'
+        env:
+          PROBE_RUN: ${{ inputs.source_run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: node tests/qa-task25-probe-evidence.mjs --run
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: env.QA_TASK25_ROUTE == 'true'
+        with:
+          name: task25-probe-result-attempt-1
+          path: ${{ runner.temp }}/task25-probe-proof
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source_run_id }}
+      - name: Verify the probe used this exact API and broker before opening sessions
+        if: env.QA_TASK25_ROUTE == 'true'
+        env:
+          PROBE_RUN: ${{ inputs.source_run_id }}
+          PROBE_FILE: ${{ runner.temp }}/task25-probe-proof/task25-probe-result.json
+        run: node tests/qa-task25-probe-evidence.mjs --receipt
       - name: Select required retry groups from verified full-run receipt
         id: select_retry
         if: env.RETRY_SOURCE_RUN_ID != '' || (env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.CABINET_ONLY != 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '')

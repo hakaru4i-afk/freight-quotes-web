@@ -156,7 +156,7 @@ jobs:
         run: node --test tests/qa-impact-plan.test.mjs tests/retry-cabinet-matrix.test.mjs tests/compose-release-tree.test.mjs
       - name: Validate release and evidence contracts before acceptance
         if: matrix.group == 'release' && (steps.scope.outputs.scope == 'full')
-        run: node --test --test-concurrency=2 tests/locked-release.test.mjs tests/locked-staging.test.mjs tests/isolated-qa-acceptance.test.mjs tests/locked-qa-package.test.mjs tests/locked-qa-task25-route.test.mjs tests/production-promotion-audit.test.mjs tests/sh87-root-cabinets.test.mjs
+        run: node --test --test-concurrency=2 tests/locked-release.test.mjs tests/locked-staging.test.mjs tests/isolated-qa-acceptance.test.mjs tests/locked-qa-package.test.mjs tests/locked-qa-task25-route.test.mjs tests/qa-task25-live-probe.test.mjs tests/production-promotion-audit.test.mjs tests/sh87-root-cabinets.test.mjs
       - name: Verify monotonic production release notifications
         if: matrix.group == 'release'
         run: node --test tests/release-banner-monotonic.test.mjs
