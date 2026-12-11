@@ -40,7 +40,7 @@ try {
     if(!proofFile)throw Error('TASK25_QA_RECEIPT_REQUIRED');
     deploymentId=task25DeploymentFromReceipt(JSON.parse(readFileSync(proofFile,'utf8')));
     if(!finish){
-      const url=task25FunctionUrl('freight-api-qa-'+task25.gatewayRun);
+      const url=task25FunctionUrl(task25.api);
       url.pathname+='/health';
       const response=await fetch(url,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
       if(!response.ok)throw Error('TASK25_QA_HEALTH_UNAVAILABLE');

@@ -1,13 +1,14 @@
-import {readFileSync, writeFileSync} from 'node:fs';
+import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {checkoutSha, readJson, runReceipt, weeklyDiagnosticIdentity} from './locked-evidence-run.mjs';
-import {qaInputSha256, verifyQaPackageProof} from './locked-qa-package.mjs';
+import {buildQaApi,qaInputSha256, verifyQaPackageProof} from './locked-qa-package.mjs';
 import {requiresRfqSchema, rfqCatalog, rfqState} from './locked-rfq-schema.mjs';
 import {requiresFqR01Schema, fqR01Catalog} from './locked-qa-fq-r01-schema.mjs';
 import {assertTask25Health,matchesTask25Pair,task25FunctionUrl,task25} from './locked-qa-task25.mjs';
 import {legacyQaQuery,legacyQaTarget} from './locked-qa-legacy-schema.mjs';
 import {findStagingProof, verifyExpectedDeployment} from './locked-qa-provenance.mjs';
-import {verifyServedScoring} from './locked-offer-scoring.mjs';
+import {verifyScoringPair,verifyServedScoring} from './locked-offer-scoring.mjs';
 import {digest, qaFunction, qaProject, qaRun, readLock, requireCheck, sha64, stagingUrl} from './locked-release.mjs';
 
 // Only idempotent readback requests may retry a transient upstream transport failure.
@@ -193,7 +194,7 @@ export function createStagingPair(lock,deployment,assets) {
   requireCheck(build.environment==='staging'&&manifest.environment==='staging'&&site.environment==='staging'&&
     /^SH-\d{2}\.\d{2}\.\d{2} v$/.test(version)&&manifest.primaryBusinessVersion===version&&site.release?.version===version&&release.version===version&&
     /^[a-f0-9]{20}$/.test(assetBuild)&&build.version===assetBuild&&site.version===assetBuild,'STAGING_VERSION_METADATA_MISMATCH');
-  requireCheck(deployment.project===qaProject&&deployment.function===qaFunction&&/^[a-f0-9-]{36}$/.test(deployment.id)&&
+  requireCheck(deployment.project===qaProject&&deployment.function===(matchesTask25Pair(lock)&&deployment.function===task25.api?task25.api:qaFunction)&&/^[a-f0-9-]{36}$/.test(deployment.id)&&
     Number.isSafeInteger(deployment.version)&&deployment.version>0&&sha64.test(deployment.bundle),'STAGING_PAIR_DEPLOYMENT_INVALID');
   requireCheck(assets['staging-transport-20261111.js'].toString('utf8').includes('LOCKED_STAGING_ISOLATION_V1'),'STAGING_TRANSPORT_NOT_ISOLATED');
   return {schemaVersion:1,environment:'staging',productionAuthorized:false,frontendSha:lock.frontendSha,backendSha:lock.backendSha,
@@ -230,11 +231,45 @@ export async function attestRuntime(lock, frontend, proof, token, expectedDeploy
     stagingUrl, servedHashes, observedAt: new Date().toISOString()};
 }
 
+async function attestDedicated(mode,frontend,backend,packagePath,receiptPath,lock){
+  const {attestTask25Route}=await import('./locked-qa-task25-route.mjs');
+  checkoutSha(frontend,lock.frontendSha,{cleanPath:'test'});
+  verifyScoringPair(frontend,backend,lock);
+  const input=qaInputSha256(backend,lock,{dedicated:true});
+  let expected,proof;
+  if(mode==='select-and-attest'){
+    const tmp=mkdtempSync(join(tmpdir(),'task25-api-attestation-'));
+    try{proof=buildQaApi(backend,join(tmp,'api'),lock,{dedicated:true});}
+    finally{rmSync(tmp,{recursive:true,force:true});}
+  }else{
+    requireCheck(mode==='attest','UNKNOWN_LOCKED_QA_COMMAND');
+    const prior=readJson(packagePath);
+    proof=prior.package;
+    expected=prior.deployment;
+  }
+  verifyQaPackageProof(proof,lock,input,false,false);
+  const route=await attestTask25Route(lock,proof,process.env.SUPABASE_ACCESS_TOKEN);
+  const deployment={project:route.project,function:route.function,id:route.id,version:route.version,bundle:route.bundle};
+  if(expected)requireCheck(JSON.stringify(deployment)===JSON.stringify(expected),'TASK25_DEPLOYMENT_CHANGED_DURING_RUN');
+  else writeFileSync(packagePath,JSON.stringify({package:proof,deployment})+'\n',{flag:'wx',mode:0o600});
+  const activeRuntimePair=createStagingPair(lock,deployment,stagingIdentityAssets(frontend));
+  const servedHashes=Object.fromEntries(['index.html','app.js','style.css'].map(name=>[name,activeRuntimePair.assets[name]]));
+  const runtime={...lock,function:route.function,version:route.version,bundle:route.bundle,deployment,activeRuntimePair,
+    sourceCommit:lock.backendSha,qaEntrySha256:proof.entrySha256,qaInputSha256:proof.qaInputSha256,
+    qaDataSchema:task25.schema,qaStorageBucket:task25.bucket,frontendTransport:'RUNNER_FROZEN_GIT',
+    stagingUrl:task25.browserSite,servedHashes,observedAt:new Date().toISOString()};
+  writeFileSync(receiptPath,JSON.stringify(runtime)+'\n',{flag:'wx',mode:0o600});
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {
   const [mode, frontend, backend, packagePath, receiptPath] = process.argv.slice(2);
   const lock = readLock();
   if (process.env.GITHUB_EVENT_NAME==='schedule') weeklyDiagnosticIdentity(lock);
   else runReceipt(lock, 'e2e');
+  if(matchesTask25Pair(lock)){
+    await attestDedicated(mode,frontend,backend,packagePath,receiptPath,lock);
+    process.exit(0);
+  }
   const input = qaInputSha256(backend, lock);
   checkoutSha(frontend, lock.frontendSha, {cleanPath: 'test'});
   console.log('OFFER_SCORING_SERVED_PAIR_PASS',await verifyServedScoring(frontend,backend,lock));

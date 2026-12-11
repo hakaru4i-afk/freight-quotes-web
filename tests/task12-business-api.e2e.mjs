@@ -1,3 +1,4 @@
+import {task25,task25DeploymentFromReceipt} from '../scripts/release/locked-qa-task25.mjs';
 import {protectedQaEvent} from './helpers/protected-qa-event.mjs';
 // Actual isolated QA HTTP requests. No fixture can target staging or production.
 // API-only results remain API-only; browser acceptance is recorded separately.
@@ -91,7 +92,7 @@ async function cleanForcedDeadline(order,round,notifications){
  assert.equal(process.env.GITHUB_ACTIONS,'true','PROTECTED_QA_WORKFLOW_REQUIRED');
  assert.ok(protectedQaEvent(process.env),'PROTECTED_QA_WORKFLOW_REQUIRED');
  assert.equal(process.env.GITHUB_WORKFLOW_REF,'hakaru4i-afk/freight-quotes-web/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main','PROTECTED_QA_WORKFLOW_REQUIRED');
- assert.equal(runtime?.function,'freight-api-qa-rc20261110','ATTESTED_ISOLATED_QA_RUNTIME_REQUIRED');
+ assert.equal(runtime?.function,process.env.QA_TASK25_ROUTE==='true'?(task25DeploymentFromReceipt(runtime),task25.api):'freight-api-qa-rc20261110','ATTESTED_ISOLATED_QA_RUNTIME_REQUIRED');
  const ownerFixture=ok(await call('owner','/api/requests?order='+encodeURIComponent(order))).request;
  const results=await Promise.allSettled(carriers.map(async actor=>{
   const login=actors[actor].login,path='/api/service-level?login='+encodeURIComponent(login);
@@ -113,7 +114,7 @@ async function recoverReviewedSecurityFixture(){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
  assert.equal(process.env.GITHUB_EVENT_NAME,'workflow_dispatch');
  assert.equal(process.env.GITHUB_WORKFLOW_REF,'hakaru4i-afk/freight-quotes-web/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main');
- assert.equal(runtime?.function,'freight-api-qa-rc20261110');
+ assert.equal(runtime?.function,process.env.QA_TASK25_ROUTE==='true'?(task25DeploymentFromReceipt(runtime),task25.api):'freight-api-qa-rc20261110');
  const order='QA-CI-46613492860-SECURITY-FAB30839',round='f0015a17-e672-4179-9f5c-3a54b3a79e54';
  for(const actor of carriers){
   const login=actors[actor].login,path='/api/service-level?login='+encodeURIComponent(login);
@@ -143,7 +144,7 @@ if(process.argv.includes('--fq-r01-only')){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
  assert.equal(process.env.GITHUB_EVENT_NAME,'workflow_dispatch');
  assert.equal(process.env.GITHUB_WORKFLOW_REF,'hakaru4i-afk/freight-quotes-web/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main');
- assert.equal(runtime?.function,'freight-api-qa-rc20261110');
+ assert.equal(runtime?.function,process.env.QA_TASK25_ROUTE==='true'?(task25DeploymentFromReceipt(runtime),task25.api):'freight-api-qa-rc20261110');
  assert.equal(runtime?.frontendSha,'7216364ccf34c9e79f6e1d0ad4cb02bcd52d08eb');
  assert.equal(runtime?.backendSha,'7be5b14eb4f64869f5a754d8428b066a16fa51d0');
  const order=makeOrder('FQ-R01');

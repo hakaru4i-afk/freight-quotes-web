@@ -101,6 +101,15 @@ function prepareQaApi(source, out, lock, dedicated) {
   if(requiresRfqSchema(source))code=attachIsolatedRfqHealth(code);
   if(requiresFqR01Schema(source))code=attachIsolatedFqR01Health(code);
   else code=attachIsolatedLegacyQaHealth(code,lock);
+  if(dedicated)replace('Deno.serve(async (incoming) => {', `Deno.serve(async (incoming) => {
+    const path = new URL(incoming.url).pathname;
+    const health = incoming.method === 'GET' && path.endsWith('/health');
+    if (!health && incoming.method !== 'OPTIONS' &&
+        (!Deno.env.get("DENO_DEPLOYMENT_ID") ||
+         incoming.headers.get("x-freight-qa-deployment") !== Deno.env.get("DENO_DEPLOYMENT_ID"))) {
+      return Response.json({error:"QA_DEPLOYMENT_MISMATCH"}, {status:412});
+    }`);
+
   replace('service: "freight-quotes", release: SOURCE_BUILD,', 'service: "freight-quotes", release: SOURCE_BUILD,' +
     ' backendSha: ' + JSON.stringify(lock.backendSha) + ', deploymentId: Deno.env.get("DENO_DEPLOYMENT_ID"),');
   writeFileSync(entry, code);

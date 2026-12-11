@@ -8,6 +8,10 @@ on:
       - 'scripts/release/compose-release-tree.mjs'
       - 'tests/compose-release-tree.test.mjs'
       - 'scripts/release/locked-qa-*.mjs'
+      - 'scripts/release/task25-qa-transport.mjs'
+      - 'tests/task25-qa-transport.test.mjs'
+      - 'tests/locked-qa-task25-route.test.mjs'
+      - '.github/workflows/isolated-qa-oidc-browser.yml'
       - 'tests/locked-staging.test.mjs'
       - 'tests/locked-qa-package.test.mjs'
       - 'test/staging-transport-20261111.js'
@@ -62,7 +66,7 @@ jobs:
           set -euo pipefail
           git sparse-checkout disable
           git restore --source=HEAD --worktree -- .
-          node --test tests/locked-staging.test.mjs tests/locked-qa-package.test.mjs tests/locked-qa-rollback.test.mjs tests/locked-qa-pages-rollback.test.mjs tests/compose-release-tree.test.mjs
+          node --test tests/locked-staging.test.mjs tests/locked-qa-package.test.mjs tests/locked-qa-rollback.test.mjs tests/locked-qa-pages-rollback.test.mjs tests/task25-qa-transport.test.mjs tests/locked-qa-task25-route.test.mjs tests/compose-release-tree.test.mjs
       - name: Read-only complete live production inventory preflight (no credentials or deployment)
         run: node --input-type=module -e 'import {captureRoot} from "./scripts/release/locked-staging.mjs"; console.log("LIVE_ROOT_INVENTORY_PASS",(await captureRoot()).size)'
   prepare-selection:

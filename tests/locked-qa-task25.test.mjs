@@ -4,10 +4,10 @@ import {assertTask25Health,task25,task25DeploymentFromReceipt,task25FunctionUrl}
 import {buildBroker} from '../scripts/release/prepare-task25-qa-broker.mjs';
 
 const id=task25.project+'_2cd97831-34e4-4403-909c-03a87a2e7b19_4';
-const apiFunction='freight-api-qa-'+task25.gatewayRun;
+const apiFunction=task25.api;
 const lock={frontendSha:task25.frontendSha,backendSha:task25.backendSha};
 const pair={...lock,apiDeploymentId:id,apiProject:task25.project,apiFunction,environment:'staging',productionAuthorized:false};
-const receipt={...lock,function:apiFunction,activeRuntimePair:pair,qaDataSchema:task25.schema,qaStorageBucket:task25.bucket};
+const receipt={...lock,function:apiFunction,stagingUrl:task25.browserSite,frontendTransport:'RUNNER_FROZEN_GIT',activeRuntimePair:pair,qaDataSchema:task25.schema,qaStorageBucket:task25.bucket};
 const health={ok:true,projectRef:task25.project,environment:'staging',qaRun:task25.gatewayRun,
   backendSha:task25.backendSha,qaDataSchema:task25.schema,qaStorageBucket:task25.bucket,legacyQaSchemaReady:true,deploymentId:id};
 

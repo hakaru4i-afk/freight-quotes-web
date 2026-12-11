@@ -240,6 +240,11 @@ jobs:
             echo "LOCKED_QA_DIR=$output"
             echo "QA_LOCKED_FRONTEND_DIR=$GITHUB_WORKSPACE/candidate-web"
             echo "QA_BROWSER_BACKEND_PROOF_FILE=$output/before.json"
+            if node -e 'process.exit(require(process.argv[1]).frontendTransport==="RUNNER_FROZEN_GIT"?0:1)' "$output/before.json"; then
+              printf '%s\n' 'export NODE_OPTIONS="--import=$GITHUB_WORKSPACE/scripts/release/task25-qa-transport.mjs"' > "$output/task25-shell"
+              echo "QA_TASK25_ROUTE=true"
+              echo "BASH_ENV=$output/task25-shell"
+            fi
           } >> "$GITHUB_ENV"
       - name: Select required retry groups from verified full-run receipt
         id: select_retry
@@ -272,7 +277,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: env.CUMULATIVE_MODE == 'true' && env.CABINET_ONLY != 'true'
         with:
-          name: locked-release-evidence-attempt-${{ github.run_attempt }}
+          name: ${{ env.QA_TASK25_ROUTE == 'true' && 'task25-isolated-e2e' || 'locked-release-evidence' }}-attempt-${{ github.run_attempt }}
           path: ${{ env.LOCKED_QA_DIR }}/evidence/*.json
           if-no-files-found: error
           retention-days: 2
@@ -846,7 +851,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && steps.qa_acceptance.outputs.complete == 'true' && env.RETRY_FAILED_CHAIN != 'true') && env.RETRY_SOURCE_RUN_ID == '' && env.CABINET_ONLY != 'true'
         with:
-          name: locked-release-evidence-attempt-${{ github.run_attempt }}
+          name: ${{ env.QA_TASK25_ROUTE == 'true' && 'task25-isolated-e2e' || 'locked-release-evidence' }}-attempt-${{ github.run_attempt }}
           path: ${{ env.LOCKED_QA_DIR }}/evidence/*.json
           if-no-files-found: error
           retention-days: 2
@@ -996,6 +1001,11 @@ jobs:
             echo "LOCKED_QA_DIR=$output"
             echo "QA_LOCKED_FRONTEND_DIR=$GITHUB_WORKSPACE/candidate-web"
             echo "QA_BROWSER_BACKEND_PROOF_FILE=$output/before.json"
+            if node -e 'process.exit(require(process.argv[1]).frontendTransport==="RUNNER_FROZEN_GIT"?0:1)' "$output/before.json"; then
+              printf '%s\n' 'export NODE_OPTIONS="--import=$GITHUB_WORKSPACE/scripts/release/task25-qa-transport.mjs"' > "$output/task25-shell"
+              echo "QA_TASK25_ROUTE=true"
+              echo "BASH_ENV=$output/task25-shell"
+            fi
           } >> "$GITHUB_ENV"
       - name: Install pinned headless browser before issuing sessions
         run: |

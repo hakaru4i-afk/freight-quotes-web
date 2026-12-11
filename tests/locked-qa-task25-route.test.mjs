@@ -35,3 +35,15 @@ test('rejects a foreign pair and changed package before provider requests',async
  await assert.rejects(provisionTask25Route({...lock,frontendSha:'e'.repeat(40)},proof,files,'fixture',{fetcher}),/NOT_AUTHORIZED/);
  await assert.rejects(provisionTask25Route(lock,{...proof,entrySha256:'e'.repeat(64)},files,'fixture',{fetcher}),/PACKAGE_MISMATCH/);
 });
+test('full-run attestation refuses an absent dedicated API without creating it',async()=>{
+ const {attestTask25Route}=await import('../scripts/release/locked-qa-task25-route.mjs');
+ let reads=0;
+ const fetcher=async (input,options)=>{
+  assert.equal(options.method,undefined);
+  assert.equal(new URL(input).pathname.split('/').at(-1),task25.api);
+  reads++;
+  return new Response(null,{status:404});
+ };
+ await assert.rejects(attestTask25Route(lock,proof,'fixture',fetcher),/DEDICATED_API_NOT_DEPLOYED/);
+ assert.equal(reads,1);
+});

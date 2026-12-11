@@ -10,11 +10,11 @@ import {assertTask25Health,matchesTask25Pair,task25,task25FunctionUrl} from './l
 const management='https://api.supabase.com/v1/projects/'+task25.project+'/functions/';
 const pause=ms=>new Promise(done=>setTimeout(done,ms));
 
-export async function provisionTask25Route(lock,proof,files,token,{fetcher=fetch,sleep=pause}={}){
+export async function provisionTask25Route(lock,proof,files,token,{fetcher=fetch,sleep=pause,attestOnly=false}={}){
  requireCheck(matchesTask25Pair(lock)&&token&&proof.sourceCommit===lock.backendSha&&
   proof.rfqSchemaRequired===false&&proof.fqR01SchemaRequired===false,'TASK25_ROUTE_NOT_AUTHORIZED');
- requireCheck(files.size===2&&digest(files.get('index.ts'))===proof.entrySha256&&
-  digest(files.get('deno.json'))===proof.configSha256,'TASK25_ROUTE_PACKAGE_MISMATCH');
+ requireCheck(attestOnly||(files?.size===2&&digest(files.get('index.ts'))===proof.entrySha256&&
+  digest(files.get('deno.json'))===proof.configSha256),'TASK25_ROUTE_PACKAGE_MISMATCH');
  const readProvider=(url,options={})=>fetcher(url,{...options,
   headers:{Authorization:'Bearer '+token,...options.headers},redirect:'error',
   signal:AbortSignal.timeout(options.method==='POST'?180000:15000)});
@@ -29,6 +29,7 @@ export async function provisionTask25Route(lock,proof,files,token,{fetcher=fetch
   return m;
  };
  const previous=await getMetadata();
+ requireCheck(!attestOnly||previous,'TASK25_DEDICATED_API_NOT_DEPLOYED');
  if(!previous){
   const form=new FormData();
   form.set('metadata',JSON.stringify({name:task25.api,entrypoint_path:'index.ts',import_map_path:'deno.json',verify_jwt:false}));
@@ -51,15 +52,20 @@ export async function provisionTask25Route(lock,proof,files,token,{fetcher=fetch
    assertTask25Health(await health.json(),deploymentId);
    endpoint.pathname=endpoint.pathname.replace(/\/health$/,'/api/owner-register-execution');
    endpoint.searchParams.set('register','remarks');
-   const denial=await fetcher(endpoint,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)});
+   const denial=await fetcher(endpoint,{headers:{'x-freight-qa-deployment':deploymentId},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)});
    requireCheck([401,403].includes(denial.status),'TASK25_ROUTE_ANONYMOUS_ACCESS_NOT_DENIED');
    const latest=await getMetadata();
    requireCheck(latest?.id===metadata.id&&latest.version===metadata.version&&
     latest.ezbr_sha256===metadata.ezbr_sha256,'TASK25_PROVIDER_DEPLOYMENT_DRIFT');
    return {function:task25.api,project:task25.project,qaDataSchema:task25.schema,qaStorageBucket:task25.bucket,
-    deploymentId,bundle:metadata.ezbr_sha256,package:proof};
+    deploymentId,id:metadata.id,version:metadata.version,bundle:metadata.ezbr_sha256,package:proof};
   }catch(error){if(previous||attempt===11)throw error;await sleep(5000);}
  }
+}
+
+export async function attestTask25Route(lock,proof,token,fetcher=fetch){
+ // Read-only attestation can verify package bytes from the pinned build receipt.
+ return provisionTask25Route(lock,proof,null,token,{fetcher,attestOnly:true});
 }
 
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
