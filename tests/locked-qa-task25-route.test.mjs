@@ -63,3 +63,46 @@ test('matching SHA never selects the dedicated FULL route without a protected st
   assert.throws(()=>task25FullRequested(lock,{...context,...change}),/TASK25_EXPLICIT_PROTECTED_FULL_REQUIRED/);
  assert.throws(()=>task25FullRequested({...lock,frontendSha:'0'.repeat(40)},context),/TASK25_EXPLICIT_PROTECTED_FULL_REQUIRED/);
 });
+
+test('broker preparation is limited to exact API and staging slug, never overwrites observed bytes', async ()=>{
+ const {prepareTask25Broker}=await import('../scripts/release/locked-qa-task25-broker-deploy.mjs');
+ const {readFileSync}=await import('node:fs');
+ const id='00000000-0000-0000-0000-000000000001';
+ const api={project:task25.project,function:task25.api,qaDataSchema:task25.schema,qaStorageBucket:task25.bucket,
+  package:{sourceCommit:lock.backendSha},id,version:1,bundle:'a'.repeat(64),deploymentId:task25.project+'_'+id+'_1'};
+ const oldSlug='freight-qa-credential-broker';
+ const baseFiles={'index.ts':'entry','deno.json':'{}','policy.mjs':'policy'};
+ const data={...baseFiles,'locked-qa-task25.mjs':readFileSync(new URL('../scripts/release/locked-qa-task25.mjs',import.meta.url))};
+ const meta=slug=>({slug,id,version:slug===oldSlug?10:1,verify_jwt:false,status:'ACTIVE',ezbr_sha256:'b'.repeat(64)});
+ let exists=false,updated=false,posts=0;
+ const fetcher=async (input,opts)=>{
+  const url=new URL(input);
+  assert.equal(url.pathname.split('/')[3],task25.project);
+  if(opts.method==='POST'){
+   posts++;
+   assert.equal(url.searchParams.get('slug'),task25.broker);
+   assert.equal(JSON.parse(opts.body.get('metadata')).name,task25.broker);
+   assert.equal(opts.body.getAll('file').length,4);
+   exists=true;
+   return Response.json(meta(task25.broker),{status:201});
+  }
+  const [,slug,end]=url.pathname.match(/functions\/([^/]+)(?:\/(body))?$/);
+  assert.ok([oldSlug,task25.broker].includes(slug));
+  if(slug===task25.broker&&!exists)return new Response(null,{status:404});
+  if(!end)return Response.json(meta(slug));
+  const form=new FormData();
+  for(const [name,bytes] of Object.entries(slug===oldSlug?baseFiles:data))
+    form.append('file',new Blob([updated&&slug===task25.broker&&name==='index.ts'?'different':bytes]),name);
+  return new Response(form);
+ };
+ const install=await prepareTask25Broker(lock,'fixture',{fetcher,builder:src=>src.files});
+ await assert.rejects(install({...api,function:'freight-api'}),/API_ATTESTATION_REQUIRED/);
+ await assert.rejects(install(api,{attestOnly:true}),/BROKER_NOT_DEPLOYED/);
+ assert.equal(posts,0);
+ assert.equal((await install(api)).slug,task25.broker);
+ assert.equal((await install(api,{attestOnly:true})).version,1);
+ assert.equal(posts,1);
+ updated=true;
+ await assert.rejects(install(api),/EXISTING_BYTES_DIFFER/);
+ assert.equal(posts,1);
+});

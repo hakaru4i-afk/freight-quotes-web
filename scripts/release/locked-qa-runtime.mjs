@@ -221,10 +221,11 @@ export async function attestRuntime(lock, frontend, proof, token, expectedDeploy
 
 async function attestDedicated(mode,frontend,backend,packagePath,receiptPath,lock){
   const {attestTask25Route}=await import('./locked-qa-task25-route.mjs');
+  const {prepareTask25Broker}=await import('./locked-qa-task25-broker-deploy.mjs');
   checkoutSha(frontend,lock.frontendSha,{cleanPath:'test'});
   verifyScoringPair(frontend,backend,lock);
   const input=qaInputSha256(backend,lock,{dedicated:true});
-  let expected,proof;
+  let expected,expectedBroker,proof;
   if(mode==='select-and-attest'){
     const tmp=mkdtempSync(join(tmpdir(),'task25-api-attestation-'));
     try{proof=buildQaApi(backend,join(tmp,'api'),lock,{dedicated:true});}
@@ -234,15 +235,18 @@ async function attestDedicated(mode,frontend,backend,packagePath,receiptPath,loc
     const prior=readJson(packagePath);
     proof=prior.package;
     expected=prior.deployment;
+    expectedBroker=prior.broker;
   }
   verifyQaPackageProof(proof,lock,input,false,false);
   const route=await attestTask25Route(lock,proof,process.env.SUPABASE_ACCESS_TOKEN);
+  const broker=await (await prepareTask25Broker(lock,process.env.SUPABASE_ACCESS_TOKEN))(route,{attestOnly:true});
   const deployment={project:route.project,function:route.function,id:route.id,version:route.version,bundle:route.bundle};
   if(expected)requireCheck(JSON.stringify(deployment)===JSON.stringify(expected),'TASK25_DEPLOYMENT_CHANGED_DURING_RUN');
-  else writeFileSync(packagePath,JSON.stringify({package:proof,deployment})+'\n',{flag:'wx',mode:0o600});
+  if(mode==='attest')requireCheck(JSON.stringify(broker)===JSON.stringify(expectedBroker),'TASK25_BROKER_CHANGED_DURING_RUN');
+  else writeFileSync(packagePath,JSON.stringify({package:proof,deployment,broker})+'\n',{flag:'wx',mode:0o600});
   const activeRuntimePair=createStagingPair(lock,deployment,stagingIdentityAssets(frontend));
   const servedHashes=Object.fromEntries(['index.html','app.js','style.css'].map(name=>[name,activeRuntimePair.assets[name]]));
-  const runtime={...lock,function:route.function,version:route.version,bundle:route.bundle,deployment,activeRuntimePair,
+  const runtime={...lock,function:route.function,version:route.version,bundle:route.bundle,deployment,broker,activeRuntimePair,
     sourceCommit:lock.backendSha,qaEntrySha256:proof.entrySha256,qaInputSha256:proof.qaInputSha256,
     qaDataSchema:task25.schema,qaStorageBucket:task25.bucket,frontendTransport:'RUNNER_FROZEN_GIT',
     stagingUrl:task25.browserSite,servedHashes,observedAt:new Date().toISOString()};

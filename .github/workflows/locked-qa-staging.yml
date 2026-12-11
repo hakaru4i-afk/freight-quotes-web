@@ -474,7 +474,7 @@ jobs:
         run: node scripts/release/locked-staging.mjs verify-rollback-pages recovery-proof.json
 
   task25-route:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'PREPARE ISOLATED 2.5'
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-prepare' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'PREPARE ISOLATED 2.5'
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -506,12 +506,13 @@ jobs:
           token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Provision and attest only the dedicated 2.5 API
+      - name: Provision and attest dedicated 2.5 API and broker
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: node scripts/release/locked-qa-task25-route.mjs candidate-backend "$RUNNER_TEMP/task25-api" task25-api-receipt.json
+          FREIGHT_QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
+        run: node scripts/release/locked-qa-task25-route.mjs candidate-backend "$RUNNER_TEMP/task25-api" task25-route-receipt.json
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: task25-api-receipt-attempt-${{ github.run_attempt }}
-          path: task25-api-receipt.json
+          name: task25-route-receipt-attempt-${{ github.run_attempt }}
+          path: task25-route-receipt.json
           if-no-files-found: error

@@ -1,6 +1,7 @@
 import {readFileSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {prepareTask25Broker} from './locked-qa-task25-broker-deploy.mjs';
 import {buildQaApi} from './locked-qa-package.mjs';
 import {verifyDownloadedHashes} from './locked-qa-runtime.mjs';
 import {digest,readLock,requireCheck,sha64} from './locked-release.mjs';
@@ -71,13 +72,15 @@ export async function attestTask25Route(lock,proof,token,fetcher=fetch){
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
  const [source,out,receipt]=process.argv.slice(2);
  const lock=readLock(),env=process.env,identity=runReceipt(lock,'qa-staging');
- requireCheck(env.GITHUB_JOB==='task25-route'&&env.GITHUB_WORKFLOW_REF===
+ requireCheck(env.GITHUB_JOB==='task25-route'&&env.GITHUB_ACTOR_ID==='349383214'&&env.FREIGHT_QA_BROKER_WINDOW==='task25-prepare'&&env.GITHUB_WORKFLOW_REF===
   'hakaru4i-afk/freight-quotes-web/.github/workflows/locked-qa-staging.yml@refs/heads/main'&&
   JSON.parse(readFileSync(env.GITHUB_EVENT_PATH,'utf8')).inputs?.confirmation==='PREPARE ISOLATED 2.5',
   'TASK25_ROUTE_PROTECTED_WORKFLOW_REQUIRED');
  checkoutSha(source,lock.backendSha,{cleanPath:'src'});
  const proof=buildQaApi(source,out,lock,{dedicated:true});
  const files=new Map(['index.ts','deno.json'].map(name=>[name,readFileSync(join(out,name))]));
+ const deployBroker=await prepareTask25Broker(lock,env.SUPABASE_ACCESS_TOKEN);
  const route=await provisionTask25Route(lock,proof,files,env.SUPABASE_ACCESS_TOKEN);
- writeFileSync(receipt,JSON.stringify({...identity,kind:'task25-api-only',productionAuthorized:false,...route})+'\n',{flag:'wx'});
+ const broker=await deployBroker(route);
+ writeFileSync(receipt,JSON.stringify({...identity,kind:'task25-route-prepare',productionAuthorized:false,...route,broker})+'\n',{flag:'wx'});
 }
