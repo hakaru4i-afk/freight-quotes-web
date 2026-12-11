@@ -8,8 +8,9 @@ const {schema,role}=task25;
 const sourceSha256='4cbf3c1a6e030531fdad59fee12d0b96697523291039fc0700fb9733e12be4da';
 const legacy=legacyQaSchemaQuery.replaceAll('freight_qa_rc20261110',schema);
 const ready="SELECT to_jsonb(legacy) INTO x FROM ("+legacy+") legacy;\n IF x IS NULL OR EXISTS(SELECT 1 FROM jsonb_each(x) j WHERE j.value IS DISTINCT FROM 'true'::jsonb) THEN RAISE EXCEPTION 'TASK25_LEGACY_SCHEMA_NOT_READY'; END IF;";
-export function task25LinkedAward(mode='rollback',source=readFileSync(new URL('./task25-sources/linked-award-pinned.sql',import.meta.url))){
+export function task25LinkedAward(mode='rollback',source){
  if(!['rollback','apply'].includes(mode))throw Error('TASK25_AWARD_MODE_INVALID');
+ if(typeof source!=='string'&&!Buffer.isBuffer(source))throw Error('TASK25_AWARD_PINNED_SOURCE_REQUIRED');
  if(createHash('sha256').update(source).digest('hex')!==sourceSha256)throw Error('TASK25_AWARD_SOURCE_MISMATCH');
  const body=String(source).replaceAll('freight.',schema+'.').replaceAll("'freight'","'"+schema+"'")
    .replace('DROP INDEX '+schema+'.shipment_single_winner_per_round;',
@@ -68,6 +69,6 @@ ${mode==='apply'?'COMMIT':'ROLLBACK'};
 }
 
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
- if(process.argv.length!==2)throw Error('Only rollback-only SQL generation is supported by this CLI');
- process.stdout.write(task25LinkedAward());
+ if(process.argv.length!==3)throw Error('Pass the exact pinned Backend SQL path; this CLI is rollback-only');
+ process.stdout.write(task25LinkedAward('rollback',readFileSync(process.argv[2])));
 }
