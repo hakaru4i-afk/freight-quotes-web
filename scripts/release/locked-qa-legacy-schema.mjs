@@ -1,9 +1,8 @@
 // The exact legacy pair uses a private schema and bucket behind the existing QA URL.
-const task25Schema='freight_qa_task25dec10';
+import {matchesTask25Pair,task25} from './locked-qa-task25.mjs';
 export function legacyQaTarget(lock){
- const run=lock?.frontendSha==='86de69c26830354251ff26f346e1a02afd93d4f6' &&
-  lock?.backendSha==='8e71a8383503337061f1a11a06aabf74313a0da5'?'task25dec10':'rc20261110';
- return {run,schema:'freight_qa_'+run,role:'freight_qa_'+run+'_runner',bucket:'freight-documents-qa-'+run};
+ if(matchesTask25Pair(lock))return {run:'task25dec10',schema:task25.schema,role:task25.role,bucket:task25.bucket};
+ return {run:task25.gatewayRun,schema:'freight_qa_rc20261110',role:'freight_qa_rc20261110_runner',bucket:'freight-documents-qa-rc20261110'};
 }
 const fields=['keys_ready','legacy_columns','container_ready','no_fq_r01_indexes','legacy_guard','legacy_booking_guard','legacy_booking_index','private_ready'];
 export const legacyQaSchemaQuery=legacyQaQuery();
@@ -36,6 +35,6 @@ export function attachIsolatedLegacyQaHealth(code,lock){
  const entry='Deno.serve(async (incoming) => {',health='service: "freight-quotes", release: SOURCE_BUILD,';
  if(code.split(entry).length!==2||code.split(health).length!==2||code.includes('qaLegacySchemaReady')||code.includes('qaFqR01SchemaReady'))throw Error('QA_LEGACY_UNREVIEWED_HEALTH_TRANSFORMATION');
  const {schema}=legacyQaTarget(lock);
- const identity=schema===task25Schema?' qaDataSchema: '+JSON.stringify(schema)+',':'';
+ const identity=schema===task25.schema?' qaDataSchema: '+JSON.stringify(schema)+', qaStorageBucket: '+JSON.stringify(task25.bucket)+',':'';
  return code.replace(entry,isolatedLegacyQaHealthSource(lock)+'\n'+entry).replace(health,health+identity+' legacyQaSchemaReady: await qaLegacySchemaReady(),');
 }

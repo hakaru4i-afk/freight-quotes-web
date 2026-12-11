@@ -288,7 +288,7 @@ test('staging preflight stops incompatible legacy schema before any deployment; 
  const work=mkdtempSync(join(tmpdir(),'qa-schema-preflight-'));t.after(()=>rmSync(work,{recursive:true,force:true}));
  const meta={slug:qaFunction,status:'ACTIVE',verify_jwt:false,id:deployment.id,version:deployment.version,ezbr_sha256:deployment.bundle};
  const health={ok:true,projectRef:qaProject,environment:'staging',qaRun,backendSha:lock.backendSha,deploymentId:[qaProject,deployment.id,deployment.version].join('_')};
- const read=(extra,wrong=false)=>async url=>Response.json(url.endsWith('/health')?{...health,...extra,...(wrong?{projectRef:'production'}:{})}:meta);
+ const read=(extra,wrong=false)=>async url=>Response.json(new URL(url).pathname.endsWith('/health')?{...health,...extra,...(wrong?{projectRef:'production'}:{})}:meta);
  const noPost=async()=>assert.fail('no query/deploy permitted when runtime proof is present');
  await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({legacyQaSchemaReady:false}),post:noPost}),/QA_SCHEMA_PREFLIGHT_NOT_READY:legacyQaSchemaReady/);
  await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({legacyQaSchemaReady:true},true),post:noPost}),/QA_SCHEMA_PREFLIGHT_RUNTIME_IDENTITY_INVALID/);
@@ -317,7 +317,7 @@ test('staging preflight stops incompatible legacy schema before any deployment; 
    lock:exactPair,read:read({legacyQaSchemaReady:false}),post:dedicatedPost
  }),{mode:'legacy',rfq:false,productionAuthorized:false});
  await assert.rejects(preflightQaSchema(work,'synthetic',{
-   lock:exactPair,read:read({qaDataSchema:'freight_qa_task25dec10',legacyQaSchemaReady:false}),post:noPost
+   lock:exactPair,read:read({qaDataSchema:'freight_qa_task25dec10',qaStorageBucket:'freight-documents-qa-task25dec10',legacyQaSchemaReady:false}),post:noPost
  }),/QA_SCHEMA_PREFLIGHT_NOT_READY:legacyQaSchemaReady/);
  const dir=join(work,'src','transport-application');mkdirSync(dir,{recursive:true});
  writeFileSync(join(dir,'task2-snapshot-read.mjs'),'assignmentArchive');mkdirSync(join(work,'staging','fq-r01'),{recursive:true});writeFileSync(join(work,'staging','fq-r01','migration.sql'),'fixture');

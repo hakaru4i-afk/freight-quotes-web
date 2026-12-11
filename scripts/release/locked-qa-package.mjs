@@ -14,7 +14,7 @@ const buildFlags = [
   '--bundle', '--minify', '--charset=utf8', '--format=esm', '--target=es2022',
   '--external:npm:*', '--external:https:*', '--external:jsr:*', '--external:node:*'
 ];
-const recipeSha256 = digest(Buffer.concat([readFileSync(new URL(import.meta.url)),readFileSync(new URL('./locked-rfq-schema.mjs',import.meta.url)),readFileSync(new URL('./locked-qa-fq-r01-schema.mjs',import.meta.url)),readFileSync(new URL('./locked-qa-legacy-schema.mjs',import.meta.url))]));
+const recipeSha256 = digest(Buffer.concat([readFileSync(new URL(import.meta.url)),readFileSync(new URL('./locked-rfq-schema.mjs',import.meta.url)),readFileSync(new URL('./locked-qa-fq-r01-schema.mjs',import.meta.url)),readFileSync(new URL('./locked-qa-legacy-schema.mjs',import.meta.url)),readFileSync(new URL('./locked-qa-task25.mjs',import.meta.url))]));
 
 function apiSourceFiles(directory) {
   return readdirSync(directory, {withFileTypes: true})

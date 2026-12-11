@@ -2,6 +2,7 @@ import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {join,dirname,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {digest,qaProject,qaFunction,readLock,requireCheck} from './locked-release.mjs';
+import {matchesTask25Pair,task25} from './locked-qa-task25.mjs';
 import {checkoutSha,runReceipt,readJson} from './locked-evidence-run.mjs';
 import {captureRoot, stagingFiles, live} from './locked-pages-assets.mjs';
 export {captureRoot, stagingFiles, rootInventory, live} from './locked-pages-assets.mjs';
@@ -34,9 +35,10 @@ async function provider(url,token,options={}){
  requireCheck(response.ok,'QA_PROVIDER_HTTP_'+response.status);
  return response;
 }
-async function verifyAnonymousDenial() {
- const url='https://'+qaProject+'.supabase.co/functions/v1/'+qaFunction;
- const denial=await fetch(url+'/api/owner-register-execution?register=remarks',{redirect:'error',signal:AbortSignal.timeout(20000)});
+async function verifyAnonymousDenial(lock) {
+ const url=new URL('https://'+qaProject+'.supabase.co/functions/v1/'+qaFunction+'/api/owner-register-execution?register=remarks');
+ if(matchesTask25Pair(lock))url.searchParams.set('forceFunctionRegion',task25.region);
+ const denial=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(20000)});
  requireCheck(denial.status===401||denial.status===403,'QA_PRIVATE_REGISTER_ACCESS_NOT_DENIED');
 }
 
@@ -62,7 +64,7 @@ export async function deployQa(api,lock,proof,token){
  for(let i=0;i<18;i++){
   try{
    const deployment=await attestQaApi(lock,proof,token);
-   await verifyAnonymousDenial();
+   await verifyAnonymousDenial(lock);
    console.log('ISOLATED_QA_DEPLOYED_AND_READ_BACK',deployment.version,deployment.bundle);
    return deployment;
   }catch(e){if(i===17)throw e;await new Promise(done=>setTimeout(done,6000));}
@@ -84,7 +86,7 @@ async function prepareStagingApi(source,api,receipt,lock,env) {
    // Staging can attest a new provider identity if it independently serves the exact same package.
    verifyQaPackageProof(prior.package,lock,input,rfqRequired,fqR01Required);
    deployment=await attestQaApi(lock,prior.package,env.SUPABASE_ACCESS_TOKEN);
-   await verifyAnonymousDenial();
+   await verifyAnonymousDenial(lock);
    proof=prior.package;
    console.log('ISOLATED_QA_ARTIFACT_REUSED',deployment.version,deployment.bundle);
   } catch(error) {

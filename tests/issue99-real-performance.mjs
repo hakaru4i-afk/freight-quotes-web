@@ -11,7 +11,8 @@ const completed=JSON.parse(await readFile('reports/nov14-published/browser-resul
 const winner=completed.selection.winnerActor;assert.ok(['carrierA','carrierB'].includes(winner));
 const report={runId:process.env.GITHUB_RUN_ID,runAttempt:process.env.GITHUB_RUN_ATTEMPT,status:'RUNNING',mocks:false,environment:'isolated-qa-rc20261110',frontendSha:runtime?.frontendSha||execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),backendSourceCommit:runtime?.sourceCommit||info.backendSourceCommit,backendVersion:runtime?.version||info.isolatedQaVersion,backendBundle:runtime?.bundle||info.isolatedQaBundleSha256,startedAt:new Date().toISOString(),roles:[]};
 const read=async(actor,path)=>{
- const start=performance.now(),r=await fetch(base+path,{headers:{Authorization:'Bearer '+sessions[actor],Origin:'https://hakaru4i-afk.github.io','Cache-Control':'no-store'},signal:AbortSignal.timeout(15000)});
+ const url=new URL(base+path);url.searchParams.set('forceFunctionRegion','eu-central-1');
+ const start=performance.now(),r=await fetch(url.href,{headers:{Authorization:'Bearer '+sessions[actor],Origin:'https://hakaru4i-afk.github.io','Cache-Control':'no-store'},signal:AbortSignal.timeout(15000)});
  const body=await r.json();assert.equal(r.status,200,actor+' '+path.split('?')[0]+' HTTP '+r.status);
  return{body,metrics:{path:path.split('?')[0],status:r.status,durationMs:Math.round(performance.now()-start),region:r.headers.get('x-sb-edge-region')}};
 };
