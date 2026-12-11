@@ -1,5 +1,6 @@
 import {protectedQaEvent} from './helpers/protected-qa-event.mjs';
 import {appendFileSync,readFileSync,renameSync,rmSync,writeFileSync} from 'node:fs';
+import {weeklyDiagnosticIdentity} from '../scripts/release/locked-evidence-run.mjs';
 import {readLock} from '../scripts/release/locked-release.mjs';
 import {assertTask25Health,matchesTask25Pair,task25DeploymentFromReceipt,task25FunctionUrl,task25} from '../scripts/release/locked-qa-task25.mjs';
 
@@ -22,7 +23,8 @@ function saveState(value) {
 try {
   if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!=='hakaru4i-afk/freight-quotes-web'||
     process.env.GITHUB_REF!=='refs/heads/main'||!protectedQaEvent(process.env))throw Error('PROTECTED_MAIN_JOB_REQUIRED');
-  const dedicated=matchesTask25Pair(readLock());
+  const lock=readLock();
+  const dedicated=matchesTask25Pair(lock);
   const saved=loadState();
   if(finish&&!saved){
     console.log('QA_OIDC_CLEANUP_NOT_NEEDED');
@@ -30,7 +32,10 @@ try {
   }
   let deploymentId;
   if(dedicated){
-    if(process.env.GITHUB_EVENT_NAME!=='workflow_dispatch')throw Error('TASK25_MANUAL_FULL_REQUIRED');
+    if(!['workflow_dispatch','schedule'].includes(process.env.GITHUB_EVENT_NAME)||
+      process.env.GITHUB_ACTOR!=='hakaru4i-afk'||process.env.GITHUB_ACTOR_ID!=='349383214'||
+      process.env.GITHUB_TRIGGERING_ACTOR!=='hakaru4i-afk')throw Error('TASK25_PROTECTED_QA_REQUIRED');
+    if(process.env.GITHUB_EVENT_NAME==='schedule')weeklyDiagnosticIdentity(lock);
     const proofFile=process.env.QA_BROWSER_BACKEND_PROOF_FILE;
     if(!proofFile)throw Error('TASK25_QA_RECEIPT_REQUIRED');
     deploymentId=task25DeploymentFromReceipt(JSON.parse(readFileSync(proofFile,'utf8')));

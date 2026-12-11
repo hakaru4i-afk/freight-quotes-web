@@ -29,7 +29,7 @@ export function buildBroker(source) {
   replace("const schema='freight_qa_rc20261110';",
     "import {task25,matchesTask25Pair,assertTask25Health,task25FunctionUrl} from './locked-qa-task25.mjs';\nconst schema=task25.schema;");
   replace("identity=verifyWorkflowClaims(payload);",`identity=verifyWorkflowClaims(payload);
-  if(payload.event_name!=='workflow_dispatch'||payload.actor!=='hakaru4i-afk'||String(payload.actor_id)!=='349383214')
+  if(!['workflow_dispatch','schedule'].includes(payload.event_name)||payload.actor!=='hakaru4i-afk'||String(payload.actor_id)!=='349383214')
     return reply({error:'QA_WORKFLOW_REJECTED'},403);`);
   replace("  const seed=Deno.env.get('FREIGHT_QA_CREDENTIAL_SEED');",`  // A request cannot select a lane. Live health and the signed workflow's own
   // immutable lock must match the configured candidate before any issuance.
