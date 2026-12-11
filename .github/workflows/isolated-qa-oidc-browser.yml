@@ -31,7 +31,7 @@ on:
           - performance
         default: none
       source_run_id:
-        description: "ID исходного запуска — только для режимов retry, cumulative и performance; для task25_full — ID успешной пробы"
+        description: "ID исходного запуска: task25_probe — PREPARE ISOLATED 2.5; task25_full — успешная проба; либо retry/cumulative/performance"
         type: string
         default: ''
       second_run_id:
@@ -52,7 +52,7 @@ permissions:
   id-token: write
 jobs:
   broker-probe:
-    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && vars.FREIGHT_QA_BROKER_WINDOW != '' && inputs.diagnostic_mode == 'broker_probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk'
+    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && vars.FREIGHT_QA_BROKER_WINDOW != '' && !startsWith(vars.FREIGHT_QA_BROKER_WINDOW, 'task25-') && inputs.diagnostic_mode == 'broker_probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk'
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 6
@@ -91,6 +91,7 @@ jobs:
     timeout-minutes: 12
     permissions:
       id-token: write
+      actions: read
       contents: read
     env:
       FREIGHT_QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
@@ -102,18 +103,34 @@ jobs:
         with:
           package-manager-cache: false
           node-version: '24'
+      - name: Verify the immutable protected prepare run
+        if: github.run_attempt == 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREPARE_RUN: ${{ inputs.source_run_id }}
+        run: node tests/qa-task25-prepare-evidence.mjs
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: github.run_attempt == 1
+        with:
+          name: task25-route-receipt-attempt-1
+          path: ${{ runner.temp }}/task25-prepare-proof
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
       - name: Record the isolated intent before issuing credentials
+        if: github.run_attempt == 1
         id: intent
         run: |
           node tests/qa-task25-live-probe.mjs --intent
           node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; console.log("backend="+readLock().backendSha)' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: github.run_attempt == 1
         with:
           name: task25-probe-intent-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/task25-probe-intent.json
           if-no-files-found: error
           retention-days: 7
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        if: github.run_attempt == 1
         with:
           repository: hakaru4i-afk/freight-quotes
           ref: ${{ steps.intent.outputs.backend }}
@@ -122,17 +139,52 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Verify isolated OIDC, one Storage object and session revocation
+        if: github.run_attempt == 1
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: node tests/qa-task25-live-probe.mjs candidate-backend
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: github.run_attempt == 1
         with:
           name: task25-probe-result-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/task25-probe-result.json
           if-no-files-found: error
           retention-days: 7
+      - name: Load the aborted probe's immutable intent
+        if: github.run_attempt > 1
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: task25-probe-intent-attempt-1
+          path: ${{ runner.temp }}
+          run-id: ${{ github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Recover the original run only; never issue credentials on a rerun
+        if: github.run_attempt > 1
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node tests/qa-task25-live-probe.mjs --recover
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: github.run_attempt > 1
+        with:
+          name: task25-probe-recovery-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/task25-probe-recovered.json
+          if-no-files-found: error
+          retention-days: 7
   real-qa:
-    if: vars.FREIGHT_QA_BROKER_WINDOW == '' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && !(inputs.diagnostic_mode == 'maintenance') && !(inputs.diagnostic_mode == 'broker_probe') && !(inputs.diagnostic_mode == 'task25_probe') && inputs.broker_proof == '' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk') || github.event_name == 'schedule')
+    # FULL has its own exclusive window. An empty window only enables ordinary QA.
+    if: >-
+      github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' &&
+      ((vars.FREIGHT_QA_BROKER_WINDOW == 'task25-full' &&
+        github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_full' &&
+        inputs.qa_request == '' && inputs.second_run_id == '' && inputs.broker_proof == '' &&
+        github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk') ||
+       (vars.FREIGHT_QA_BROKER_WINDOW == '' &&
+        ((github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode != 'maintenance' &&
+          inputs.diagnostic_mode != 'broker_probe' && inputs.diagnostic_mode != 'task25_probe' &&
+          inputs.diagnostic_mode != 'task25_full' && inputs.diagnostic_mode != 'task25_cleanup' &&
+          inputs.broker_proof == '' &&
+          github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk') ||
+         github.event_name == 'schedule')))
     environment: isolated-qa
     # The isolated credentials broker requires a GitHub-hosted OIDC identity.
     runs-on: ubuntu-24.04 # Playwright 1.56.1 supports Ubuntu 24.04; avoid rolling image incompatibility
@@ -145,6 +197,7 @@ jobs:
       AXE_CORE_PATH: node_modules/axe-core/axe.min.js
       CABINET_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'cabinets') || (inputs.diagnostic_mode == 'published_root')) }}
       PRODUCTION_ROOT_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'published_root') }}
+      FREIGHT_QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
       QA_TASK25_FULL_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_full' }}
       WEEKLY_REGRESSION: ${{ github.event_name == 'schedule' }}
       CUMULATIVE_MODE: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'cumulative') }}

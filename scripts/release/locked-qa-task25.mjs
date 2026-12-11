@@ -4,7 +4,8 @@ export const task25 = Object.freeze({
   frontendSha: '86de69c26830354251ff26f346e1a02afd93d4f6',
   backendSha: '8e71a8383503337061f1a11a06aabf74313a0da5',
   project: 'ibclzdkxiozbzmniiygv',
-  gatewayRun: 'rc20261110',
+  gatewayRun: 'rc20261110', // frozen frontend gateway alias only
+  runtimeRun: 'task25dec10',
   schema: 'freight_qa_task25dec10',
   role: 'freight_qa_task25dec10_runner',
   bucket: 'freight-documents-qa-task25dec10',
@@ -19,7 +20,8 @@ export const matchesTask25Pair = value =>
 
 export function assertTask25Health(health, deploymentId) {
   if (health?.ok !== true || health.projectRef !== task25.project ||
-      health.environment !== 'staging' || health.qaRun !== task25.gatewayRun ||
+      health.environment !== 'staging' || health.qaRun !== task25.runtimeRun ||
+      health.qaGatewayRun !== task25.gatewayRun ||
       health.backendSha !== task25.backendSha || health.qaDataSchema !== task25.schema ||
       health.qaStorageBucket !== task25.bucket || health.legacyQaSchemaReady !== true ||
       typeof deploymentId !== 'string' ||

@@ -18,7 +18,7 @@ test('creates only the dedicated endpoint, reads back package and denies anonymo
    deployed=true;return new Response(null,{status:201});
   }
   assert.ok(url.pathname.includes(task25.api));
-  if(url.pathname.endsWith('/health'))return Response.json({ok:true,projectRef:task25.project,environment:'staging',qaRun:task25.gatewayRun,backendSha:lock.backendSha,qaDataSchema:task25.schema,qaStorageBucket:task25.bucket,legacyQaSchemaReady:true,deploymentId:task25.project+'_'+id+'_1'});
+  if(url.pathname.endsWith('/health'))return Response.json({ok:true,projectRef:task25.project,environment:'staging',qaRun:task25.runtimeRun,qaGatewayRun:task25.gatewayRun,backendSha:lock.backendSha,qaDataSchema:task25.schema,qaStorageBucket:task25.bucket,legacyQaSchemaReady:true,deploymentId:task25.project+'_'+id+'_1'});
   if(url.pathname.endsWith('owner-register-execution'))return new Response(null,{status:401});
   if(url.pathname.endsWith('/body')){
    const form=new FormData();
@@ -51,7 +51,7 @@ test('full-run attestation refuses an absent dedicated API without creating it',
 test('matching SHA never selects the dedicated FULL route without a protected standalone dispatch', async ()=>{
  const {task25FullRequested}=await import('../scripts/release/locked-qa-task25-mode.mjs');
  const repository='hakaru4i-afk/freight-quotes-web';
- const context={QA_TASK25_FULL_REQUESTED:'true',GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:repository,
+ const context={QA_TASK25_FULL_REQUESTED:'true',FREIGHT_QA_BROKER_WINDOW:'task25-full',GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:repository,
   GITHUB_WORKFLOW_REF:repository+'/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main',
   GITHUB_JOB:'real-qa',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',
   GITHUB_ACTOR:'hakaru4i-afk',GITHUB_ACTOR_ID:'349383214',GITHUB_TRIGGERING_ACTOR:'hakaru4i-afk'};
@@ -59,7 +59,9 @@ test('matching SHA never selects the dedicated FULL route without a protected st
  assert.equal(task25FullRequested(lock,{...context,QA_TASK25_FULL_REQUESTED:'false'}),false);
  assert.equal(task25FullRequested(lock,context),true);
  for(const change of [{GITHUB_EVENT_NAME:'schedule'},{GITHUB_JOB:'maintenance'},{GITHUB_REF:'refs/heads/dev'},
-  {GITHUB_TRIGGERING_ACTOR:'other'},{GITHUB_ACTOR_ID:'0'},{GITHUB_WORKFLOW_REF:'other'}])
+  {GITHUB_TRIGGERING_ACTOR:'other'},{GITHUB_ACTOR_ID:'0'},{GITHUB_WORKFLOW_REF:'other'},
+  {FREIGHT_QA_BROKER_WINDOW:''},{FREIGHT_QA_BROKER_WINDOW:'task25-prepare'},
+  {FREIGHT_QA_BROKER_WINDOW:'task25-probe'},{FREIGHT_QA_BROKER_WINDOW:'TASK25-FULL'}])
   assert.throws(()=>task25FullRequested(lock,{...context,...change}),/TASK25_EXPLICIT_PROTECTED_FULL_REQUIRED/);
  assert.throws(()=>task25FullRequested({...lock,frontendSha:'0'.repeat(40)},context),/TASK25_EXPLICIT_PROTECTED_FULL_REQUIRED/);
 });

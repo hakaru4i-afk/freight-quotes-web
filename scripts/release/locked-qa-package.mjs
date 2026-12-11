@@ -3,19 +3,18 @@ import {copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync} from 
 import {join} from 'node:path';
 import {checkoutSha} from './locked-evidence-run.mjs';
 import {digest, qaFunction, qaProject, qaRun, requireCheck, sha64} from './locked-release.mjs';
-import {matchesTask25Pair,task25} from './locked-qa-task25.mjs';
 
 import {requiresRfqSchema,attachIsolatedRfqHealth} from './locked-rfq-schema.mjs';
 
 import {requiresFqR01Schema,attachIsolatedFqR01Health,reviewedFqR01Sql} from './locked-qa-fq-r01-schema.mjs';
-import {attachIsolatedLegacyQaHealth,legacyQaTarget} from './locked-qa-legacy-schema.mjs';
+import {attachIsolatedLegacyQaHealth} from './locked-qa-legacy-schema.mjs';
 
 const esbuildVersion = '0.25.12';
 const buildFlags = [
   '--bundle', '--minify', '--charset=utf8', '--format=esm', '--target=es2022',
   '--external:npm:*', '--external:https:*', '--external:jsr:*', '--external:node:*'
 ];
-const recipeSha256 = digest(Buffer.concat([readFileSync(new URL(import.meta.url)),readFileSync(new URL('./locked-rfq-schema.mjs',import.meta.url)),readFileSync(new URL('./locked-qa-fq-r01-schema.mjs',import.meta.url)),readFileSync(new URL('./locked-qa-legacy-schema.mjs',import.meta.url)),readFileSync(new URL('./locked-qa-task25.mjs',import.meta.url))]));
+const recipeSha256 = digest(Buffer.concat([readFileSync(new URL(import.meta.url)),readFileSync(new URL('./locked-rfq-schema.mjs',import.meta.url)),readFileSync(new URL('./locked-qa-fq-r01-schema.mjs',import.meta.url)),readFileSync(new URL('./locked-qa-legacy-schema.mjs',import.meta.url))]));
 
 function apiSourceFiles(directory) {
   return readdirSync(directory, {withFileTypes: true})
@@ -27,20 +26,13 @@ function apiSourceFiles(directory) {
     .sort();
 }
 
-function apiSlug(lock, dedicated) {
-  if (!dedicated) return qaFunction;
-  requireCheck(matchesTask25Pair(lock), 'TASK25_QA_PAIR_REQUIRED');
-  return task25.api;
-}
-
-export function qaInputSha256(source, lock, {dedicated=false}={}) {
+export function qaInputSha256(source, lock) {
   checkoutSha(source, lock.backendSha, {ancestor: true, cleanPath: 'src/transport-application'});
   const directory = join(source, 'src/transport-application');
   const files = apiSourceFiles(directory).map(name => [name, digest(readFileSync(join(directory, name)))]);
   if(requiresFqR01Schema(source))files.push(['fq-r01-reviewed-isolated-migration',digest(reviewedFqR01Sql(source))]);
-  const {schema,bucket}=legacyQaTarget(lock,{dedicated});
-  return digest(JSON.stringify({schema,bucket,sourceCommit: lock.backendSha, esbuildVersion, buildFlags, recipeSha256,
-    target: [qaProject, apiSlug(lock,dedicated), qaRun], files}));
+  return digest(JSON.stringify({sourceCommit: lock.backendSha, esbuildVersion, buildFlags, recipeSha256,
+    target: [qaProject, qaFunction, qaRun], files}));
 }
 
 export function verifyQaPackageProof(proof, lock, inputSha256, rfqRequired, fqR01Required) {
@@ -55,9 +47,9 @@ export function verifyQaPackageProof(proof, lock, inputSha256, rfqRequired, fqR0
 // Both the business transaction and every detached audit transaction must run
 // with the isolated role before any database access. Only the reviewed layouts
 // are supported; a new transaction or misplaced search path fails closed.
-export function isolateQaTransactions(code, lock, {dedicated=false}={}) {
+export function isolateQaTransactions(code) {
   const search = 'await tx.unsafe(searchPathStatement(DATA_SCHEMA));';
-  const role = 'await tx.unsafe("SET LOCAL ROLE ' + legacyQaTarget(lock,{dedicated}).role + '");';
+  const role = 'await tx.unsafe("SET LOCAL ROLE freight_qa_' + qaRun + '_runner");';
   const normal = 'await sql.begin(async (tx) => {\n      ' + search;
   const pending = 'await sql.begin(async tx=>{\n        ' + search + '\n        await auditDetachedResponse(tx,req,pending,requestId,';
   const rollback = 'await sql.begin(async tx=>{\n        ' + search + '\n        await auditDetachedResponse(tx,req,errorResponse,requestId,';
@@ -76,7 +68,7 @@ export function isolateQaTransactions(code, lock, {dedicated=false}={}) {
   return code;
 }
 
-function prepareQaApi(source, out, lock, dedicated) {
+function prepareQaApi(source, out, lock) {
   const directory = join(source, 'src/transport-application');
   mkdirSync(out);
   for (const name of apiSourceFiles(directory)) {
@@ -90,35 +82,24 @@ function prepareQaApi(source, out, lock, dedicated) {
   };
   requireCheck(code.includes('var EXPECTED_PROJECT = "' + qaProject + '";') &&
     code.includes('var DEPLOYMENT_ENV = "staging";'), 'ISOLATED_QA_PROJECT_REQUIRED');
-  const {schema,bucket,run}=legacyQaTarget(lock,{dedicated});
-  if(run!==qaRun)requireCheck(!requiresFqR01Schema(source)&&!requiresRfqSchema(source),'TASK25_ISOLATED_SOURCE_SCHEMA_MISMATCH');
-  replace('var DATA_SCHEMA = "freight";', 'var DATA_SCHEMA = "' + schema + '";');
-  replace('var STORAGE_BUCKET = "freight-documents";', 'var STORAGE_BUCKET = "' + bucket + '";');
-  replace('var API_FUNCTION = "freight-api";', 'var API_FUNCTION = "' + apiSlug(lock,dedicated) + '";');
+  replace('var DATA_SCHEMA = "freight";', 'var DATA_SCHEMA = "freight_qa_' + qaRun + '";');
+  replace('var STORAGE_BUCKET = "freight-documents";', 'var STORAGE_BUCKET = "freight-documents-qa-' + qaRun + '";');
+  replace('var API_FUNCTION = "freight-api";', 'var API_FUNCTION = "' + qaFunction + '";');
   replace('var QA_RUN = "";', 'var QA_RUN = "' + qaRun + '";');
-  code = code.replaceAll('freight.', schema + '.');
-  code = isolateQaTransactions(code,lock,{dedicated});
+  code = code.replaceAll('freight.', 'freight_qa_' + qaRun + '.');
+  code = isolateQaTransactions(code);
   if(requiresRfqSchema(source))code=attachIsolatedRfqHealth(code);
   if(requiresFqR01Schema(source))code=attachIsolatedFqR01Health(code);
-  else code=attachIsolatedLegacyQaHealth(code,lock,{dedicated});
-  if(dedicated)replace('Deno.serve(async (incoming) => {', `Deno.serve(async (incoming) => {
-    const path = new URL(incoming.url).pathname;
-    const health = incoming.method === 'GET' && path.endsWith('/health');
-    if (!health && incoming.method !== 'OPTIONS' &&
-        (!Deno.env.get("DENO_DEPLOYMENT_ID") ||
-         incoming.headers.get("x-freight-qa-deployment") !== Deno.env.get("DENO_DEPLOYMENT_ID"))) {
-      return Response.json({error:"QA_DEPLOYMENT_MISMATCH"}, {status:412});
-    }`);
-
+  else code=attachIsolatedLegacyQaHealth(code);
   replace('service: "freight-quotes", release: SOURCE_BUILD,', 'service: "freight-quotes", release: SOURCE_BUILD,' +
     ' backendSha: ' + JSON.stringify(lock.backendSha) + ', deploymentId: Deno.env.get("DENO_DEPLOYMENT_ID"),');
   writeFileSync(entry, code);
 }
 
-export function buildQaApi(source, out, lock, {dedicated=false}={}) {
-  const inputSha256 = qaInputSha256(source, lock, {dedicated});
+export function buildQaApi(source, out, lock) {
+  const inputSha256 = qaInputSha256(source, lock);
   const input = out + '-source';
-  prepareQaApi(source, input, lock, dedicated);
+  prepareQaApi(source, input, lock);
   mkdirSync(out);
   const env = {...process.env};
   delete env.GH_TOKEN;

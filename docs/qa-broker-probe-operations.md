@@ -62,3 +62,43 @@ to restore the schema, close the QA window, or publish production.
   verify the queue is empty. Keep the existing protected QA schema transition
   and independent acceptance separate; clearing the window variable and
   reopening ordinary workflows must be separate, deliberate operations.
+
+## Separate task 2.5 QA contour (not the shared-broker revision probe)
+
+Keep the nonempty repository variable throughout the dedicated sequence:
+`task25-prepare` for PREPARE ISOLATED 2.5, `task25-probe` for the live probe,
+and `task25-full` for the standalone FULL invocation after the exact successful
+probe. Give `task25_probe` the successful PREPARE run ID as `source_run_id`.
+Only the Owner's first-attempt protected PREPARE run on the same main SHA,
+at most 24 hours old, is accepted. Its artifact must match live API and broker
+identities and package hashes before the probe can request a session. A recovery
+rerun uses the original intent including its PREPARE run ID and does not download
+or revalidate the possibly expired prepare artifact. Never clear the variable between phases. Ordinary and scheduled QA,
+shared STAGING ONLY, manual RECOVER STAGING, legacy published browser/legacy
+broker probe and maintenance QA deploys are not part of this window. An
+automatic rollback already owed to a failed ordinary staging run must still
+finish; drain it before opening the dedicated window.
+
+If the dedicated probe is interrupted, retain `task25-probe` and rerun only
+that original GitHub run. Its later attempt may load the saved intent and
+reconcile the original fixture; it cannot issue credentials or create a FULL
+receipt. If the previous upload's state remains ambiguous, stop with the
+marker intact and reconcile the exact Storage object, session and lease before
+any new probe. Only a new successful first-attempt probe can qualify for FULL.
+
+Before entry and each handoff, read back the window value and verify relevant
+current and historical QA, staging, maintenance and release queues have no
+other pending, queued, requested, waiting, or in-progress runs. Keep unrelated
+QA workflows disabled, including historical workflows that do not read this
+variable. Repo configuration variables are read at queue time; a repository
+variable change is not a way to cancel or retag queued jobs. Keep the existing
+shared Actions concurrency lease; it is not a multi-run lock or a Supabase
+administrative lock. Use an exclusive staging administration window with no
+other dashboard, CLI, Management API or cross-repository deployment writers.
+
+Supabase's deploy endpoint can update an existing slug. The before/after
+provider reads detect drift but do not make an absent check and deploy atomic.
+If administrative exclusivity cannot be established, do not create missing
+slugs. If readback observes an unexpected revision or package, stop without
+adopting or automatically removing it. Reopen ordinary QA only after required
+cleanup and independent acceptance are recorded and all relevant queues drain.

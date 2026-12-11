@@ -50,6 +50,6 @@ test('protected workflow selects the dedicated transport only after attestation 
  const yml=readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
  assert.ok(yml.indexOf(' select-and-attest ')<yml.indexOf('echo "QA_TASK25_ROUTE=true"'));
  assert.match(yml,/task25-isolated-e2e/);
- const recipe=readFileSync('scripts/release/locked-qa-package.mjs','utf8');
+ const recipe=readFileSync('scripts/release/locked-qa-task25-package.mjs','utf8');
  assert.match(recipe,/incoming.headers.get\("x-freight-qa-deployment"\) !== Deno.env.get\("DENO_DEPLOYMENT_ID"\)/);
 });

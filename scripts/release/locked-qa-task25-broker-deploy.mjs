@@ -61,7 +61,13 @@ export async function prepareTask25Broker(lock,token,{fetcher=fetch,builder=buil
   requireCheck(expectedNames.every(n=>digest(bytes[n])===hashes[n]),'TASK25_BROKER_EXISTING_BYTES_DIFFER');
   return {project:task25.project,slug:task25.broker,id:target.id,version:target.version,bundle:target.ezbr_sha256,hashes};
  }
- return async function deploy(api,{attestOnly=false}={}) {
+ return async function deploy(api,{attestOnly=false,cleanupReadbackOnly=false}={}) {
+  if(cleanupReadbackOnly){
+   requireCheck(attestOnly,'TASK25_CLEANUP_BROKER_READ_ONLY_REQUIRED');
+   const target=await metadata(task25.broker);
+   requireCheck(target,'TASK25_DEDICATED_BROKER_NOT_DEPLOYED');
+   return verify(target);
+  }
   requireCheck(api?.project===task25.project&&api.function===task25.api&&api.qaDataSchema===task25.schema&&
    api.qaStorageBucket===task25.bucket&&api.package?.sourceCommit===lock.backendSha&&
    api.deploymentId===[task25.project,api.id,api.version].join('_')&&
@@ -93,4 +99,8 @@ export async function prepareTask25Broker(lock,token,{fetcher=fetch,builder=buil
   }
   throw Error('TASK25_BROKER_DEPLOYMENT_NOT_OBSERVED');
  };
+}
+
+export async function attestCleanupBroker(lock,token) {
+ return (await prepareTask25Broker(lock,token))(null,{attestOnly:true,cleanupReadbackOnly:true});
 }

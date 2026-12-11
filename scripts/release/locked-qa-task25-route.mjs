@@ -2,7 +2,7 @@ import {readFileSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {prepareTask25Broker} from './locked-qa-task25-broker-deploy.mjs';
-import {buildQaApi} from './locked-qa-package.mjs';
+import {buildTask25QaApi} from './locked-qa-task25-package.mjs';
 import {verifyDownloadedHashes} from './locked-qa-runtime.mjs';
 import {digest,readLock,requireCheck,sha64} from './locked-release.mjs';
 import {runReceipt,checkoutSha} from './locked-evidence-run.mjs';
@@ -77,7 +77,7 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
   JSON.parse(readFileSync(env.GITHUB_EVENT_PATH,'utf8')).inputs?.confirmation==='PREPARE ISOLATED 2.5',
   'TASK25_ROUTE_PROTECTED_WORKFLOW_REQUIRED');
  checkoutSha(source,lock.backendSha,{cleanPath:'src'});
- const proof=buildQaApi(source,out,lock,{dedicated:true});
+ const proof=buildTask25QaApi(source,out,lock);
  const files=new Map(['index.ts','deno.json'].map(name=>[name,readFileSync(join(out,name))]));
  const deployBroker=await prepareTask25Broker(lock,env.SUPABASE_ACCESS_TOKEN);
  const route=await provisionTask25Route(lock,proof,files,env.SUPABASE_ACCESS_TOKEN);

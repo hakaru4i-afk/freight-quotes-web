@@ -143,7 +143,7 @@ jobs:
           if-no-files-found: error
           retention-days: 2
   prepare:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'STAGING ONLY'
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'STAGING ONLY' && vars.FREIGHT_QA_BROKER_WINDOW == ''
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -387,7 +387,7 @@ jobs:
           retention-days: 14
   rollback-api:
     needs: [prepare, deploy, verify]
-    if: always() && github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && ((inputs.confirmation == 'STAGING ONLY' && needs.prepare.outputs.rollback_artifact != '' && (needs.prepare.result != 'success' || needs.deploy.result != 'success' || needs.verify.result != 'success')) || inputs.confirmation == 'RECOVER STAGING')
+    if: always() && github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && ((inputs.confirmation == 'STAGING ONLY' && needs.prepare.outputs.rollback_artifact != '' && (needs.prepare.result != 'success' || needs.deploy.result != 'success' || needs.verify.result != 'success')) || (inputs.confirmation == 'RECOVER STAGING' && vars.FREIGHT_QA_BROKER_WINDOW == ''))
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 30

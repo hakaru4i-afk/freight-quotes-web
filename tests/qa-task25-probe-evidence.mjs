@@ -3,6 +3,9 @@ import {resolve} from 'node:path';
 import {requireCheck} from '../scripts/release/locked-release.mjs';
 import {task25, matchesTask25Pair} from '../scripts/release/locked-qa-task25.mjs';
 
+import {prepareRunId} from './qa-task25-prepare-evidence.mjs';
+import {task25ProbeFixture} from '../scripts/release/task25-probe-upload.mjs';
+
 const repo='hakaru4i-afk/freight-quotes-web';
 const workflow='.github/workflows/isolated-qa-oidc-browser.yml';
 const clean=['upload','download','deletedAndUnreadable','sessionRevoked','leaseClosed','staleDeploymentRejected'];
@@ -17,11 +20,19 @@ export function verifyProbeRun(run,jobs,env,now=Date.now()){
   'TASK25_PROBE_JOB_NOT_PASSED');
 }
 
-export function verifyProbeReceipt(proof,runtime,runId) {
+export async function verifyProbeReceipt(proof,runtime,runId,workflowSha) {
+ const fixture=await task25ProbeFixture(runId);
+ const cleanup=proof?.cleanup;
+ const sha64=/^[a-f0-9]{64}$/;
+ const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
  requireCheck(matchesTask25Pair(proof)&&matchesTask25Pair(runtime)&&proof.project===task25.project&&proof.runId===runId&&
-  proof.attempt==='1'&&proof.productionAuthorized===false&&clean.every(key=>proof[key]===true)&&
-  proof.order==='QA-CI-'+runId+'-TASK25-PROBE'&&/^[a-f0-9]{64}$/.test(proof.contentSha256)&&
+  proof.attempt==='1'&&prepareRunId(proof.prepareRunId,proof.runId)&&proof.workflowSha===workflowSha&&/^[a-f0-9]{40}$/.test(workflowSha??'')&&proof.productionAuthorized===false&&clean.every(key=>proof[key]===true)&&
+  proof.order===fixture.order&&sha64.test(proof.contentSha256)&&cleanup?.version===1&&cleanup.objectKey===fixture.objectKey&&
+  cleanup.storageMissing===true&&cleanup.lease===1&&['access','documents','pendingProbe','sessions','storage'].every(k=>cleanup[k]===0)&&
   proof.apiDeploymentId===runtime.activeRuntimePair?.apiDeploymentId&&typeof proof.apiDeploymentId==='string'&&
+  proof.apiBundle===runtime.deployment?.bundle&&sha64.test(proof.apiBundle)&&
+  proof.brokerId===runtime.broker?.id&&uuid.test(proof.brokerId)&&
+  proof.brokerDeploymentId===[task25.project,proof.brokerId,proof.brokerVersion].join('_')&&
   proof.brokerVersion===runtime.broker?.version&&Number.isSafeInteger(proof.brokerVersion)&&
   proof.brokerBundle===runtime.broker?.bundle&&/^[a-f0-9]{64}$/.test(proof.brokerBundle),
   'TASK25_PROBE_RECEIPT_MISMATCH');
@@ -42,6 +53,6 @@ if(process.argv[1]&&resolve(process.argv[1])===import.meta.filename){
   verifyProbeRun(run,list.jobs,env);
  }else if(process.argv[2]==='--receipt'){
   const read=p=>JSON.parse(readFileSync(p,'utf8'));
-  verifyProbeReceipt(read(env.PROBE_FILE),read(env.QA_BROWSER_BACKEND_PROOF_FILE),env.PROBE_RUN);
+  await verifyProbeReceipt(read(env.PROBE_FILE),read(env.QA_BROWSER_BACKEND_PROOF_FILE),env.PROBE_RUN,env.GITHUB_SHA);
  }else throw Error('TASK25_PROBE_MODE_INVALID');
 }
