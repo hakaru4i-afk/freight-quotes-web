@@ -8,6 +8,7 @@ export const task25 = Object.freeze({
   schema: 'freight_qa_task25dec10',
   role: 'freight_qa_task25dec10_runner',
   bucket: 'freight-documents-qa-task25dec10',
+  api: 'freight-api-qa-task25dec10',
   broker: 'freight-qa-credential-broker-task25dec10',
   region: 'eu-central-1',
 });

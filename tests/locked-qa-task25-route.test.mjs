@@ -1,0 +1,37 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {provisionTask25Route} from '../scripts/release/locked-qa-task25-route.mjs';
+import {task25} from '../scripts/release/locked-qa-task25.mjs';
+import {digest} from '../scripts/release/locked-release.mjs';
+const lock={frontendSha:task25.frontendSha,backendSha:task25.backendSha};
+const files=new Map([['index.ts',Buffer.from('fixture')],['deno.json',Buffer.from('{}')]]);
+const proof={sourceCommit:lock.backendSha,entrySha256:digest(files.get('index.ts')),configSha256:digest(files.get('deno.json')),fqR01SchemaRequired:false,rfqSchemaRequired:false};
+test('creates only the dedicated endpoint, reads back package and denies anonymous access',async()=>{
+ const id='00000000-0000-0000-0000-000000000001';let deployed=false;
+ const fetcher=async (input,options)=>{
+  const url=new URL(input);
+  assert.ok(url.href.includes(task25.project));
+  assert.ok(!url.pathname.includes('rc20261110'));
+  if(url.pathname.endsWith('/deploy')){
+   assert.equal(url.searchParams.get('slug'),task25.api);
+   assert.equal(JSON.parse(options.body.get('metadata')).name,task25.api);
+   deployed=true;return new Response(null,{status:201});
+  }
+  assert.ok(url.pathname.includes(task25.api));
+  if(url.pathname.endsWith('/health'))return Response.json({ok:true,projectRef:task25.project,environment:'staging',qaRun:task25.gatewayRun,backendSha:lock.backendSha,qaDataSchema:task25.schema,qaStorageBucket:task25.bucket,legacyQaSchemaReady:true,deploymentId:task25.project+'_'+id+'_1'});
+  if(url.pathname.endsWith('owner-register-execution'))return new Response(null,{status:401});
+  if(url.pathname.endsWith('/body')){
+   const form=new FormData();
+   for(const [name,bytes] of files)form.append('file',new Blob([bytes]),name);
+   return new Response(form);
+  }
+  return deployed?Response.json({slug:task25.api,id,version:1,verify_jwt:false,status:'ACTIVE',ezbr_sha256:'a'.repeat(64)}):new Response(null,{status:404});
+ };
+ assert.equal((await provisionTask25Route(lock,proof,files,'fixture',{fetcher})).function,task25.api);
+ assert.equal((await provisionTask25Route(lock,proof,files,'fixture',{fetcher})).function,task25.api);
+});
+test('rejects a foreign pair and changed package before provider requests',async()=>{
+ const fetcher=()=>assert.fail('provider request');
+ await assert.rejects(provisionTask25Route({...lock,frontendSha:'e'.repeat(40)},proof,files,'fixture',{fetcher}),/NOT_AUTHORIZED/);
+ await assert.rejects(provisionTask25Route(lock,{...proof,entrySha256:'e'.repeat(64)},files,'fixture',{fetcher}),/PACKAGE_MISMATCH/);
+});

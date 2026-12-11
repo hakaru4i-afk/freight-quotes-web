@@ -38,7 +38,7 @@ export function buildBroker(source) {
   if(body.action!=='finish'){
    try {
     const lockUrl='https://raw.githubusercontent.com/hakaru4i-afk/freight-quotes-web/'+identity.sha+'/release-lock.json';
-    const healthUrl=task25FunctionUrl('freight-api-qa-'+task25.gatewayRun);
+    const healthUrl=task25FunctionUrl(task25.api);
     healthUrl.pathname+='/health';
     const options={cache:'no-store',redirect:'error',signal:AbortSignal.timeout(7000)};
     const [lock,health]=await Promise.all([fetch(lockUrl,options),fetch(healthUrl,options)]);

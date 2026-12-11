@@ -3,6 +3,7 @@ import {copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync} from 
 import {join} from 'node:path';
 import {checkoutSha} from './locked-evidence-run.mjs';
 import {digest, qaFunction, qaProject, qaRun, requireCheck, sha64} from './locked-release.mjs';
+import {matchesTask25Pair,task25} from './locked-qa-task25.mjs';
 
 import {requiresRfqSchema,attachIsolatedRfqHealth} from './locked-rfq-schema.mjs';
 
@@ -26,14 +27,20 @@ function apiSourceFiles(directory) {
     .sort();
 }
 
-export function qaInputSha256(source, lock) {
+function apiSlug(lock, dedicated) {
+  if (!dedicated) return qaFunction;
+  requireCheck(matchesTask25Pair(lock), 'TASK25_QA_PAIR_REQUIRED');
+  return task25.api;
+}
+
+export function qaInputSha256(source, lock, {dedicated=false}={}) {
   checkoutSha(source, lock.backendSha, {ancestor: true, cleanPath: 'src/transport-application'});
   const directory = join(source, 'src/transport-application');
   const files = apiSourceFiles(directory).map(name => [name, digest(readFileSync(join(directory, name)))]);
   if(requiresFqR01Schema(source))files.push(['fq-r01-reviewed-isolated-migration',digest(reviewedFqR01Sql(source))]);
   const {schema,bucket}=legacyQaTarget(lock);
   return digest(JSON.stringify({schema,bucket,sourceCommit: lock.backendSha, esbuildVersion, buildFlags, recipeSha256,
-    target: [qaProject, qaFunction, qaRun], files}));
+    target: [qaProject, apiSlug(lock,dedicated), qaRun], files}));
 }
 
 export function verifyQaPackageProof(proof, lock, inputSha256, rfqRequired, fqR01Required) {
@@ -69,7 +76,7 @@ export function isolateQaTransactions(code, lock) {
   return code;
 }
 
-function prepareQaApi(source, out, lock) {
+function prepareQaApi(source, out, lock, dedicated) {
   const directory = join(source, 'src/transport-application');
   mkdirSync(out);
   for (const name of apiSourceFiles(directory)) {
@@ -87,7 +94,7 @@ function prepareQaApi(source, out, lock) {
   if(run!==qaRun)requireCheck(!requiresFqR01Schema(source)&&!requiresRfqSchema(source),'TASK25_ISOLATED_SOURCE_SCHEMA_MISMATCH');
   replace('var DATA_SCHEMA = "freight";', 'var DATA_SCHEMA = "' + schema + '";');
   replace('var STORAGE_BUCKET = "freight-documents";', 'var STORAGE_BUCKET = "' + bucket + '";');
-  replace('var API_FUNCTION = "freight-api";', 'var API_FUNCTION = "' + qaFunction + '";');
+  replace('var API_FUNCTION = "freight-api";', 'var API_FUNCTION = "' + apiSlug(lock,dedicated) + '";');
   replace('var QA_RUN = "";', 'var QA_RUN = "' + qaRun + '";');
   code = code.replaceAll('freight.', schema + '.');
   code = isolateQaTransactions(code,lock);
@@ -99,10 +106,10 @@ function prepareQaApi(source, out, lock) {
   writeFileSync(entry, code);
 }
 
-export function buildQaApi(source, out, lock) {
-  const inputSha256 = qaInputSha256(source, lock);
+export function buildQaApi(source, out, lock, {dedicated=false}={}) {
+  const inputSha256 = qaInputSha256(source, lock, {dedicated});
   const input = out + '-source';
-  prepareQaApi(source, input, lock);
+  prepareQaApi(source, input, lock, dedicated);
   mkdirSync(out);
   const env = {...process.env};
   delete env.GH_TOKEN;
