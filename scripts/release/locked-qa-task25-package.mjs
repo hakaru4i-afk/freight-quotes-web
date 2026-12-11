@@ -20,7 +20,7 @@ const buildFlags = [
 const startupCheck = new URL('./verify-task25-api-startup.mjs',import.meta.url);
 const recipeSha256 = digest(Buffer.concat([readFileSync(new URL(import.meta.url)), ...[
   './locked-rfq-schema.mjs','./locked-qa-fq-r01-schema.mjs','./locked-qa-legacy-schema.mjs',
-  './locked-qa-task25.mjs','./task25-probe-upload.mjs','./verify-task25-api-startup.mjs'
+  './locked-qa-task25.mjs','./task25-public-geo.mjs','./task25-probe-upload.mjs','./verify-task25-api-startup.mjs'
 ].map(name=>readFileSync(new URL(name,import.meta.url)))]));
 
 function apiSourceFiles(directory) {
@@ -75,6 +75,22 @@ export function prepareTask25QaApi(source,out,lock) {
   for (const name of apiSourceFiles(directory)) {
     copyFileSync(join(directory, name), join(out, name));
   }
+  // The exact QA package does not call the shared catalogue with any credential.
+  // Lookup is local, using reviewed public objects, then the existing public
+  // geocoder contract for other places. Neither the Backend checkout nor the
+  // ordinary QA bundle is modified.
+  const geo=join(out,'shipment-geopoints.mjs');
+  let geoSource=readFileSync(geo,'utf8');
+  const geoReplace=(before,after)=>{
+    requireCheck(geoSource.split(before).length===2,'TASK25_UNREVIEWED_GEO_TRANSFORMATION');
+    geoSource=geoSource.replace(before,after);
+  };
+  geoReplace('catalogLookup=stagingCatalogLookup()', 'catalogLookup=null');
+  geoReplace('  const query=catalogPointQuery(label);', `  const publicFacility=lookupTask25PublicFacility(parseShipmentLocation(label));
+  if(publicFacility)return {...publicFacility,geocodedAt:new Date().toISOString()};
+  const query=catalogPointQuery(label);`);
+  writeFileSync(geo,"import {lookupTask25PublicFacility} from './task25-public-geo.mjs';\n"+geoSource);
+  copyFileSync(new URL('./task25-public-geo.mjs',import.meta.url),join(out,'task25-public-geo.mjs'));
   const entry = join(out, 'index.ts');
   let code = readFileSync(entry, 'utf8');
   const replace = (before, after) => {
@@ -106,8 +122,8 @@ export function prepareTask25QaApi(source,out,lock) {
   requireCheck(probe.split(sharedSchema).length===4,'TASK25_QA_HEALTH_TARGET_MISMATCH');
   code=code.slice(0,prefixEnd)+probe.replaceAll(sharedSchema,schema)+code.slice(probeEnd);
   replace('Deno.serve(async (incoming) => {', `Deno.serve(async (incoming) => {
-    const path = new URL(incoming.url).pathname;
-    const health = incoming.method === 'GET' && path.endsWith('/health');
+    const task25RequestPath = new URL(incoming.url).pathname;
+    const health = incoming.method === 'GET' && task25RequestPath.endsWith('/health');
     if (!health && incoming.method !== 'OPTIONS' &&
         (!Deno.env.get("DENO_DEPLOYMENT_ID") ||
          incoming.headers.get("x-freight-qa-deployment") !== Deno.env.get("DENO_DEPLOYMENT_ID"))) {
