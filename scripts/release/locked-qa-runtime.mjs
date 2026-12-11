@@ -5,7 +5,8 @@ import {checkoutSha, readJson, runReceipt, weeklyDiagnosticIdentity} from './loc
 import {buildQaApi,qaInputSha256, verifyQaPackageProof} from './locked-qa-package.mjs';
 import {requiresRfqSchema, rfqCatalog, rfqState} from './locked-rfq-schema.mjs';
 import {requiresFqR01Schema, fqR01Catalog} from './locked-qa-fq-r01-schema.mjs';
-import {assertTask25Health,matchesTask25Pair,task25FunctionUrl,task25} from './locked-qa-task25.mjs';
+import {matchesTask25Pair,task25} from './locked-qa-task25.mjs';
+import {task25FullRequested} from './locked-qa-task25-mode.mjs';
 import {legacyQaQuery,legacyQaTarget} from './locked-qa-legacy-schema.mjs';
 import {findStagingProof, verifyExpectedDeployment} from './locked-qa-provenance.mjs';
 import {verifyScoringPair,verifyServedScoring} from './locked-offer-scoring.mjs';
@@ -90,9 +91,7 @@ const preflightFields = {
 export async function preflightQaSchema(source, token, {read=request, post=fetch, lock}={}) {
  requireCheck(token,'QA_PROVIDER_READBACK_CREDENTIAL_REQUIRED');
  const fq=requiresFqR01Schema(source), rfq=requiresRfqSchema(source);
- const {role,schema,run}=legacyQaTarget(lock);
- const dedicated=run!==qaRun;
- if(dedicated)requireCheck(!fq&&!rfq,'TASK25_ISOLATED_SOURCE_SCHEMA_MISMATCH');
+ const {role,schema}=legacyQaTarget(lock);
  const mode=fq?'fqR01':'legacy', flag=fq?'fqR01SchemaReady':'legacyQaSchemaReady';
  const management='https://api.supabase.com/v1/projects/'+qaProject;
  const headers={Authorization:'Bearer '+token};
@@ -101,14 +100,11 @@ export async function preflightQaSchema(source, token, {read=request, post=fetch
  requireCheck(metadata.slug===qaFunction&&metadata.status==='ACTIVE'&&metadata.verify_jwt===false&&
    /^[a-f0-9-]{36}$/.test(metadata.id)&&Number.isSafeInteger(metadata.version)&&metadata.version>0&&sha64.test(metadata.ezbr_sha256),
    'QA_SCHEMA_PREFLIGHT_PROVIDER_IDENTITY_INVALID');
- const health=await (await read(dedicated?task25HealthUrl():'https://'+qaProject+'.supabase.co/functions/v1/'+qaFunction+'/health')).json();
+ const health=await (await read('https://'+qaProject+'.supabase.co/functions/v1/'+qaFunction+'/health')).json();
  requireCheck(health.ok===true&&health.projectRef===qaProject&&health.environment==='staging'&&health.qaRun===qaRun&&
    /^[a-f0-9]{40}$/.test(health.backendSha)&&health.deploymentId===[qaProject,metadata.id,metadata.version].join('_'),
    'QA_SCHEMA_PREFLIGHT_RUNTIME_IDENTITY_INVALID');
- if(dedicated&&health.qaDataSchema!==undefined){
-   requireCheck(health.qaDataSchema===task25.schema&&health.qaStorageBucket===task25.bucket,
-     'QA_SCHEMA_PREFLIGHT_TARGET_MISMATCH');
- }
+ requireCheck(health.qaDataSchema===undefined||health.qaDataSchema===schema,'QA_SCHEMA_PREFLIGHT_TARGET_MISMATCH');
  // Existing fixed runtime probe is restricted-role, read-only. A negative result must not be overridden.
  // If the prior candidate has no applicable probe, use only the fixed catalog SELECT on the
  // provider's read-only endpoint; missing permission blocks rather than expanding credentials.
@@ -121,7 +117,7 @@ export async function preflightQaSchema(source, token, {read=request, post=fetch
  };
  const legacy=legacyQaQuery(lock).replaceAll('current_user::regrole',"to_regrole('"+role+"')").replace("current_user='"+role+"'","to_regrole('"+role+"') IS NOT NULL");
  const check=async (key,query,fields)=>{
-   const sameSchema=health.qaDataSchema===schema||(!dedicated&&health.qaDataSchema===undefined);
+   const sameSchema=health.qaDataSchema===schema||health.qaDataSchema===undefined;
    if(sameSchema&&Object.hasOwn(health,key))requireCheck(health[key]===true,'QA_SCHEMA_PREFLIGHT_NOT_READY:'+key);
    else {
      const rows=await catalog(query);
@@ -142,12 +138,6 @@ export async function preflightQaSchema(source, token, {read=request, post=fetch
  return {mode,rfq,productionAuthorized:false};
 }
 
-function task25HealthUrl(){
-  const url=task25FunctionUrl(qaFunction);
-  url.pathname+='/health';
-  return url.href;
-}
-
 export async function attestQaApi(lock, proof, token, expectedDeployment, read = request) {
   requireCheck(token, 'QA_PROVIDER_READBACK_CREDENTIAL_REQUIRED');
   const management = 'https://api.supabase.com/v1/projects/' + qaProject + '/functions/' + qaFunction;
@@ -159,14 +149,13 @@ export async function attestQaApi(lock, proof, token, expectedDeployment, read =
   if (expectedDeployment) verifyExpectedDeployment(expectedDeployment, metadata);
   const [deployed, health] = await Promise.all([
     read(management + '/body', {...headers, Accept: 'multipart/form-data'}),
-    read(matchesTask25Pair(lock) ? task25HealthUrl() : 'https://' + qaProject + '.supabase.co/functions/v1/' + qaFunction + '/health').then(response => response.json())
+    read('https://' + qaProject + '.supabase.co/functions/v1/' + qaFunction + '/health').then(response => response.json())
   ]);
   requireCheck(deployed.headers.get('content-type')?.startsWith('multipart/form-data;'), 'SERVED_QA_API_DOWNLOAD_INVALID');
   await verifyDownloadedHashes(await deployed.formData(), proof, metadata);
   requireCheck(health.ok === true && health.projectRef === qaProject && health.environment === 'staging' &&
     health.qaRun === qaRun && health.backendSha === lock.backendSha &&
     health.deploymentId === [qaProject, metadata.id, metadata.version].join('_'), 'SERVED_QA_API_RUNTIME_MISMATCH');
-  if(matchesTask25Pair(lock))assertTask25Health(health,[qaProject,metadata.id,metadata.version].join('_'));
   const target=legacyQaTarget(lock);
   requireCheck(health.qaDataSchema===target.schema||(target.run===qaRun&&health.qaDataSchema===undefined),
     'SERVED_QA_DATA_SCHEMA_MISMATCH');
@@ -227,7 +216,6 @@ export async function attestRuntime(lock, frontend, proof, token, expectedDeploy
   const activeRuntimePair = await verifyActiveStagingPair(frontend,lock,deployment,servedHashes);
   return {...lock, function: qaFunction, version: deployment.version, bundle: deployment.bundle, deployment,activeRuntimePair,
     sourceCommit: lock.backendSha, qaEntrySha256: proof.entrySha256, qaInputSha256: proof.qaInputSha256,
-    ...(matchesTask25Pair(lock)?{qaDataSchema:task25.schema,qaStorageBucket:task25.bucket}:{}),
     stagingUrl, servedHashes, observedAt: new Date().toISOString()};
 }
 
@@ -266,7 +254,7 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename
   const lock = readLock();
   if (process.env.GITHUB_EVENT_NAME==='schedule') weeklyDiagnosticIdentity(lock);
   else runReceipt(lock, 'e2e');
-  if(matchesTask25Pair(lock)){
+  if(task25FullRequested(lock)){
     await attestDedicated(mode,frontend,backend,packagePath,receiptPath,lock);
     process.exit(0);
   }

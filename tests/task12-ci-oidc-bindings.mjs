@@ -2,7 +2,8 @@ import {protectedQaEvent} from './helpers/protected-qa-event.mjs';
 import {appendFileSync,readFileSync,renameSync,rmSync,writeFileSync} from 'node:fs';
 import {weeklyDiagnosticIdentity} from '../scripts/release/locked-evidence-run.mjs';
 import {readLock} from '../scripts/release/locked-release.mjs';
-import {assertTask25Health,matchesTask25Pair,task25DeploymentFromReceipt,task25FunctionUrl,task25} from '../scripts/release/locked-qa-task25.mjs';
+import {task25FullRequested} from '../scripts/release/locked-qa-task25-mode.mjs';
+import {assertTask25Health,task25DeploymentFromReceipt,task25FunctionUrl,task25} from '../scripts/release/locked-qa-task25.mjs';
 
 // GitHub-hosted, protected main-only job. Persist only actor names and public deployment identity.
 const actors={owner:'OWNER',carrierA:'CARRIER_A',carrierB:'CARRIER_B',ved:'VED',logistic:'LOGISTIC',
@@ -24,7 +25,7 @@ try {
   if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!=='hakaru4i-afk/freight-quotes-web'||
     process.env.GITHUB_REF!=='refs/heads/main'||!protectedQaEvent(process.env))throw Error('PROTECTED_MAIN_JOB_REQUIRED');
   const lock=readLock();
-  const dedicated=matchesTask25Pair(lock);
+  const dedicated=task25FullRequested(lock);
   const saved=loadState();
   if(finish&&!saved){
     console.log('QA_OIDC_CLEANUP_NOT_NEEDED');

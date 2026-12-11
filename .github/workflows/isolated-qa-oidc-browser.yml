@@ -22,6 +22,7 @@ on:
           - carrier_history
           - maintenance
           - broker_probe
+          - task25_full
           - cabinets
           - published_root
           - retry
@@ -96,6 +97,7 @@ jobs:
       AXE_CORE_PATH: node_modules/axe-core/axe.min.js
       CABINET_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'cabinets') || (inputs.diagnostic_mode == 'published_root')) }}
       PRODUCTION_ROOT_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'published_root') }}
+      QA_TASK25_FULL_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_full' }}
       WEEKLY_REGRESSION: ${{ github.event_name == 'schedule' }}
       CUMULATIVE_MODE: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'cumulative') }}
       CUMULATIVE_BASE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'cumulative') && inputs.source_run_id || '' }}
@@ -136,12 +138,14 @@ jobs:
           DIAGNOSTIC_MODE: ${{ inputs.diagnostic_mode }}
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
           SECOND_RUN_ID: ${{ inputs.second_run_id }}
+          OWNER_QA_REQUEST: ${{ inputs.qa_request }}
         run: |
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           const mode=process.env.DIAGNOSTIC_MODE||'none';
           const first=process.env.SOURCE_RUN_ID||'',second=process.env.SECOND_RUN_ID||'';
-          assert.ok(['none','cleanup','security','remaining','legacy_retry','carrier_history','maintenance','cabinets','published_root','retry','cumulative','performance'].includes(mode),'UNKNOWN_QA_DIAGNOSTIC_MODE');
+          assert.ok(['none','cleanup','security','remaining','legacy_retry','carrier_history','maintenance','cabinets','published_root','task25_full','retry','cumulative','performance'].includes(mode),'UNKNOWN_QA_DIAGNOSTIC_MODE');
+          if(mode==='task25_full')assert.equal(process.env.OWNER_QA_REQUEST||'','','TASK25_FULL_REQUIRES_STANDALONE_DISPATCH');
           if(['retry','cumulative','performance'].includes(mode))assert.match(first,/^[1-9][0-9]*$/,'QA_SOURCE_RUN_ID_REQUIRED');
           else assert.equal(first,'','UNEXPECTED_QA_SOURCE_RUN_ID');
           if(mode==='cumulative'){
@@ -254,7 +258,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [ -n "$RETRY_SOURCE_RUN_ID" ]; then
+          if [ "${QA_TASK25_ROUTE:-false}" = true ]; then
+            test "$QA_TASK25_FULL_REQUESTED" = true
+            test -z "$RETRY_SOURCE_RUN_ID"
+            test "$CUMULATIVE_MODE" = false
+            echo 'QA_AUTOMATIC_ACTION {"action":"FULL","reason":"explicit isolated 2.5","releaseAuthorized":false}'
+          elif [ -n "$RETRY_SOURCE_RUN_ID" ]; then
             node scripts/release/qa-select-retry.mjs select "$LOCKED_QA_DIR"
           else
             node scripts/release/qa-select-retry.mjs auto "$LOCKED_QA_DIR"

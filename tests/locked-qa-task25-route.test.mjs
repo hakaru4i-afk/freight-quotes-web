@@ -47,3 +47,19 @@ test('full-run attestation refuses an absent dedicated API without creating it',
  await assert.rejects(attestTask25Route(lock,proof,'fixture',fetcher),/DEDICATED_API_NOT_DEPLOYED/);
  assert.equal(reads,1);
 });
+
+test('matching SHA never selects the dedicated FULL route without a protected standalone dispatch', async ()=>{
+ const {task25FullRequested}=await import('../scripts/release/locked-qa-task25-mode.mjs');
+ const repository='hakaru4i-afk/freight-quotes-web';
+ const context={QA_TASK25_FULL_REQUESTED:'true',GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:repository,
+  GITHUB_WORKFLOW_REF:repository+'/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main',
+  GITHUB_JOB:'real-qa',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',
+  GITHUB_ACTOR:'hakaru4i-afk',GITHUB_ACTOR_ID:'349383214',GITHUB_TRIGGERING_ACTOR:'hakaru4i-afk'};
+ assert.equal(task25FullRequested(lock,{}),false);
+ assert.equal(task25FullRequested(lock,{...context,QA_TASK25_FULL_REQUESTED:'false'}),false);
+ assert.equal(task25FullRequested(lock,context),true);
+ for(const change of [{GITHUB_EVENT_NAME:'schedule'},{GITHUB_JOB:'maintenance'},{GITHUB_REF:'refs/heads/dev'},
+  {GITHUB_TRIGGERING_ACTOR:'other'},{GITHUB_ACTOR_ID:'0'},{GITHUB_WORKFLOW_REF:'other'}])
+  assert.throws(()=>task25FullRequested(lock,{...context,...change}),/TASK25_EXPLICIT_PROTECTED_FULL_REQUIRED/);
+ assert.throws(()=>task25FullRequested({...lock,frontendSha:'0'.repeat(40)},context),/TASK25_EXPLICIT_PROTECTED_FULL_REQUIRED/);
+});

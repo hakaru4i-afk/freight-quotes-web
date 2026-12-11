@@ -1,4 +1,4 @@
-import {matchesTask25Pair,task25,task25DeploymentFromReceipt} from './locked-qa-task25.mjs';
+import {task25,task25DeploymentFromReceipt} from './locked-qa-task25.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
@@ -49,7 +49,7 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
   assert.equal(runtime.frontendSha, lock.frontendSha);
   assert.equal(runtime.backendSha, lock.backendSha);
   assert.equal(runtime.sourceCommit, lock.backendSha);
-  const dedicated=matchesTask25Pair(lock);
+  const dedicated=runtime.function===task25.api||runtime.frontendTransport==='RUNNER_FROZEN_GIT';
   if(dedicated)task25DeploymentFromReceipt(runtime);
   assert.equal(runtime.function, dedicated?task25.api:qaFunction);
   assert.equal(runtime.stagingUrl, dedicated?task25.browserSite:stagingUrl);

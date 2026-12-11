@@ -38,7 +38,7 @@ export function qaInputSha256(source, lock, {dedicated=false}={}) {
   const directory = join(source, 'src/transport-application');
   const files = apiSourceFiles(directory).map(name => [name, digest(readFileSync(join(directory, name)))]);
   if(requiresFqR01Schema(source))files.push(['fq-r01-reviewed-isolated-migration',digest(reviewedFqR01Sql(source))]);
-  const {schema,bucket}=legacyQaTarget(lock);
+  const {schema,bucket}=legacyQaTarget(lock,{dedicated});
   return digest(JSON.stringify({schema,bucket,sourceCommit: lock.backendSha, esbuildVersion, buildFlags, recipeSha256,
     target: [qaProject, apiSlug(lock,dedicated), qaRun], files}));
 }
@@ -55,9 +55,9 @@ export function verifyQaPackageProof(proof, lock, inputSha256, rfqRequired, fqR0
 // Both the business transaction and every detached audit transaction must run
 // with the isolated role before any database access. Only the reviewed layouts
 // are supported; a new transaction or misplaced search path fails closed.
-export function isolateQaTransactions(code, lock) {
+export function isolateQaTransactions(code, lock, {dedicated=false}={}) {
   const search = 'await tx.unsafe(searchPathStatement(DATA_SCHEMA));';
-  const role = 'await tx.unsafe("SET LOCAL ROLE ' + legacyQaTarget(lock).role + '");';
+  const role = 'await tx.unsafe("SET LOCAL ROLE ' + legacyQaTarget(lock,{dedicated}).role + '");';
   const normal = 'await sql.begin(async (tx) => {\n      ' + search;
   const pending = 'await sql.begin(async tx=>{\n        ' + search + '\n        await auditDetachedResponse(tx,req,pending,requestId,';
   const rollback = 'await sql.begin(async tx=>{\n        ' + search + '\n        await auditDetachedResponse(tx,req,errorResponse,requestId,';
@@ -90,17 +90,17 @@ function prepareQaApi(source, out, lock, dedicated) {
   };
   requireCheck(code.includes('var EXPECTED_PROJECT = "' + qaProject + '";') &&
     code.includes('var DEPLOYMENT_ENV = "staging";'), 'ISOLATED_QA_PROJECT_REQUIRED');
-  const {schema,bucket,run}=legacyQaTarget(lock);
+  const {schema,bucket,run}=legacyQaTarget(lock,{dedicated});
   if(run!==qaRun)requireCheck(!requiresFqR01Schema(source)&&!requiresRfqSchema(source),'TASK25_ISOLATED_SOURCE_SCHEMA_MISMATCH');
   replace('var DATA_SCHEMA = "freight";', 'var DATA_SCHEMA = "' + schema + '";');
   replace('var STORAGE_BUCKET = "freight-documents";', 'var STORAGE_BUCKET = "' + bucket + '";');
   replace('var API_FUNCTION = "freight-api";', 'var API_FUNCTION = "' + apiSlug(lock,dedicated) + '";');
   replace('var QA_RUN = "";', 'var QA_RUN = "' + qaRun + '";');
   code = code.replaceAll('freight.', schema + '.');
-  code = isolateQaTransactions(code,lock);
+  code = isolateQaTransactions(code,lock,{dedicated});
   if(requiresRfqSchema(source))code=attachIsolatedRfqHealth(code);
   if(requiresFqR01Schema(source))code=attachIsolatedFqR01Health(code);
-  else code=attachIsolatedLegacyQaHealth(code,lock);
+  else code=attachIsolatedLegacyQaHealth(code,lock,{dedicated});
   if(dedicated)replace('Deno.serve(async (incoming) => {', `Deno.serve(async (incoming) => {
     const path = new URL(incoming.url).pathname;
     const health = incoming.method === 'GET' && path.endsWith('/health');

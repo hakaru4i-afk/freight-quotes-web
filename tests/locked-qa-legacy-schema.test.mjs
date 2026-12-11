@@ -23,16 +23,17 @@ test('only the reviewed injection anchors and one schema mode are allowed',()=>{
  for(const invalid of [transformed,'',source+source,source+'\nqaFqR01SchemaReady'])assert.throws(()=>attachIsolatedLegacyQaHealth(invalid),/QA_LEGACY_UNREVIEWED_HEALTH_TRANSFORMATION/);
 });
 
-test('the exact 2.5 pair alone binds health and its runtime role to the new QA schema',()=>{
+test('only explicit dedicated mode on the exact 2.5 pair binds to the new schema',()=>{
  const exact={frontendSha:'86de69c26830354251ff26f346e1a02afd93d4f6',backendSha:'8e71a8383503337061f1a11a06aabf74313a0da5'};
- const target=legacyQaTarget(exact);
+ assert.equal(legacyQaTarget(exact).schema,'freight_qa_rc20261110');
+ const target=legacyQaTarget(exact,{dedicated:true});
  assert.equal(target.schema,'freight_qa_task25dec10');
  assert.equal(target.bucket,'freight-documents-qa-task25dec10');
  for(const sha of ['frontendSha','backendSha']){
-  assert.equal(legacyQaTarget({...exact,[sha]:'1'.repeat(40)}).schema,'freight_qa_rc20261110');
+  assert.throws(()=>legacyQaTarget({...exact,[sha]:'1'.repeat(40)},{dedicated:true}),/TASK25_QA_PAIR_REQUIRED/);
  }
  const source='Deno.serve(async (incoming) => { return {service: "freight-quotes", release: SOURCE_BUILD, other:true}; });';
- const transformed=attachIsolatedLegacyQaHealth(source,exact);
+ const transformed=attachIsolatedLegacyQaHealth(source,exact,{dedicated:true});
  assert.match(transformed,/qaDataSchema: "freight_qa_task25dec10"/);
  assert.match(transformed,/SET LOCAL ROLE freight_qa_task25dec10_runner/);
  assert.doesNotMatch(transformed,/freight_qa_rc20261110/);
