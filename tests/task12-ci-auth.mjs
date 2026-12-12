@@ -60,7 +60,10 @@ if(process.argv.includes('--logout')||process.argv.includes('--verify-revoked'))
    const h=await request('/health');
    if(h.status!==200||h.data.qaRun!=='rc20261110'||h.data.projectRef!=='ibclzdkxiozbzmniiygv')throw Error('QA_ISOLATION_NOT_VERIFIED');
   }
-  report.malformedLogin=await verifyMalformedQaLogin(request);
+  report.malformedLogin=await verifyMalformedQaLogin(request,flags=>{
+   report.malformedLoginChecks=flags;
+   console.log('QA_MALFORMED_LOGIN_CONTRACT_FLAGS',JSON.stringify(flags));
+  });
   console.log('QA_MALFORMED_LOGIN_REJECTED',400);
   await mkdir('/tmp/freight-ci-qa',{recursive:true,mode:0o700});await writeFile('/tmp/freight-ci-qa/actors.json',JSON.stringify(Object.fromEntries(Object.entries(actors).map(([id,[prefix,role]])=>[id,{login:process.env['QA_'+prefix+'_LOGIN'],role}]))),{mode:0o600});const sessions={};
   for(const [id,[prefix,role]]of Object.entries(actors)){
