@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {readFileSync} from 'node:fs';
+import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {inspectTask25Readback,requireTask25Readback,task25ReadbackBeforeMint} from './qa-task25-readback.mjs';
 import {diagnoseReadback,fixedDiagnosticIntent,verifyReadbackEvidence} from './qa-task25-readback-diagnostic.mjs';
 import {task25} from '../scripts/release/locked-qa-task25.mjs';
@@ -118,4 +122,28 @@ test('dedicated FULL reads fixtures with its own step-local credential before op
  assert.ok(dedicated.indexOf('await verifyTask25SecurityFixtures')<dedicated.indexOf('await attestTask25Route'));
  assert.match(dedicated,/attestTask25Route\(lock,proof,process\.env\.SUPABASE_ACCESS_TOKEN\)/);
  assert.match(dedicated,/prepareTask25Broker\(lock,process\.env\.SUPABASE_ACCESS_TOKEN\)/);
+});
+
+test('protected FULL CLI settles the dedicated import and fails closed at source checkout',()=>{
+ const scratch=mkdtempSync(join(tmpdir(),'task25-full-entry-'));
+ try{
+  const cwd=fileURLToPath(new URL('../',import.meta.url));
+  const preload=join(scratch,'no-network.mjs');
+  writeFileSync(preload,"globalThis.fetch = () => { throw Error('TEST_NETWORK_FORBIDDEN'); };\n");
+  const child=spawnSync(process.execPath,[
+   '--import',pathToFileURL(preload).href,'scripts/release/locked-qa-runtime.mjs','select-and-attest',
+   join(scratch,'missing-candidate'),join(scratch,'backend'),join(scratch,'package.json'),join(scratch,'receipt.json')
+  ],{cwd,encoding:'utf8',timeout:10000,env:{
+   PATH:process.env.PATH??'',GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:repo,
+   GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_JOB:'real-qa',
+   GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',
+   GITHUB_ACTOR:'hakaru4i-afk',GITHUB_TRIGGERING_ACTOR:'hakaru4i-afk',GITHUB_ACTOR_ID:'349383214',
+   GITHUB_SHA:sha,GITHUB_RUN_ID:'50000000000',GITHUB_RUN_ATTEMPT:'1',
+   FREIGHT_QA_BROKER_WINDOW:'task25-full',QA_TASK25_FULL_REQUESTED:'true'
+  }});
+  assert.ifError(child.error);
+  assert.equal(child.status,1,child.stderr);
+  assert.match(child.stderr,/rev-parse HEAD/);
+  assert.doesNotMatch(child.stderr,/unsettled top-level await|TEST_NETWORK_FORBIDDEN/);
+ }finally{rmSync(scratch,{recursive:true,force:true});}
 });

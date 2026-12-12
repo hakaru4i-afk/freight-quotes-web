@@ -255,14 +255,14 @@ async function attestDedicated(mode,frontend,backend,packagePath,receiptPath,loc
   writeFileSync(receiptPath,JSON.stringify(runtime)+'\n',{flag:'wx',mode:0o600});
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {
+async function main() {
   const [mode, frontend, backend, packagePath, receiptPath] = process.argv.slice(2);
   const lock = readLock();
   if (process.env.GITHUB_EVENT_NAME==='schedule') weeklyDiagnosticIdentity(lock);
   else runReceipt(lock, 'e2e');
   if(task25FullRequested(lock)){
     await attestDedicated(mode,frontend,backend,packagePath,receiptPath,lock);
-    process.exit(0);
+    return;
   }
   const input = qaInputSha256(backend, lock);
   checkoutSha(frontend, lock.frontendSha, {cleanPath: 'test'});
@@ -278,4 +278,9 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename
   const proof = verifyQaPackageProof(staging.package, lock, input, requiresRfqSchema(backend), requiresFqR01Schema(backend));
   const runtime = await attestRuntime(lock, frontend, proof, process.env.SUPABASE_ACCESS_TOKEN, staging.deployment);
   writeFileSync(receiptPath, JSON.stringify(runtime) + '\n', {flag: 'wx', mode: 0o600});
+}
+
+// Start the CLI without top-level await: the dedicated route imports this module's hash verifier.
+if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {
+  main().catch(error => { console.error(error); process.exitCode = 1; });
 }
