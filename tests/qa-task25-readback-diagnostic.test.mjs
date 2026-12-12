@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {assertTask25AuthEvidence,checkTask25AnonymousRefusal,readTask25SessionCounts,task25SessionCountSql} from './qa-task25-auth-gate.mjs';
 import {classifyQaResponseCookies,verifyMalformedQaLogin} from './helpers/qa-malformed-login.mjs';
 import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
@@ -101,7 +102,20 @@ test('protected entry grants no OIDC and is excluded from all mutating modes',()
  assert.match(job,/inputs\.source_run_id == '48968705667'/);assert.match(job,/github\.run_attempt == 1/);
  assert.doesNotMatch(job,/SUPABASE_ACCESS_TOKEN/);
  assert.ok(job.indexOf('--verify-source')<job.indexOf('secrets.FQ_TASK25_DB_READ_TOKEN'));
- assert.equal([...y.matchAll(/secrets\.FQ_TASK25_DB_READ_TOKEN/g)].length,4);
+ const readerSteps=y.split(/\n(?=      - )/).filter(step=>step.includes('secrets.FQ_TASK25_DB_READ_TOKEN'));
+ assert.deepEqual(readerSteps.map(step=>step.match(/^      - name: (.+)/m)?.[1]),[
+  'Verify isolated OIDC, one Storage object and session revocation',
+  'Recover the original run only; never issue credentials on a rerun',
+  'Diagnose the exact cleanup SELECT without OIDC or recovery writes',
+  'Verify the live staging assets and deployed isolated API before opening sessions',
+  'Read dedicated QA session state before the existing login rejection check',
+  'Read dedicated QA session state immediately after login rejection',
+ ]);
+ assert.equal([...y.matchAll(/secrets\.FQ_TASK25_DB_READ_TOKEN/g)].length,readerSteps.length);
+ for(const step of readerSteps.slice(-2)){
+  assert.match(step,/env\.QA_TASK25_FULL_REQUESTED == 'true'/);
+  assert.doesNotMatch(step,/SUPABASE_ACCESS_TOKEN|id-token|GITHUB_ENV/);
+ }
  assert.match(y,/inputs\.diagnostic_mode != 'task25_readback'/);
  const live=readFileSync(new URL('./qa-task25-live-probe.mjs',import.meta.url),'utf8');
  assert.ok(live.indexOf('await task25ReadbackBeforeMint')<live.indexOf('TASK25_PROBE_OIDC_REQUIRED'));
@@ -197,4 +211,93 @@ test('passive malformed-login cookie diagnostics classifies presence without lea
   assert.equal(Object.keys(evidence).length,9);
  }
  assert.equal(classifyQaResponseCookies({has:()=>true}).cookieClassificationAvailable,false);
+});
+
+test('task25 auth gate binds the three proofs and fails closed on missing or inconsistent evidence',()=>{
+ const identity={runId:'123',attempt:'1',mainSha:'mock',deploymentId:'mock'};
+ const counts={sessions:0,leases:0,logins:7};
+ const before={identity,counts}, negative={identity,result:'PASS',otherCookiePresent:true}, after={identity,counts};
+ assert.equal(assertTask25AuthEvidence(identity,before,negative,after).result,'PASS');
+ for(const bad of [
+  [before,null,after],[before,negative,{identity:{...identity,runId:'456'},counts}],
+  [before,negative,{identity,counts:{...counts,sessions:1}}],
+  [before,negative,{identity,counts:{...counts,logins:8}}],
+  [before,negative,{identity,counts:{...counts,leases:1}}],
+  [before,{...negative,result:'FAIL'},after],[before,{...negative,otherCookiePresent:'true'},after],
+ ])assert.throws(()=>assertTask25AuthEvidence(identity,...bad),/TASK25_AUTH_EVIDENCE_/);
+});
+
+test('task25 auth gate requests only aggregate read-only evidence',async()=>{
+ const token='offline-mock-read-token';
+ const counts={sessions:0,leases:0,logins:7};
+ assert.deepEqual(await readTask25SessionCounts(token,async(url,init)=>{
+  assert.equal(new URL(url).pathname,'/v1/projects/'+task25.project+'/database/query/read-only');
+  assert.equal(init.redirect,'error');
+  assert.equal(init.headers.Authorization,'Bearer '+token);
+  assert.deepEqual(JSON.parse(init.body),{query:task25SessionCountSql});
+  assert.match(task25SessionCountSql,/^SELECT /);
+  return Response.json([counts]);
+ }),counts);
+ await assert.rejects(readTask25SessionCounts('',()=>assert.fail()),/READ_TOKEN_MISSING/);
+ await assert.rejects(readTask25SessionCounts(token,async()=>Response.json([{...counts,sessions:1}])),/READ_NOT_CLEAN/);
+ await assert.rejects(readTask25SessionCounts(token,async()=>{throw Error('offline secret marker');}),/^Error: TASK25_AUTH_READ_UNAVAILABLE$/);
+});
+
+test('task25 auth gate checks real HTTP contracts in mocked transport without replaying credentials',async()=>{
+ const id=task25.project+'_12345678-0000-1111-2222-123456789abc_1';
+ const health={ok:true,projectRef:task25.project,environment:'staging',qaRun:task25.runtimeRun,
+  qaGatewayRun:task25.gatewayRun,backendSha:task25.backendSha,qaDataSchema:task25.schema,qaStorageBucket:task25.bucket,
+  legacyQaSchemaReady:true,deploymentId:id};
+ const normal=[
+  [200,health,[]],[400,{error:'mock validation error'},['mock_non_session=private-value']],
+  [200,{authenticated:false,role:null},[]],[403,{error:'OWNER_ONLY'},[]],
+ ];
+ const choices=[
+  [1,[401,{error:'bad'},[]]], [1,[400,[],[]]], [1,[400,{error:'bad',ok:true},[]]],
+  [1,[400,{error:'bad',sessionToken:null},[]]], [1,[400,{error:'bad'},['freight_session=private-value']]],
+  [1,[400,{error:'bad'},['unparseable']]], [2,[200,{authenticated:true,role:null},[]]],
+  [2,[200,{authenticated:false,role:'owner'},[]]], [2,[503,{authenticated:false,role:null},[]]],
+  [3,[200,{error:'OWNER_ONLY'},[]]], [3,[403,{error:'gateway block'},[]]],
+ ];
+ const run=(cases,seen)=>checkTask25AnonymousRefusal(id,async(url,init)=>{
+  assert.equal(url.origin,'https://'+task25.project+'.supabase.co');
+  assert.equal(url.searchParams.get('forceFunctionRegion'),task25.region);
+  assert.equal(init.headers['x-freight-qa-deployment'],id);
+  assert.equal(init.credentials,'omit');
+  assert.equal(init.redirect,'error');
+  assert.equal(Object.keys(init.headers).some(key=>/authorization|cookie/i.test(key)),false);
+  const route=url.pathname.split('/'+task25.api)[1];
+  seen.push([init.method,route]);
+  const [status,data,cookies]=cases[seen.length-1], headers=new Headers();
+  for(const cookie of cookies)headers.append('set-cookie',cookie);
+  return Response.json(data,{status,headers});
+ });
+ const seen=[];
+ const ok=await run(normal,seen);
+ assert.deepEqual(ok,{result:'PASS',otherCookiePresent:true});
+ assert.deepEqual(seen,[['GET','/health'],['POST','/api/auth'],['GET','/api/session'],['GET','/api/owner-register-execution']]);
+ assert.doesNotMatch(JSON.stringify(ok),/mock_non_session|private-value|mock validation error/);
+ assert.equal((await run(normal.map((x,i)=>i===1?[400,{error:'bad'},[]]:x),[])).otherCookiePresent,false);
+ for(const [index,bad] of choices)
+  await assert.rejects(run(normal.map((x,i)=>i===index?bad:x),[]),/TASK25_AUTH_/);
+});
+
+test('task25 auth gate occurs after proof and before OIDC; AFTER is checked on negative failure',()=>{
+ const y=readFileSync(new URL('../'+workflow,import.meta.url),'utf8');
+ const real=y.split('\n  real-qa:\n')[1].split('\n  maintenance-rehearsal:\n')[0];
+ const steps=real.split(/\n(?=      - )/);
+ const markers=['qa-task25-probe-evidence.mjs --receipt','qa-task25-auth-gate.mjs --before','qa-task25-auth-gate.mjs --negative',
+  'qa-task25-auth-gate.mjs --after','task12-ci-oidc-bindings.mjs','id: qa_auth','id: qa_acceptance'];
+ const indexes=markers.map(m=>steps.findIndex(s=>s.includes(m)));
+ assert.ok(indexes[0]>=0&&indexes.every((n,i)=>i===0||n>indexes[i-1]));
+ const negative=steps[indexes[2]],after=steps[indexes[3]],mint=steps[indexes[4]],final=steps[indexes[6]];
+ assert.match(negative,/steps\.task25_auth_before\.outcome == 'success'/);
+ assert.match(negative,/env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL/);
+ assert.doesNotMatch(negative,/secrets\.|GITHUB_ENV/);
+ assert.match(after,/!cancelled\(\).*steps\.task25_auth_before\.outcome == 'success'/);
+ assert.doesNotMatch(after,/task25_auth_negative\.outcome/);
+ assert.ok(mint.indexOf('--require')<mint.indexOf('node tests/task12-ci-oidc-bindings.mjs'));
+ assert.match(final,/qa-task25-auth-gate\.mjs --require/);
+ const auth=readFileSync(new URL('./task12-ci-auth.mjs',import.meta.url),'utf8');
+ assert.match(auth,/report\.task25AuthPrecheck=requireTask25AuthEvidence\(\);[\s\S]+?\}else\{\n\s+report\.malformedLogin=await verifyMalformedQaLogin/);
 });
