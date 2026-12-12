@@ -76,4 +76,21 @@ test('staging banner refuses stale or divergent metadata and preserves separate 
   const r=await renderStage(m);assert.match(r.innerHTML,/Сведения о тестовой версии проверяются/);assert.doesNotMatch(r.innerHTML,/data-release-reload/);
  }
  const unknown=await renderStage(meta(76),'','e'.repeat(12));assert.match(unknown.innerHTML,/Сведения о тестовой версии проверяются/);assert.doesNotMatch(unknown.innerHTML,/data-release-reload/);
+ const {task25}=await import('../scripts/release/locked-qa-task25.mjs');
+ const {task25BrowserHealthView,task25BrowserPairView}=await import('./helpers/isolated-qa-acceptance.mjs');
+ const dedicated=meta(75);
+ dedicated.receipt={...dedicated.receipt,frontendSha:task25.frontendSha,backendSha:task25.backendSha,apiFunction:task25.api};
+ dedicated.health={...dedicated.health,backendSha:task25.backendSha,qaRun:task25.runtimeRun,qaGatewayRun:task25.gatewayRun,
+  qaDataSchema:task25.schema,qaStorageBucket:task25.bucket,legacyQaSchemaReady:true};
+ const runtime={frontendSha:task25.frontendSha,backendSha:task25.backendSha,function:task25.api,
+  frontendTransport:'RUNNER_FROZEN_GIT',stagingUrl:task25.browserSite,
+  qaDataSchema:task25.schema,qaStorageBucket:task25.bucket,activeRuntimePair:dedicated.receipt};
+ // Same frozen status consumer: raw dedicated identifiers deliberately do not
+ // masquerade as the shared gateway; the verified browser view supplies aliases.
+ const raw=await renderStage(dedicated);assert.match(raw.innerHTML,/Сведения о тестовой версии проверяются/);
+ const view={...dedicated,receipt:task25BrowserPairView(dedicated.receipt,runtime),
+  health:task25BrowserHealthView(dedicated.health,runtime)};
+ assert.equal((await renderStage(view)).hidden,true);
+ assert.equal(view.receipt.apiDeploymentId,dedicated.health.deploymentId);
+ assert.equal(dedicated.receipt.apiFunction,task25.api);
 });

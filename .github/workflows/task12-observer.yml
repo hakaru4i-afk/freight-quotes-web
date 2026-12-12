@@ -67,6 +67,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
   all-robots:
+    if: startsWith(vars.FREIGHT_QA_BROKER_WINDOW, 'task25-') == false
     name: "Robots: execute 37 mapped checks, report PASS/PARTIAL/FAIL/BLOCKED"
     runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
     timeout-minutes: 45
@@ -121,6 +122,7 @@ jobs:
             exit 1
           fi
   authenticated-qa-preflight:
+    if: startsWith(vars.FREIGHT_QA_BROKER_WINDOW, 'task25-') == false
     name: "Protected QA: real Owner/Carrier/Logistic authentication and denial checks"
     runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
     timeout-minutes: 12
@@ -165,6 +167,7 @@ jobs:
             exit 1
           fi
   real-business-journey:
+    if: startsWith(vars.FREIGHT_QA_BROKER_WINDOW, 'task25-') == false
     name: "Real QA browser: Owner creates, Carriers bid, Owner selects, Carrier executes"
     runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
     timeout-minutes: 25

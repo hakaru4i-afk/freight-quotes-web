@@ -8,6 +8,10 @@ on:
       - 'scripts/release/compose-release-tree.mjs'
       - 'tests/compose-release-tree.test.mjs'
       - 'scripts/release/locked-qa-*.mjs'
+      - 'scripts/release/task25-qa-transport.mjs'
+      - 'tests/task25-qa-transport.test.mjs'
+      - 'tests/locked-qa-task25-route.test.mjs'
+      - '.github/workflows/isolated-qa-oidc-browser.yml'
       - 'tests/locked-staging.test.mjs'
       - 'tests/locked-qa-package.test.mjs'
       - 'test/staging-transport-20261111.js'
@@ -16,7 +20,7 @@ on:
       confirmation:
         description: "Выбрать STAGING ONLY для подготовки теста; Production не разрешается"
         type: choice
-        options: ['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION']
+        options: ['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION', 'RECOVER STAGING', 'PREPARE ISOLATED 2.5']
         default: 'CANCEL'
         required: true
       selection_commit:
@@ -29,6 +33,14 @@ on:
         default: ''
       adopted_pair:
         description: "Пусто — подготовить кандидата; JSON двух SHA — проверить уже принятую пару"
+        type: string
+        default: ''
+      recovery_run:
+        description: "RECOVER STAGING only: original failed run ID"
+        type: string
+        default: ''
+      recovery_attempt:
+        description: "RECOVER STAGING only: original attempt holding the rollback snapshot"
         type: string
         default: ''
 permissions:
@@ -54,7 +66,7 @@ jobs:
           set -euo pipefail
           git sparse-checkout disable
           git restore --source=HEAD --worktree -- .
-          node --test tests/locked-staging.test.mjs tests/locked-qa-package.test.mjs tests/compose-release-tree.test.mjs
+          node --test tests/locked-staging.test.mjs tests/locked-qa-package.test.mjs tests/locked-qa-rollback.test.mjs tests/locked-qa-pages-rollback.test.mjs tests/task25-qa-transport.test.mjs tests/locked-qa-task25-route.test.mjs tests/compose-release-tree.test.mjs
       - name: Read-only complete live production inventory preflight (no credentials or deployment)
         run: node --input-type=module -e 'import {captureRoot} from "./scripts/release/locked-staging.mjs"; console.log("LIVE_ROOT_INVENTORY_PASS",(await captureRoot()).size)'
   prepare-selection:
@@ -131,10 +143,12 @@ jobs:
           if-no-files-found: error
           retention-days: 2
   prepare:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'STAGING ONLY'
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'STAGING ONLY' && vars.FREIGHT_QA_BROKER_WINDOW == ''
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      rollback_artifact: ${{ steps.rollback_backup.outputs.artifact-id }}
     permissions:
       actions: read
       contents: read
@@ -151,12 +165,14 @@ jobs:
       - name: Reject source selection arguments in staging deployment mode
         shell: bash
         env:
+          RECOVERY_RUN: ${{ inputs.recovery_run }}
+          RECOVERY_ATTEMPT: ${{ inputs.recovery_attempt }}
           SELECTION_COMMIT: ${{ inputs.selection_commit }}
           APPROVED_SELECTION_SHA256: ${{ inputs.selection_sha256 }}
           ADOPTED_RELEASE_PAIR: ${{ inputs.adopted_pair }}
         run: |
           set -euo pipefail
-          if [ -n "$SELECTION_COMMIT$APPROVED_SELECTION_SHA256$ADOPTED_RELEASE_PAIR" ]; then
+          if [ -n "$SELECTION_COMMIT$APPROVED_SELECTION_SHA256$ADOPTED_RELEASE_PAIR$RECOVERY_RUN$RECOVERY_ATTEMPT" ]; then
             echo "::error::SELECTION_INPUTS_REQUIRE_PREPARE_SELECTION"
             exit 1
           fi
@@ -221,13 +237,31 @@ jobs:
           node scripts/release/locked-offer-scoring.mjs candidate-web candidate-backend
           node scripts/release/locked-staging.mjs package candidate-web "$work/pages" "$work/root-proof.json"
           node scripts/release/locked-staging.mjs verify-root "$work/root-proof.json"
+      - name: Capture the verified previous QA API before replacing it
+        id: rollback_plan
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          node scripts/release/locked-staging.mjs plan-rollback candidate-backend "$LOCKED_STAGE_DIR/api" "$LOCKED_STAGE_DIR/rollback.enc"
+          if [ -f "$LOCKED_STAGE_DIR/rollback.enc" ]; then echo "sealed=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        id: rollback_backup
+        if: steps.rollback_plan.outputs.sealed == 'true'
+        with:
+          name: locked-staging-api-rollback-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ env.LOCKED_STAGE_DIR }}/rollback.enc
+            ${{ env.LOCKED_STAGE_DIR }}/rollback-origin.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Reuse or build and independently read back the existing isolated QA function
         env:
           GH_TOKEN: ${{ github.token }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
           set -euo pipefail
-          node scripts/release/locked-staging.mjs prepare-api candidate-backend "$LOCKED_STAGE_DIR/api" "$LOCKED_STAGE_DIR/build-proof.json"
+          node scripts/release/locked-staging.mjs prepare-api candidate-backend "$LOCKED_STAGE_DIR/api" "$LOCKED_STAGE_DIR/build-proof.json" "$LOCKED_STAGE_DIR/rollback.enc"
           node scripts/release/locked-staging.mjs write-pair candidate-web "$LOCKED_STAGE_DIR/pages" "$LOCKED_STAGE_DIR/build-proof.json"
           node scripts/release/locked-staging.mjs verify-root "$LOCKED_STAGE_DIR/root-proof.json"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -351,3 +385,134 @@ jobs:
           path: locked-staging-attestation.json
           if-no-files-found: error
           retention-days: 14
+  rollback-api:
+    needs: [prepare, deploy, verify]
+    if: always() && github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && ((inputs.confirmation == 'STAGING ONLY' && needs.prepare.outputs.rollback_artifact != '' && (needs.prepare.result != 'success' || needs.deploy.result != 'success' || needs.verify.result != 'success')) || (inputs.confirmation == 'RECOVER STAGING' && vars.FREIGHT_QA_BROKER_WINDOW == ''))
+    environment: isolated-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - name: Validate recovery arguments
+        if: inputs.confirmation == 'RECOVER STAGING'
+        env:
+          SOURCE_RUN: ${{ inputs.recovery_run }}
+          SOURCE_ATTEMPT: ${{ inputs.recovery_attempt }}
+          SELECTION_COMMIT: ${{ inputs.selection_commit }}
+          APPROVED_SELECTION_SHA256: ${{ inputs.selection_sha256 }}
+          ADOPTED_RELEASE_PAIR: ${{ inputs.adopted_pair }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN" =~ ^[1-9][0-9]{0,15}$ && "$SOURCE_ATTEMPT" =~ ^[1-9][0-9]{0,5}$ ]]
+          test -z "$SELECTION_COMMIT$APPROVED_SELECTION_SHA256$ADOPTED_RELEASE_PAIR"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: inputs.confirmation == 'STAGING ONLY'
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.rollback_artifact }}
+          path: previous-qa
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: inputs.confirmation == 'RECOVER STAGING'
+        with:
+          name: locked-staging-api-rollback-attempt-${{ inputs.recovery_attempt }}
+          run-id: ${{ inputs.recovery_run }}
+          github-token: ${{ github.token }}
+          path: previous-qa
+      - name: Restore and verify QA API, then prepare the previous Pages package
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          QA_RECOVERY_SOURCE_RUN: ${{ inputs.recovery_run }}
+          QA_RECOVERY_SOURCE_ATTEMPT: ${{ inputs.recovery_attempt }}
+        run: node scripts/release/locked-staging.mjs rollback-api previous-qa/rollback.enc previous-qa/rollback-origin.json recovery-pages recovery-proof.json
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: locked-staging-recovery-proof-attempt-${{ github.run_attempt }}
+          path: recovery-proof.json
+          if-no-files-found: error
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          name: locked-staging-recovery-pages-attempt-${{ github.run_attempt }}
+          path: recovery-pages
+  rollback-pages:
+    needs: rollback-api
+    if: always() && needs.rollback-api.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: github-pages
+    permissions:
+      actions: read
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: locked-staging-recovery-proof-attempt-${{ github.run_attempt }}
+      - name: Confirm production root immediately before recovery
+        run: node scripts/release/locked-staging.mjs verify-rollback-root recovery-proof.json
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: locked-staging-recovery-pages-attempt-${{ github.run_attempt }}
+      - name: Verify recovered staging manifest, API deployment identity and production root
+        run: node scripts/release/locked-staging.mjs verify-rollback-pages recovery-proof.json
+
+  task25-route:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-prepare' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'PREPARE ISOLATED 2.5'
+    environment: isolated-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - id: lock
+        run: |
+          node --input-type=module <<'JS' >> "$GITHUB_OUTPUT"
+          import {readLock,requireCheck} from './scripts/release/locked-release.mjs';
+          import {matchesTask25Pair} from './scripts/release/locked-qa-task25.mjs';
+          import {readFileSync} from 'node:fs';
+          const lock=readLock(),{inputs}=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
+          requireCheck(matchesTask25Pair(lock)&&Object.entries(inputs).every(([key,value])=>key==='confirmation'||value===''),'TASK25_ROUTE_EXACT_PAIR_REQUIRED');
+          console.log('backend='+lock.backendSha);
+          JS
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          path: candidate-backend
+          ref: ${{ steps.lock.outputs.backend }}
+          token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Provision and attest dedicated 2.5 API and broker
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FREIGHT_QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
+        run: node scripts/release/locked-qa-task25-route.mjs candidate-backend "$RUNNER_TEMP/task25-api" task25-route-receipt.json
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: task25-route-receipt-attempt-${{ github.run_attempt }}
+          path: task25-route-receipt.json
+          if-no-files-found: error

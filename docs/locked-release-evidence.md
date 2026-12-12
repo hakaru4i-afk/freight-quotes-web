@@ -35,6 +35,14 @@ The source selection helper is repository-independent and makes no deployment, S
 
 In the existing main-only `isolated-qa` environment of `freight-quotes-web`, configure `BACKEND_QA_READ_TOKEN` with a fine-grained GitHub token restricted to the private `freight-quotes` repository and Contents: Read-only (Metadata: Read-only is implicit). No Actions write, Administration, or production deployment rights. All locked backend and E2E jobs use this environment and validate the exact backend commit before checkout. E2E also checks presence of its existing provider readback credential `SUPABASE_ACCESS_TOKEN`; never paste values into issues or logs. The replacement repository secret `BACKEND_RELEASE_TOKEN_V2` supplies the existing `BACKEND_RELEASE_TOKEN` process variable for protected backup dispatch and private source checkout, including the approved rollback and provider maintenance workflows. Do not copy it to the QA environment. The candidate mapping is not a live cutover; retain the original credential until the replacement has verified actual dispatch, protected backup readback and recovery. No fallback to the old secret is automatic. This change does not authorize a release or replace runtime alignment or test evidence.
 
+### Dedicated QA for task 2.5
+
+The dedicated QA result is not production release evidence. Keep the approved Frontend/Backend pair immutable. Do not update the shared QA API, the existing broker or shared `/test/` to run this lane.
+
+Before first provisioning, confirm an exclusive staging administration window, empty relevant queues, and no competing GitHub or direct Supabase deployer. The provider's deploy operation is an upsert; a metadata 404 and GitHub concurrency are not an atomic provider-side create-if-absent. If exclusivity cannot be established, do not dispatch prepare. A pre-existing dedicated function must match the verified package or preparation stops; do not overwrite it to resolve a mismatch.
+
+Use the protected prepare, probe and FULL stages in order. Keep ordinary mutating QA out of that window. A cancelled or interrupted probe is not a clean probe: retain its run-specific intent, reconcile only the matching staging fixture and verify physical Storage, database and broker state before retrying. A file hidden from API list/download or an HTTP success from lease finish does not independently demonstrate cleanup. Do not allow FULL until the probe and its cleanup evidence are bound to the same candidate and live deployments. Final closure additionally requires FULL 37/37 and independent acceptance.
+
 
 ## Permanent version-linkage procedure (verified 2026-11-25)
 

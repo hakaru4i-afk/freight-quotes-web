@@ -1,3 +1,4 @@
+import {task25,task25DeploymentFromReceipt} from '../scripts/release/locked-qa-task25.mjs';
 import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
 import {routeLifetime} from './helpers/route-lifetime.mjs';
 import{map50Scenario}from'./map50-real-scenario.mjs';
@@ -6,7 +7,7 @@ import {runActors,cabinetParallelism,verifyPrivateDenials} from './helpers/qa-pa
 import {businessReadScope,reviewedGroupOperation} from './helpers/qa-reviewed-browser-scope.mjs';
 import {cabinetMatrix} from "./alignment-cabinet-matrix.mjs";
 import {alignmentScenarios} from "./alignment-real-scenarios.mjs";
-import {fixtureOrder,requireBusinessFixture,tenderCheck,browserRuntimeReceipt,isolatedHealthRequest,verifyBrowserHealth} from './helpers/isolated-qa-acceptance.mjs';
+import {fixtureOrder,requireBusinessFixture,tenderCheck,browserRuntimeReceipt,isolatedHealthRequest,verifyBrowserHealth,task25BrowserHealthView,task25BrowserPairView} from './helpers/isolated-qa-acceptance.mjs';
 /** Real local candidate UI + real isolated Edge API. No mocked server responses.
  * Node transports HTTPS with the environment CA and proxy; Chromium loads local
  * candidate assets. No TLS checks are disabled and no machine trust is changed.
@@ -41,10 +42,16 @@ const metadata=qaRun==='carrier124nov18'
 // An isolated backend candidate can be verified before changing published metadata.
 const proofFile=process.env.QA_BROWSER_BACKEND_PROOF_FILE;
 const runtime=proofFile?JSON.parse(await readFile(proofFile,'utf8')):undefined;
+const dedicated=process.env.QA_TASK25_ROUTE==='true';
+if(dedicated){
+ task25DeploymentFromReceipt(runtime);
+ assert.equal(qaRun,task25.gatewayRun,'TASK25_BROWSER_GATEWAY_ALIAS_REQUIRED');
+}
+const actualFunction=dedicated?task25.api:qaFunction;
 if(runtime){
  const proof=runtime;
  if(lockedCandidate)assert.equal(proof.frontendSha,gitSha);
- assert.equal(proof.function,qaFunction);assert.ok(Number.isInteger(proof.version)&&proof.version>0);assert.match(proof.bundle,/^[a-f0-9]{64}$/);assert.match(proof.sourceCommit,/^[a-f0-9]{40}$/);
+ assert.equal(proof.function,actualFunction);assert.ok(Number.isInteger(proof.version)&&proof.version>0);assert.match(proof.bundle,/^[a-f0-9]{64}$/);assert.match(proof.sourceCommit,/^[a-f0-9]{40}$/);
  Object.assign(metadata,{isolatedQaVersion:proof.version,isolatedQaBundleSha256:proof.bundle,isolatedQaSourceCommit:proof.sourceCommit});
 }
 if(lockedCandidate&&process.env.QA_BROWSER_PUBLISHED==='true'){
@@ -65,8 +72,8 @@ const sessions=JSON.parse(await readFile(process.env.QA_SESSIONS_FILE||'/tmp/fre
 const mime={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg'};
 const server=createServer(async(req,res)=>{const path=new URL(req.url,'http://localhost').pathname;const file=resolve(root,'.'+(path==='/test/'?'/test/index.html':path));if(!file.startsWith(root+'/test/')){res.writeHead(403).end();return;}try{res.writeHead(200,{'Content-Type':mime[extname(file)]||'application/octet-stream'});res.end(await readFile(file));}catch{res.writeHead(404).end();}});
 await new Promise(done=>server.listen(0,'127.0.0.1',done));const published=process.env.QA_BROWSER_PUBLISHED==='true';
-const origin=published?'https://hakaru4i-afk.github.io':'http://127.0.0.1:'+server.address().port;
-const browser=await chromium.launch({headless:true,args:map50?['--use-angle=swiftshader','--enable-unsafe-swiftshader']:[]});const report={frontendSha:gitSha,runId:process.env.GITHUB_RUN_ID,runAttempt:process.env.GITHUB_RUN_ATTEMPT,backendFunction:qaFunction,backendVersion:metadata.isolatedQaVersion,backendBundle:metadata.isolatedQaBundleSha256,backendSourceCommit:metadata.isolatedQaSourceCommit||metadata.backendSourceCommit,startedAt:new Date().toISOString(),sourceSite:published?'https://hakaru4i-afk.github.io/freight-quotes-web/test/':origin,servedAssetHashes:{},sourceAssets:{},environment:'isolated-qa-'+qaRun,transport:'TLS_VERIFIED_REAL_HTTP',sourceTreeDirty,immutableSource:true,mocks:false,roles:[],calls:[]};
+const origin=dedicated?new URL(task25.browserSite).origin:published?'https://hakaru4i-afk.github.io':'http://127.0.0.1:'+server.address().port;
+const browser=await chromium.launch({headless:true,args:map50?['--use-angle=swiftshader','--enable-unsafe-swiftshader']:[]});const report={frontendSha:gitSha,runId:process.env.GITHUB_RUN_ID,runAttempt:process.env.GITHUB_RUN_ATTEMPT,backendFunction:actualFunction,backendVersion:metadata.isolatedQaVersion,backendBundle:metadata.isolatedQaBundleSha256,backendSourceCommit:metadata.isolatedQaSourceCommit||metadata.backendSourceCommit,startedAt:new Date().toISOString(),sourceSite:dedicated?task25.browserSite:published?'https://hakaru4i-afk.github.io/freight-quotes-web/test/':origin,frontendTransport:dedicated?'RUNNER_FROZEN_GIT':'PUBLISHED_PAGES',servedAssetHashes:{},sourceAssets:{},environment:'isolated-qa-'+qaRun,transport:'TLS_VERIFIED_REAL_HTTP',sourceTreeDirty,immutableSource:true,mocks:false,roles:[],calls:[]};
 await mkdir(evidenceDir,{recursive:true});
 const html=await readFile(resolve(root,'test/index.html'),'utf8');
 for(const name of new Set([...html.matchAll(/(?:src|href)="\.\/([^"?]+)(?:\?[^"]*)?"/g)].map(m=>m[1]))){report.sourceAssets[name]=createHash('sha256').update(await readFile(resolve(root,'test',name))).digest('hex');}
@@ -146,14 +153,26 @@ try{await runActors(actors,async actor=>{
    const r=await fetchWithRetry(url.href,{redirect:'error',cache:'no-store'});const bytes=Buffer.from(await r.arrayBuffer());
    const name=decodeURIComponent(url.pathname.slice('/freight-quotes-web/test/'.length))||'index.html';
    if(r.ok){const local=resolve(root,'test',name);assert.ok(local.startsWith(root+'/test/'));if(lockedCandidate||/\.(?:html|js|mjs|css|svg|ttf|png)$/.test(name)||name==='build-info.json')assert.deepEqual(bytes,await readFile(local),'Published asset differs: '+name);report.servedAssetHashes[name]=createHash('sha256').update(bytes).digest('hex');}
-   const headers=Object.fromEntries(r.headers);delete headers['content-encoding'];delete headers['content-length'];await route.fulfill({status:r.status,headers,body:bytes});return;
+   const headers=Object.fromEntries(r.headers);delete headers['content-encoding'];delete headers['content-length'];
+   // Hash and compare the raw receipt above; only the frozen browser gets an alias view.
+   let body=bytes;
+   if(dedicated&&r.ok&&name==='active-runtime-pair.json'){
+    body=Buffer.from(JSON.stringify(task25BrowserPairView(JSON.parse(bytes.toString('utf8')),runtime)));
+    headers['x-freight-qa-presentation']='gateway-alias';
+   }
+   await route.fulfill({status:r.status,headers,body});return;
   }
   if(isolatedHealthRequest(url.href,req.method(),qaFunction)){
    // Read the actual isolated public health endpoint, without browser credentials.
    const r=await fetchWithRetry(url.href,{redirect:'error',cache:'no-store'});
    assert.equal(r.status,200,'ISOLATED_BROWSER_HEALTH_HTTP');
-   const body=Buffer.from(await r.arrayBuffer());verifyBrowserHealth(JSON.parse(body.toString('utf8')),runtime);
+   const raw=Buffer.from(await r.arrayBuffer()),health=JSON.parse(raw.toString('utf8'));
    const headers=Object.fromEntries(r.headers);delete headers['content-encoding'];delete headers['content-length'];headers['access-control-allow-origin']=origin;
+   let body=raw;
+   if(dedicated){
+    body=Buffer.from(JSON.stringify(task25BrowserHealthView(health,runtime)));
+    headers['x-freight-qa-presentation']='gateway-alias';
+   }else verifyBrowserHealth(health,runtime);
    await route.fulfill({status:r.status,headers,body});return;
   }
   if(map50&&url.hostname==='router.project-osrm.org'&&url.pathname.startsWith('/route/v1/driving/')&&req.method()==='GET'){

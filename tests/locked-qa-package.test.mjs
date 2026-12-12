@@ -175,7 +175,7 @@ test('locked staging and portable evidence use independent hosted Linux runners 
 
 test('mobile staging dispatch requires an explicit selection and defaults to no deployment',()=>{
  const workflow=readFileSync(new URL('../.github/workflows/locked-qa-staging.yml',import.meta.url),'utf8');
- assert.match(workflow,/options: \['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION'\]/);
+ assert.match(workflow,/options: \['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION', 'RECOVER STAGING', 'PREPARE ISOLATED 2\.5'\]/);
  assert.match(workflow,/default: 'CANCEL'/);
  assert.match(workflow,/inputs\.confirmation == 'STAGING ONLY'/);
  assert.doesNotMatch(workflow,/inputs\.confirmation == 'CANCEL'/);
@@ -192,6 +192,14 @@ test('mobile staging dispatch requires an explicit selection and defaults to no 
  assert.match(staging,/SELECTION_INPUTS_REQUIRE_PREPARE_SELECTION/);
  assert.match(deployment,/needs: prepare/);
  assert.match(deployment,/needs\.prepare\.result == 'success'/);
+ const task25=workflow.match(/^  task25-route:\n([\s\S]*)/m)?.[1]||'';
+ assert.match(task25,/if: [^\n]*github\.event_name == 'workflow_dispatch'/);
+ assert.match(task25,/if: [^\n]*github\.ref == 'refs\/heads\/main'/);
+ assert.match(task25,/if: [^\n]*github\.actor == 'hakaru4i-afk'/);
+ assert.match(task25,/if: [^\n]*github\.triggering_actor == 'hakaru4i-afk'/);
+ assert.match(task25,/if: [^\n]*inputs\.confirmation == 'PREPARE ISOLATED 2\.5'/);
+ assert.match(task25,/environment: isolated-qa/);
+ assert.doesNotMatch(task25,/deploy-pages|pages: write/);
 });
 
 test('SH78 isolated package sets restricted role before all three transaction search paths',()=>{
@@ -288,7 +296,7 @@ test('staging preflight stops incompatible legacy schema before any deployment; 
  const work=mkdtempSync(join(tmpdir(),'qa-schema-preflight-'));t.after(()=>rmSync(work,{recursive:true,force:true}));
  const meta={slug:qaFunction,status:'ACTIVE',verify_jwt:false,id:deployment.id,version:deployment.version,ezbr_sha256:deployment.bundle};
  const health={ok:true,projectRef:qaProject,environment:'staging',qaRun,backendSha:lock.backendSha,deploymentId:[qaProject,deployment.id,deployment.version].join('_')};
- const read=(extra,wrong=false)=>async url=>Response.json(url.endsWith('/health')?{...health,...extra,...(wrong?{projectRef:'production'}:{})}:meta);
+ const read=(extra,wrong=false)=>async url=>Response.json(new URL(url).pathname.endsWith('/health')?{...health,...extra,...(wrong?{projectRef:'production'}:{})}:meta);
  const noPost=async()=>assert.fail('no query/deploy permitted when runtime proof is present');
  await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({legacyQaSchemaReady:false}),post:noPost}),/QA_SCHEMA_PREFLIGHT_NOT_READY:legacyQaSchemaReady/);
  await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({legacyQaSchemaReady:true},true),post:noPost}),/QA_SCHEMA_PREFLIGHT_RUNTIME_IDENTITY_INVALID/);
@@ -301,8 +309,18 @@ test('staging preflight stops incompatible legacy schema before any deployment; 
    return Response.json([row]);
  };
  assert.deepEqual(await preflightQaSchema(work,'synthetic',{read:read({}),post}),{mode:'legacy',rfq:false,productionAuthorized:false});
+ await assert.rejects(preflightQaSchema(work,'synthetic',{
+   read:read({qaDataSchema:'freight_qa_task25dec10',legacyQaSchemaReady:false}),post:noPost
+ }),/QA_SCHEMA_PREFLIGHT_TARGET_MISMATCH/);
  await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({}),post:async()=>new Response('',{status:403})}),/QA_SCHEMA_PREFLIGHT_READ_ONLY_HTTP_403/);
  await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({}),post:async()=>Response.json([{...row,keys_ready:false}])}),/QA_SCHEMA_PREFLIGHT_NOT_READY/);
+ const exactPair={frontendSha:'57fd98d54f3962551cfa94e00d4089b8187a9ce5',backendSha:'b6832573a74429cf3db7e40a269744cebf2e05dd'};
+ assert.deepEqual(await preflightQaSchema(work,'synthetic',{
+   lock:exactPair,read:read({}),post
+ }),{mode:'legacy',rfq:false,productionAuthorized:false});
+ await assert.rejects(preflightQaSchema(work,'synthetic',{
+   lock:exactPair,read:read({qaDataSchema:'freight_qa_task25dec10',qaStorageBucket:'freight-documents-qa-task25dec10',legacyQaSchemaReady:true}),post:noPost
+ }),/QA_SCHEMA_PREFLIGHT_TARGET_MISMATCH/);
  const dir=join(work,'src','transport-application');mkdirSync(dir,{recursive:true});
  writeFileSync(join(dir,'task2-snapshot-read.mjs'),'assignmentArchive');mkdirSync(join(work,'staging','fq-r01'),{recursive:true});writeFileSync(join(work,'staging','fq-r01','migration.sql'),'fixture');
  await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({fqR01SchemaReady:false}),post:noPost}),/QA_SCHEMA_PREFLIGHT_NOT_READY:fqR01SchemaReady/);

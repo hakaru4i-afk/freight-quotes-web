@@ -8,13 +8,14 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: owner-protected-published-qa20-dispatch
-  cancel-in-progress: false
+  group: owner-protected-published-qa20-source-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
   source-validation:
     if: >-
       (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'))
-    runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
+    # Static Node checks only; PR validation must not depend on the Owner's Mac.
+    runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0

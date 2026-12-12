@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {readFileSync} from 'node:fs';
+import {digest,qaFunction,qaProject,qaRun} from '../scripts/release/locked-release.mjs';
+import {assertQaBeforeDeploy,captureQaRollback,openRollback,restoreQaApi,sealRollback} from '../scripts/release/locked-qa-rollback.mjs';
+
+const id='0d4cedaf-3bcd-487b-b820-7b6a0b8d5a82';
+const settings={slug:qaFunction,name:qaFunction,status:'ACTIVE',id,verify_jwt:false};
+const entry='previous-source',candidate='candidate-source',config='{}';
+function fixture(){
+ let name=entry,version=81,oldSchema=true,writes=0;
+ const metadata=async()=>({...settings,version,ezbr_sha256:digest(name),
+  entrypoint_path:'/tmp/user_fn_'+qaProject+'_'+id+'_80/source/index.ts',import_map_path:'source/deno.json'});
+ const client={metadata,files:async()=>new Map([['index.ts',Buffer.from(name)],['deno.json',Buffer.from(config)]]),
+  health:async()=>({ok:true,projectRef:qaProject,qaRun,environment:'staging',deploymentId:[qaProject,id,version].join('_'),
+   backendSha:(oldSchema?'a':'b').repeat(40),legacyQaSchemaReady:oldSchema,qaDataSchema:oldSchema?undefined:'another-schema'}),
+  deploy:async files=>{writes++;name=files.get('index.ts').toString();version++;oldSchema=true;}};
+ return {client,replace:(value,allow=false)=>{name=value;version++;oldSchema=allow;},writes:()=>writes};
+}
+const planned={entrySha256:digest(candidate),configSha256:digest(config)};
+const pause=async()=>{};
+
+test('seals private source and binds it to the same run and credential',async()=>{
+ const {client}=fixture();
+ const snapshot=await captureQaRollback(client,planned);
+ const run={runId:'12',attempt:'1'},token='only-for-test';
+ const bytes=sealRollback(snapshot,run,token);
+ assert.ok(!bytes.includes(Buffer.from(entry)));
+ assert.deepEqual(openRollback(bytes,run,token),snapshot);
+ assert.throws(()=>openRollback(bytes,{...run,attempt:'2'},token));
+ assert.throws(()=>openRollback(bytes,run,'other'));
+});
+
+test('failed staging restores exact previous bytes and health, OK before mutation does not write',async()=>{
+ const f=fixture(),snapshot=await captureQaRollback(f.client,planned);
+ await assertQaBeforeDeploy(f.client,snapshot);
+ assert.equal((await restoreQaApi(f.client,snapshot,{pause})).version,81);
+ assert.equal(f.writes(),0);
+ f.replace(candidate);
+ await assert.rejects(assertQaBeforeDeploy(f.client,snapshot),/CHANGED_SINCE_BACKUP/);
+ assert.equal((await restoreQaApi(f.client,snapshot,{pause})).version,83);
+ assert.equal(f.writes(),1);
+});
+
+test('rejects unknown concurrent deployments and rejects write success with wrong prior schema',async()=>{
+ const f=fixture(),snapshot=await captureQaRollback(f.client,planned);
+ f.replace('outside');
+ await assert.rejects(restoreQaApi(f.client,snapshot,{pause}),/REFUSES_UNKNOWN_PACKAGE/);
+ assert.equal(f.writes(),0);
+ f.replace(candidate);
+ const original=f.client.deploy;
+ f.client.deploy=async files=>{await original(files);f.replace(entry);};
+ await assert.rejects(restoreQaApi(f.client,snapshot,{pause}),/PREVIOUS_SCHEMA_MISMATCH/);
+});
+
+test('protected workflow saves encrypted rollback before mutation and covers downstream verification failure',()=>{
+ const workflow=readFileSync('.github/workflows/locked-qa-staging.yml','utf8');
+ assert.ok(workflow.indexOf('id: rollback_backup')<workflow.indexOf('prepare-api candidate-backend'));
+ assert.match(workflow,/rollback-api:[\s\S]*needs: \[prepare, deploy, verify\][\s\S]*needs.verify.result != 'success'/);
+ assert.match(workflow,/path: \|\s*\$\{\{ env.LOCKED_STAGE_DIR \}\}\/rollback.enc/);
+});

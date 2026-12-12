@@ -210,9 +210,14 @@ test('manual diagnostics use one exclusive choice and preserve ordinary and Owne
  assert.match(probeJob,/github\.event_name == 'workflow_dispatch'/);
  assert.match(probeJob,/inputs\.diagnostic_mode == 'broker_probe'/);
  assert.match(probeJob,/github\.actor_id == '349383214'/);
- const realCondition=protectedQa.match(/^    if: (.+)$/m)?.[1];
- assert.ok(realCondition?.includes("!(inputs.diagnostic_mode == 'broker_probe')"));
- assert.ok(realCondition?.includes("inputs.broker_proof == ''"));
+ const realCondition=protectedQa.match(/^    if: >-\n((?:^      .+\n)+)/m)?.[1]?.replace(/\s+/g,' ');
+ assert.ok(realCondition,'read the complete folded real-qa condition');
+ const [dedicated,ordinary]=realCondition.split("|| (vars.FREIGHT_QA_BROKER_WINDOW == ''");
+ assert.ok(ordinary?.includes("inputs.diagnostic_mode != 'broker_probe'"));
+ assert.ok(ordinary.includes("inputs.diagnostic_mode != 'task25_full'"));
+ assert.ok(ordinary.includes("inputs.broker_proof == ''"));
+ assert.ok(dedicated.includes("vars.FREIGHT_QA_BROKER_WINDOW == 'task25-full'"));
+ assert.doesNotMatch(dedicated,/event_name == 'schedule'/);
  assert.match(probeJob,/vars\.FREIGHT_QA_BROKER_WINDOW != ''/);
  assert.match(probeJob,/Persist cleanup intent before any live request/);
  assert.ok(realCondition?.includes("vars.FREIGHT_QA_BROKER_WINDOW == ''"));

@@ -1,3 +1,4 @@
+import {task25,task25DeploymentFromReceipt} from './locked-qa-task25.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
@@ -48,8 +49,10 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
   assert.equal(runtime.frontendSha, lock.frontendSha);
   assert.equal(runtime.backendSha, lock.backendSha);
   assert.equal(runtime.sourceCommit, lock.backendSha);
-  assert.equal(runtime.function, qaFunction);
-  assert.equal(runtime.stagingUrl, stagingUrl);
+  const dedicated=runtime.function===task25.api||runtime.frontendTransport==='RUNNER_FROZEN_GIT';
+  if(dedicated)task25DeploymentFromReceipt(runtime);
+  assert.equal(runtime.function, dedicated?task25.api:qaFunction);
+  assert.equal(runtime.stagingUrl, dedicated?task25.browserSite:stagingUrl);
   assert.match(runtime.bundle, sha64);
   assert.match(runtime.qaEntrySha256, sha64);
   if (Object.hasOwn(runtime, 'qaInputSha256')) assert.match(runtime.qaInputSha256, sha64);
@@ -88,7 +91,8 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
     assert.equal(evidence.backendFunction, originalRuntime.function);
     assert.equal(evidence.backendVersion, originalRuntime.version);
     assert.equal(evidence.backendBundle, originalRuntime.bundle);
-    assert.equal(evidence.sourceSite, stagingUrl);
+    assert.equal(evidence.sourceSite, originalRuntime.stagingUrl);
+    if(dedicated)assert.equal(evidence.frontendTransport,'RUNNER_FROZEN_GIT');
     assert.equal(evidence.transport, 'TLS_VERIFIED_REAL_HTTP');
     assert.equal(evidence.mocks, false);
     assert.equal(evidence.immutableSource, true);
@@ -648,7 +652,8 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
       generatedAt: new Date(now).toISOString(),
       servedFrontendSha: lock.frontendSha,
       servedApiVerified: true,
-      stagingUrl,
+      stagingUrl:runtime.stagingUrl,
+      ...(dedicated?{frontendTransport:runtime.frontendTransport,productionAuthorized:false}:{}),
       qaProject,
       apiFunction: runtime.function,
       apiVersion: runtime.version,
