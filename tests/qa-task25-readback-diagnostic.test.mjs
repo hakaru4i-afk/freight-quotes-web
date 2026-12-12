@@ -96,9 +96,26 @@ test('protected entry grants no OIDC and is excluded from all mutating modes',()
  assert.match(job,/inputs\.source_run_id == '48968705667'/);assert.match(job,/github\.run_attempt == 1/);
  assert.doesNotMatch(job,/SUPABASE_ACCESS_TOKEN/);
  assert.ok(job.indexOf('--verify-source')<job.indexOf('secrets.FQ_TASK25_DB_READ_TOKEN'));
- assert.equal([...y.matchAll(/secrets\.FQ_TASK25_DB_READ_TOKEN/g)].length,3);
+ assert.equal([...y.matchAll(/secrets\.FQ_TASK25_DB_READ_TOKEN/g)].length,4);
  assert.match(y,/inputs\.diagnostic_mode != 'task25_readback'/);
  const live=readFileSync(new URL('./qa-task25-live-probe.mjs',import.meta.url),'utf8');
  assert.ok(live.indexOf('await task25ReadbackBeforeMint')<live.indexOf('TASK25_PROBE_OIDC_REQUIRED'));
  assert.match(live,/verifyPrepareReceipt[^\n]*\n\s+await task25ReadbackBeforeMint/);
+});
+
+test('dedicated FULL reads fixtures with its own step-local credential before opening sessions',()=>{
+ const y=readFileSync(new URL('../'+workflow,import.meta.url),'utf8');
+ const name='Verify the live staging assets and deployed isolated API before opening sessions';
+ const real=y.split('\n  real-qa:\n')[1].split('\n  maintenance-rehearsal:\n')[0];
+ const step=real.split('      - name: '+name+'\n')[1].split('\n      - ')[0];
+ assert.match(step,/FQ_TASK25_DB_READ_TOKEN: \$\{\{ env\.QA_TASK25_FULL_REQUESTED == 'true' && secrets\.FQ_TASK25_DB_READ_TOKEN \|\| '' \}\}/);
+ assert.match(step,/SUPABASE_ACCESS_TOKEN: \$\{\{ secrets\.SUPABASE_ACCESS_TOKEN \}\}/);
+ assert.doesNotMatch(step.split('        run:')[1],/FQ_TASK25_DB_READ_TOKEN/);
+ assert.doesNotMatch(y.split('\n  maintenance-rehearsal:\n')[1],/FQ_TASK25_DB_READ_TOKEN/);
+ const runtime=readFileSync(new URL('../scripts/release/locked-qa-runtime.mjs',import.meta.url),'utf8');
+ const dedicated=runtime.split('async function attestDedicated(')[1];
+ assert.equal((dedicated.match(/verifyTask25SecurityFixtures\(lock,process\.env\.FQ_TASK25_DB_READ_TOKEN\)/g)||[]).length,1);
+ assert.ok(dedicated.indexOf('await verifyTask25SecurityFixtures')<dedicated.indexOf('await attestTask25Route'));
+ assert.match(dedicated,/attestTask25Route\(lock,proof,process\.env\.SUPABASE_ACCESS_TOKEN\)/);
+ assert.match(dedicated,/prepareTask25Broker\(lock,process\.env\.SUPABASE_ACCESS_TOKEN\)/);
 });

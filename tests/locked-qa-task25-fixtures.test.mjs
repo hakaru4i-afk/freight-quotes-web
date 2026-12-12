@@ -9,6 +9,7 @@ test('requires all three fixed synthetic cases in dedicated staging on provider 
  let n=0;
  const request=async (url,options)=>{
   n++;
+  assert.equal(options.headers.Authorization,'Bearer fixture');
   assert.equal(url,'https://api.supabase.com/v1/projects/'+task25.project+'/database/query/read-only');
   const {query}=JSON.parse(options.body);
   assert.match(query,/JOIN "freight_qa_task25dec10"\.tenders/);
@@ -20,6 +21,7 @@ test('requires all three fixed synthetic cases in dedicated staging on provider 
  };
  await verifyTask25SecurityFixtures(lock,'fixture',request);
  await assert.rejects(verifyTask25SecurityFixtures({...lock,backendSha:'0'.repeat(40)},'fixture',request),/CONTEXT_REQUIRED/);
+ await assert.rejects(verifyTask25SecurityFixtures(lock,undefined,request),/CONTEXT_REQUIRED/);
  assert.equal(n,1);
 });
 test('a missing fixture or denied readback blocks dedicated FULL',async()=>{
