@@ -9,6 +9,8 @@ import {attestTask25Route} from '../scripts/release/locked-qa-task25-route.mjs';
 import {prepareTask25Broker,attestCleanupBroker} from '../scripts/release/locked-qa-task25-broker-deploy.mjs';
 import {readLock,requireCheck,digest} from '../scripts/release/locked-release.mjs';
 import {matchesTask25Pair,task25,task25FunctionUrl} from '../scripts/release/locked-qa-task25.mjs';
+import {requireTask25Readback,task25ReadbackBeforeMint} from './qa-task25-readback.mjs';
+export {cleanupReadbackSql} from './qa-task25-readback.mjs';
 
 const repository='hakaru4i-afk/freight-quotes-web', owner='hakaru4i-afk', origin='https://hakaru4i-afk.github.io';
 const filename='task25-storage-probe.txt', secret=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
@@ -117,21 +119,6 @@ export async function finishProbe(intent,fixture,broker,readCleanup,{requireVisi
  return {version:1,objectKey:fixture.objectKey,storageMissing:true,...counts};
 }
 
-export function cleanupReadbackSql(intent,fixture) {
- requireCheck(/^[1-9][0-9]{0,17}$/.test(intent.runId)&&/^[a-f0-9]{40}$/.test(intent.workflowSha)&&
-  intent.attempt==='1'&&fixture.order==='QA-CI-'+intent.runId+'-TASK25-PROBE'&&
-  /^documents\/[a-f0-9-]{36}$/.test(fixture.objectKey),'TASK25_PROBE_READBACK_SCOPE_REJECTED');
- const schema=task25.schema;
- return `SELECT
-  (SELECT count(*)::int FROM "${schema}".order_documents WHERE order_code='${fixture.order}' OR object_key='${fixture.objectKey}') documents,
-  (SELECT count(*)::int FROM "${schema}".order_access WHERE order_code='${fixture.order}') access,
-  (SELECT count(*)::int FROM "${schema}".order_access WHERE order_code ~ '^QA-CI-[1-9][0-9]{0,17}-TASK25-PROBE$') "pendingProbe",
-  (SELECT count(*)::int FROM storage.objects WHERE bucket_id='${task25.bucket}' AND name='${fixture.objectKey}') storage,
-  (SELECT CASE WHEN count(DISTINCT a.user_id)=1 THEN count(s.user_id)::int ELSE -1 END
-   FROM "${schema}".accounts a LEFT JOIN "${schema}".sessions s ON s.user_id=a.user_id WHERE a.login='rc20261110-owner' AND a.enabled=1) sessions,
-  (SELECT count(*)::int FROM "${schema}".ci_credential_leases WHERE actor='owner' AND run_id='${intent.runId}'
-   AND attempt=1 AND workflow_sha='${intent.workflowSha}' AND closed AND expires_at<=clock_timestamp()) lease`;
-}
 
 async function main(){
  const env=process.env, lock=readLock(), event=JSON.parse(readFileSync(env.GITHUB_EVENT_PATH,'utf8'));
@@ -154,6 +141,8 @@ async function main(){
   finally{rmSync(tmp,{recursive:true,force:true});}
  }
  const token=env.SUPABASE_ACCESS_TOKEN;
+ const readCleanup=(identity,fixture,phase='cleanup')=>requireTask25Readback(identity,fixture,{token,onDiagnostic:diagnostic=>
+  console.error('TASK25_PROBE_READBACK_DIAGNOSTIC '+JSON.stringify({phase,...diagnostic}))});
  const attest=async()=>{
   const route=await attestTask25Route(lock,proof,token);
   const broker=await (await prepareTask25Broker(lock,token))(route,{attestOnly:true});
@@ -163,6 +152,7 @@ async function main(){
  if(!recovery){
   const receiptPath=join(env.RUNNER_TEMP,'task25-prepare-proof','task25-route-receipt.json');
   verifyPrepareReceipt(JSON.parse(readFileSync(receiptPath,'utf8')),before,intent);
+  await task25ReadbackBeforeMint(intent,fixture,readCleanup);
  }
  const brokerDeploymentId=[task25.project,before.broker.id,before.broker.version].join('_');
  requireCheck(env.ACTIONS_ID_TOKEN_REQUEST_URL&&env.ACTIONS_ID_TOKEN_REQUEST_TOKEN,'TASK25_PROBE_OIDC_REQUIRED');
@@ -193,16 +183,7 @@ async function main(){
    'x-freight-task25-probe':intent.runId,...(session?{Authorization:'Bearer '+session}:{}),...(json?{'Content-Type':'application/json'}:{})},
    body:json?JSON.stringify(json):form});
  };
- const readCleanup=async (identity,fixture)=>{
-  requireCheck(token,'TASK25_PROBE_READBACK_TOKEN_REQUIRED');
-  const response=await request('https://api.supabase.com/v1/projects/'+task25.project+'/database/query/read-only',{
-   method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-   body:JSON.stringify({query:cleanupReadbackSql(identity,fixture)})});
-  requireCheck(response.ok,'TASK25_PROBE_READBACK_FAILED');
-  const rows=await response.json();
-  requireCheck(Array.isArray(rows)&&rows.length===1,'TASK25_PROBE_READBACK_INVALID');
-  return rows[0];
- };
+
  if(recovery){
   const result=await finishProbe(intent,fixture,broker,readCleanup);
   requireCheck(JSON.stringify(before.broker)===JSON.stringify(await attestCleanupBroker(lock,token)),'TASK25_PROBE_DEPLOYMENT_CHANGED');
