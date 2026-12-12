@@ -218,7 +218,7 @@ export async function attestRuntime(lock, frontend, proof, token, expectedDeploy
     stagingUrl, servedHashes, observedAt: new Date().toISOString()};
 }
 
-export async function attestDedicated(mode,frontend,backend,packagePath,receiptPath,lock){
+async function attestDedicated(mode,frontend,backend,packagePath,receiptPath,lock){
   const {attestTask25Route}=await import('./locked-qa-task25-route.mjs');
   const {buildTask25QaApi,qaTask25InputSha256}=await import('./locked-qa-task25-package.mjs');
   const {prepareTask25Broker}=await import('./locked-qa-task25-broker-deploy.mjs');

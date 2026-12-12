@@ -1,14 +1,13 @@
 import{ensureAddressedLogistic}from'./qa-addressed-logistic-profile.mjs';
 import{verifyMalformedQaLogin}from'./helpers/qa-malformed-login.mjs';
-import {qaAuthRequest} from './helpers/qa-auth-request.mjs';
 import {readLock} from '../scripts/release/locked-release.mjs';
 import {task25FullRequested} from '../scripts/release/locked-qa-task25-mode.mjs';
-import {assertTask25Health,task25DeploymentFromReceipt} from '../scripts/release/locked-qa-task25.mjs';
+import {assertTask25Health,task25DeploymentFromReceipt,task25} from '../scripts/release/locked-qa-task25.mjs';
 import {mkdir,readFile,writeFile,rm} from 'node:fs/promises';
-const path='/tmp/freight-ci-qa/sessions.json';
+const path='/tmp/freight-ci-qa/sessions.json',base='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-api-qa-rc20261110';
 const actors={owner:['OWNER','owner'],carrierA:['CARRIER_A','carrier'],carrierB:['CARRIER_B','carrier'],ved:['VED','logistic'],logistic:['LOGISTIC','logistic'],supplier:['SUPPLIER','supplier'],supplierB:['SUPPLIER_B','supplier'],designer:['DESIGNER','designer'],content:['CONTENT','content'],purchasing:['PURCHASING','purchasing'],certification:['CERTIFICATION','certification']};
 const dedicated=task25FullRequested(readLock());
-const request=qaAuthRequest({dedicated});
+async function request(route,body,token,{redirect}={}){const url=new URL(base+route);if(dedicated)url.searchParams.set('forceFunctionRegion',task25.region);const r=await fetch(url.href,{method:body?'POST':'GET',headers:{Origin:'https://hakaru4i-afk.github.io','Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(45000),redirect});return{status:r.status,data:await r.json(),requestId:r.headers.get('x-freight-request-id'),setCookiePresent:r.headers.has('set-cookie')};}
 async function verifyTask25Transport(proof) {
  const id=task25DeploymentFromReceipt(proof);
  const health=await request('/health',null,null,{redirect:'error'});
