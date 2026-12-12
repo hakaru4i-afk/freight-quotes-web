@@ -18,10 +18,14 @@ export function classifyQaResponseCookies(headers) {
 
 // Keep the retired local smoke's malformed-login rejection in standard isolated QA.
 // No real credential or existing login is used. This is HTTP evidence, not a DB census.
-export async function verifyMalformedQaLogin(request, onFailure = () => {}) {
- const result=await request('/api/auth',{
+export function requestMalformedQaLogin(request) {
+ return request('/api/auth',{
   action:'login',login:'qa-invalid-format@example.invalid',password:'synthetic-non-credential'
  },undefined,{redirect:'error'});
+}
+
+export async function verifyMalformedQaLogin(request, onFailure = () => {}) {
+ const result=await requestMalformedQaLogin(request);
  const data=result?.data;
  const flags = {
   statusIs400: result?.status === 400,

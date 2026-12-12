@@ -448,9 +448,30 @@ jobs:
           path: ${{ env.LOCKED_QA_DIR }}/evidence/*.json
           if-no-files-found: error
           retention-days: 2
+      - name: Read dedicated QA session state before the existing login rejection check
+        if: env.QA_TASK25_FULL_REQUESTED == 'true'
+        id: task25_auth_before
+        env:
+          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
+        run: node tests/qa-task25-auth-gate.mjs --before
+      - name: Verify the existing dedicated QA login rejection without credentials
+        if: env.QA_TASK25_FULL_REQUESTED == 'true' && steps.task25_auth_before.outcome == 'success'
+        id: task25_auth_negative
+        run: env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL node tests/qa-task25-auth-gate.mjs --negative
+      - name: Read dedicated QA session state immediately after login rejection
+        if: ${{ !cancelled() && env.QA_TASK25_FULL_REQUESTED == 'true' && steps.task25_auth_before.outcome == 'success' }}
+        id: task25_auth_after
+        env:
+          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
+        run: node tests/qa-task25-auth-gate.mjs --after
       - name: Issue scoped synthetic QA credentials through GitHub OIDC
         if: env.CUMULATIVE_MODE != 'true'
-        run: node tests/task12-ci-oidc-bindings.mjs
+        run: |
+          set -euo pipefail
+          if [ "$QA_TASK25_FULL_REQUESTED" = true ]; then
+            node tests/qa-task25-auth-gate.mjs --require
+          fi
+          node tests/task12-ci-oidc-bindings.mjs
       - name: Verify real QA sessions and role identities
         if: env.CUMULATIVE_MODE != 'true'
         id: qa_auth
@@ -962,6 +983,10 @@ jobs:
           QA_RESULT_TENDER_PDF: ${{ steps.tender_pdf.outcome }}
           QA_RESULT_SITE_AUDIT: ${{ steps.site_audit.outcome }}
         run: |
+          set -euo pipefail
+          if [ "$QA_TASK25_FULL_REQUESTED" = true ]; then
+            node tests/qa-task25-auth-gate.mjs --require
+          fi
           node --input-type=module <<'JS'
           const required=["QA_RESULT_CARRIER_PREFLIGHT","QA_RESULT_CABINET_READ","QA_RESULT_NOV14","QA_RESULT_API_PERFORMANCE","QA_RESULT_REQUEST_CREATE","QA_RESULT_BID_CSV","QA_RESULT_BID_XLSX","QA_RESULT_SELECTION","QA_RESULT_CARRIER_ACCEPT","QA_RESULT_CARRIER_TRACK","QA_RESULT_VED_WORK","QA_RESULT_LOGISTIC_DOCUMENT","QA_RESULT_VED_VERIFY","QA_RESULT_LOGISTIC_SECURITY","QA_RESULT_SECURITY","QA_RESULT_OWNER_ALIGNMENT","QA_RESULT_PRIVATE_DENIALS","QA_RESULT_CABINET_MATRIX","QA_RESULT_MAP50","QA_RESULT_BUSINESS_API","QA_RESULT_MODE_MATRIX","QA_RESULT_PREVIOUS_UI_COMPATIBILITY","QA_RESULT_TENDER_PDF","QA_RESULT_SITE_AUDIT"];
           const failed=required.filter(k=>process.env[k]==='failure');
@@ -1065,6 +1090,7 @@ jobs:
             !reports/nov14-ordinary/owner-register-*.png
             !reports/nov14-ordinary/owner-cabinet-read*.png
             reports/ci-qa-auth.json
+            reports/task25-auth-precheck-*.json
             reports/ci-qa-environment-policy.json
             reports/isolated-rc/browser-results-*.json
           retention-days: 7
