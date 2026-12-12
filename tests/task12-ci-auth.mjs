@@ -1,5 +1,5 @@
 import{ensureAddressedLogistic}from'./qa-addressed-logistic-profile.mjs';
-import{verifyMalformedQaLogin}from'./helpers/qa-malformed-login.mjs';
+import{classifyQaResponseCookies,verifyMalformedQaLogin}from'./helpers/qa-malformed-login.mjs';
 import {readLock} from '../scripts/release/locked-release.mjs';
 import {task25FullRequested} from '../scripts/release/locked-qa-task25-mode.mjs';
 import {assertTask25Health,task25DeploymentFromReceipt,task25} from '../scripts/release/locked-qa-task25.mjs';
@@ -7,7 +7,7 @@ import {mkdir,readFile,writeFile,rm} from 'node:fs/promises';
 const path='/tmp/freight-ci-qa/sessions.json',base='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-api-qa-rc20261110';
 const actors={owner:['OWNER','owner'],carrierA:['CARRIER_A','carrier'],carrierB:['CARRIER_B','carrier'],ved:['VED','logistic'],logistic:['LOGISTIC','logistic'],supplier:['SUPPLIER','supplier'],supplierB:['SUPPLIER_B','supplier'],designer:['DESIGNER','designer'],content:['CONTENT','content'],purchasing:['PURCHASING','purchasing'],certification:['CERTIFICATION','certification']};
 const dedicated=task25FullRequested(readLock());
-async function request(route,body,token,{redirect}={}){const url=new URL(base+route);if(dedicated)url.searchParams.set('forceFunctionRegion',task25.region);const r=await fetch(url.href,{method:body?'POST':'GET',headers:{Origin:'https://hakaru4i-afk.github.io','Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(45000),redirect});return{status:r.status,data:await r.json(),requestId:r.headers.get('x-freight-request-id'),setCookiePresent:r.headers.has('set-cookie')};}
+async function request(route,body,token,{redirect}={}){const url=new URL(base+route);if(dedicated)url.searchParams.set('forceFunctionRegion',task25.region);const r=await fetch(url.href,{method:body?'POST':'GET',headers:{Origin:'https://hakaru4i-afk.github.io','Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(45000),redirect});return{status:r.status,data:await r.json(),requestId:r.headers.get('x-freight-request-id'),setCookiePresent:r.headers.has('set-cookie'),cookieEvidence:classifyQaResponseCookies(r.headers)};}
 async function verifyTask25Transport(proof) {
  const id=task25DeploymentFromReceipt(proof);
  const health=await request('/health',null,null,{redirect:'error'});
@@ -60,7 +60,10 @@ if(process.argv.includes('--logout')||process.argv.includes('--verify-revoked'))
    const h=await request('/health');
    if(h.status!==200||h.data.qaRun!=='rc20261110'||h.data.projectRef!=='ibclzdkxiozbzmniiygv')throw Error('QA_ISOLATION_NOT_VERIFIED');
   }
-  report.malformedLogin=await verifyMalformedQaLogin(request);
+  report.malformedLogin=await verifyMalformedQaLogin(request,flags=>{
+   report.malformedLoginChecks=flags;
+   console.log('QA_MALFORMED_LOGIN_CONTRACT_FLAGS',JSON.stringify(flags));
+  });
   console.log('QA_MALFORMED_LOGIN_REJECTED',400);
   await mkdir('/tmp/freight-ci-qa',{recursive:true,mode:0o700});await writeFile('/tmp/freight-ci-qa/actors.json',JSON.stringify(Object.fromEntries(Object.entries(actors).map(([id,[prefix,role]])=>[id,{login:process.env['QA_'+prefix+'_LOGIN'],role}]))),{mode:0o600});const sessions={};
   for(const [id,[prefix,role]]of Object.entries(actors)){

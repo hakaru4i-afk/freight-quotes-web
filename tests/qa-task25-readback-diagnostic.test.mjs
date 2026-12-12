@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {classifyQaResponseCookies,verifyMalformedQaLogin} from './helpers/qa-malformed-login.mjs';
 import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
@@ -146,4 +147,54 @@ test('protected FULL CLI settles the dedicated import and fails closed at source
   assert.match(child.stderr,/rev-parse HEAD/);
   assert.doesNotMatch(child.stderr,/unsettled top-level await|TEST_NETWORK_FORBIDDEN/);
  }finally{rmSync(scratch,{recursive:true,force:true});}
+});
+
+const strictQaRejection={status:400,setCookiePresent:false,data:{error:'safe mock'}};
+test('passive malformed-login diagnostics does not change any original rejection predicate',async()=>{
+ const cases=[
+  [{status:403},'statusIs400',false],[{setCookiePresent:true},'cookieAbsent',false],
+  [{data:null},'jsonObject',false],[{data:[]},'jsonObject',false],
+  [{data:{ok:true,error:'mock'}},'okIsTrue',true],[{data:{error:' '}},'errorNonEmptyString',false],
+  [{data:{error:'mock',sessionToken:null}},'ownSessionToken',true],
+ ];
+ for(const [delta,key,expected] of cases){
+  let evidence;
+  await assert.rejects(verifyMalformedQaLogin(async()=>({...strictQaRejection,...delta}),value=>evidence=value),
+   {message:'QA_MALFORMED_LOGIN_NOT_DENIED'});
+  assert.equal(evidence[key],expected);
+  assert.ok(Object.isFrozen(evidence));
+  assert.ok(Object.values(evidence).every(v=>typeof v==='boolean'));
+ }
+ const pass=await verifyMalformedQaLogin(async()=>strictQaRejection,()=>assert.fail('unexpected telemetry'));
+ assert.equal(pass.result,'PASS');
+});
+
+test('passive malformed-login cookie diagnostics classifies presence without leaking response data',async()=>{
+ const cases=[
+  [[],true,false,false],
+  [['freight_session=private-session-value'],true,true,false],
+  [['mock_infra=private-other-value; Expires=Wed, 21 Oct 2030 07:28:00 GMT'],true,false,true],
+  [['mock_infra=private-other-value','freight_session=private-session-value'],true,true,true],
+  [['freight_session_extra=private-other-value'],true,false,true],
+  [['malformed-cookie-without-separator'],false,false,false],
+ ];
+ for(const [raw,available,app,other] of cases){
+  const headers=new Headers();
+  for(const entry of raw)headers.append('set-cookie',entry);
+  const cookieEvidence=classifyQaResponseCookies(headers);
+  assert.deepEqual(cookieEvidence,{cookieClassificationAvailable:available,
+   applicationSessionCookiePresent:app,otherCookiePresent:other});
+  if(!raw.length)continue;
+  const data={error:'private-response-body'};
+  let evidence;
+  await assert.rejects(verifyMalformedQaLogin(async()=>({...strictQaRejection,data,
+   setCookiePresent:headers.has('set-cookie'),cookieEvidence}),value=>evidence=value),
+   {message:'QA_MALFORMED_LOGIN_NOT_DENIED'});
+  assert.equal(evidence.cookieAbsent,false);
+  assert.equal(evidence.applicationSessionCookiePresent,app);
+  assert.equal(evidence.otherCookiePresent,other);
+  assert.doesNotMatch(JSON.stringify(evidence),/private-|mock_infra|freight_session/);
+  assert.equal(Object.keys(evidence).length,9);
+ }
+ assert.equal(classifyQaResponseCookies({has:()=>true}).cookieClassificationAvailable,false);
 });
