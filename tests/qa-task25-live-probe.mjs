@@ -140,8 +140,9 @@ async function main(){
   try{proof=buildTask25QaApi(source,join(tmp,'api'),lock);}
   finally{rmSync(tmp,{recursive:true,force:true});}
  }
- const token=env.SUPABASE_ACCESS_TOKEN;
- const readCleanup=(identity,fixture,phase='cleanup')=>requireTask25Readback(identity,fixture,{token,onDiagnostic:diagnostic=>
+ const token=env.SUPABASE_ACCESS_TOKEN, readToken=env.FQ_TASK25_DB_READ_TOKEN;
+ requireCheck(readToken,'TASK25_PROBE_READBACK_TOKEN_REQUIRED');
+ const readCleanup=(identity,fixture,phase='cleanup')=>requireTask25Readback(identity,fixture,{token:readToken,onDiagnostic:diagnostic=>
   console.error('TASK25_PROBE_READBACK_DIAGNOSTIC '+JSON.stringify({phase,...diagnostic}))});
  const attest=async()=>{
   const route=await attestTask25Route(lock,proof,token);

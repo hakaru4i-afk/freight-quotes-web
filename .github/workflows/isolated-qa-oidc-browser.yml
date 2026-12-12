@@ -143,6 +143,7 @@ jobs:
         if: github.run_attempt == 1
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
         run: node tests/qa-task25-live-probe.mjs candidate-backend
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: github.run_attempt == 1
@@ -163,6 +164,7 @@ jobs:
         if: github.run_attempt > 1
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
         run: node tests/qa-task25-live-probe.mjs --recover
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: github.run_attempt > 1
@@ -202,7 +204,7 @@ jobs:
           github-token: ${{ github.token }}
       - name: Diagnose the exact cleanup SELECT without OIDC or recovery writes
         env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
         run: node tests/qa-task25-readback-diagnostic.mjs --readback
   real-qa:
     # FULL has its own exclusive window. An empty window only enables ordinary QA.
