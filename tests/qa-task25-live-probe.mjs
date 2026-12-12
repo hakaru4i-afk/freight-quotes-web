@@ -75,7 +75,8 @@ export async function probeLifecycle(intent,route,{broker,api,readCleanup}) {
    const observed=await list();
    requireCheck(Array.isArray(observed.files)&&observed.files.every(x=>x.name===filename)&&observed.files.length<=1,'TASK25_PROBE_UNEXPECTED_FILES');
    if(observed.files.length){
-    fileId??=observed.files[0].id;
+    requireCheck(observed.files[0].id===fixture.id,'TASK25_PROBE_CLEANUP_IDENTITY_MISMATCH');
+    fileId??=fixture.id;
     access??=observed.access;
     requireCheck(fileId===observed.files[0].id&&typeof fileId==='string'&&fileId&&typeof access==='string'&&access,
      'TASK25_PROBE_CLEANUP_IDENTITY_MISMATCH');

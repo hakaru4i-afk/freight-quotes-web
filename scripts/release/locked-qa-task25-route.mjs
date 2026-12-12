@@ -30,18 +30,29 @@ export async function provisionTask25Route(lock,proof,files,token,{fetcher=fetch
   return m;
  };
  const previous=await getMetadata();
+ let expected=previous;
  requireCheck(!attestOnly||previous,'TASK25_DEDICATED_API_NOT_DEPLOYED');
  if(!previous){
   const form=new FormData();
   form.set('metadata',JSON.stringify({name:task25.api,entrypoint_path:'index.ts',import_map_path:'deno.json',verify_jwt:false}));
   for(const name of ['index.ts','deno.json'])form.append('file',new Blob([files.get(name)]),name);
+  requireCheck(!(await getMetadata()),'TASK25_PROVIDER_APPEARED_BEFORE_DEPLOY');
   const response=await readProvider(management+'deploy?slug='+task25.api,{method:'POST',body:form});
-  requireCheck(response.ok,'TASK25_PROVIDER_DEPLOY_FAILED:'+response.status);
+  requireCheck(response.status===201,'TASK25_PROVIDER_DEPLOY_FAILED:'+response.status);
+  const created=await response.json();
+  requireCheck(created?.slug===task25.api&&created.status==='ACTIVE'&&(!Object.hasOwn(created,'verify_jwt')||created.verify_jwt===false)&&
+   created.version===1&&/^[a-f0-9-]{36}$/.test(created.id)&&
+   (!Object.hasOwn(created,'ezbr_sha256')||sha64.test(created.ezbr_sha256)),
+   'TASK25_PROVIDER_CREATED_RECEIPT_INVALID');
+  expected=created;
  }
  for(let attempt=0;attempt<(previous?1:12);attempt++){
   try{
    const metadata=await getMetadata();
    requireCheck(metadata,'TASK25_PROVIDER_DEPLOYMENT_MISSING');
+   requireCheck(metadata.id===expected.id&&metadata.version===expected.version&&
+    (!Object.hasOwn(expected,'ezbr_sha256')||metadata.ezbr_sha256===expected.ezbr_sha256),
+    'TASK25_PROVIDER_CREATED_RECEIPT_MISMATCH');
    const r=await readProvider(management+task25.api+'/body',{headers:{Accept:'multipart/form-data'}});
    requireCheck(r.ok&&r.headers.get('content-type')?.startsWith('multipart/form-data;'),'TASK25_PROVIDER_BODY_UNAVAILABLE');
    await verifyDownloadedHashes(await r.formData(),proof,metadata);
@@ -60,7 +71,7 @@ export async function provisionTask25Route(lock,proof,files,token,{fetcher=fetch
     latest.ezbr_sha256===metadata.ezbr_sha256,'TASK25_PROVIDER_DEPLOYMENT_DRIFT');
    return {function:task25.api,project:task25.project,qaDataSchema:task25.schema,qaStorageBucket:task25.bucket,
     deploymentId,id:metadata.id,version:metadata.version,bundle:metadata.ezbr_sha256,package:proof};
-  }catch(error){if(previous||attempt===11)throw error;await sleep(5000);}
+  }catch(error){if(previous||attempt===11||error.message==='TASK25_PROVIDER_CREATED_RECEIPT_MISMATCH'||error.message==='TASK25_PROVIDER_DEPLOYMENT_DRIFT')throw error;await sleep(5000);}
  }
 }
 

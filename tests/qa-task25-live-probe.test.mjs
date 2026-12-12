@@ -29,10 +29,10 @@ test('probe requires separate protected main dispatch and window, never a schedu
  for(const source_run_id of ['',env.GITHUB_RUN_ID,'invalid'])
   assert.throws(()=>probeIdentity(lock,env,{inputs:{...event.inputs,source_run_id}}),/CONTEXT_REJECTED/);
 });
-function simulation({lostUpload=false,lostLogin=false,staleAccepted=false,leftoverStorage=false}={}){
+function simulation({lostUpload=false,lostLogin=false,staleAccepted=false,leftoverStorage=false,foreignId=false}={}){
  const calls=[];
  let file,softRemoved=false,closed=false,physicalStorage=false,sessionIssued=false;
- const fixture={id:id.id,name:intent.filename};
+ const fixture={id:foreignId?'00000000-0000-0000-0000-000000000003':id.id,name:intent.filename};
  const types={broker:async action=>{
   calls.push(action);
   if(action==='finish'){closed=true;sessionIssued=false;}
@@ -236,4 +236,10 @@ test('every dedicated broker action pins the invoking revision; only finish can 
  assert.equal(result.changed,true);
  await assert.rejects(exactBrokerAction({action:'finish',expected,invoke:async()=>mismatch,
   readback:async()=>({...newer,hashes:{...newer.hashes,'index.ts':'a'.repeat(64)}})}),/CLEANUP_BYTES_MISMATCH/);
+});
+
+test('lost upload response never removes a same-named foreign id',async()=>{
+ const x=simulation({lostUpload:true,foreignId:true});
+ await assert.rejects(probeLifecycle(intent,route,x.types),/CLEANUP_IDENTITY_MISMATCH/);
+ assert.equal(x.calls.includes('delete'),false);
 });
