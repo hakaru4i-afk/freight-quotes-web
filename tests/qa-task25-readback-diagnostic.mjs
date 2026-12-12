@@ -79,7 +79,7 @@ export async function diagnoseReadback({lock,env,event,rawIntent,fetcher=fetch})
  verifyReadbackDiagnosticContext(lock,env,event);
  const expected=await fixedDiagnosticIntent();
  requireCheck(typeof rawIntent==='string'&&rawIntent===JSON.stringify(expected),'TASK25_DIAGNOSTIC_INTENT_MISMATCH');
- const result=await inspectTask25Readback(expected,expected,{token:env.SUPABASE_ACCESS_TOKEN,fetcher});
+ const result=await inspectTask25Readback(expected,expected,{token:env.FQ_TASK25_DB_READ_TOKEN,fetcher});
  return {status:result.error?'READBACK_ERROR':'READBACK_OBSERVED',sourceRunId:fixed.runId,
   ...result.diagnostic,...(result.error?{error:result.error}:{cleanupComplete:task25CleanupIsExact(result.counts,1)}),
   readOnly:true,productionAuthorized:false};

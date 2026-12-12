@@ -12,7 +12,7 @@ const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:repo,GITHUB_WORKFLOW_REF:repo
  GITHUB_JOB:'task25-readback-diagnostic',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',
  GITHUB_ACTOR:'hakaru4i-afk',GITHUB_TRIGGERING_ACTOR:'hakaru4i-afk',GITHUB_ACTOR_ID:'349383214',
  GITHUB_SHA:'a'.repeat(40),GITHUB_WORKFLOW_SHA:'a'.repeat(40),GITHUB_RUN_ATTEMPT:'1',
- GITHUB_RUN_ID:'50000000000',FREIGHT_QA_BROKER_WINDOW:'task25-probe',SUPABASE_ACCESS_TOKEN:'mock-secret-only'};
+ GITHUB_RUN_ID:'50000000000',FREIGHT_QA_BROKER_WINDOW:'task25-probe',SUPABASE_ACCESS_TOKEN:'mock-edge-only',FQ_TASK25_DB_READ_TOKEN:'mock-db-read-only'};
 const event={ref:'refs/heads/main',sender:actor,inputs:{diagnostic_mode:'task25_readback',source_run_id:'48968705667',
  qa_request:'',second_run_id:'',broker_proof:''}};
 const cleared={documents:0,access:0,pendingProbe:0,storage:0,sessions:0,lease:1};
@@ -22,6 +22,7 @@ test('fixed diagnostic sends one exact read-only query and redacts provider payl
  const got=await diagnoseReadback({lock,env,event,rawIntent,fetcher:async(url,opts)=>{
   calls++;
   assert.equal(url,'https://api.supabase.com/v1/projects/'+task25.project+'/database/query/read-only');
+  assert.equal(opts.headers.Authorization,'Bearer mock-db-read-only');
   assert.equal(opts.method,'POST');assert.equal(opts.redirect,'error');
   const {query}=JSON.parse(opts.body);
   assert.match(query,/^SELECT\b/);assert.match(query,/QA-CI-48968705667-TASK25-PROBE/);
@@ -40,7 +41,7 @@ test('wrong context or drifted intent fail before any provider call',async()=>{
  let calls=0;const fetcher=async()=>{calls++;return Response.json([cleared]);};
  const variants=[{env:{...env,GITHUB_JOB:'task25-probe'}},{env:{...env,GITHUB_RUN_ATTEMPT:'2'}},
   {env:{...env,GITHUB_WORKFLOW_SHA:'b'.repeat(40)}},{env:{...env,GITHUB_ACTOR_ID:'1'}},
-  {env:{...env,FREIGHT_QA_BROKER_WINDOW:''}},{env:{...env,SUPABASE_ACCESS_TOKEN:''}},
+  {env:{...env,FREIGHT_QA_BROKER_WINDOW:''}},{env:{...env,FQ_TASK25_DB_READ_TOKEN:''}},
   {event:{...event,inputs:{...event.inputs,source_run_id:'48968705668'}}},
   {event:{...event,inputs:{...event.inputs,second_run_id:'2'}}},
   {rawIntent:JSON.stringify({...exact,workflowSha:env.GITHUB_SHA})},
@@ -93,9 +94,28 @@ test('protected entry grants no OIDC and is excluded from all mutating modes',()
  const job=y.split('\n  task25-readback-diagnostic:\n')[1].split('\n  real-qa:\n')[0];
  assert.match(job,/environment: isolated-qa/);assert.doesNotMatch(job,/id-token|--recover|candidate-backend|upload-artifact/);
  assert.match(job,/inputs\.source_run_id == '48968705667'/);assert.match(job,/github\.run_attempt == 1/);
- assert.ok(job.indexOf('--verify-source')<job.indexOf('secrets.SUPABASE_ACCESS_TOKEN'));
+ assert.doesNotMatch(job,/SUPABASE_ACCESS_TOKEN/);
+ assert.ok(job.indexOf('--verify-source')<job.indexOf('secrets.FQ_TASK25_DB_READ_TOKEN'));
+ assert.equal([...y.matchAll(/secrets\.FQ_TASK25_DB_READ_TOKEN/g)].length,4);
  assert.match(y,/inputs\.diagnostic_mode != 'task25_readback'/);
  const live=readFileSync(new URL('./qa-task25-live-probe.mjs',import.meta.url),'utf8');
  assert.ok(live.indexOf('await task25ReadbackBeforeMint')<live.indexOf('TASK25_PROBE_OIDC_REQUIRED'));
  assert.match(live,/verifyPrepareReceipt[^\n]*\n\s+await task25ReadbackBeforeMint/);
+});
+
+test('dedicated FULL reads fixtures with its own step-local credential before opening sessions',()=>{
+ const y=readFileSync(new URL('../'+workflow,import.meta.url),'utf8');
+ const name='Verify the live staging assets and deployed isolated API before opening sessions';
+ const real=y.split('\n  real-qa:\n')[1].split('\n  maintenance-rehearsal:\n')[0];
+ const step=real.split('      - name: '+name+'\n')[1].split('\n      - ')[0];
+ assert.match(step,/FQ_TASK25_DB_READ_TOKEN: \$\{\{ env\.QA_TASK25_FULL_REQUESTED == 'true' && secrets\.FQ_TASK25_DB_READ_TOKEN \|\| '' \}\}/);
+ assert.match(step,/SUPABASE_ACCESS_TOKEN: \$\{\{ secrets\.SUPABASE_ACCESS_TOKEN \}\}/);
+ assert.doesNotMatch(step.split('        run:')[1],/FQ_TASK25_DB_READ_TOKEN/);
+ assert.doesNotMatch(y.split('\n  maintenance-rehearsal:\n')[1],/FQ_TASK25_DB_READ_TOKEN/);
+ const runtime=readFileSync(new URL('../scripts/release/locked-qa-runtime.mjs',import.meta.url),'utf8');
+ const dedicated=runtime.split('async function attestDedicated(')[1];
+ assert.equal((dedicated.match(/verifyTask25SecurityFixtures\(lock,process\.env\.FQ_TASK25_DB_READ_TOKEN\)/g)||[]).length,1);
+ assert.ok(dedicated.indexOf('await verifyTask25SecurityFixtures')<dedicated.indexOf('await attestTask25Route'));
+ assert.match(dedicated,/attestTask25Route\(lock,proof,process\.env\.SUPABASE_ACCESS_TOKEN\)/);
+ assert.match(dedicated,/prepareTask25Broker\(lock,process\.env\.SUPABASE_ACCESS_TOKEN\)/);
 });
