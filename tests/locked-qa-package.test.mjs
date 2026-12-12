@@ -314,7 +314,7 @@ test('staging preflight stops incompatible legacy schema before any deployment; 
  }),/QA_SCHEMA_PREFLIGHT_TARGET_MISMATCH/);
  await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({}),post:async()=>new Response('',{status:403})}),/QA_SCHEMA_PREFLIGHT_READ_ONLY_HTTP_403/);
  await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({}),post:async()=>Response.json([{...row,keys_ready:false}])}),/QA_SCHEMA_PREFLIGHT_NOT_READY/);
- const exactPair={frontendSha:'86de69c26830354251ff26f346e1a02afd93d4f6',backendSha:'8e71a8383503337061f1a11a06aabf74313a0da5'};
+ const exactPair={frontendSha:'57fd98d54f3962551cfa94e00d4089b8187a9ce5',backendSha:'b6832573a74429cf3db7e40a269744cebf2e05dd'};
  assert.deepEqual(await preflightQaSchema(work,'synthetic',{
    lock:exactPair,read:read({}),post
  }),{mode:'legacy',rfq:false,productionAuthorized:false});

@@ -1,8 +1,8 @@
 // Data-plane identity for the exact 2.5 candidate. The browser API URL is part of
 // the locked Frontend, so changing a schema never changes that URL.
 export const task25 = Object.freeze({
-  frontendSha: '86de69c26830354251ff26f346e1a02afd93d4f6',
-  backendSha: '8e71a8383503337061f1a11a06aabf74313a0da5',
+  frontendSha: '57fd98d54f3962551cfa94e00d4089b8187a9ce5',
+  backendSha: 'b6832573a74429cf3db7e40a269744cebf2e05dd',
   project: 'ibclzdkxiozbzmniiygv',
   gatewayRun: 'rc20261110', // frozen frontend gateway alias only
   runtimeRun: 'task25dec10',
