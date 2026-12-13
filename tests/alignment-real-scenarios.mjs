@@ -13,8 +13,9 @@ export async function alignmentScenarios({page,actor,base,sessions,rec,report,cr
   const result=await response.json();
   if(actor==='owner'){
    assert.equal(response.status,200);assert.equal(result.ok,true);
-   const {cabinetMatrix}=await import('./alignment-cabinet-matrix.mjs');
-   const matrix={};await cabinetMatrix({page,actor,rec:matrix,classificationOnly:true});
+   const {cabinetMatrix,withCabinetViewRestored}=await import('./alignment-cabinet-matrix.mjs');
+   const matrix={};
+    await withCabinetViewRestored(page,()=>cabinetMatrix({page,actor,rec:matrix,classificationOnly:true}));
    rec.classificationReadback={ownerGet:200,matrix:matrix.cabinetMatrix};
   }else{
    assert.equal(response.status,403);assert.equal(result.error,'OWNER_ONLY');

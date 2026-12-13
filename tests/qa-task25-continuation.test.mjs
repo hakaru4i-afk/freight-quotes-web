@@ -5,10 +5,12 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
 import {qaGroupDependencies} from '../scripts/release/qa-impact-plan.mjs';
-import {fixtureSql,selectGroups,mixedEvidence,verifiedSourceZip} from '../scripts/release/task25-continue.mjs';
+import {fixtureSql,selectGroups,mixedEvidence,recoveredTenderReport,verifiedSourceZip} from '../scripts/release/task25-continue.mjs';
 import {task25} from '../scripts/release/locked-qa-task25.mjs';
 import {continuation,priorOwnerCreate,originalRun,originalSha,carryFiles} from './helpers/task25-continuation.mjs';
 import {reviewedGroupOperation} from './helpers/qa-reviewed-browser-scope.mjs';
+import {continuedOwnerCreate,ownerCreateFixture} from './helpers/qa-owner-create-fixture.mjs';
+import {withCabinetViewRestored} from './alignment-cabinet-matrix.mjs';
 
 const uid='01234567-89ab-cdef-0123-456789abcdef';
 const deployment=task25.project+'_'+uid+'_1';
@@ -138,4 +140,72 @@ test('archived retry source requires original digest, provider identity and actu
  await assert.rejects(verifiedSourceZip(name,[id,digest],[{...entry,expired:true,expires_at:'2000-01-01T00:00:00Z'}],unavailable,after),/EXPIRY_CHANGED/);
  const bytes=await verifiedSourceZip(name,[id,digest],[],unavailable,after);
  assert.equal(createHash('sha256').update(bytes).digest('hex'),digest);
+});
+
+test('SELECT validates the prior fixture against the original bundle across a reviewed upgrade',()=>{
+ const original={runId:originalRun,attempt:'1'};
+ const sourceRuntime={...runtime,bundle:'a'.repeat(64),version:1};
+ const report={
+  ...sourceReport,frontendSha:runtime.frontendSha,backendSourceCommit:runtime.backendSha,backendBundle:sourceRuntime.bundle,
+  backendVersion:1,backendFunction:runtime.function,frontendTransport:runtime.frontendTransport,environment:'isolated-qa-rc20261110',
+  roles:[{actor:'owner',status:'PASS',createdOrder:'QA-UI-111',publication:{round:uid}}]
+ };
+ const newRun={...report,runId:'49086096867',backendBundle:'b'.repeat(64),backendVersion:2};
+ assert.deepEqual(continuedOwnerCreate({original,runtime:sourceRuntime,report}),{order:'QA-UI-111',round:uid});
+ assert.throws(()=>continuedOwnerCreate({original,runtime:{...sourceRuntime,bundle:newRun.backendBundle},report}),/backendBundle/);
+ assert.throws(()=>ownerCreateFixture(report,newRun),/runId/);
+ assert.throws(()=>ownerCreateFixture({...report,runId:newRun.runId},newRun),/backendBundle/);
+});
+
+test('the classification check restores the desktop owner navigation and original language on exit',async()=>{
+ for(const failure of [false,true]){
+  const desktop={width:1366,height:768};
+  let viewport=desktop, lang='ru';
+  const page={
+   viewportSize:()=>viewport,
+   setViewportSize:async size=>{viewport=size;},
+   getByRole:()=>({first:()=>({click:async()=>{lang='ru';}})}),
+   waitForFunction:async(fn,language)=>assert.equal(language,lang),
+   locator:()=>({getAttribute:async()=>lang,first:()=>({waitFor:async()=>{}})})
+  };
+  const operation=withCabinetViewRestored(page,async()=>{
+   viewport={width:390,height:844};lang='zh';
+   if(failure)throw Error('MATRIX_CHECK_FAILED');
+   return 'PASS';
+  });
+  if(failure)await assert.rejects(operation,/MATRIX_CHECK_FAILED/);else assert.equal(await operation,'PASS');
+  assert.deepEqual(viewport,desktop);
+  assert.equal(lang,'ru');
+ }
+});
+
+test('only the attested prior tender PASS is kept on the same deployment',()=>{
+ const upgraded={...runtime,bundle:'b'.repeat(64),version:2,activeRuntimePair:{...runtime.activeRuntimePair,apiDeploymentId:deployment.replace(/_1$/,'_2')}};
+ const original={runId:originalRun,attempt:'1',workflowSha:originalSha};
+ const current={runId:'49086096867',attempt:'1',workflowSha:'0f5f23e81cbdeff1821356c7da443f2200ab446b',deployment:upgraded.activeRuntimePair.apiDeploymentId};
+ const outcomes={original,current,cleanup:{sessions:0,leases:0},releaseAuthorized:false,productionAuthorized:false,outcomes:{TENDER_PDF:'success'}};
+ const evidence={status:'PASS',http:200,serverValuesVerifiedInPdf:true};
+ const report={runId:current.runId,runAttempt:'1',frontendSha:lock.frontendSha,backendSourceCommit:lock.backendSha,
+  backendFunction:upgraded.function,backendBundle:upgraded.bundle,backendVersion:2,apiDeploymentId:current.deployment,reviewedGroup:'TENDER_PDF',
+  startedAt:'2026-12-13T08:19:38Z',completedAt:'2026-12-13T08:19:49Z',roles:[{actor:'owner',status:'PASS',tenderPdf:evidence}]};
+ const source={startedAt:Date.parse('2026-12-13T08:15:50Z'),endedAt:Date.parse('2026-12-13T08:20:09Z')};
+ assert.equal(recoveredTenderReport({original,current},outcomes,report,upgraded,source),evidence);
+ assert.throws(()=>recoveredTenderReport({original,current},outcomes,{...report,backendVersion:1},upgraded,source));
+ assert.throws(()=>recoveredTenderReport({original,current},{...outcomes,outcomes:{TENDER_PDF:'failure'}},report,upgraded,source),/NOT_PASSED/);
+ assert.throws(()=>recoveredTenderReport({original,current},{...outcomes,cleanup:{sessions:1,leases:0}},report,upgraded,source));
+ assert.throws(()=>recoveredTenderReport({original,current},outcomes,report,upgraded,{...source,endedAt:source.startedAt}),/SOURCE_TIME/);
+});
+
+test('only dedicated task 2.5 completions skip automatic ordinary readiness',()=>{
+ const qa=readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
+ const gate=readFileSync('.github/workflows/locked-release-readiness.yml','utf8');
+ for(const [input,title] of [['task25_full','full'],['task25_probe','probe'],['task25_readback','readback']]){
+  assert.ok(qa.includes("inputs.diagnostic_mode == '"+input+"' && 'Isolated task 2.5 / "+title+"'"));
+  assert.ok(gate.includes('"Isolated task 2.5 / '+title+'"'));
+ }
+ assert.ok(gate.includes("workflow_run.path != '.github/workflows/isolated-qa-oidc-browser.yml'"));
+ assert.ok(gate.includes('github.event.workflow_run.display_title'));
+ assert.ok(gate.includes("github.event_name == 'workflow_dispatch' && github.actor == 'hakaru4i-afk'"));
+ assert.ok(gate.includes('node scripts/release/locked-release.mjs readiness'));
+ assert.ok(gate.includes('exit "$status"'));
 });

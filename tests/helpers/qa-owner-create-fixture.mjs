@@ -20,6 +20,16 @@ export function ownerCreateFixture(create, current) {
  return {order:owner.createdOrder,round:owner.publication.round};
 }
 
+// Archived creation reports are checked against the runtime they observed.
+export function continuedOwnerCreate(source) {
+ const {original,runtime,report}=source;
+ return ownerCreateFixture(report,{
+  runId:original.runId,runAttempt:original.attempt,frontendSha:runtime.frontendSha,
+  backendSourceCommit:runtime.backendSha,backendBundle:runtime.bundle,backendVersion:runtime.version,
+  backendFunction:runtime.function,frontendTransport:runtime.frontendTransport,environment:'isolated-qa-rc20261110'
+ });
+}
+
 export function publishSharedBrowserReport(actorName, report) {
  if(['matrix-retry','cabinet-smoke'].includes(report.scenario))return false;
  if(actorName!=='owner')return true;

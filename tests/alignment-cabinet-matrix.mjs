@@ -1,9 +1,33 @@
 import assert from 'node:assert/strict';import {readFile} from 'node:fs/promises';import {createHash} from 'node:crypto';
+const sizes=[{width:1366,height:768},{width:390,height:844}];
+const languages=[['ru','Русский'],['en','English'],['zh','中文']];
+
+async function setLanguage(page,lang,label){
+ await page.setViewportSize(sizes[0]);
+ await page.getByRole('button',{name:label,exact:true}).first().click();
+ await page.waitForFunction(l=>document.documentElement.lang.startsWith(l),lang);
+ await page.locator('.cabinet-sidebar nav a[href="#help"],.sw-sidebar nav button').first().waitFor({state:'attached',timeout:30000});
+}
+
+export async function withCabinetViewRestored(page,check){
+ const viewport=page.viewportSize();
+ const initialLang=await page.locator('html').getAttribute('lang');
+ try{return await check();}
+ finally{
+  try {
+   if(await page.locator('html').getAttribute('lang')!==initialLang){
+    const language=languages.find(([code])=>initialLang?.startsWith(code));
+    assert.ok(language,'QA_UNRECOGNIZED_INITIAL_LOCALE');
+    await setLanguage(page,...language);
+   }
+  }finally{if(viewport)await page.setViewportSize(viewport);}
+ }
+}
+
 export async function cabinetMatrix({page,actor,rec,classificationOnly=false}){
  assert.ok(!classificationOnly||actor==='owner');
  const failures=[];rec.cabinetMatrix=[];await page.route('**/qa-axe.min.js',route=>route.fulfill({path:process.env.AXE_CORE_PATH||'/tmp/freight-axe/node_modules/axe-core/axe.min.js',contentType:'text/javascript'}));
- const sizes=[{width:1366,height:768},{width:390,height:844}],languages=[['ru','Русский'],['en','English'],['zh','中文']];
- async function language(lang,label){await page.setViewportSize(sizes[0]);await page.getByRole('button',{name:label,exact:true}).first().click();await page.waitForFunction(l=>document.documentElement.lang.startsWith(l),lang);await page.locator('.cabinet-sidebar nav a[href="#help"],.sw-sidebar nav button').first().waitFor({state:'attached',timeout:30000});}
+ const language=(lang,label)=>setLanguage(page,lang,label);
  async function capture(lang,viewport,screen='help'){
   await page.setViewportSize(viewport);await page.waitForTimeout(900);
   const layout=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,role:document.querySelector('[data-cabinet-role]')?.dataset.cabinetRole}));
