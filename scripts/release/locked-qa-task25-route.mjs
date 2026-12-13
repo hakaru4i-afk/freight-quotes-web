@@ -19,7 +19,14 @@ async function verifySeedProvisioned(token) {
    AND c.relrowsecurity AND c.relforcerowsecurity AND c.relowner='freight_qa_task25dec10_runner'::regrole)
   AND EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='freight_qa_task25dec10'
    AND tablename='task25_support_fingerprint_seed' AND policyname='task25_seed_runtime_read'
-   AND cmd='SELECT' AND roles = ARRAY['freight_qa_task25dec10_runner'::name]) AS configured,
+   AND cmd='SELECT' AND roles = ARRAY['freight_qa_task25dec10_runner'::name])
+  AND (SELECT count(*) FROM pg_policies WHERE schemaname='freight_qa_task25dec10'
+   AND tablename='task25_support_fingerprint_seed')=1
+  AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE
+    rolname IN ('anon','authenticated','service_role','freight_qa_rc20261110_runner') AND
+    (pg_has_role(oid,'freight_qa_task25dec10_runner'::regrole,'SET')
+     OR pg_has_role(oid,'freight_qa_task25dec10_runner'::regrole,'USAGE')
+     OR has_table_privilege(oid,to_regclass('freight_qa_task25dec10.task25_support_fingerprint_seed'),'SELECT,INSERT,UPDATE,DELETE'))) AS configured,
   (SELECT count(*)::int FROM freight_qa_task25dec10.settings WHERE key='task-classification-storage-version' AND value='1') AS classification,
   (SELECT count(*)::int FROM freight_qa_task25dec10.sessions) AS sessions,
   (SELECT count(*)::int FROM freight_qa_task25dec10.ci_credential_leases WHERE NOT closed OR expires_at>clock_timestamp()) AS leases`;

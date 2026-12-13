@@ -43,9 +43,12 @@ const retained=Object.keys(carryFiles);
 // The reviewed shared harness is unchanged for the carried paths. A later byte
 // change needs a fresh review before these original group receipts can be reused.
 const changedShared=new Map([
+ ['tests/alignment-cabinet-matrix.mjs','21c5f31cde3f149e79bb2770f9911151942ccce2a6b0b48d86799d81b0dbb555'],
+ ['tests/alignment-real-scenarios.mjs','a3e0ac3960000167fd7a752d7ff466a37734bcd88d1ba75534dcebb39f259226'],
+ ['scripts/release/task25-support-seed.verify.sql','f75261d7caca649f35499f436fbf9b417c135f926a2264e118988350f010d532'],
  ['.github/workflows/locked-qa-staging.yml','5e6f1bbd94ef8fe9274fd0d223bb57d1f6d6c83bb9b22a842005752f056d32ce'],
  ['scripts/release/locked-qa-task25-package.mjs','9eb4a1aaf252d931256a7a6898f0eab3ee91baba55ebcc58f4ef63d87658ddf6'],
- ['scripts/release/locked-qa-task25-route.mjs','9c880ea1f17058405f2eb30040699a9ccfaf7b5a4a548e8599f97b8e353a8228'],
+ ['scripts/release/locked-qa-task25-route.mjs','0f9eeccf1329a67ddac5f9fc9ab0561fffaf5dcea511d6d7a1398c2faf36c437'],
  ['scripts/release/task25-support-seed.mjs','129db2133adefd72491da4e7a62ee9ddc0f2ddd3ce076b22828716b88779944d'],
  ['scripts/release/task25-support-seed-reader.mjs','bb2deb38d498899bb3fee11b9f9a8550b78993a4001aae24aa0e1e13ce45d077'],
  ['scripts/release/task25-support-seed-transition.mjs','e77c5a0aea53bf430995c5ae0c7532d0e0f3ebe6f925c8e7ab36605224365657'],
@@ -69,6 +72,9 @@ const changedShared=new Map([
  ['scripts/release/task25-archive/retry-source-16636809222.json','b78127f8beb32356b567f5bf12e997fbdddeaaa53328e00d0fdb887586717dbf'],
 ]);
 const allowedChanges=new Set([
+ 'tests/alignment-cabinet-matrix.mjs',
+ 'tests/alignment-real-scenarios.mjs',
+ 'scripts/release/task25-support-seed.verify.sql',
  '.github/workflows/locked-qa-staging.yml',
  'scripts/release/locked-qa-task25-package.mjs',
  'scripts/release/locked-qa-task25-route.mjs',
