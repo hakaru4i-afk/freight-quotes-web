@@ -58,7 +58,7 @@ const retained=Object.keys(carryFiles);
 const changedShared=new Map([
  ['tests/task25-full-package.test.mjs','3418535da47f410cfe22111f4e47608626395b95bfffc98344dffb72edda32d9'],
  ['scripts/release/task25-public-geo.mjs','e2d68cbf667244f882fb17b22aa0446ccd4c047c0e020b953a594529772c2059'],
- ['scripts/release/task25-accepted-award-verifier.mjs','f03c882a2e6b5360bfb2de15f16eb884873814c938badbd7e96a1d64ab0c7a7a'],
+ ['scripts/release/task25-accepted-award-verifier.mjs','c9426ce50666754a573c9b2f10e23f5e4776dc1bff0b62786d146241a10a9bc3'],
  ['.github/workflows/locked-release-readiness.yml','93575271c3b288eef76457717cfd22f17f60120638c4395907ab56c75048b86c'],
  ['tests/alignment-cabinet-matrix.mjs','3544b9934b9575b3a456a32736c9701012c77683b81f9c5d8a6a691fcd4062ac'],
  ['tests/alignment-real-scenarios.mjs','8ce80da0e293d0064b14833d27e39922317580c57d2e973ee5461f7102b16a50'],
@@ -269,7 +269,7 @@ async function carryTender(root,runtime,approval,token){
  return {original,sha256:digest(real)};
 }
 
-async function carryAwards(root,runtime,expectedOriginal,seeds,token){
+async function carryAwards(root,runtime,expectedOriginal,seeds,token,progress=null){
  const path='repos/'+web+'/actions/runs/'+acceptedRun.runId;
  verifyAcceptedRun(ghJson(path,token),ghJson(path+'/attempts/1/jobs?per_page=100',token).jobs);
  const inventory=ghJson(path+'/artifacts?per_page=100',token).artifacts;
@@ -287,7 +287,7 @@ async function carryAwards(root,runtime,expectedOriginal,seeds,token){
  }
  const proof=verifyAcceptedReports(readJson(join(receipts,'manifest.json')),readJson(join(receipts,'outcomes.json')),
    file=>readFileSync(join(reports,file)),runtime,expectedOriginal,seeds);
- const state=await readOnly(acceptedFixtureSql(proof.awards),process.env.FQ_TASK25_DB_READ_TOKEN);
+ const state=await readOnly(acceptedFixtureSql(proof.awards,progress),process.env.FQ_TASK25_DB_READ_TOKEN);
  assert.deepEqual(state,{accepted:3},'TASK25_ACCEPTED_FIXTURE_DRIFT');
  for(const [file,expected] of Object.entries(proof.files)){
   const bytes=readFileSync(join(reports,file));
@@ -384,13 +384,13 @@ async function prepare(){
  const verifiedSource={runId:originalRun,attempt:'1',workflowSha:originalSha,startedAt:Date.parse(run.run_started_at),endedAt:Date.parse(run.updated_at)};
  const historical=reconstructSeedV2Runtime(receipt.before);
  const preservedTender=await carryTender(root,historical,tender,token);
- const preservedAwards=await carryAwards(root,historical,verifiedSource,seeds,token);
  const added=['TENDER_PDF','SELECTION','CARRIER_ACCEPT'];
  for(const name of added)assert.ok(plan.selected.includes(name));
  plan.selected=plan.selected.filter(group=>!added.includes(group));
  plan.carry.push(...added);
  assert.deepEqual([plan.carry.length,plan.selected.length],[13,11],'TASK25_FOLLOWUP_SCOPE_DRIFT');
  const retry=process.env.TASK25_RETRY_FROM===auditRetryRun?await carryAuditRetry(root,runtime,plan,verifiedSource,token):null;
+ const preservedAwards=await carryAwards(root,historical,verifiedSource,seeds,token,retry?.proof.original??null);
  if(retry)Object.assign(plan,retry.plan);
  writeFileSync(join(root,'manifest.json'),JSON.stringify({original:verifiedSource,current,runtime:receipt.before,files,classificationReady:classification===1,preservedTender,preservedAwards,...plan,
   ...(retry?{auditRetry:retry.proof}:{})}),{flag:'wx',mode:0o600});
