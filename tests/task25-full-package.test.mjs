@@ -21,6 +21,23 @@ test('geo catalogue uses reviewed source objects, parent city and country withou
  }
 });
 
+test('dedicated NOV14/MAP50 settlement lookup is exact, private-safe and never marks a confirmed stop',()=>{
+ for(const [countryCode,city,sourceId] of [
+  ['cn','Нинбо','1799397'],['cn','Шеньчжэнь','1795565'],
+  ['cn','Шэньчжэнь','1795565'],['cn','Шанхай','1796236'],['by','Брест','629634']
+ ]){
+  const input={countryCode,city,facility:'',publicPlaceOnly:true};
+  const p=lookupTask25PublicFacility(input);
+  assert.deepEqual([p.sourceId,p.provider,p.kind,p.precision,p.confirmed,p.confidence,p.attribution],
+   [sourceId,'GeoNames','settlement','city',false,'approximate_settlement','https://www.geonames.org/'+sourceId]);
+  assert.ok(Number.isFinite(p.lat)&&Number.isFinite(p.lon));
+  for(const change of [{city:city+' warehouse'},{countryCode:'pl'},{countryMismatch:true},{facility:'unknown port'},
+    {houseNumber:'9'},{street:'Private street'},{publicPlaceOnly:false}]){
+   assert.equal(lookupTask25PublicFacility({...input,...change}),null);
+  }
+ }
+});
+
 test('one deterministic dedicated transaction covers guarded award DDL then all synthetic fixtures',()=>{
  assert.throws(()=>task25ProvisionSql(),/TASK25_AWARD_PINNED_SOURCE_REQUIRED/);
  assert.throws(()=>task25LinkedAward('rollback',Buffer.from('different bytes')),/TASK25_AWARD_SOURCE_MISMATCH/);

@@ -7,7 +7,7 @@ import {verifyDownloadedHashes} from './locked-qa-runtime.mjs';
 import {digest,readLock,requireCheck,sha64} from './locked-release.mjs';
 import {runReceipt,checkoutSha} from './locked-evidence-run.mjs';
 import {assertTask25Health,matchesTask25Pair,task25,task25FunctionUrl} from './locked-qa-task25.mjs';
-import {isSeedUpgradeProof,isSeedBaseline,seedUpgrade} from './task25-support-seed-transition.mjs';
+import {task25UpgradeForProof,upgradeBaseline} from './task25-support-seed-transition.mjs';
 
 const management='https://api.supabase.com/v1/projects/'+task25.project+'/functions/';
 const pause=ms=>new Promise(done=>setTimeout(done,ms));
@@ -61,38 +61,39 @@ export async function provisionTask25Route(lock,proof,files,token,{fetcher=fetch
  };
  const previous=await getMetadata();
  let expected=previous;
- const seedPackage=isSeedUpgradeProof(proof);
- requireCheck(!seedPackage||previous?.id===seedUpgrade.id,'TASK25_SEED_DEPLOYMENT_HISTORY_REQUIRED');
- const upgrade=seedPackage&&!attestOnly&&isSeedBaseline(previous);
+ const transition=task25UpgradeForProof(proof);
+ const isBaseline=m=>transition&&upgradeBaseline(m,transition);
+ requireCheck(!transition||previous?.id===transition.id,'TASK25_SEED_DEPLOYMENT_HISTORY_REQUIRED');
+ const upgrade=transition&&!attestOnly&&isBaseline(previous);
  const awaiting=!previous||upgrade;
  requireCheck(!attestOnly||previous,'TASK25_DEDICATED_API_NOT_DEPLOYED');
  if(awaiting){
   if(upgrade){
    const oldBody=await readProvider(management+task25.api+'/body',{headers:{Accept:'multipart/form-data'}});
    requireCheck(oldBody.ok&&oldBody.headers.get('content-type')?.startsWith('multipart/form-data;'),'TASK25_SEED_BASELINE_BODY_REQUIRED');
-   await verifyDownloadedHashes(await oldBody.formData(),{entrySha256:seedUpgrade.before.entry,configSha256:seedUpgrade.config},previous);
-   requireCheck(isSeedBaseline(await getMetadata()),'TASK25_SEED_BASELINE_CHANGED');
+   await verifyDownloadedHashes(await oldBody.formData(),{entrySha256:transition.before.entry,configSha256:transition.config},previous);
+   requireCheck(isBaseline(await getMetadata()),'TASK25_SEED_BASELINE_CHANGED');
   }
   const form=new FormData();
   form.set('metadata',JSON.stringify({name:task25.api,entrypoint_path:'index.ts',import_map_path:'deno.json',verify_jwt:false}));
   for(const name of ['index.ts','deno.json'])form.append('file',new Blob([files.get(name)]),name);
-  requireCheck(upgrade?isSeedBaseline(await getMetadata()):!(await getMetadata()),'TASK25_PROVIDER_CHANGED_BEFORE_DEPLOY');
+  requireCheck(upgrade?isBaseline(await getMetadata()):!(await getMetadata()),'TASK25_PROVIDER_CHANGED_BEFORE_DEPLOY');
   const response=await readProvider(management+'deploy?slug='+task25.api,{method:'POST',body:form});
   requireCheck(upgrade?response.ok:response.status===201,'TASK25_PROVIDER_DEPLOY_FAILED:'+response.status);
   const created=await response.json();
   requireCheck(created?.slug===task25.api&&created.status==='ACTIVE'&&(!Object.hasOwn(created,'verify_jwt')||created.verify_jwt===false)&&
-   created.version===(upgrade?seedUpgrade.after.version:1)&&/^[a-f0-9-]{36}$/.test(created.id)&&
-   (!upgrade||created.id===seedUpgrade.id)&&
+   created.version===(upgrade?transition.after.version:1)&&/^[a-f0-9-]{36}$/.test(created.id)&&
+   (!upgrade||created.id===transition.id)&&
    (!Object.hasOwn(created,'ezbr_sha256')||sha64.test(created.ezbr_sha256)),
    'TASK25_PROVIDER_CREATED_RECEIPT_INVALID');
   expected=created;
  }
- if(seedPackage)requireCheck(expected.version===seedUpgrade.after.version, 'TASK25_SEED_UPGRADE_NOT_ATTESTED');
+ if(transition)requireCheck(expected.version===transition.after.version, 'TASK25_SEED_UPGRADE_NOT_ATTESTED');
  for(let attempt=0;attempt<(awaiting?12:1);attempt++){
   try{
    const metadata=await getMetadata();
    requireCheck(metadata,'TASK25_PROVIDER_DEPLOYMENT_MISSING');
-   if(upgrade&&isSeedBaseline(metadata))throw Error('TASK25_SEED_DEPLOYMENT_NOT_PROPAGATED');
+   if(upgrade&&isBaseline(metadata))throw Error('TASK25_SEED_DEPLOYMENT_NOT_PROPAGATED');
    requireCheck(metadata.id===expected.id&&metadata.version===expected.version&&
     (!Object.hasOwn(expected,'ezbr_sha256')||metadata.ezbr_sha256===expected.ezbr_sha256),
     'TASK25_PROVIDER_CREATED_RECEIPT_MISMATCH');
@@ -134,11 +135,12 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
  const proof=buildTask25QaApi(source,out,lock);
  const files=new Map(['index.ts','deno.json'].map(name=>[name,readFileSync(join(out,name))]));
  const deployBroker=await prepareTask25Broker(lock,env.SUPABASE_ACCESS_TOKEN);
- if(isSeedUpgradeProof(proof)){
+ const transition=task25UpgradeForProof(proof);
+ if(transition){
   await verifySeedProvisioned(env.FQ_TASK25_DB_READ_TOKEN);
-  const old={project:task25.project,function:task25.api,id:seedUpgrade.id,version:seedUpgrade.before.version,
-   bundle:seedUpgrade.before.bundle,package:{sourceCommit:lock.backendSha},qaDataSchema:task25.schema,
-   qaStorageBucket:task25.bucket,deploymentId:[task25.project,seedUpgrade.id,seedUpgrade.before.version].join('_')};
+  const old={project:task25.project,function:task25.api,id:transition.id,version:transition.before.version,
+   bundle:transition.before.bundle,package:{sourceCommit:lock.backendSha},qaDataSchema:task25.schema,
+   qaStorageBucket:task25.bucket,deploymentId:[task25.project,transition.id,transition.before.version].join('_')};
   await deployBroker(old,{attestOnly:true});
  }
  const route=await provisionTask25Route(lock,proof,files,env.SUPABASE_ACCESS_TOKEN);

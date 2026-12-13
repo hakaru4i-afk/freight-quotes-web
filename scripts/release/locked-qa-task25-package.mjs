@@ -5,7 +5,7 @@ import {checkoutSha} from './locked-evidence-run.mjs';
 import {digest,qaProject,requireCheck} from './locked-release.mjs';
 import {pathToFileURL} from 'node:url';
 import {bindTask25ProbeUpload} from './task25-probe-upload.mjs';
-import {wireTask25SupportSeed} from './task25-support-seed.mjs';
+import {wireTask25PartnerSeed,wireTask25SupportSeed} from './task25-support-seed.mjs';
 import {matchesTask25Pair,task25} from './locked-qa-task25.mjs';
 
 import {requiresRfqSchema} from './locked-rfq-schema.mjs';
@@ -140,7 +140,10 @@ export function prepareTask25QaApi(source,out,lock) {
   const isolated=wireTask25SupportSeed(code,readFileSync(support,'utf8'));
   writeFileSync(support,isolated.handler);
   copyFileSync(new URL('./task25-support-seed-reader.mjs',import.meta.url),join(out,'task25-support-seed-reader.mjs'));
-  writeFileSync(entry,isolated.entry);
+  const partner=join(out,'partner-inquiry-attachments.ts');
+  const isolatedPartner=wireTask25PartnerSeed(isolated.entry,readFileSync(partner,'utf8'));
+  writeFileSync(partner,isolatedPartner.handler);
+  writeFileSync(entry,isolatedPartner.entry);
 }
 
 export function buildTask25QaApi(source,out,lock) {

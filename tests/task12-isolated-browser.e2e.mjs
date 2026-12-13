@@ -380,9 +380,25 @@ try{await runActors(actors,async actor=>{
    const api=async(path,body,id=actor)=>{const r=await fetchWithRetry(base+path+(path.includes('?')?'&':'?')+'forceFunctionRegion=eu-central-1',{method:body?'POST':'GET',headers:{Origin:'https://hakaru4i-afk.github.io',Authorization:'Bearer '+sessions[id],...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});return{status:r.status,data:await r.json()};};
    const details=()=>api('/api/task2?order='+encodeURIComponent(order));const initial=await details();assert.equal(initial.status,200);assert.equal(initial.data.plans.filter(x=>!x.is_baseline).length,0,'Fresh journey fixture required');const baseline=initial.data.state.original_departure;
    await page.locator('.cabinet-sidebar nav a[href="#approved-shipments"]').first().evaluate(el=>el.click());await page.locator('#t2-select').selectOption(order,{timeout:60000});
-   const submit=async(form,field)=>{const saved=page.waitForResponse(r=>r.url().includes('/api/task2')&&r.request().method()==='POST'&&(r.request().headers()['content-type']||'').includes('application/json')&&Object.hasOwn(r.request().postDataJSON()?.fields||{},field),{timeout:60000});await form.getByRole('button',{name:'Сохранить',exact:true}).click();assert.equal((await saved).status(),200);await page.waitForFunction(()=>document.querySelector('#task2-root')?.getAttribute('aria-busy')==='false');};
+   const submit=async(form,field,planDraft)=>{
+    const saved=page.waitForResponse(r=>r.url().includes('/api/task2')&&r.request().method()==='POST'&&(r.request().headers()['content-type']||'').includes('application/json')&&Object.hasOwn(r.request().postDataJSON()?.fields||{},field),{timeout:60000});
+    // A background map update can replace the form between Playwright calls.
+    // Enter the full draft and submit the same form in one browser event turn.
+    const action=planDraft?form.evaluate((node,{date,reason})=>{
+     const dateInput=node.elements.namedItem('new_plan_date'),reasonInput=node.elements.namedItem('new_plan_reason');
+     const button=node.querySelector('button[type="submit"]');
+     if(!node.isConnected||!dateInput||!reasonInput||!button||button.disabled)throw Error('QA_TRACK_PLAN_FORM_NOT_READY');
+     dateInput.value=date;
+     reasonInput.value=reason;
+     if(!node.checkValidity())throw Error('QA_TRACK_PLAN_FORM_INVALID');
+     button.click();
+    },planDraft):form.getByRole('button',{name:'Сохранить',exact:true}).click();
+    const [response]=await Promise.all([saved,action]);
+    assert.equal(response.status(),200);
+    await page.waitForFunction(()=>document.querySelector('#task2-root')?.getAttribute('aria-busy')==='false');
+   };
    for(let index=0;index<3;index++){
-    const form=page.locator('[data-t2-form="plan"]');await revealForm(form);await form.waitFor({state:'visible'});await form.locator('[name="new_plan_date"]').fill('2026-12-'+String(6+index).padStart(2,'0')+'T12:00');await form.locator('[name="new_plan_reason"]').fill('Synthetic browser reschedule reason '+(index+1));await submit(form,'new_plan_date');await page.locator('#t2-alert').filter({hasText:'Перенос № '+(index+1)+' сохранён'}).waitFor();rec.tracking.uiPlanSaves++;
+    const form=page.locator('[data-t2-form="plan"]');await revealForm(form);await form.waitFor({state:'visible'});await submit(form,'new_plan_date',{date:'2026-12-'+String(6+index).padStart(2,'0')+'T12:00',reason:'Synthetic browser reschedule reason '+(index+1)});await page.locator('#t2-alert').filter({hasText:'Перенос № '+(index+1)+' сохранён'}).waitFor();rec.tracking.uiPlanSaves++;
    }
    const competing=[{action:'save',order,fields:{new_plan_date:'2026-12-09T12:00',new_plan_reason:'Synthetic fourth reschedule race A'}},{action:'save',order,fields:{new_plan_date:'2026-12-10T12:00',new_plan_reason:'Synthetic fourth reschedule race B'}}];
    const race=await Promise.all(competing.map(body=>api('/api/task2',body)));assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);rec.tracking.concurrentFourthStatuses=race.map(r=>r.status);const accepted=competing[race.findIndex(r=>r.status===200)];

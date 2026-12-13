@@ -182,3 +182,26 @@ test('seed carry accepts only the pinned API transition, never changes to broker
   assert.throws(()=>verifySeedUpgradeRuntime(old,{...current,...patch}));
  }
 });
+
+test('followup binds v2 history and v3 reviewed bytes without changing the broker',async()=>{
+ const {seedUpgrade,followupUpgrade,task25UpgradeForProof,upgradeBaseline,reconstructSeedV2Runtime,verifySeedUpgradeRuntime}=await import('../scripts/release/task25-support-seed-transition.mjs');
+ const proof={sourceCommit:task25.backendSha,qaInputSha256:followupUpgrade.after.input,entrySha256:followupUpgrade.after.entry,configSha256:followupUpgrade.config};
+ assert.equal(task25UpgradeForProof(proof),followupUpgrade);
+ assert.equal(task25UpgradeForProof({...proof,entrySha256:seedUpgrade.after.entry}),undefined);
+ const metadata={slug:task25.api,id:followupUpgrade.id,version:2,status:'ACTIVE',verify_jwt:false,ezbr_sha256:followupUpgrade.before.bundle};
+ assert.ok(upgradeBaseline(metadata,followupUpgrade));
+ for(const change of [{version:1},{id:'other'},{ezbr_sha256:'1'.repeat(64)},{verify_jwt:true}])
+  assert.equal(upgradeBaseline({...metadata,...change},followupUpgrade),false);
+ const make=(ref,bundle)=>({version:ref.version,bundle,qaEntrySha256:ref.entry,qaInputSha256:ref.input,
+  deployment:{project:task25.project,function:task25.api,id:seedUpgrade.id,version:ref.version,bundle},
+  broker:{version:1},activeRuntimePair:{assets:{'app.js':'a'},apiVersion:ref.version,apiBundleSha256:bundle,
+   apiDeploymentId:[task25.project,seedUpgrade.id,ref.version].join('_')},qaDataSchema:task25.schema,
+  frontendSha:task25.frontendSha,backendSha:task25.backendSha,observedAt:'2026-12-13T10:00:00Z'});
+ const old=make(seedUpgrade.before,seedUpgrade.before.bundle);
+ assert.deepEqual(reconstructSeedV2Runtime(old),make(followupUpgrade.before,followupUpgrade.before.bundle));
+ const next=make(followupUpgrade.after,'8'.repeat(64));
+ verifySeedUpgradeRuntime(old,next);
+ for(const change of [{broker:{version:2}},{qaDataSchema:'freight'},{qaEntrySha256:seedUpgrade.after.entry},
+  {qaInputSha256:'2'.repeat(64)},{bundle:followupUpgrade.before.bundle}])
+  assert.throws(()=>verifySeedUpgradeRuntime(old,{...next,...change}));
+});

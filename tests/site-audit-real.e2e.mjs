@@ -4,6 +4,7 @@ import {protectedQaEvent} from './helpers/protected-qa-event.mjs';
 import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
 // Real readback, not a mock or a new business action. Run only against the locked isolated QA runtime.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {readFile,readdir,mkdir,writeFile} from 'node:fs/promises';
 import {qaProject,qaFunction,readLock,requireFreshTime} from '../scripts/release/locked-release.mjs';
 import {assertQaSession,expectAuditRequest,requireAuditEvidenceContext,requireCertificationAuditEvidence,verifyAuditRecord,requireChatSendAuditEvidence} from './helpers/isolated-qa-acceptance.mjs';
@@ -81,9 +82,17 @@ if(businessSource.source){
   calls.push(...old.calls);
  }
 }
+const carriedAwards=continuation()?.preservedAwards;
 let chatSendRequestId;
 for(const file of files){
- const report=await read(evidenceDir+'/'+file);
+ const bytes=await readFile(evidenceDir+'/'+file);
+ const sourceFile=file==='browser-results-owner.json'?'browser-results-owner-select.json':file;
+ const archivedHash=carriedAwards?.files['isolated-rc/'+sourceFile];
+ if(archivedHash){
+  assert.equal(createHash('sha256').update(bytes).digest('hex'),archivedHash,'QA_AUDIT_ARCHIVED_AWARD_CHANGED');
+  continue; // Typed historical award evidence belongs to the mixed compiler, not current live audit.
+ }
+ const report=JSON.parse(bytes);
  requireAuditEvidenceContext({...report,runtime:{frontendSha:report.frontendSha,backendSha:report.backendSourceCommit,
   function:report.backendFunction,version:report.backendVersion,bundle:report.backendBundle}},run);
  requireFreshTime(report.startedAt,Date.parse(auth.completedAt),Date.parse(startedAt));
