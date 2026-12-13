@@ -91,7 +91,12 @@ test('QA scenario conditions enforce exactly the existing dependency graph; inde
   const condition=step.match(/^        if: (.+)$/m)?.[1];
   assert.ok(condition,id);
   const verifiedCarry="(env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success')";
-  const product=condition.replaceAll(' || '+verifiedCarry,'');
+   let product=condition.replaceAll(' || '+verifiedCarry,'');
+   if(name==='SITE_AUDIT'){
+    const auditOnly="(env.TASK25_RETRY_FROM == '49160711296' && steps.select_retry.outcome == 'success' && steps.select_retry.outputs.audit_only == 'true')";
+    assert.ok(product.includes('('+auditOnly+' || ('),'SITE_AUDIT must require a verified audit-only continuation');
+    product=product.replace(auditOnly+' || ','');
+   }
   const observed=[...product.matchAll(/steps\.(\w+)\.outcome == 'success'/g)].map(m=>m[1]).sort();
   assert.deepEqual(observed,deps.map(d=>d.toLowerCase()).sort(),id);
   const knownCarried=['carrier_preflight','request_create','bid_csv','bid_xlsx','business_api','mode_matrix'];

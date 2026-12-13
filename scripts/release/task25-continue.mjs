@@ -72,7 +72,7 @@ const changedShared=new Map([
  ['scripts/release/task25-support-seed.provision.sql','917ad4241d42df03f1e71d165bf8bead0f8ee07826678421e101f257cf374e58'],
  ['tests/locked-qa-task25-route.test.mjs','b831abf50e207179cea52ccedf9b72bdf2591ca2245135c77590265c12805f3e'],
  ['tests/isolated-qa-acceptance.test.mjs','9a0a6f72bdf33311ecd675c8146c245cb89539c444dfba61c57f61b66368d9f9'],
- ['tests/qa-independent-results.test.mjs','724ba4f22118d0db3044a0d6b14a3c3ed4d37b6abdf02bb5012c163e56a19616'],
+ ['tests/qa-independent-results.test.mjs','fe4d6a2e8dd37bec52a51f2db8cb0ef7f52788c1b259021751fb8671e01b99ff'],
  ['.github/workflows/isolated-qa-oidc-browser.yml','e04f47a144727d0e2c7c0f892984785a57762bfb905daafd340ebaf0af18799d'],
  ['tests/helpers/qa-owner-create-fixture.mjs','6517ca0e2e995a274f1f77cdd14ab164821f8f1b447bc747dd1776886d8675b1'],
  ['tests/helpers/qa-reviewed-browser-scope.mjs','574f130f271f23a3f2207a568732bd62d8f0a444f057648eebf2968e07177385'],
