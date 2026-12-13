@@ -6,6 +6,7 @@ import {ghJson,digest,readLock,web} from './locked-release.mjs';
 import {task25FullRequested} from './locked-qa-task25-mode.mjs';
 import {task25,task25DeploymentFromReceipt} from './locked-qa-task25.mjs';
 import {downloadVerifiedArtifact,extractVerifiedReports,verifyRuntime} from './locked-cumulative-evidence.mjs';
+import {verifySeedUpgradeRuntime} from './task25-support-seed-transition.mjs';
 import {qaGroupDependencies} from './qa-impact-plan.mjs';
 import {runReceipt} from './locked-evidence-run.mjs';
 import {candidateRequiresRoleReports,compileE2e} from './locked-e2e-evidence.mjs';
@@ -42,6 +43,14 @@ const retained=Object.keys(carryFiles);
 // The reviewed shared harness is unchanged for the carried paths. A later byte
 // change needs a fresh review before these original group receipts can be reused.
 const changedShared=new Map([
+ ['.github/workflows/locked-qa-staging.yml','5e6f1bbd94ef8fe9274fd0d223bb57d1f6d6c83bb9b22a842005752f056d32ce'],
+ ['scripts/release/locked-qa-task25-package.mjs','9eb4a1aaf252d931256a7a6898f0eab3ee91baba55ebcc58f4ef63d87658ddf6'],
+ ['scripts/release/locked-qa-task25-route.mjs','9c880ea1f17058405f2eb30040699a9ccfaf7b5a4a548e8599f97b8e353a8228'],
+ ['scripts/release/task25-support-seed.mjs','129db2133adefd72491da4e7a62ee9ddc0f2ddd3ce076b22828716b88779944d'],
+ ['scripts/release/task25-support-seed-reader.mjs','bb2deb38d498899bb3fee11b9f9a8550b78993a4001aae24aa0e1e13ce45d077'],
+ ['scripts/release/task25-support-seed-transition.mjs','e77c5a0aea53bf430995c5ae0c7532d0e0f3ebe6f925c8e7ab36605224365657'],
+ ['scripts/release/task25-support-seed.provision.sql','917ad4241d42df03f1e71d165bf8bead0f8ee07826678421e101f257cf374e58'],
+ ['tests/locked-qa-task25-route.test.mjs','93f27980f2a83dbeab0f21550b58a1a4b417d68dd18605cbd9507c0b42e3d8c4'],
  ['tests/isolated-qa-acceptance.test.mjs','9a0a6f72bdf33311ecd675c8146c245cb89539c444dfba61c57f61b66368d9f9'],
  ['tests/qa-independent-results.test.mjs','724ba4f22118d0db3044a0d6b14a3c3ed4d37b6abdf02bb5012c163e56a19616'],
  ['.github/workflows/isolated-qa-oidc-browser.yml','8b754b45dd5698e355ed520d2ba579acb26e0a02f3993080f6382dbdd88ff897'],
@@ -60,6 +69,14 @@ const changedShared=new Map([
  ['scripts/release/task25-archive/retry-source-16636809222.json','b78127f8beb32356b567f5bf12e997fbdddeaaa53328e00d0fdb887586717dbf'],
 ]);
 const allowedChanges=new Set([
+ '.github/workflows/locked-qa-staging.yml',
+ 'scripts/release/locked-qa-task25-package.mjs',
+ 'scripts/release/locked-qa-task25-route.mjs',
+ 'scripts/release/task25-support-seed.mjs',
+ 'scripts/release/task25-support-seed-reader.mjs',
+ 'scripts/release/task25-support-seed-transition.mjs',
+ 'scripts/release/task25-support-seed.provision.sql',
+ 'tests/locked-qa-task25-route.test.mjs',
  'tests/isolated-qa-acceptance.test.mjs',
  'tests/qa-independent-results.test.mjs',
  '.github/workflows/isolated-qa-oidc-browser.yml','.github/workflows/pr-quick-checks.yml',
@@ -135,8 +152,12 @@ function scope(){
 
 export function verifySource(root,receipt,runtime,lock){
  assert.deepEqual([receipt.kind,receipt.runId,receipt.attempt,receipt.workflowSha,receipt.lock],['full-retry-source-v1',originalRun,'1',originalSha,lock]);
- verifyRuntime(receipt.before,runtime);
- verifyRuntime(receipt.after,runtime);
+ verifyRuntime(receipt.before,receipt.after);
+ try { verifyRuntime(receipt.before,runtime); }
+ catch(error) {
+  if(!String(error.message).includes('CUMULATIVE_RUNTIME_CHANGED'))throw error;
+  verifySeedUpgradeRuntime(receipt.before,runtime);
+ }
  const plan=selectGroups(receipt.outcomes);
  const files={};
  const load=(path,check)=>{
@@ -151,7 +172,7 @@ export function verifySource(root,receipt,runtime,lock){
  const roleReport=(evidence)=>{
   assert.ok(evidence.roles.length&&evidence.roles.every(role=>role.status==='PASS'));
   assert.deepEqual([evidence.frontendSha,evidence.backendSourceCommit,evidence.backendVersion,evidence.backendBundle,evidence.backendFunction],
-   [runtime.frontendSha,runtime.backendSha,runtime.version,runtime.bundle,runtime.function]);
+   [receipt.before.frontendSha,receipt.before.backendSha,receipt.before.version,receipt.before.bundle,receipt.before.function]);
  };
  for(const [group,file] of Object.entries(carryFiles)){
   load('isolated-rc/'+file,evidence=>{
@@ -200,7 +221,7 @@ async function prepare(){
  const {plan,files,seeds,tender}=verifySource(root,receipt,runtime,readLock());
  const {classification,...observed}=await readOnly(fixtureSql(seeds,tender),process.env.FQ_TASK25_DB_READ_TOKEN);
  assert.deepEqual(observed,{ready:3,tender:1,private_bucket:1,sessions:0,leases:0},'TASK25_CONTINUATION_FIXTURE_DRIFT');
- assert.ok(classification===0||classification===1,'TASK25_CONTINUATION_CLASSIFICATION_READBACK');
+ assert.equal(classification,1,'TASK25_CONTINUATION_CLASSIFICATION_READBACK');
  const verifiedSource={runId:originalRun,attempt:'1',workflowSha:originalSha,startedAt:Date.parse(run.run_started_at),endedAt:Date.parse(run.updated_at)};
  writeFileSync(join(root,'manifest.json'),JSON.stringify({original:verifiedSource,current,runtime:receipt.before,files,classificationReady:classification===1,...plan}),{flag:'wx',mode:0o600});
  writeFileSync(process.env.GITHUB_OUTPUT,'groups='+JSON.stringify(plan.selected)+'\nclassification_ready='+(classification===1)+'\n',{flag:'a'});

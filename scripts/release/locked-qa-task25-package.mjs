@@ -5,6 +5,7 @@ import {checkoutSha} from './locked-evidence-run.mjs';
 import {digest,qaProject,requireCheck} from './locked-release.mjs';
 import {pathToFileURL} from 'node:url';
 import {bindTask25ProbeUpload} from './task25-probe-upload.mjs';
+import {wireTask25SupportSeed} from './task25-support-seed.mjs';
 import {matchesTask25Pair,task25} from './locked-qa-task25.mjs';
 
 import {requiresRfqSchema} from './locked-rfq-schema.mjs';
@@ -20,7 +21,8 @@ const buildFlags = [
 const startupCheck = new URL('./verify-task25-api-startup.mjs',import.meta.url);
 const recipeSha256 = digest(Buffer.concat([readFileSync(new URL(import.meta.url)), ...[
   './locked-rfq-schema.mjs','./locked-qa-fq-r01-schema.mjs','./locked-qa-legacy-schema.mjs',
-  './locked-qa-task25.mjs','./task25-public-geo.mjs','./task25-probe-upload.mjs','./verify-task25-api-startup.mjs'
+  './locked-qa-task25.mjs','./task25-public-geo.mjs','./task25-probe-upload.mjs','./verify-task25-api-startup.mjs',
+  './task25-support-seed.mjs','./task25-support-seed-reader.mjs'
 ].map(name=>readFileSync(new URL(name,import.meta.url)))]));
 
 function apiSourceFiles(directory) {
@@ -134,7 +136,11 @@ export function prepareTask25QaApi(source,out,lock) {
     ' backendSha: ' + JSON.stringify(lock.backendSha) + ', deploymentId: Deno.env.get("DENO_DEPLOYMENT_ID"),' +
     ' qaGatewayRun: ' + JSON.stringify(gatewayRun) + ', qaDataSchema: DATA_SCHEMA, qaStorageBucket: STORAGE_BUCKET,');
   code=bindTask25ProbeUpload(code);
-  writeFileSync(entry, code);
+  const support=join(out,'support-requests.ts');
+  const isolated=wireTask25SupportSeed(code,readFileSync(support,'utf8'));
+  writeFileSync(support,isolated.handler);
+  copyFileSync(new URL('./task25-support-seed-reader.mjs',import.meta.url),join(out,'task25-support-seed-reader.mjs'));
+  writeFileSync(entry,isolated.entry);
 }
 
 export function buildTask25QaApi(source,out,lock) {

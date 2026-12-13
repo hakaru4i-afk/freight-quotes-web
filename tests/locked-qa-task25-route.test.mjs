@@ -144,3 +144,41 @@ test('minimal POST receipt requires strict GET and package readback',async()=>{
  assert.equal((await provisionTask25Route(lock,proof,files,'fixture',{fetcher})).function,task25.api);
  assert.equal((await provisionTask25Route(lock,proof,files,'fixture',{fetcher})).function,task25.api);
 });
+
+test('seed settings are isolated and failure never falls back to the shared environment',async()=>{
+ const {readTask25SupportSeed}=await import('../scripts/release/task25-support-seed-reader.mjs');
+ let reads=0;
+ const seed='ab'.repeat(32);
+ const db={savepoint:fn=>fn({unsafe:async query=>{
+  assert.match(query,/FROM freight_qa_task25dec10\.task25_support_fingerprint_seed WHERE singleton AND current_user/);
+  reads++;return [{seed}];
+ }})};
+ assert.equal(await readTask25SupportSeed(db,task25.schema,'production',task25.api),'');
+ assert.equal(await readTask25SupportSeed(db,'freight_qa_rc20261110','staging',task25.api),'');
+ assert.equal(await readTask25SupportSeed(db,task25.schema,'staging',task25.broker),'');
+ assert.equal(reads,0);
+ assert.equal(await readTask25SupportSeed(db,task25.schema,'staging',task25.api),seed);
+ for(const rows of [[],[{seed:'wrong'}],[{seed},{seed}]]){
+  assert.equal(await readTask25SupportSeed({savepoint:fn=>fn({unsafe:async()=>rows})},task25.schema,'staging',task25.api),'');
+ }
+ assert.equal(await readTask25SupportSeed({savepoint:async()=>{throw Error('no access');}},task25.schema,'staging',task25.api),'');
+});
+
+test('seed carry accepts only the pinned API transition, never changes to broker, assets or source',async()=>{
+ const {seedUpgrade,verifySeedUpgradeRuntime}=await import('../scripts/release/task25-support-seed-transition.mjs');
+ const make=(ref,bundle)=>({version:ref.version,bundle,qaEntrySha256:ref.entry,qaInputSha256:ref.input,
+  deployment:{project:task25.project,function:task25.api,id:seedUpgrade.id,version:ref.version,bundle},
+  broker:{version:1},activeRuntimePair:{assets:{'app.js':'a'},apiVersion:ref.version,apiBundleSha256:bundle,
+   apiDeploymentId:[task25.project,seedUpgrade.id,ref.version].join('_')},qaDataSchema:task25.schema,
+  frontendSha:task25.frontendSha,backendSha:task25.backendSha,observedAt:'2026-12-13T10:00:00Z'});
+ const old=make(seedUpgrade.before,seedUpgrade.before.bundle), current=make(seedUpgrade.after,'8'.repeat(64));
+ assert.doesNotThrow(()=>verifySeedUpgradeRuntime(old,current));
+ for(const patch of [
+  {broker:{version:2}},{frontendSha:'9'.repeat(40)},{qaDataSchema:'freight'},
+  {qaInputSha256:'0'.repeat(64)},{qaEntrySha256:seedUpgrade.before.entry},
+  {activeRuntimePair:{...current.activeRuntimePair,assets:{'app.js':'different'}}},
+  {deployment:{...current.deployment,id:'different'}},{version:3},
+ ]){
+  assert.throws(()=>verifySeedUpgradeRuntime(old,{...current,...patch}));
+ }
+});
