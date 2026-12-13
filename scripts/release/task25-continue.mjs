@@ -42,6 +42,7 @@ const retained=Object.keys(carryFiles);
 // The reviewed shared harness is unchanged for the carried paths. A later byte
 // change needs a fresh review before these original group receipts can be reused.
 const changedShared=new Map([
+ ['tests/qa-independent-results.test.mjs','724ba4f22118d0db3044a0d6b14a3c3ed4d37b6abdf02bb5012c163e56a19616'],
  ['.github/workflows/isolated-qa-oidc-browser.yml','8b754b45dd5698e355ed520d2ba579acb26e0a02f3993080f6382dbdd88ff897'],
  ['tests/helpers/qa-owner-create-fixture.mjs','69494c8a8dbcf4070118d9d9adbaacc2812dc14d4457471bfa879b5f155a73a6'],
  ['tests/helpers/qa-reviewed-browser-scope.mjs','574f130f271f23a3f2207a568732bd62d8f0a444f057648eebf2968e07177385'],
@@ -58,6 +59,7 @@ const changedShared=new Map([
  ['scripts/release/task25-archive/retry-source-16636809222.json','b78127f8beb32356b567f5bf12e997fbdddeaaa53328e00d0fdb887586717dbf'],
 ]);
 const allowedChanges=new Set([
+ 'tests/qa-independent-results.test.mjs',
  '.github/workflows/isolated-qa-oidc-browser.yml','.github/workflows/pr-quick-checks.yml',
  'scripts/release/task25-continue.mjs','tests/qa-task25-continuation.test.mjs',
  'scripts/release/locked-e2e-evidence.mjs','tests/qa-task25-readback-diagnostic.test.mjs',

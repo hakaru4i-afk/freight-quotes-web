@@ -90,11 +90,18 @@ test('QA scenario conditions enforce exactly the existing dependency graph; inde
   assert.ok(step,id);
   const condition=step.match(/^        if: (.+)$/m)?.[1];
   assert.ok(condition,id);
-  const observed=[...condition.matchAll(/steps\.(\w+)\.outcome == 'success'/g)].map(m=>m[1]).sort();
+  const verifiedCarry="(env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success')";
+  const product=condition.replaceAll(' || '+verifiedCarry,'');
+  const observed=[...product.matchAll(/steps\.(\w+)\.outcome == 'success'/g)].map(m=>m[1]).sort();
   assert.deepEqual(observed,deps.map(d=>d.toLowerCase()).sort(),id);
+  const knownCarried=['carrier_preflight','request_create','bid_csv','bid_xlsx','business_api','mode_matrix'];
+  for(const dep of deps.map(d=>d.toLowerCase()).filter(d=>d!=='security')){
+   const exemption="(steps."+dep+".outcome == 'success' || "+verifiedCarry+")";
+   assert.equal(condition.includes(exemption),knownCarried.includes(dep),id+':'+dep);
+  }
  }
  const audit=blocks.find(b=>b.includes('        id: site_audit\n'));
- assert.ok(audit.includes("(env.RETRY_SOURCE_RUN_ID != '' || steps.security.outcome == 'success')"));
+ assert.ok(audit.includes("(env.RETRY_SOURCE_RUN_ID != '' || env.TASK25_RETRY_FROM != '' || steps.security.outcome == 'success')"));
  assert.ok(workflow.includes('QA_FIXTURE_MISSING_WINNER'));
 });
 test('failed fixture prerequisite is reported as BLOCKED rather than a new independent failure',()=>{
@@ -179,7 +186,7 @@ test('reviewed E2E pairs retain parallel execution on targeted retries only when
  for(const [id,a,b] of [['read_only_groups','CABINET_READ','PREVIOUS_UI_COMPATIBILITY'],['business_read_groups','MODE_MATRIX','TENDER_PDF']]){
   const block=blocks.find(b=>b.includes('        id: '+id+'\n'));
   const condition=block.match(/^        if: (.+)$/m)[1];
-  const retryClause="(env.RETRY_SOURCE_RUN_ID == '' || (contains(fromJSON(steps.select_retry.outputs.groups || '[]'), '"+a+"') && contains(fromJSON(steps.select_retry.outputs.groups || '[]'), '"+b+"')))";
+  const retryClause="((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || (contains(fromJSON(steps.select_retry.outputs.groups || '[]'), '"+a+"') && contains(fromJSON(steps.select_retry.outputs.groups || '[]'), '"+b+"')))";
   assert.ok(condition.includes(retryClause),id);
   for(const name of [a,b]){
    const gate=blocks.find(b=>b.includes('        id: '+name.toLowerCase()+'\n'));
