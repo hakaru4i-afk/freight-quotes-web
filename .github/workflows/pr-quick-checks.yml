@@ -297,12 +297,12 @@ jobs:
           trap 'git -C "$trusted" worktree remove --force "$candidate" 2>/dev/null || true; rm -rf "$dir"' EXIT
           git worktree add --detach "$candidate" "$frontend"
           ln -s "$trusted/node_modules" "$candidate/node_modules"
-          node scripts/release/locked-browser-fixtures.mjs apply "$candidate" "$frontend" "$trusted" > "$dir/proof.json"
+          node scripts/release/locked-browser-fixtures.mjs apply "$candidate" "$frontend" "$trusted" complete-regression > "$dir/proof.json"
           mapfile -t files < <(node -e 'const p=require(process.argv[1]); if(!p || !Object.keys(p.files).length) process.exit(1); for(const f of Object.keys(p.files)) console.log(f)' "$dir/proof.json")
           test "${#files[@]}" -gt 0
           for path in "${files[@]}"; do [[ "$path" =~ ^tests/[A-Za-z0-9._-]+\.test\.mjs$ ]]; done
           (cd "$candidate"; mkdir -p reports; node --test --test-concurrency=2 "${files[@]}")
-          node scripts/release/locked-browser-fixtures.mjs verify "$candidate" "$frontend" "$trusted"
+          node scripts/release/locked-browser-fixtures.mjs verify "$candidate" "$frontend" "$trusted" complete-regression
       - name: Run three affected browser files with unchanged assertions
         if: steps.changed.outputs.run == 'true'
         run: |
