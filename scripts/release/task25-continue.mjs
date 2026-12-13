@@ -18,6 +18,13 @@ const artifacts={
 };
 // Capture of GitHub's metadata and original ZIP bytes, before expiration.
 // It is not a new receipt; no alternate URL, identity, or digest is accepted.
+const tenderRun='49086096867';
+const tenderWorkflowSha='0f5f23e81cbdeff1821356c7da443f2200ab446b';
+const tenderFile='isolated-rc/browser-results-owner-cabinet-read.json';
+const tenderArtifacts={
+ 'task25-continuation-attempt-1':[16664676912,'89b9947daa79308f06feaa92954ffc209a72a57a252d5eb6fb4d9810fe5f5210'],
+ 'isolated-qa-redacted-evidence-attempt-1':[16664377610,'b894ae17cebebd176a59529823aba201fa073feef3b5a5e254b48e2f2d54ad55']
+};
 const archivedRetry=JSON.parse(readFileSync(new URL('./task25-archive/retry-source-16636809222.json',import.meta.url)));
 export async function verifiedSourceZip(name,[id,sha],inventory,download,now=Date.now()){
  const candidates=inventory.filter(x=>x.id===id||x.name===name);
@@ -43,8 +50,9 @@ const retained=Object.keys(carryFiles);
 // The reviewed shared harness is unchanged for the carried paths. A later byte
 // change needs a fresh review before these original group receipts can be reused.
 const changedShared=new Map([
- ['tests/alignment-cabinet-matrix.mjs','21c5f31cde3f149e79bb2770f9911151942ccce2a6b0b48d86799d81b0dbb555'],
- ['tests/alignment-real-scenarios.mjs','a3e0ac3960000167fd7a752d7ff466a37734bcd88d1ba75534dcebb39f259226'],
+ ['.github/workflows/locked-release-readiness.yml','93575271c3b288eef76457717cfd22f17f60120638c4395907ab56c75048b86c'],
+ ['tests/alignment-cabinet-matrix.mjs','3544b9934b9575b3a456a32736c9701012c77683b81f9c5d8a6a691fcd4062ac'],
+ ['tests/alignment-real-scenarios.mjs','8ce80da0e293d0064b14833d27e39922317580c57d2e973ee5461f7102b16a50'],
  ['scripts/release/task25-support-seed.verify.sql','f75261d7caca649f35499f436fbf9b417c135f926a2264e118988350f010d532'],
  ['.github/workflows/locked-qa-staging.yml','5e6f1bbd94ef8fe9274fd0d223bb57d1f6d6c83bb9b22a842005752f056d32ce'],
  ['scripts/release/locked-qa-task25-package.mjs','9eb4a1aaf252d931256a7a6898f0eab3ee91baba55ebcc58f4ef63d87658ddf6'],
@@ -56,22 +64,23 @@ const changedShared=new Map([
  ['tests/locked-qa-task25-route.test.mjs','93f27980f2a83dbeab0f21550b58a1a4b417d68dd18605cbd9507c0b42e3d8c4'],
  ['tests/isolated-qa-acceptance.test.mjs','9a0a6f72bdf33311ecd675c8146c245cb89539c444dfba61c57f61b66368d9f9'],
  ['tests/qa-independent-results.test.mjs','724ba4f22118d0db3044a0d6b14a3c3ed4d37b6abdf02bb5012c163e56a19616'],
- ['.github/workflows/isolated-qa-oidc-browser.yml','8b754b45dd5698e355ed520d2ba579acb26e0a02f3993080f6382dbdd88ff897'],
- ['tests/helpers/qa-owner-create-fixture.mjs','69494c8a8dbcf4070118d9d9adbaacc2812dc14d4457471bfa879b5f155a73a6'],
+ ['.github/workflows/isolated-qa-oidc-browser.yml','17e0ecb3e46ae1667c077180c1fffdfe99426dbbaf55a78be8ad6adb30561a2b'],
+ ['tests/helpers/qa-owner-create-fixture.mjs','6517ca0e2e995a274f1f77cdd14ab164821f8f1b447bc747dd1776886d8675b1'],
  ['tests/helpers/qa-reviewed-browser-scope.mjs','574f130f271f23a3f2207a568732bd62d8f0a444f057648eebf2968e07177385'],
  ['tests/helpers/task25-continuation.mjs','96f24a3c9d79bac180f1fa46e0396eca51aaa4e5602f6017cc21e680372cda2d'],
- ['tests/task12-isolated-browser.e2e.mjs','d743cfcbd1a365b7532d213c3eee484d69a1e3ca3dfe23c26dc9e1fad186b2bc'],
+ ['tests/task12-isolated-browser.e2e.mjs','65f31da94535d99b066c0a6d45ddda093977dd8d46f0a444a5fa5a5b8b857a4f'],
  ['tests/map50-published-chain.e2e.mjs','18896766059b42d4362b74621dce7163970562f15b1c5c3cecc115410b5fd1ae'],
  ['tests/nov14-published-chain.e2e.mjs','8f296dff3c76c445c1be044cddc04ff666355e9a4859f6cdde3747d93c8dd3bc'],
  ['tests/site-audit-real.e2e.mjs','52cb016376c54b220913d9b9c1f6390a93e2bc0f54224d69162f6f0a50bd00c3'],
  ['scripts/release/locked-e2e-evidence.mjs','ca142e60dcb16c238f115b13f4e9cf4b093b666dc6b15aaabd51dc08f264c114'],
  ['tests/qa-task25-readback-diagnostic.test.mjs','b4377ab96d581085b01dbe236d73f8d05bb9eefd753108ee255379b9fbe03e91'],
- ['tests/qa-task25-continuation.test.mjs','af0b8aa6fd05af185545e13d9bad8ec1febfc71ba78f4a0c475b0f7c7483e320'],
+ ['tests/qa-task25-continuation.test.mjs','0a27ea29197d01c7204a3006b51d07344570cb55ee5d2114fcf35cb45909938a'],
  ['tests/helpers/task25-mixed-compiler-fixture.mjs','3ffc3b80c2ba302223939fa96050b8a266a4feb2400f1f0731dbbc9051423185'],
  ['.github/workflows/pr-quick-checks.yml','41b818ce1e7bee146612c73fde9cc4861a72266d21f84f82e8e8c82cc4a44bf6'],
  ['scripts/release/task25-archive/retry-source-16636809222.json','b78127f8beb32356b567f5bf12e997fbdddeaaa53328e00d0fdb887586717dbf'],
 ]);
 const allowedChanges=new Set([
+ '.github/workflows/locked-release-readiness.yml',
  'tests/alignment-cabinet-matrix.mjs',
  'tests/alignment-real-scenarios.mjs',
  'scripts/release/task25-support-seed.verify.sql',
@@ -202,6 +211,52 @@ export function verifySource(root,receipt,runtime,lock){
  return {plan,files,seeds,tender:tender.evidence};
 }
 
+export function recoveredTenderReport(manifest,outcomes,report,runtime,source){
+ const deployment=task25DeploymentFromReceipt(runtime);
+ assert.deepEqual(manifest.current,{runId:tenderRun,attempt:'1',workflowSha:tenderWorkflowSha,deployment},'TASK25_TENDER_DEPLOYMENT_CHANGED');
+ assert.deepEqual(outcomes.current,manifest.current);
+ assert.deepEqual(outcomes.original,manifest.original);
+ assert.deepEqual([manifest.original.runId,manifest.original.attempt,manifest.original.workflowSha],[originalRun,'1',originalSha]);
+ assert.deepEqual([outcomes.cleanup?.sessions,outcomes.cleanup?.leases,outcomes.releaseAuthorized,outcomes.productionAuthorized],[0,0,false,false]);
+ assert.equal(outcomes.outcomes.TENDER_PDF,'success','TASK25_TENDER_SOURCE_NOT_PASSED');
+ assert.deepEqual([report.runId,report.runAttempt,report.frontendSha,report.backendSourceCommit,report.backendFunction,report.backendBundle,report.backendVersion,report.apiDeploymentId,report.reviewedGroup],
+  [tenderRun,'1',runtime.frontendSha,runtime.backendSha,runtime.function,runtime.bundle,runtime.version,deployment,'TENDER_PDF']);
+ assert.ok(Date.parse(report.startedAt)>=source.startedAt&&Date.parse(report.completedAt)>=Date.parse(report.startedAt)&&
+  Date.parse(report.completedAt)<=source.endedAt,'TASK25_TENDER_SOURCE_TIME');
+ assert.equal(report.roles.length,1);
+ const [owner]=report.roles;
+ assert.deepEqual([owner.actor,owner.status,owner.tenderPdf?.status,owner.tenderPdf?.http,owner.tenderPdf?.serverValuesVerifiedInPdf],
+  ['owner','PASS','PASS',200,true]);
+ return owner.tenderPdf;
+}
+
+async function carryTender(root,runtime,approval,token){
+ const path='repos/'+web+'/actions/runs/'+tenderRun;
+ const run=ghJson(path,token);
+ assert.deepEqual([String(run.id),run.run_attempt,run.head_sha,run.head_branch,run.event,run.status,run.conclusion,run.repository?.full_name,run.head_repository?.full_name,run.path,run.actor?.id,run.triggering_actor?.id],
+  [tenderRun,1,tenderWorkflowSha,'main','workflow_dispatch','completed','failure',web,web,'.github/workflows/isolated-qa-oidc-browser.yml',349383214,349383214]);
+ const jobs=ghJson(path+'/attempts/1/jobs?per_page=100',token).jobs.filter(job=>job.name==='real-qa');
+ assert.equal(jobs.length,1);
+ for(const name of ['Verify final tender protocol PDF through published Owner UI','Close issued synthetic QA credentials and revoke their sessions','Verify revocation and remove private runner files']){
+  assert.ok(jobs[0].steps.some(step=>step.name===name&&step.conclusion==='success'),'TASK25_TENDER_SOURCE_STEP_NOT_PASSED:'+name);
+ }
+ const inventory=ghJson(path+'/artifacts?per_page=100',token).artifacts;
+ const reports=join(root,'tender-source'), receipts=join(root,'tender-receipts');
+ for(const [name,expected] of Object.entries(tenderArtifacts)){
+  const target=name.startsWith('task25-continuation')?receipts:reports;
+  mkdirSync(target);
+  extractVerifiedReports(await verifiedSourceZip(name,expected,inventory,artifact=>downloadVerifiedArtifact(artifact,token)),target);
+ }
+ const manifest=readJson(join(receipts,'manifest.json'));
+ const outcomes=readJson(join(receipts,'outcomes.json'));
+ const real=readFileSync(join(reports,tenderFile));
+ const original={runId:tenderRun,attempt:'1',workflowSha:tenderWorkflowSha,startedAt:Date.parse(run.run_started_at),endedAt:Date.parse(run.updated_at)};
+ const report=recoveredTenderReport(manifest,outcomes,JSON.parse(real),runtime,original);
+ assert.deepEqual([report.tenderId,report.order,report.protocolNumber,report.winningAmount],[approval.id,approval.order,approval.protocol,approval.winningAmount],
+  'TASK25_TENDER_FIXTURE_CHANGED');
+ return {original,sha256:digest(real)};
+}
+
 async function prepare(){
  const {root,runtime,current}=scope();
  verifyHarness(current.workflowSha);
@@ -229,8 +284,12 @@ async function prepare(){
  assert.deepEqual(observed,{ready:3,tender:1,private_bucket:1,sessions:0,leases:0},'TASK25_CONTINUATION_FIXTURE_DRIFT');
  assert.equal(classification,1,'TASK25_CONTINUATION_CLASSIFICATION_READBACK');
  const verifiedSource={runId:originalRun,attempt:'1',workflowSha:originalSha,startedAt:Date.parse(run.run_started_at),endedAt:Date.parse(run.updated_at)};
- writeFileSync(join(root,'manifest.json'),JSON.stringify({original:verifiedSource,current,runtime:receipt.before,files,classificationReady:classification===1,...plan}),{flag:'wx',mode:0o600});
- writeFileSync(process.env.GITHUB_OUTPUT,'groups='+JSON.stringify(plan.selected)+'\nclassification_ready='+(classification===1)+'\n',{flag:'a'});
+ const preservedTender=await carryTender(root,runtime,tender,token);
+ assert.ok(plan.selected.includes('TENDER_PDF'));
+ plan.selected=plan.selected.filter(group=>group!=='TENDER_PDF');
+ plan.carry.push('TENDER_PDF');
+ writeFileSync(join(root,'manifest.json'),JSON.stringify({original:verifiedSource,current,runtime:receipt.before,files,classificationReady:classification===1,preservedTender,...plan}),{flag:'wx',mode:0o600});
+ writeFileSync(process.env.GITHUB_OUTPUT,'groups='+JSON.stringify(plan.selected)+'\nclassification_ready='+(classification===1)+'\ntender_carried=true\n',{flag:'a'});
  console.log('TASK25_CONTINUATION_READY',JSON.stringify({carried:plan.carry.length,remaining:plan.selected.length}));
 }
 
@@ -250,7 +309,7 @@ export const freshEvidenceFiles=Object.freeze([
  ...['remarks','approve'].map(phase=>'nov14-published/browser-results-ved-nov14-'+phase+'.json'),
  ...['finish','approve-cost'].map(phase=>'nov14-ordinary/browser-results-owner-nov14-'+phase+'.json')
 ]);
-export function mixedEvidence(manifest,source,reports,verifyOriginal){
+export function mixedEvidence(manifest,source,reports,verifyOriginal,tenderSource=null){
  const fresh=new Map();
  for(const path of freshEvidenceFiles){
   let bytes;
@@ -260,9 +319,10 @@ export function mixedEvidence(manifest,source,reports,verifyOriginal){
  }
  const originals=new Set(Object.values(carryFiles).map(name=>'isolated-rc/'+name));
  return {
-  reuse:true,dedicatedMixed:true,provenance:[manifest.original],
-  groupSources:Object.fromEntries(manifest.carry.map(name=>[name,manifest.original])),
+  reuse:true,dedicatedMixed:true,provenance:tenderSource?[manifest.original,manifest.preservedTender.original]:[manifest.original],
+  groupSources:Object.fromEntries(manifest.carry.map(name=>[name,name==='TENDER_PDF'?manifest.preservedTender.original:manifest.original])),
   bind(file){
+   if(file===tenderFile&&tenderSource)return {origin:'original',source:tenderSource,sha256:manifest.preservedTender.sha256};
    if(originals.has(file)){
     assert.ok(Object.hasOwn(manifest.files,file),'TASK25_CARRIED_RECEIPT_MISSING:'+file);
     verifyOriginal(file);
@@ -290,7 +350,8 @@ async function finish(){
  for(const name of manifest.carry)assert.equal(outcomes[name],'skipped','TASK25_CONTINUATION_UNEXPECTED_CARRIED_EXECUTION');
  for(const name of manifest.selected)assert.equal(outcomes[name],'success','TASK25_CONTINUATION_INCOMPLETE:'+name);
  const source={...manifest.original,reports:join(root,'source'),runtime:manifest.runtime};
- const both=mixedEvidence(manifest,source,'reports',continuation);
+ const preserved={...manifest.preservedTender.original,reports:join(root,'tender-source'),runtime};
+ const both=mixedEvidence(manifest,source,'reports',continuation,preserved);
  const lock=readLock(),run=runReceipt(lock,'task25-continuation');
  const reply=compileE2e(lock,runtime,after,'reports',run,Date.parse(runtime.observedAt),Date.now(),candidateRequiresRoleReports(lock.frontendSha),both);
  const output=join(root,'verified-continuation.json');

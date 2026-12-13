@@ -1,7 +1,7 @@
 import {task25,task25DeploymentFromReceipt} from '../scripts/release/locked-qa-task25.mjs';
 import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
 import {routeLifetime} from './helpers/route-lifetime.mjs';
-import {qaApiOrigin, ownerCreateFixture, publishSharedBrowserReport} from './helpers/qa-owner-create-fixture.mjs';
+import {qaApiOrigin, ownerCreateFixture, continuedOwnerCreate, publishSharedBrowserReport} from './helpers/qa-owner-create-fixture.mjs';
 import {businessProof, priorOwnerCreate} from './helpers/task25-continuation.mjs';
 import{map50Scenario}from'./map50-real-scenario.mjs';
 import{addressedLogisticScenario}from'./addressed-logistic-real-scenario.mjs';
@@ -419,11 +419,10 @@ try{await runActors(actors,async actor=>{
   }
   if(process.env.QA_BROWSER_SELECT==='true'&&actor==='owner'){
    const previous=priorOwnerCreate(evidenceDir);
-   const createReport=previous?.report??JSON.parse(await readFile(evidenceDir+'/browser-results-owner-create.json','utf8'));
-   // Original reports predate the deployment field. The pinned source runtime and
-   // live fixture readback were verified before issuance of this run's credentials.
-   const identity=previous?{...report,runId:previous.original.runId,runAttempt:previous.original.attempt,apiDeploymentId:undefined}:report;
-   const {order,round:sourceRound}=ownerCreateFixture(createReport,identity);rec.createdOrder=order;
+   // The archived input was verified against its original deployment at preflight.
+   const {order,round:sourceRound}=previous?continuedOwnerCreate(previous):
+    ownerCreateFixture(JSON.parse(await readFile(evidenceDir+'/browser-results-owner-create.json','utf8')),report);
+   rec.createdOrder=order;
    const until=Date.now()+7*60000;
    for(;;){
     const status=await directQaFetch('/api/requests?order='+encodeURIComponent(order),{headers:{Authorization:'Bearer '+sessions.owner}});
