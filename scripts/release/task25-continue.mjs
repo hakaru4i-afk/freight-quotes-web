@@ -50,7 +50,7 @@ const retained=Object.keys(carryFiles);
 // The reviewed shared harness is unchanged for the carried paths. A later byte
 // change needs a fresh review before these original group receipts can be reused.
 const changedShared=new Map([
- ['.github/workflows/locked-release-readiness.yml','2c524b6ae0a132fadc5a05b3a2f0a3a0258601e032190c5b04c0c9ed3b4b8cd1'],
+ ['.github/workflows/locked-release-readiness.yml','93575271c3b288eef76457717cfd22f17f60120638c4395907ab56c75048b86c'],
  ['tests/alignment-cabinet-matrix.mjs','3544b9934b9575b3a456a32736c9701012c77683b81f9c5d8a6a691fcd4062ac'],
  ['tests/alignment-real-scenarios.mjs','8ce80da0e293d0064b14833d27e39922317580c57d2e973ee5461f7102b16a50'],
  ['scripts/release/task25-support-seed.verify.sql','f75261d7caca649f35499f436fbf9b417c135f926a2264e118988350f010d532'],
@@ -74,7 +74,7 @@ const changedShared=new Map([
  ['tests/site-audit-real.e2e.mjs','52cb016376c54b220913d9b9c1f6390a93e2bc0f54224d69162f6f0a50bd00c3'],
  ['scripts/release/locked-e2e-evidence.mjs','ca142e60dcb16c238f115b13f4e9cf4b093b666dc6b15aaabd51dc08f264c114'],
  ['tests/qa-task25-readback-diagnostic.test.mjs','b4377ab96d581085b01dbe236d73f8d05bb9eefd753108ee255379b9fbe03e91'],
- ['tests/qa-task25-continuation.test.mjs','7a8a26ed35833fc68d3287e572a071338ca292fdbe772fa70fd3f32e9a47d060'],
+ ['tests/qa-task25-continuation.test.mjs','0a27ea29197d01c7204a3006b51d07344570cb55ee5d2114fcf35cb45909938a'],
  ['tests/helpers/task25-mixed-compiler-fixture.mjs','3ffc3b80c2ba302223939fa96050b8a266a4feb2400f1f0731dbbc9051423185'],
  ['.github/workflows/pr-quick-checks.yml','41b818ce1e7bee146612c73fde9cc4861a72266d21f84f82e8e8c82cc4a44bf6'],
  ['scripts/release/task25-archive/retry-source-16636809222.json','b78127f8beb32356b567f5bf12e997fbdddeaaa53328e00d0fdb887586717dbf'],

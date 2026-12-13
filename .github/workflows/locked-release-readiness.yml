@@ -8,12 +8,12 @@ on:
 permissions:
   contents: read
   actions: read
-concurrency:
-  group: locked-release-readiness
-  cancel-in-progress: true
 jobs:
   readiness:
     if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk') || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.actor.login == 'hakaru4i-afk' && (github.event.workflow_run.path != '.github/workflows/isolated-qa-oidc-browser.yml' || !contains(fromJSON('["Isolated task 2.5 / full","Isolated task 2.5 / probe","Isolated task 2.5 / readback"]'), github.event.workflow_run.display_title))))
+    concurrency:
+      group: locked-release-readiness
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:

@@ -205,6 +205,9 @@ test('only dedicated task 2.5 completions skip automatic ordinary readiness',()=
  }
  assert.ok(gate.includes("workflow_run.path != '.github/workflows/isolated-qa-oidc-browser.yml'"));
  assert.ok(gate.includes('github.event.workflow_run.display_title'));
+ // A skipped QA event must not enter the ordinary readiness cancellation group.
+ assert.doesNotMatch(gate,/^(?:concurrency:| {2}group:\s*locked-release-readiness)/m);
+ assert.match(gate,/^  readiness:\n    if: [^\n]+\n    concurrency:\n      group: locked-release-readiness\n      cancel-in-progress: true$/m);
  assert.ok(gate.includes("github.event_name == 'workflow_dispatch' && github.actor == 'hakaru4i-afk'"));
  assert.ok(gate.includes('node scripts/release/locked-release.mjs readiness'));
  assert.ok(gate.includes('exit "$status"'));
