@@ -1,3 +1,4 @@
+import {businessProof,continuation} from './helpers/task25-continuation.mjs';
 import {task25,task25DeploymentFromReceipt} from '../scripts/release/locked-qa-task25.mjs';
 import {protectedQaEvent} from './helpers/protected-qa-event.mjs';
 import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
@@ -26,11 +27,12 @@ assert.equal(auth.result,'PASS','QA_AUTH_RECEIPT_REQUIRED');
 assert.equal(auth.environment,'isolated-qa');
 requireFreshTime(auth.startedAt,Date.parse(proof.observedAt),Date.parse(startedAt));
 requireFreshTime(auth.completedAt,Date.parse(auth.startedAt),Date.parse(startedAt));
-const business=await read(evidenceDir+'/business-api-real.json');
+const businessSource=businessProof(evidenceDir,run);
+const business=businessSource.report;
 if(business.result!=='PASS')console.log('CERTIFICATION_AUDIT_DEPENDENCY_FAILED',JSON.stringify({result:business.result??'MISSING',failed:business.checks?.filter(check=>check.status!=='PASS').map(check=>check.id),aborted:business.aborted?.type??null}));
-const certification=requireCertificationAuditEvidence(business,run);
-requireFreshTime(business.startedAt,Date.parse(auth.completedAt),Date.parse(startedAt));
-requireFreshTime(business.completedAt,Date.parse(business.startedAt),Date.parse(startedAt));
+const certification=requireCertificationAuditEvidence(business,businessSource.identity);
+requireFreshTime(business.startedAt,businessSource.source?.startedAt??Date.parse(auth.completedAt),businessSource.source?.endedAt??Date.parse(startedAt));
+requireFreshTime(business.completedAt,Date.parse(business.startedAt),businessSource.source?.endedAt??Date.parse(startedAt));
 const names=['owner','carrierA','carrierB','ved','logistic','supplier','supplierB','designer','content','purchasing','certification'];
 const base='https://'+qaProject+'.supabase.co/functions/v1/'+qaFunction;
 const uuid=/^[a-f0-9-]{36}$/i;
@@ -70,7 +72,16 @@ assert.equal(integration.status,422,'ROUTE_DISTANCE_VALIDATION_STATUS');
 assert.equal(typeof integration.data.error,'string','ROUTE_DISTANCE_VALIDATION_BODY');
 expect(integration.id,{label:'integration-validation',actor:'owner',path:'/api/route-distance',status:422,kind:'validation',reasonCode:'VALIDATION_FAILED'});
 const files=(await readdir(evidenceDir)).filter(n=>/^browser-results-.*\.json$/.test(n));
-const calls=[...business.calls];let chatSendRequestId;
+const calls=[...business.calls];
+if(businessSource.source){
+ for(const file of ['browser-results-owner-create.json','browser-results-carrierA-bid-csv.json','browser-results-carrierB-bid-xlsx.json']){
+  const old=continuation('isolated-rc/'+file).report;
+  requireFreshTime(old.startedAt,businessSource.source.startedAt,businessSource.source.endedAt);
+  requireFreshTime(old.completedAt,Date.parse(old.startedAt),businessSource.source.endedAt);
+  calls.push(...old.calls);
+ }
+}
+let chatSendRequestId;
 for(const file of files){
  const report=await read(evidenceDir+'/'+file);
  requireAuditEvidenceContext({...report,runtime:{frontendSha:report.frontendSha,backendSha:report.backendSourceCommit,
@@ -94,7 +105,7 @@ for(const [label,path] of [['document-download','/api/documents/file'],['task2-d
 }
 const evidence=[],seen=new Set();let cursor='';
 for(let page=0;page<100&&required.size;page++){
- const q=new URLSearchParams({since:auth.startedAt,until:new Date().toISOString(),...(cursor?{cursor}:{})});
+ const q=new URLSearchParams({since:businessSource.source?new Date(businessSource.source.startedAt).toISOString():auth.startedAt,until:new Date().toISOString(),...(cursor?{cursor}:{})});
  const res=await call('owner','/api/site-monitor?'+q);
  assert.equal(res.status,200,'OWNER_AUDIT_READ');
  for(const row of res.data.items||[]){
