@@ -69,16 +69,30 @@ export function verifyAcceptedReports(manifest,outcomes,readBytes,historicalRunt
  return {original:acceptedRun,files,awards,winner:'carrierB'};
 }
 
-export function acceptedFixtureSql(awards){
+export function acceptedFixtureSql(awards,progress=null){
  assert.equal(awards.length,3);
  for(const a of awards)assert.ok(orderRe.test(a.order)&&[a.round,a.bid,a.notification].every(x=>uuid.test(x))&&a.winner==='carrierB');
  const rows=awards.map(a=>`('${a.order}','${a.round}','${a.bid}','${a.notification}')`).join(',');
  const s='"freight_qa_task25dec10"';
+ let state="st.status='in_progress'";
+ let history=`NOT EXISTS(SELECT 1 FROM ${s}.shipment_departure_history h WHERE h.order_code=w.order_code AND NOT h.is_baseline)`;
+ if(progress){
+  assert.deepEqual([progress.runId,progress.attempt,progress.workflowSha],['49160711296','1','19ce9bba24cf2e0f51061255d46afecc2ef300b6'],'TASK25_AWARD_PROGRESS_SOURCE');
+  assert.deepEqual(awards.map(x=>[x.prefix,x.order]),[
+   ['isolated-rc','QA-UI-1797106183182'],['nov14-published','QA-NOV14-49020144603-1'],['map50-published','QA-UI-1797106660859'],
+  ],'TASK25_AWARD_PROGRESS_FIXTURES');
+  assert.ok(Number.isSafeInteger(progress.startedAt)&&Number.isSafeInteger(progress.endedAt)&&progress.startedAt<progress.endedAt,'TASK25_AWARD_PROGRESS_WINDOW');
+  const bound=(column)=>`${column} BETWEEN '${new Date(progress.startedAt).toISOString()}'::timestamptz AND '${new Date(progress.endedAt).toISOString()}'::timestamptz`;
+  state=`st.status=CASE WHEN w.order_code='${awards[1].order}' THEN 'completed' ELSE 'in_progress' END AND ${bound('st.changed_at')}`;
+  history=`(SELECT count(*) FROM ${s}.shipment_departure_history h WHERE h.order_code=w.order_code AND NOT h.is_baseline)=CASE WHEN w.order_code='${awards[2].order}' THEN 0 ELSE 4 END
+ AND NOT EXISTS(SELECT 1 FROM ${s}.shipment_departure_history h WHERE h.order_code=w.order_code AND NOT h.is_baseline AND
+   ((h.award_id=w.award_id AND lower(h.created_by)='${actorLogin}' AND ${bound('h.recorded_at')}) IS NOT TRUE))`;
+ }
  return `WITH wanted(order_code,round_id,bid_id,award_id) AS (VALUES ${rows})
  SELECT (SELECT count(*)::int FROM wanted w JOIN ${s}.requests r ON r.order_code=w.order_code AND r.round_id::text=w.round_id
  JOIN ${s}.offer_selections sel ON sel.order_code=w.order_code AND sel.round_id::text=w.round_id AND sel.bid_id::text=w.bid_id AND sel.notification_id::text=w.award_id
  JOIN ${s}.notifications n ON n.id=sel.notification_id AND n.round_id=sel.round_id AND lower(n.recipient)='${actorLogin}'
- JOIN ${s}.shipment_task2_state st ON st.order_code=r.order_code AND st.award_id=sel.notification_id AND st.status='in_progress' AND lower(st.carrier_login)='${actorLogin}'
+ JOIN ${s}.shipment_task2_state st ON st.order_code=r.order_code AND st.award_id=sel.notification_id AND ${state} AND lower(st.carrier_login)='${actorLogin}'
  WHERE (SELECT count(*) FROM ${s}.offer_selections x WHERE x.order_code=w.order_code OR x.round_id::text=w.round_id)=1
- AND NOT EXISTS(SELECT 1 FROM ${s}.shipment_departure_history h WHERE h.order_code=w.order_code AND NOT h.is_baseline)) AS accepted`;
+ AND ${history}) AS accepted`;
 }
