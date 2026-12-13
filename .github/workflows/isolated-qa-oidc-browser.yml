@@ -36,7 +36,7 @@ on:
         type: string
         default: ''
       second_run_id:
-        description: "cumulative — ID повтора; task25_full — 49020144603 для продолжения, пусто для нового FULL"
+        description: "cumulative — ID повтора; task25_full — 49020144603 для продолжения; 49160711296 только для SITE_AUDIT; пусто для нового FULL"
         type: string
         default: ''
       broker_proof:
@@ -212,7 +212,7 @@ jobs:
       github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' &&
       ((vars.FREIGHT_QA_BROKER_WINDOW == 'task25-full' &&
         github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_full' &&
-        inputs.qa_request == '' && (inputs.second_run_id == '' || inputs.second_run_id == '49020144603') && inputs.broker_proof == '' &&
+        inputs.qa_request == '' && (inputs.second_run_id == '' || inputs.second_run_id == '49020144603' || inputs.second_run_id == '49160711296') && inputs.broker_proof == '' &&
         github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk') ||
        (vars.FREIGHT_QA_BROKER_WINDOW == '' &&
         ((github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode != 'maintenance' &&
@@ -291,7 +291,7 @@ jobs:
             assert.match(second,/^[1-9][0-9]*$/,'QA_SECOND_RUN_ID_REQUIRED');
             assert.notEqual(first,second,'QA_RUN_IDS_MUST_DIFFER');
           }else if(mode==='task25_full'&&second!==''){
-            assert.equal(second,'49020144603','TASK25_CONTINUATION_SOURCE');
+            assert.ok(['49020144603','49160711296'].includes(second),'TASK25_CONTINUATION_SOURCE');
             assert.notEqual(first,second,'QA_RUN_IDS_MUST_DIFFER');
           }else assert.equal(second,'','UNEXPECTED_QA_SECOND_RUN_ID');
           JS
@@ -803,7 +803,7 @@ jobs:
             exit 1
           fi
       - name: Verify actual audit records for every QA cabinet and business operations
-        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && (steps.business_api.outputs.audit_ready == 'true' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success'))) && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'SITE_AUDIT')) && env.CABINET_ONLY != 'true') && (steps.request_create.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success')) && (steps.bid_csv.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success')) && (steps.bid_xlsx.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success')) && ((steps.selection.outcome == 'success' && steps.carrier_accept.outcome == 'success') || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outputs.selection_carried == 'true')) && steps.carrier_track.outcome == 'success' && steps.ved_work.outcome == 'success' && steps.logistic_document.outcome == 'success' && steps.ved_verify.outcome == 'success' && steps.logistic_security.outcome == 'success' && steps.map50.outcome == 'success' && (steps.business_api.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success')) && (steps.mode_matrix.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success')) && (steps.tender_pdf.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outputs.tender_carried == 'true')) && (env.RETRY_SOURCE_RUN_ID != '' || env.TASK25_RETRY_FROM != '' || steps.security.outcome == 'success') && (env.TASK25_RETRY_FROM == '' || steps.select_retry.outputs.classification_ready == 'true')
+        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && (steps.business_api.outputs.audit_ready == 'true' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success'))) && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'SITE_AUDIT')) && env.CABINET_ONLY != 'true') && (steps.request_create.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success')) && (steps.bid_csv.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success')) && (steps.bid_xlsx.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success')) && ((steps.selection.outcome == 'success' && steps.carrier_accept.outcome == 'success') || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outputs.selection_carried == 'true')) && ((env.TASK25_RETRY_FROM == '49160711296' && steps.select_retry.outcome == 'success' && steps.select_retry.outputs.audit_only == 'true') || (steps.carrier_track.outcome == 'success' && steps.ved_work.outcome == 'success' && steps.logistic_document.outcome == 'success' && steps.ved_verify.outcome == 'success' && steps.logistic_security.outcome == 'success' && steps.map50.outcome == 'success' && (steps.business_api.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success')) && (steps.mode_matrix.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success')) && (steps.tender_pdf.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outputs.tender_carried == 'true')) && (env.RETRY_SOURCE_RUN_ID != '' || env.TASK25_RETRY_FROM != '' || steps.security.outcome == 'success'))) && (env.TASK25_RETRY_FROM == '' || steps.select_retry.outputs.classification_ready == 'true')
         id: site_audit
         continue-on-error: true
         run: |

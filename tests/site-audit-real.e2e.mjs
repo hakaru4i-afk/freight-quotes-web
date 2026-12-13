@@ -6,6 +6,7 @@ import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFile,readdir,mkdir,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
 import {qaProject,qaFunction,readLock,requireFreshTime} from '../scripts/release/locked-release.mjs';
 import {assertQaSession,expectAuditRequest,requireAuditEvidenceContext,requireCertificationAuditEvidence,verifyAuditRecord,requireChatSendAuditEvidence} from './helpers/isolated-qa-acceptance.mjs';
 const root='/tmp/freight-ci-qa';
@@ -51,9 +52,10 @@ for(const name of names){
  const [row]=logins;
  assert.equal(row.result,'PASS','QA_AUTH_ACTOR_RECEIPT_FAILED:'+name);
  expect(row.loginRequestId,{label:'login:'+name,actor:name,path:'/api/auth',status:200,kind:'login'});
- const role=name==='certification'?null:actors[name].role;
- assertQaSession(await call(name,'/api/session'),role,'QA_AUDIT_SESSION_STATE:'+name);
- if(name==='certification')continue;
+ // A carried BUSINESS_API receipt revoked the historical session, never the freshly issued one.
+ const revokedHere=name==='certification'&&!businessSource.source;
+ assertQaSession(await call(name,'/api/session'),revokedHere?null:actors[name].role,'QA_AUDIT_SESSION_STATE:'+name);
+ if(revokedHere)continue;
  if(name!=='owner'){
   const res=await call(name,'/api/site-monitor');
   assert.equal(res.status,403,'NON_OWNER_AUDIT_ACCESS');
@@ -82,8 +84,26 @@ if(businessSource.source){
   calls.push(...old.calls);
  }
 }
-const carriedAwards=continuation()?.preservedAwards;
+const checkpoint=continuation();
+const carriedAwards=checkpoint?.preservedAwards;
 let chatSendRequestId;
+if(checkpoint?.auditRetry){
+ const {original,runtime,files}=checkpoint.auditRetry;
+ const source={runId:original.runId,runAttempt:original.attempt,runtime};
+ for(const file of ['browser-results-ved-ved-work.json','browser-results-logistic-logistic-document.json']){
+  const path='isolated-rc/'+file;
+  const bytes=await readFile(join(checkpoint.root,'audit-retry-source',path));
+  assert.equal(createHash('sha256').update(bytes).digest('hex'),files[path],'QA_AUDIT_CARRIED_REPORT_CHANGED:'+file);
+  const report=JSON.parse(bytes);
+  assert.equal(report.apiDeploymentId,task25DeploymentFromReceipt(runtime),'QA_AUDIT_CARRIED_REPORT_DEPLOYMENT');
+  requireAuditEvidenceContext({...report,runtime:{frontendSha:report.frontendSha,backendSha:report.backendSourceCommit,
+   function:report.backendFunction,version:report.backendVersion,bundle:report.backendBundle}},source);
+  requireFreshTime(report.startedAt,original.startedAt,original.endedAt);
+  requireFreshTime(report.completedAt,Date.parse(report.startedAt),original.endedAt);
+  if(file==='browser-results-ved-ved-work.json')chatSendRequestId=requireChatSendAuditEvidence(report,source);
+  calls.push(...report.calls);
+ }
+}
 for(const file of files){
  const bytes=await readFile(evidenceDir+'/'+file);
  const sourceFile=file==='browser-results-owner.json'?'browser-results-owner-select.json':file;

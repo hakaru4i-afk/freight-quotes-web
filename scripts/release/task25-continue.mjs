@@ -11,7 +11,7 @@ import {acceptedFixtureSql,acceptedRun,verifyAcceptedReports,verifyAcceptedRun} 
 import {qaGroupDependencies} from './qa-impact-plan.mjs';
 import {runReceipt} from './locked-evidence-run.mjs';
 import {candidateRequiresRoleReports,compileE2e} from './locked-e2e-evidence.mjs';
-import {carryFiles,continuation,originalRun,originalSha,readJson,seedDirectories} from '../../tests/helpers/task25-continuation.mjs';
+import {auditRetryRun,carryFiles,continuation,originalRun,originalSha,readJson,seedDirectories} from '../../tests/helpers/task25-continuation.mjs';
 
 const artifacts={
  'qa-retry-source-attempt-1':[16636809222,'bf843e18a1bf1d03610520e5731f7f4090e9ba6a005f7ff915c9d2f9df267660'],
@@ -25,6 +25,11 @@ const tenderFile='isolated-rc/browser-results-owner-cabinet-read.json';
 const tenderArtifacts={
  'task25-continuation-attempt-1':[16664676912,'89b9947daa79308f06feaa92954ffc209a72a57a252d5eb6fb4d9810fe5f5210'],
  'isolated-qa-redacted-evidence-attempt-1':[16664377610,'b894ae17cebebd176a59529823aba201fa073feef3b5a5e254b48e2f2d54ad55']
+};
+const auditRetrySha='19ce9bba24cf2e0f51061255d46afecc2ef300b6';
+const auditRetryArtifacts={
+ 'task25-continuation-attempt-1':[16696937449,'42321e256e0903066587ea75fc57fdbcf4e940b51ca3e20955963be2d46adacd'],
+ 'isolated-qa-redacted-evidence-attempt-1':[16697191510,'f9c64ef7d1aeca884171b18b5b864ccc7f947c091748a4929c47033d6f258d27']
 };
 const archivedRetry=JSON.parse(readFileSync(new URL('./task25-archive/retry-source-16636809222.json',import.meta.url)));
 export async function verifiedSourceZip(name,[id,sha],inventory,download,now=Date.now()){
@@ -68,14 +73,14 @@ const changedShared=new Map([
  ['tests/locked-qa-task25-route.test.mjs','b831abf50e207179cea52ccedf9b72bdf2591ca2245135c77590265c12805f3e'],
  ['tests/isolated-qa-acceptance.test.mjs','9a0a6f72bdf33311ecd675c8146c245cb89539c444dfba61c57f61b66368d9f9'],
  ['tests/qa-independent-results.test.mjs','724ba4f22118d0db3044a0d6b14a3c3ed4d37b6abdf02bb5012c163e56a19616'],
- ['.github/workflows/isolated-qa-oidc-browser.yml','11e50720f17a2e3aaa110205b72acc8dd19ee3957cfc0607b4184518dc17c60d'],
+ ['.github/workflows/isolated-qa-oidc-browser.yml','e04f47a144727d0e2c7c0f892984785a57762bfb905daafd340ebaf0af18799d'],
  ['tests/helpers/qa-owner-create-fixture.mjs','6517ca0e2e995a274f1f77cdd14ab164821f8f1b447bc747dd1776886d8675b1'],
  ['tests/helpers/qa-reviewed-browser-scope.mjs','574f130f271f23a3f2207a568732bd62d8f0a444f057648eebf2968e07177385'],
- ['tests/helpers/task25-continuation.mjs','96f24a3c9d79bac180f1fa46e0396eca51aaa4e5602f6017cc21e680372cda2d'],
+ ['tests/helpers/task25-continuation.mjs','5a0f63aba13f13a36036f56c3e7e6b616591e3c3ae25b553fcc5bad6a16b8dfe'],
  ['tests/task12-isolated-browser.e2e.mjs','c61e2c24a8f9d9b11a3ad7e812890d9c225ee8dc40e04c907adcd606ba591603'],
  ['tests/map50-published-chain.e2e.mjs','aa3c5d38fff83cf5bf7334f742787a2d69144f0be9c4b5456ae1e4d3d52ad127'],
  ['tests/nov14-published-chain.e2e.mjs','3917a0cb792e27b91d47a0453e1bcc58b311d36bad75121f7d8d9b3819685f69'],
- ['tests/site-audit-real.e2e.mjs','50dd5fbc997073a96a9d52f5b8f3c1c44b7dc7765279926330c17450d0273ad9'],
+ ['tests/site-audit-real.e2e.mjs','b105854256f5464e579235b88f37d0509956f50a9a5a1b4c027b9be2e97b10c9'],
  ['scripts/release/locked-e2e-evidence.mjs','ca142e60dcb16c238f115b13f4e9cf4b093b666dc6b15aaabd51dc08f264c114'],
  ['tests/qa-task25-readback-diagnostic.test.mjs','b4377ab96d581085b01dbe236d73f8d05bb9eefd753108ee255379b9fbe03e91'],
  ['tests/qa-task25-continuation.test.mjs','0a27ea29197d01c7204a3006b51d07344570cb55ee5d2114fcf35cb45909938a'],
@@ -162,7 +167,7 @@ async function readOnly(query,token){
 }
 
 function scope(){
- assert.equal(process.env.TASK25_RETRY_FROM,originalRun);
+ assert.ok([originalRun,auditRetryRun].includes(process.env.TASK25_RETRY_FROM),'TASK25_CONTINUATION_SOURCE');
  assert.ok(task25FullRequested(readLock()));
  assert.equal(process.env.GITHUB_RUN_ATTEMPT,'1');
  assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');
@@ -295,6 +300,60 @@ async function carryAwards(root,runtime,expectedOriginal,seeds,token){
  return proof;
 }
 
+export function auditRetryPlan(plan,original,checkpoint,outcomes,runtime){
+ const deployment=task25DeploymentFromReceipt(runtime);
+ assert.deepEqual(checkpoint.current,{runId:auditRetryRun,attempt:'1',workflowSha:auditRetrySha,deployment},'TASK25_AUDIT_RETRY_IDENTITY');
+ assert.deepEqual(outcomes.current,checkpoint.current);
+ assert.deepEqual(checkpoint.original,original);
+ assert.deepEqual(outcomes.original,original);
+ assert.deepEqual([checkpoint.carry,checkpoint.selected,outcomes.carried],[plan.carry,plan.selected,plan.carry]);
+ assert.deepEqual([outcomes.cleanup?.sessions,outcomes.cleanup?.leases,outcomes.releaseAuthorized,outcomes.productionAuthorized],[0,0,false,false]);
+ assert.deepEqual(outcomes.outcomes,Object.fromEntries(groups.map(name=>[name,
+  name==='SITE_AUDIT'?'failure':plan.carry.includes(name)?'skipped':'success'
+ ])),'TASK25_AUDIT_RETRY_OUTCOMES');
+ return {carry:groups.filter(name=>name!=='SITE_AUDIT'),selected:['SITE_AUDIT']};
+}
+
+async function carryAuditRetry(root,runtime,plan,original,token){
+ const path='repos/'+web+'/actions/runs/'+auditRetryRun;
+ const run=ghJson(path,token);
+ assert.deepEqual([String(run.id),run.run_attempt,run.head_sha,run.head_branch,run.event,run.status,run.conclusion,run.repository?.full_name,run.head_repository?.full_name,run.path,run.actor?.id,run.triggering_actor?.id],
+  [auditRetryRun,1,auditRetrySha,'main','workflow_dispatch','completed','failure',web,web,'.github/workflows/isolated-qa-oidc-browser.yml',349383214,349383214]);
+ const jobs=ghJson(path+'/attempts/1/jobs?per_page=100',token).jobs.filter(job=>job.name==='real-qa');
+ assert.equal(jobs.length,1);
+ for(const name of ['Verify real QA sessions and role identities','Close issued synthetic QA credentials and revoke their sessions','Verify revocation and remove private runner files']){
+  assert.ok(jobs[0].steps.some(step=>step.name===name&&step.conclusion==='success'),'TASK25_AUDIT_RETRY_CLEANUP_UNPROVEN:'+name);
+ }
+ const inventory=ghJson(path+'/artifacts?per_page=100',token).artifacts;
+ const reports=join(root,'audit-retry-source'),receipts=join(root,'audit-retry-receipts');
+ for(const [name,expected] of Object.entries(auditRetryArtifacts)){
+  const target=name.startsWith('task25-continuation')?receipts:reports;
+  mkdirSync(target);
+  extractVerifiedReports(await verifiedSourceZip(name,expected,inventory,artifact=>downloadVerifiedArtifact(artifact,token)),target);
+ }
+ const selected=auditRetryPlan(plan,original,readJson(join(receipts,'manifest.json')),readJson(join(receipts,'outcomes.json')),runtime);
+ const source={runId:auditRetryRun,attempt:'1',workflowSha:auditRetrySha,startedAt:Date.parse(run.run_started_at),endedAt:Date.parse(run.updated_at)};
+ const auth=readJson(join(reports,'ci-qa-auth.json'));
+ assert.deepEqual([auth.runId,auth.runAttempt,auth.environment,auth.result],[source.runId,source.attempt,'isolated-qa','PASS']);
+ verifyRuntime(auth.runtime,runtime);
+ const files={};
+ for(const file of freshEvidenceFiles){
+  let bytes;
+  try{bytes=readFileSync(join(reports,file));}
+  catch(error){if(error.code==='ENOENT')continue;throw error;}
+  const report=JSON.parse(bytes);
+  if(report.runId!==source.runId)continue; // Awards retain their separately verified source.
+  assert.equal(report.runAttempt,source.attempt,'TASK25_AUDIT_RETRY_REPORT_ATTEMPT');
+  assert.ok(Date.parse(report.startedAt)>=source.startedAt&&Date.parse(report.completedAt??report.finishedAt)>=Date.parse(report.startedAt)&&
+   Date.parse(report.completedAt??report.finishedAt)<=source.endedAt,'TASK25_AUDIT_RETRY_REPORT_TIME:'+file);
+  files[file]=digest(bytes);
+ }
+ for(const file of ['browser-results-ved-ved-work.json','browser-results-logistic-logistic-document.json']){
+  assert.ok(files['isolated-rc/'+file],'TASK25_AUDIT_RETRY_REQUIRED_REPORT_MISSING:'+file);
+ }
+ return {plan:selected,proof:{original:source,runtime:auth.runtime,files,groups:plan.selected.filter(name=>name!=='SITE_AUDIT')}};
+}
+
 async function prepare(){
  const {root,runtime,current}=scope();
  assert.equal(runtime.version,3,'TASK25_FOLLOWUP_API_NOT_ATTESTED');
@@ -331,8 +390,11 @@ async function prepare(){
  plan.selected=plan.selected.filter(group=>!added.includes(group));
  plan.carry.push(...added);
  assert.deepEqual([plan.carry.length,plan.selected.length],[13,11],'TASK25_FOLLOWUP_SCOPE_DRIFT');
- writeFileSync(join(root,'manifest.json'),JSON.stringify({original:verifiedSource,current,runtime:receipt.before,files,classificationReady:classification===1,preservedTender,preservedAwards,...plan}),{flag:'wx',mode:0o600});
- writeFileSync(process.env.GITHUB_OUTPUT,'groups='+JSON.stringify(plan.selected)+'\nclassification_ready='+(classification===1)+'\ntender_carried=true\nselection_carried=true\ncarried_winner='+preservedAwards.winner+'\n',{flag:'a'});
+ const retry=process.env.TASK25_RETRY_FROM===auditRetryRun?await carryAuditRetry(root,runtime,plan,verifiedSource,token):null;
+ if(retry)Object.assign(plan,retry.plan);
+ writeFileSync(join(root,'manifest.json'),JSON.stringify({original:verifiedSource,current,runtime:receipt.before,files,classificationReady:classification===1,preservedTender,preservedAwards,...plan,
+  ...(retry?{auditRetry:retry.proof}:{})}),{flag:'wx',mode:0o600});
+ writeFileSync(process.env.GITHUB_OUTPUT,'groups='+JSON.stringify(plan.selected)+'\naudit_only='+Boolean(retry)+'\nclassification_ready='+(classification===1)+'\ntender_carried=true\nselection_carried=true\ncarried_winner='+preservedAwards.winner+'\n',{flag:'a'});
  console.log('TASK25_CONTINUATION_READY',JSON.stringify({carried:plan.carry.length,remaining:plan.selected.length}));
 }
 
@@ -352,7 +414,7 @@ export const freshEvidenceFiles=Object.freeze([
  ...['remarks','approve'].map(phase=>'nov14-published/browser-results-ved-nov14-'+phase+'.json'),
  ...['finish','approve-cost'].map(phase=>'nov14-ordinary/browser-results-owner-nov14-'+phase+'.json')
 ]);
-export function mixedEvidence(manifest,source,reports,verifyOriginal,tenderSource=null,awardSource=null){
+export function mixedEvidence(manifest,source,reports,verifyOriginal,tenderSource=null,awardSource=null,auditSource=null){
  const fresh=new Map();
  for(const path of freshEvidenceFiles){
   let bytes;
@@ -362,8 +424,8 @@ export function mixedEvidence(manifest,source,reports,verifyOriginal,tenderSourc
  }
  const originals=new Set(Object.values(carryFiles).map(name=>'isolated-rc/'+name));
  return {
-  reuse:true,dedicatedMixed:true,provenance:[manifest.original,...(tenderSource?[manifest.preservedTender.original]:[]),...(awardSource?[manifest.preservedAwards.original]:[])],
-  groupSources:Object.fromEntries(manifest.carry.map(name=>[name,name==='TENDER_PDF'?manifest.preservedTender.original:awardSource&&['SELECTION','CARRIER_ACCEPT'].includes(name)?manifest.preservedAwards.original:manifest.original])),
+  reuse:true,dedicatedMixed:true,provenance:[manifest.original,...(tenderSource?[manifest.preservedTender.original]:[]),...(awardSource?[manifest.preservedAwards.original]:[]),...(auditSource?[manifest.auditRetry.original]:[])],
+  groupSources:Object.fromEntries(manifest.carry.map(name=>[name,auditSource&&manifest.auditRetry.groups.includes(name)?manifest.auditRetry.original:name==='TENDER_PDF'?manifest.preservedTender.original:awardSource&&['SELECTION','CARRIER_ACCEPT'].includes(name)?manifest.preservedAwards.original:manifest.original])),
   bind(file){
    if(file===tenderFile&&tenderSource)return {origin:'original',source:tenderSource,sha256:manifest.preservedTender.sha256};
    if(awardSource&&Object.hasOwn(manifest.preservedAwards.files,file))return {origin:'original',source:awardSource,sha256:manifest.preservedAwards.files[file]};
@@ -372,6 +434,7 @@ export function mixedEvidence(manifest,source,reports,verifyOriginal,tenderSourc
     verifyOriginal(file);
     return {origin:'original',source,sha256:manifest.files[file]};
    }
+   if(auditSource&&Object.hasOwn(manifest.auditRetry.files,file))return {origin:'original',source:auditSource,sha256:manifest.auditRetry.files[file]};
    if(fresh.has(file))return {origin:'current',sha256:fresh.get(file)};
    throw Error('TASK25_CURRENT_RECEIPT_MISSING_OR_UNREVIEWED:'+file);
   }
@@ -397,7 +460,9 @@ async function finish(){
  const historical=reconstructSeedV2Runtime(manifest.runtime);
  const preserved={...manifest.preservedTender.original,reports:join(root,'tender-source'),runtime:historical};
  const awards={...manifest.preservedAwards.original,reports:join(root,'award-source'),runtime:historical};
- const both=mixedEvidence(manifest,source,'reports',continuation,preserved,awards);
+ const audit=manifest.auditRetry?{...manifest.auditRetry.original,runtime:manifest.auditRetry.runtime,reports:join(root,'audit-retry-source')}:null;
+ if(audit)verifyRuntime(audit.runtime,runtime);
+ const both=mixedEvidence(manifest,source,'reports',continuation,preserved,awards,audit);
  const lock=readLock(),run=runReceipt(lock,'task25-continuation');
  const reply=compileE2e(lock,runtime,after,'reports',run,Date.parse(runtime.observedAt),Date.now(),candidateRequiresRoleReports(lock.frontendSha),both);
  const output=join(root,'verified-continuation.json');
