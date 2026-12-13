@@ -1,4 +1,4 @@
-import {priorOwnerCreate} from './helpers/task25-continuation.mjs';
+import {priorOwnerCreate,continuation} from './helpers/task25-continuation.mjs';
 // Full real workflow; callable from protected CI or the existing local QA session.
 import{spawnSync}from'node:child_process';import{readFileSync}from'node:fs';
 process.env.QA_MAP_ORDER||='QA-NOV14-'+Date.now();
@@ -22,13 +22,14 @@ async function run(actors,flag,value='true'){
  }
  throw lastError;
 }
-if(!priorOwnerCreate(evidence)){
+const carried=!ordinary&&continuation()?.preservedAwards?.awards.some(x=>'reports/'+x.prefix===evidence);
+if(!carried&&!priorOwnerCreate(evidence)){
  await run('owner','QA_BROWSER_CREATE');await run('carrierA,carrierB','QA_BROWSER_BID');
 }
-await run('owner','QA_BROWSER_SELECT');
+if(!carried)await run('owner','QA_BROWSER_SELECT');
 const winner=JSON.parse(readFileSync(evidence+'/browser-results-owner.json')).roles[0].selection.winnerActor;
 if(!['carrierA','carrierB'].includes(winner))throw Error('Invalid winner');
-await run(winner,'QA_BROWSER_ACCEPT');await run('owner','QA_MAP_GEOCODES');await run(winner,'QA_NOV14_PHASE','carrier');
+if(!carried)await run(winner,'QA_BROWSER_ACCEPT');await run('owner','QA_MAP_GEOCODES');await run(winner,'QA_NOV14_PHASE','carrier');
 await run('ved','QA_BROWSER_VED_WORK');await run('logistic','QA_BROWSER_LOGISTIC_DOCUMENT');await run('ved','QA_BROWSER_VED_VERIFY');
 await run('owner','QA_NOV14_PHASE','start-review');await run('ved','QA_NOV14_PHASE','remarks');await run(winner,'QA_NOV14_PHASE','correct-documents');await run('ved','QA_NOV14_PHASE','approve');await run(winner,'QA_NOV14_PHASE','stages');await run(winner,'QA_NOV14_PHASE','final-cost');await run('owner','QA_NOV14_PHASE','approve-cost');await run(winner,'QA_NOV14_PHASE','revise-cost');await run('owner','QA_NOV14_PHASE','approve-cost-revision');if(!ordinary){await run('owner','QA_NOV14_PHASE','claim-open');await run(winner,'QA_NOV14_PHASE','claim-propose');await run('owner','QA_NOV14_PHASE','claim-approve');await run(winner,'QA_NOV14_PHASE','claim-fulfill');await run('owner','QA_NOV14_PHASE','claim-resolve');}await run('owner','QA_NOV14_PHASE','finish');
 await run('owner','QA_OWNER_REGISTERS');
