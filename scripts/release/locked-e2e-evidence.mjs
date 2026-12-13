@@ -63,22 +63,43 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
   const hash = sha64;
   const seen = new Map();
   let refs = [];
-  const sourceRuntime=file=>cumulative?.reuse?cumulative.sourceFor(file).runtime:runtime;
+  const mixed=cumulative?.dedicatedMixed===true;
+  if(mixed)assert.ok(dedicated&&cumulative.reuse===true,'MIXED_RECEIPTS_REQUIRE_DEDICATED_QA');
+  const sourceRuntime=file=>{
+    if(mixed){take(file);return seen.get(file).boundRuntime;}
+    return cumulative?.reuse?cumulative.sourceFor(file).runtime:runtime;
+  };
   const sourceFrontend=file=>sourceRuntime(file).frontendSha;
   function take(file) {
     if (!seen.has(file)) {
-      const source = cumulative?.sourceFor(file);
+      const binding=mixed?cumulative.bind(file):null;
+      if(mixed)assert.ok(binding&&['original','current'].includes(binding.origin),'MIXED_RECEIPT_UNBOUND:'+file);
+      const source=mixed?(binding.origin==='original'?binding.source:null):cumulative?.sourceFor(file);
+      if(mixed&&binding.origin==='original'){
+        assert.ok(source?.reports&&source.runtime&&source.runId!==run.runId&&source.attempt&&source.workflowSha,
+          'MIXED_ORIGINAL_IDENTITY_MISSING:'+file);
+        assert.ok(Number.isFinite(source.startedAt)&&Number.isFinite(source.endedAt)&&source.startedAt<=source.endedAt,
+          'MIXED_ORIGINAL_WINDOW_INVALID:'+file);
+      }
       const bytes = readFileSync(join(source?.reports ?? reports, file));
+      if(mixed){
+        assert.match(binding.sha256,sha64,'MIXED_RECEIPT_DIGEST_MISSING:'+file);
+        assert.equal(digest(bytes),binding.sha256,'MIXED_RECEIPT_DIGEST_CHANGED:'+file);
+      }
       const evidence = JSON.parse(bytes);
+      const boundRuntime=source?.runtime??runtime;
+      if(mixed&&(Object.hasOwn(evidence,'runtime')||/(?:business-api-real|security-gate-real|previous-production-ui-compatibility)\.json$/.test(file))){
+        assert.deepEqual(evidence.runtime,boundRuntime,'MIXED_RECEIPT_RUNTIME_MISMATCH:'+file);
+      }
       assert.equal(evidence.runId, source?.runId ?? run.runId, 'WRONG_RECEIPT_RUN:' + file);
       assert.equal(evidence.runAttempt, source?.attempt ?? run.attempt, 'WRONG_RECEIPT_ATTEMPT:' + file);
       requireFreshTime(evidence.startedAt, source?.startedAt ?? startedAt, source?.endedAt ?? now);
       requireFreshTime(evidence.completedAt ?? evidence.finishedAt, Date.parse(evidence.startedAt), source?.endedAt ?? now);
       if (source && (evidence.runtime || /(?:business-api-real|security-gate-real|previous-production-ui-compatibility)\.json$/.test(file))) assert.deepEqual(evidence.runtime, source.runtime, 'CUMULATIVE_RECEIPT_RUNTIME_MISMATCH:' + file);
-      seen.set(file, {file, sha256: digest(bytes), evidence, ...(source ? {sourceRunId:source.runId,sourceAttempt:source.attempt,sourceWorkflowSha:source.workflowSha} : {})});
+      seen.set(file, {file, sha256: digest(bytes), evidence, boundRuntime, ...(source ? {sourceRunId:source.runId,sourceAttempt:source.attempt,sourceWorkflowSha:source.workflowSha} : {})});
     }
     const entry = seen.get(file);
-    const {evidence, ...reference} = entry;
+    const {evidence, boundRuntime, ...reference} = entry;
     refs.push(reference);
     return entry.evidence;
   }
@@ -642,7 +663,9 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
   });
   assert.equal(scenarios.length, 37);
   assert.equal(new Set(scenarios.map((scenario) => scenario.id)).size, 37);
-  const e2e = {...run, environment: 'isolated-qa', authorized: true, criticalDefects: [], scenarios, ...(cumulative ? {cumulativeSources:cumulative.provenance,...(cumulative.groupSources?{cumulativeGroupSources:cumulative.groupSources}:{}),...(cumulative.reuse?{cumulativeReuse:cumulative.reuse}:{})} : {})};
+  const mixedReceiptRefs=mixed?[...seen.values()].map(({evidence,boundRuntime,...reference})=>reference):null;
+  const e2e = {...run, environment: 'isolated-qa', authorized: true, criticalDefects: [], scenarios,
+    ...(mixed?{mixedReceiptRefs}:{}), ...(cumulative ? {cumulativeSources:cumulative.provenance,...(cumulative.groupSources?{cumulativeGroupSources:cumulative.groupSources}:{}),...(cumulative.reuse?{cumulativeReuse:cumulative.reuse}:{})} : {})};
   const report = JSON.stringify(e2e) + '\n';
   return {
     report,

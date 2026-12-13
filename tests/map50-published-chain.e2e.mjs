@@ -1,3 +1,4 @@
+import {priorOwnerCreate} from './helpers/task25-continuation.mjs';
 import {protectedQaMutationTarget} from './helpers/task25-mutation-target.mjs';
 // Protected workflow reuses the real portal/API harness and its session file.
 // No credentials, alternative application, or response fixtures are introduced.
@@ -43,7 +44,10 @@ async function prepareSelection(){
  assert.ok((await readBids()).every(b=>b.decision==='accepted'),'MAP50 source bids must actually be admitted');
  console.log('MAP50_SELECTION_FIXTURE_READY');
 }
-run('owner','QA_BROWSER_CREATE');run('carrierA,carrierB','QA_BROWSER_BID');await prepareSelection();run('owner','QA_BROWSER_SELECT');
+if(!priorOwnerCreate(evidence)){
+ run('owner','QA_BROWSER_CREATE');run('carrierA,carrierB','QA_BROWSER_BID');await prepareSelection();
+}
+run('owner','QA_BROWSER_SELECT');
 const winner=JSON.parse(readFileSync(evidence+'/browser-results-owner.json')).roles[0].selection.winnerActor;
 if(!['carrierA','carrierB'].includes(winner))throw Error('Invalid selected carrier');
 run(winner,'QA_BROWSER_ACCEPT');run('owner','QA_MAP_GEOCODES');run(winner,'QA_MAP_GEOCODES');run('ved','QA_MAP_GEOCODES');

@@ -108,14 +108,27 @@ test('protected entry grants no OIDC and is excluded from all mutating modes',()
   'Recover the original run only; never issue credentials on a rerun',
   'Diagnose the exact cleanup SELECT without OIDC or recovery writes',
   'Verify the live staging assets and deployed isolated API before opening sessions',
+  'Select required retry groups from verified full-run receipt',
   'Read dedicated QA session state before the existing login rejection check',
   'Read dedicated QA session state immediately after login rejection',
+  'Verify continued groups after revocation and reattestation',
  ]);
  assert.equal([...y.matchAll(/secrets\.FQ_TASK25_DB_READ_TOKEN/g)].length,readerSteps.length);
- for(const step of readerSteps.slice(-2)){
+ for(const step of readerSteps.slice(5,7)){
   assert.match(step,/env\.QA_TASK25_FULL_REQUESTED == 'true'/);
   assert.doesNotMatch(step,/SUPABASE_ACCESS_TOKEN|id-token|GITHUB_ENV/);
  }
+ const select=readerSteps[4], finish=readerSteps[7];
+ assert.match(select,/FQ_TASK25_DB_READ_TOKEN: \$\{\{ env\.TASK25_RETRY_FROM != '' && secrets\.FQ_TASK25_DB_READ_TOKEN \|\| '' \}\}/);
+ assert.match(select,/test "\$QA_TASK25_FULL_REQUESTED" = true[\s\S]*?if \[ -n "\$TASK25_RETRY_FROM" \]; then[\s\S]*?task25-continue\.mjs prepare/);
+ assert.doesNotMatch(select,/SUPABASE_ACCESS_TOKEN|id-token|GITHUB_ENV/);
+ for(const gate of ['select_retry','qa_auth','continuation_broker_cleanup','continuation_session_cleanup']){
+  assert.ok(finish.includes("steps."+gate+".outcome == 'success'"),'UNGUARDED_CONTINUATION_READBACK:'+gate);
+ }
+ assert.match(finish,/if: [^\n]+env\.TASK25_RETRY_FROM != ''/);
+ assert.match(finish,/FQ_TASK25_DB_READ_TOKEN: \$\{\{ env\.TASK25_RETRY_FROM != '' && secrets\.FQ_TASK25_DB_READ_TOKEN \|\| '' \}\}/);
+ assert.match(finish,/locked-qa-runtime\.mjs attest[^\n]*continuation-after\.json[\s\S]*?task25-continue\.mjs finish/);
+ assert.doesNotMatch(finish,/id-token|GITHUB_ENV/);
  assert.match(y,/inputs\.diagnostic_mode != 'task25_readback'/);
  const live=readFileSync(new URL('./qa-task25-live-probe.mjs',import.meta.url),'utf8');
  assert.ok(live.indexOf('await task25ReadbackBeforeMint')<live.indexOf('TASK25_PROBE_OIDC_REQUIRED'));

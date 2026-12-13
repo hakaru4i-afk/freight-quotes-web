@@ -509,6 +509,7 @@ jobs:
       - name: Provision and attest dedicated 2.5 API and broker
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
           FREIGHT_QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
         run: node scripts/release/locked-qa-task25-route.mjs candidate-backend "$RUNNER_TEMP/task25-api" task25-route-receipt.json
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
