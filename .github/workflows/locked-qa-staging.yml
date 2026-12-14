@@ -518,10 +518,11 @@ jobs:
         shell: bash
         env:
           PGPASSWORD: ${{ secrets.FQ_STAGING_QA_LOCK_PASSWORD }}
-          PGHOST: db.ibclzdkxiozbzmniiygv.supabase.co
+          # Supabase Staging shared Session pooler (IPv4); transaction mode cannot retain session locks.
+          PGHOST: aws-1-eu-central-1.pooler.supabase.com
           PGPORT: '5432'
           PGDATABASE: postgres
-          PGUSER: fq_staging_qa_lock
+          PGUSER: fq_staging_qa_lock.ibclzdkxiozbzmniiygv
           PGSSLMODE: verify-full
           PGSSLROOTCERT: /etc/ssl/certs/ca-certificates.crt
           PGCONNECT_TIMEOUT: '8'
