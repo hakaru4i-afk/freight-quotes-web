@@ -175,7 +175,7 @@ test('locked staging and portable evidence use independent hosted Linux runners 
 
 test('mobile staging dispatch requires an explicit selection and defaults to no deployment',()=>{
  const workflow=readFileSync(new URL('../.github/workflows/locked-qa-staging.yml',import.meta.url),'utf8');
- assert.match(workflow,/options: \['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION', 'RECOVER STAGING', 'PREPARE ISOLATED 2\.5', 'RECONCILE QA CHECKPOINT'\]/);
+ assert.match(workflow,/options: \['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION', 'RECOVER STAGING', 'PREPARE ISOLATED 2\.5', 'RECONCILE QA CHECKPOINT', 'PROBE QA LOCK SESSION'\]/);
  assert.match(workflow,/default: 'CANCEL'/);
  assert.match(workflow,/inputs\.confirmation == 'STAGING ONLY'/);
  assert.doesNotMatch(workflow,/inputs\.confirmation == 'CANCEL'/);
@@ -196,6 +196,9 @@ test('mobile staging dispatch requires an explicit selection and defaults to no 
  }
  assert.match(deployment,/needs: prepare/);
  assert.match(deployment,/needs\.prepare\.result == 'success'/);
+ const lockProbe=workflow.match(/^  qa-lock-session-probe:\n([\s\S]*?)(?=^  task25-route:)/m)?.[1]||'';
+ for (const required of ["github.event_name == 'workflow_dispatch'", "github.ref == 'refs/heads/main'", "github.actor_id == '349383214'", "inputs.confirmation == 'PROBE QA LOCK SESSION'", "environment: isolated-qa", "permissions: {}", "PGSSLMODE: verify-full", "ON_ERROR_STOP=1", "objsubid = 2", "QA_LOCK_SESSION_PROBE_PASS"]) assert.ok(lockProbe.includes(required), required);
+ assert.doesNotMatch(lockProbe,/deploy-pages|SUPABASE_ACCESS_TOKEN|pages: write|id-token: write|freight:backup:maintenance/);
  const task25=workflow.match(/^  task25-route:\n([\s\S]*)/m)?.[1]||'';
  assert.match(task25,/if: [^\n]*github\.event_name == 'workflow_dispatch'/);
  assert.match(task25,/if: [^\n]*github\.ref == 'refs\/heads\/main'/);
