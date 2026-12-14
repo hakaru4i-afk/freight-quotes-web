@@ -20,7 +20,7 @@ on:
       confirmation:
         description: "Выбрать STAGING ONLY для подготовки теста; Production не разрешается"
         type: choice
-        options: ['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION', 'RECOVER STAGING', 'PREPARE ISOLATED 2.5', 'RECONCILE QA CHECKPOINT']
+        options: ['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION', 'RECOVER STAGING', 'PREPARE ISOLATED 2.5', 'RECONCILE QA CHECKPOINT', 'PROBE QA LOCK SESSION']
         default: 'CANCEL'
         required: true
       selection_commit:
@@ -507,6 +507,63 @@ jobs:
       - name: Verify recovered staging manifest, API deployment identity and production root
         run: node scripts/release/locked-staging.mjs verify-rollback-pages recovery-proof.json
 
+  qa-lock-session-probe:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && inputs.confirmation == 'PROBE QA LOCK SESSION' && inputs.selection_commit == '' && inputs.selection_sha256 == '' && inputs.adopted_pair == '' && inputs.recovery_run == '' && inputs.recovery_attempt == ''
+    environment: isolated-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Verify the staging session and release a non-maintenance test lock
+        shell: bash
+        env:
+          PGPASSWORD: ${{ secrets.FQ_STAGING_QA_LOCK_PASSWORD }}
+          PGHOST: db.ibclzdkxiozbzmniiygv.supabase.co
+          PGPORT: '5432'
+          PGDATABASE: postgres
+          PGUSER: fq_staging_qa_lock
+          PGSSLMODE: verify-full
+          PGSSLROOTCERT: /etc/ssl/certs/ca-certificates.crt
+          PGCONNECT_TIMEOUT: '8'
+        run: |
+          set -euo pipefail
+          test -n "${PGPASSWORD:-}" || { echo 'QA_LOCK_SECRET_UNAVAILABLE'; exit 1; }
+          command -v psql >/dev/null || { echo 'QA_LOCK_PSQL_UNAVAILABLE'; exit 1; }
+          timeout 25s psql -X -w -q -v ON_ERROR_STOP=1 <<'SQL'
+          SELECT current_user = 'fq_staging_qa_lock' AND current_database() = 'postgres'
+            AND current_setting('default_transaction_read_only') = 'on' AS identity_ok \gset
+          \if :identity_ok
+          \else
+            SELECT 1/0;
+          \endif
+          BEGIN READ ONLY;
+          SELECT pg_backend_pid() AS session_pid, backend_start AS session_start
+            FROM pg_stat_activity WHERE pid = pg_backend_pid() \gset
+          SELECT pg_try_advisory_lock(1355306365, pg_backend_pid()) AS lock_acquired \gset
+          \if :lock_acquired
+          \else
+            SELECT 1/0;
+          \endif
+          COMMIT;
+          SELECT pg_sleep(2);
+          SELECT pg_backend_pid() = :session_pid
+            AND EXISTS (SELECT FROM pg_stat_activity
+                        WHERE pid = :session_pid AND backend_start = :'session_start'::timestamptz)
+            AND EXISTS (SELECT FROM pg_locks WHERE locktype = 'advisory'
+                        AND pid = :session_pid AND classid = 1355306365::oid
+                        AND objid = :session_pid::oid AND objsubid = 2 AND granted
+                        AND mode = 'ExclusiveLock') AS session_retained \gset
+          \if :session_retained
+          \else
+            SELECT 1/0;
+          \endif
+          SELECT pg_advisory_unlock(1355306365, :session_pid) AS lock_released \gset
+          \if :lock_released
+            \echo QA_LOCK_SESSION_PROBE_PASS
+          \else
+            SELECT 1/0;
+          \endif
+          SQL
   task25-route:
     if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-prepare' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'PREPARE ISOLATED 2.5'
     environment: isolated-qa
