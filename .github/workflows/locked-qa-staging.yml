@@ -20,7 +20,7 @@ on:
       confirmation:
         description: "Выбрать STAGING ONLY для подготовки теста; Production не разрешается"
         type: choice
-        options: ['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION', 'RECOVER STAGING', 'PREPARE ISOLATED 2.5']
+        options: ['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION', 'RECOVER STAGING', 'PREPARE ISOLATED 2.5', 'RECONCILE QA CHECKPOINT']
         default: 'CANCEL'
         required: true
       selection_commit:
@@ -143,7 +143,7 @@ jobs:
           if-no-files-found: error
           retention-days: 2
   prepare:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'STAGING ONLY' && vars.FREIGHT_QA_BROKER_WINDOW == ''
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && ((inputs.confirmation == 'STAGING ONLY' && vars.FREIGHT_QA_BROKER_WINDOW == '') || (inputs.confirmation == 'RECONCILE QA CHECKPOINT' && github.actor_id == '349383214' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-shared-recovery'))
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -239,6 +239,7 @@ jobs:
           node scripts/release/locked-staging.mjs verify-root "$work/root-proof.json"
       - name: Capture the verified previous QA API before replacing it
         id: rollback_plan
+        if: inputs.confirmation == 'STAGING ONLY'
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
@@ -255,7 +256,14 @@ jobs:
             ${{ env.LOCKED_STAGE_DIR }}/rollback-origin.json
           if-no-files-found: error
           retention-days: 14
+      - name: Prepare the fixed non-FQ checkpoint, without changing API or database
+        if: inputs.confirmation == 'RECONCILE QA CHECKPOINT'
+        env:
+          FQ_QA_CHECKPOINT_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/release/locked-qa-shared-checkpoint.mjs prepare candidate-web "$LOCKED_STAGE_DIR/pages" "$LOCKED_STAGE_DIR/build-proof.json"
       - name: Reuse or build and independently read back the existing isolated QA function
+        if: inputs.confirmation == 'STAGING ONLY'
         env:
           GH_TOKEN: ${{ github.token }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -307,13 +315,31 @@ jobs:
           name: locked-staging-input-proofs-attempt-${{ github.run_attempt }}
           path: verified-stage
       - name: Confirm unchanged production root immediately before Pages deployment
-        run: node scripts/release/locked-staging.mjs verify-root verified-stage/root-proof.json
+        env:
+          FQ_QA_CHECKPOINT_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
+          CHECKPOINT_MODE: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          if [ "$CHECKPOINT_MODE" = 'RECONCILE QA CHECKPOINT' ]; then
+            node scripts/release/locked-qa-shared-checkpoint.mjs verify-root _ _ verified-stage/build-proof.json
+          else
+            node scripts/release/locked-staging.mjs verify-root verified-stage/root-proof.json
+          fi
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         id: pages
         with:
           artifact_name: locked-staging-pages-attempt-${{ github.run_attempt }}
       - name: Verify the production root still matches its published inventory
-        run: node scripts/release/locked-staging.mjs verify-root verified-stage/root-proof.json
+        env:
+          FQ_QA_CHECKPOINT_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
+          CHECKPOINT_MODE: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          if [ "$CHECKPOINT_MODE" = 'RECONCILE QA CHECKPOINT' ]; then
+            node scripts/release/locked-qa-shared-checkpoint.mjs verify-root _ _ verified-stage/build-proof.json
+          else
+            node scripts/release/locked-staging.mjs verify-root verified-stage/root-proof.json
+          fi
   verify:
     needs: deploy
     if: needs.deploy.result == 'success'
@@ -366,7 +392,14 @@ jobs:
         with:
           name: locked-staging-input-proofs-attempt-${{ github.run_attempt }}
           path: verified-stage
+      - name: Independently attest fixed checkpoint and all 637 served QA assets
+        if: inputs.confirmation == 'RECONCILE QA CHECKPOINT'
+        env:
+          FQ_QA_CHECKPOINT_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/release/locked-qa-shared-checkpoint.mjs verify candidate-web _ verified-stage/build-proof.json
       - name: Independently attest served staging assets and QA package bytes
+        if: inputs.confirmation == 'STAGING ONLY'
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         shell: bash
@@ -380,6 +413,7 @@ jobs:
             verified-stage/build-proof.json locked-staging-attestation.json
           echo STAGING_PAIR_ATTESTED_NOT_PRODUCTION_APPROVAL
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: inputs.confirmation == 'STAGING ONLY'
         with:
           name: locked-staging-attestation-attempt-${{ github.run_attempt }}
           path: locked-staging-attestation.json
