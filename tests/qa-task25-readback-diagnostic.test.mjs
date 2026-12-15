@@ -155,13 +155,14 @@ test('dedicated FULL reads fixtures with its own step-local credential before op
 test('protected FULL CLI settles the dedicated import and fails closed at source checkout',()=>{
  const scratch=mkdtempSync(join(tmpdir(),'task25-full-entry-'));
  try{
-  const cwd=fileURLToPath(new URL('../',import.meta.url));
+  const runtime=fileURLToPath(new URL('../scripts/release/locked-qa-runtime.mjs',import.meta.url));
+  writeFileSync(join(scratch,'release-lock.json'),JSON.stringify(lock));
   const preload=join(scratch,'no-network.mjs');
   writeFileSync(preload,"globalThis.fetch = () => { throw Error('TEST_NETWORK_FORBIDDEN'); };\n");
   const child=spawnSync(process.execPath,[
-   '--import',pathToFileURL(preload).href,'scripts/release/locked-qa-runtime.mjs','select-and-attest',
+   '--import',pathToFileURL(preload).href,runtime,'select-and-attest',
    join(scratch,'missing-candidate'),join(scratch,'backend'),join(scratch,'package.json'),join(scratch,'receipt.json')
-  ],{cwd,encoding:'utf8',timeout:10000,env:{
+  ],{cwd:scratch,encoding:'utf8',timeout:10000,env:{
    PATH:process.env.PATH??'',GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:repo,
    GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_JOB:'real-qa',
    GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',
