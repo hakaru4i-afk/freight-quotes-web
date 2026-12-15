@@ -10,6 +10,15 @@ const sameDeployment=(a,b)=>a.id===b.id&&a.version===b.version&&a.ezbr_sha256===
 
 function packageName(path,metadata){
  const prefix='/tmp/user_fn_'+qaProject+'_'+metadata.id+'_';
+ // Accept the exact file URI emitted in provider metadata, without URL decoding.
+ if(path.startsWith('file:')){
+  const uriPrefix='file://'+prefix;
+  requireCheck(path.startsWith(uriPrefix),'QA_ROLLBACK_UNREVIEWED_PACKAGE_PATH');
+  const suffix=path.slice(uriPrefix.length);
+  const exact=suffix.match(/^[1-9][0-9]*\/source\/(index\.ts|deno\.json)$/);
+  requireCheck(exact&&exact[0]===suffix,'QA_ROLLBACK_UNREVIEWED_PACKAGE_PATH');
+  return exact[1];
+ }
  const relative=path.startsWith(prefix)?path.slice(prefix.length).replace(/^[1-9][0-9]*\//,''):path;
  const name=relative.replace(/^source\//,'');
  requireCheck(names.includes(name),'QA_ROLLBACK_UNREVIEWED_PACKAGE_PATH');
