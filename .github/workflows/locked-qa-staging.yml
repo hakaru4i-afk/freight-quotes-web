@@ -66,7 +66,7 @@ jobs:
           set -euo pipefail
           git sparse-checkout disable
           git restore --source=HEAD --worktree -- .
-          node --test tests/locked-staging.test.mjs tests/locked-qa-package.test.mjs tests/locked-qa-rollback.test.mjs tests/locked-qa-pages-rollback.test.mjs tests/task25-qa-transport.test.mjs tests/locked-qa-task25-route.test.mjs tests/compose-release-tree.test.mjs
+          node --test tests/locked-staging.test.mjs tests/locked-qa-package.test.mjs tests/locked-qa-rollback.test.mjs tests/locked-qa-pages-rollback.test.mjs tests/task25-qa-transport.test.mjs tests/locked-qa-task25-route.test.mjs tests/compose-release-tree.test.mjs tests/locked-qa-checkpoint-lease.test.mjs
       - name: Read-only complete live production inventory preflight (no credentials or deployment)
         run: node --input-type=module -e 'import {captureRoot} from "./scripts/release/locked-staging.mjs"; console.log("LIVE_ROOT_INVENTORY_PASS",(await captureRoot()).size)'
       - name: Verify staging pooler TLS before manual QA probe (no credentials)
@@ -182,6 +182,55 @@ jobs:
             ${{ runner.temp }}/release-lock.json
           if-no-files-found: error
           retention-days: 2
+  checkpoint-lease:
+    name: Hold staging checkpoint lease
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && inputs.confirmation == 'RECONCILE QA CHECKPOINT' && inputs.selection_commit == '' && inputs.selection_sha256 == '' && inputs.adopted_pair == '' && inputs.recovery_run == '' && inputs.recovery_attempt == '' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-shared-recovery'
+    environment: isolated-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - name: Retain the working staging lock on one physical PostgreSQL session
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FQ_QA_CHECKPOINT_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
+          PGPASSWORD: ${{ secrets.FQ_STAGING_QA_LOCK_PASSWORD }}
+          PGHOST: *fq_staging_pooler
+          PGPORT: *fq_staging_pooler_port
+          PGDATABASE: postgres
+          PGUSER: fq_staging_qa_lock.ibclzdkxiozbzmniiygv
+          PGSSLMODE: verify-full
+          FQ_STAGING_CA_SHA256: *fq_staging_ca_sha
+          FQ_STAGING_CA_PEM: *fq_staging_ca
+        run: |
+          set -euo pipefail
+          test -n "${PGPASSWORD:-}"
+          command -v psql >/dev/null
+          ca_file="$(mktemp "${RUNNER_TEMP}/fq-staging-ca.XXXXXX")"
+          trap 'rm -f -- "$ca_file"' EXIT
+          printf '%s' "$FQ_STAGING_CA_PEM" > "$ca_file"
+          printf '%s  %s\n' "$FQ_STAGING_CA_SHA256" "$ca_file" | sha256sum --check --status
+          export PGSSLROOTCERT="$ca_file"
+          env -u PGPASSWORD -u GH_TOKEN node --input-type=module <<'JS'
+          import { authorizeCheckpoint } from './scripts/release/locked-qa-shared-checkpoint.mjs';
+          import { readLock } from './scripts/release/locked-release.mjs';
+          const e = process.env;
+          authorizeCheckpoint({event:e.GITHUB_EVENT_NAME,repository:e.GITHUB_REPOSITORY,ref:e.GITHUB_REF,
+            actor:e.GITHUB_ACTOR,triggeringActor:e.GITHUB_TRIGGERING_ACTOR,actorId:e.GITHUB_ACTOR_ID,
+            window:e.FQ_QA_CHECKPOINT_WINDOW,lock:readLock()});
+          JS
+          node scripts/release/locked-qa-checkpoint-lease.mjs hold
+
   prepare:
     if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && ((inputs.confirmation == 'STAGING ONLY' && vars.FREIGHT_QA_BROKER_WINDOW == '') || (inputs.confirmation == 'RECONCILE QA CHECKPOINT' && github.actor_id == '349383214' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-shared-recovery'))
     environment: isolated-qa
@@ -301,6 +350,7 @@ jobs:
         env:
           FQ_QA_CHECKPOINT_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/release/locked-qa-shared-checkpoint.mjs prepare candidate-web "$LOCKED_STAGE_DIR/pages" "$LOCKED_STAGE_DIR/build-proof.json"
       - name: Reuse or build and independently read back the existing isolated QA function
         if: inputs.confirmation == 'STAGING ONLY'
@@ -358,6 +408,7 @@ jobs:
         env:
           FQ_QA_CHECKPOINT_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
           CHECKPOINT_MODE: ${{ inputs.confirmation }}
+          GH_TOKEN: ${{ inputs.confirmation == 'RECONCILE QA CHECKPOINT' && github.token || '' }}
         run: |
           set -euo pipefail
           if [ "$CHECKPOINT_MODE" = 'RECONCILE QA CHECKPOINT' ]; then
@@ -373,6 +424,7 @@ jobs:
         env:
           FQ_QA_CHECKPOINT_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
           CHECKPOINT_MODE: ${{ inputs.confirmation }}
+          GH_TOKEN: ${{ inputs.confirmation == 'RECONCILE QA CHECKPOINT' && github.token || '' }}
         run: |
           set -euo pipefail
           if [ "$CHECKPOINT_MODE" = 'RECONCILE QA CHECKPOINT' ]; then
@@ -437,6 +489,7 @@ jobs:
         env:
           FQ_QA_CHECKPOINT_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/release/locked-qa-shared-checkpoint.mjs verify candidate-web _ verified-stage/build-proof.json
       - name: Independently attest served staging assets and QA package bytes
         if: inputs.confirmation == 'STAGING ONLY'
