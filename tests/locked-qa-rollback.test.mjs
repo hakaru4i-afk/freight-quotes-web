@@ -71,6 +71,14 @@ test('provider file URI accepts exact v81 metadata and preserves rollback bytes'
  assert.equal(f.writes(),0);
 });
 
+test('ordinary staging verifies a successful deploy when the checkpoint is skipped',()=>{
+ const workflow=readFileSync('.github/workflows/locked-qa-staging.yml','utf8');
+ assert.match(workflow,/^  deploy:\n    needs: \[prepare, checkpoint-before-pages\]\n    if: .*inputs.confirmation == 'STAGING ONLY' && needs.checkpoint-before-pages.result == 'skipped'/m);
+ assert.match(workflow,/^  verify:\n    needs: deploy\n    # [^\n]+\n    if: always\(\) && !cancelled\(\) && needs.deploy.result == 'success'$/m);
+ const rollback=workflow.slice(workflow.indexOf('  rollback-pages:'),workflow.indexOf('  qa-lock-session-probe:'));
+ assert.match(rollback,/verify-rollback-pages recovery-proof\.json\n      - name: Report unsuccessful staging deployment after verified rollback\n        if: inputs.confirmation == 'STAGING ONLY'\n        run: \|\n          echo '::error::STAGING_DEPLOYMENT_REVERTED'\n          exit 1/);
+});
+
 test('provider file URI rejects foreign identity, authority, traversal and suffixes before reading files',async()=>{
  const valid='file:///tmp/user_fn_'+qaProject+'_'+id+'_80/source/index.ts';
  for(const entrypoint_path of [
