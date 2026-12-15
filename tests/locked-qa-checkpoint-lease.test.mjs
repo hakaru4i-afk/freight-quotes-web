@@ -9,7 +9,7 @@ const env = {
   GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REPOSITORY: 'hakaru4i-afk/freight-quotes-web',
   GITHUB_REF: 'refs/heads/main', GITHUB_ACTOR: 'hakaru4i-afk', GITHUB_TRIGGERING_ACTOR: 'hakaru4i-afk',
   GITHUB_ACTOR_ID: '349383214', GITHUB_RUN_ID: '1001', GITHUB_RUN_ATTEMPT: '2',
-  GITHUB_SHA: '0123456789abcdef0123456789abcdef01234567', FQ_QA_CHECKPOINT_WINDOW: 'task25-shared-recovery', GH_TOKEN: 'synthetic', SUPABASE_ACCESS_TOKEN: 'synthetic-management',
+  GITHUB_SHA: '0123456789abcdef0123456789abcdef01234567', FQ_QA_CHECKPOINT_WINDOW: 'task25-shared-recovery', GH_TOKEN: 'synthetic', SUPABASE_ACCESS_TOKEN: 'synthetic-edge', FQ_TASK25_DB_READ_TOKEN: 'synthetic-read-only',
   PGHOST: 'aws-1-eu-central-1.pooler.supabase.com', PGPORT: '5432',
   PGUSER: 'fq_staging_qa_lock.ibclzdkxiozbzmniiygv', PGDATABASE: 'postgres',
   PGSSLMODE: 'verify-full', PGSSLROOTCERT: '/synthetic-ca', PGPASSWORD: 'synthetic-pg',
@@ -45,9 +45,10 @@ const pinned={pid:74,started:'2026-12-15 04:00:00+00',deadline:testTime+65*60_00
 test('uses only read-only staging catalog, exact single-key lock, role and application name', async () => {
   const identity={pid:pinned.pid,started:pinned.started,tag:pinned.tag};
   const lease=await readLease(env,async(url,opts)=>{
-    assert.match(url,/ibclzdkxiozbzmniiygv\/database\/query$/);
+    assert.match(url,/ibclzdkxiozbzmniiygv\/database\/query\/read-only$/);
     const body=JSON.parse(opts.body);
-    assert.equal(body.read_only,true);
+    assert.equal(opts.headers.authorization,'Bearer synthetic-read-only');
+    assert.match(body.query,/pg_catalog\.pg_locks l JOIN pg_catalog\.pg_stat_activity a/);
     assert.deepEqual(body.parameters,['fq-checkpoint:1001:2']);
     assert.match(body.query,/l\.objsubid = 1/);
     assert.match(body.query,/freight:backup:maintenance:v1:freight_qa_rc20261110/);
@@ -58,6 +59,8 @@ test('uses only read-only staging catalog, exact single-key lock, role and appli
   assert.equal(sameLease(lease,{...pinned,started:'2026-12-15 04:01:00+00'}),false);
   assert.equal(sameLease(lease,null),false);
   await assert.rejects(readLease(env,async()=>response([identity,identity])),/AMBIGUOUS/);
+  await assert.rejects(readLease({...env,FQ_TASK25_DB_READ_TOKEN:''},
+    async()=>assert.fail('wrong credential must not issue a request')),/STAGING_READ_UNAVAILABLE/);
 });
 
 function fakePg(outputFor) {
@@ -78,6 +81,7 @@ function fakePg(outputFor) {
     assert.deepEqual(args,['-X','-w','-qAt','-v','ON_ERROR_STOP=1']);
     assert.equal(options.env.GH_TOKEN,undefined);
     assert.equal(options.env.SUPABASE_ACCESS_TOKEN,undefined);
+    assert.equal(options.env.FQ_TASK25_DB_READ_TOKEN,undefined);
     return child;
   };
   return {writes,start};
@@ -175,7 +179,9 @@ test('the Pages job needs a protected readback artifact and checks it before dep
   assert.match(pages,/inputs\.confirmation == 'STAGING ONLY' && needs\.checkpoint-before-pages\.result == 'skipped'/);
   assert.match(pages,/artifact-ids: \$\{\{ needs\.checkpoint-before-pages\.outputs\.lease_artifact \}\}/);
   assert.ok(pages.indexOf('verify-root _ _ verified-stage/build-proof.json verified-lease')<pages.indexOf('actions/deploy-pages'));
-  assert.doesNotMatch(pages,/FQ_STAGING_QA_LOCK_PASSWORD|SUPABASE_ACCESS_TOKEN/);
+  assert.doesNotMatch(pages,/FQ_STAGING_QA_LOCK_PASSWORD|SUPABASE_ACCESS_TOKEN|FQ_TASK25_DB_READ_TOKEN/);
+  assert.match(gate,/FQ_TASK25_DB_READ_TOKEN: \$\{\{ secrets\.FQ_TASK25_DB_READ_TOKEN \}\}/);
+  assert.doesNotMatch(gate,/SUPABASE_ACCESS_TOKEN/);
   const verify=source.match(/\n  verify:\n([\s\S]+?)\n  rollback-api:/)[1];
   assert.ok(verify.indexOf('postdeploy _ _')<verify.indexOf('verify candidate-web _'));
 });
