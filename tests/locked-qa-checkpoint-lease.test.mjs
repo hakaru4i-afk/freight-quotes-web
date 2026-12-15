@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough, Writable } from 'node:stream';
 import { readFileSync } from 'node:fs';
-import { assertHolderJob, context, hold, listJobs, readLease, sameLease } from '../scripts/release/locked-qa-checkpoint-lease.mjs';
+import { assertHolderJob, assertLeaseBudget, awaitLegacyLease, context, hold, listJobs, PAGES_RESERVE_MS, readLease, sameLease, verifyPagesProof } from '../scripts/release/locked-qa-checkpoint-lease.mjs';
 
 const env = {
   GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REPOSITORY: 'hakaru4i-afk/freight-quotes-web',
   GITHUB_REF: 'refs/heads/main', GITHUB_ACTOR: 'hakaru4i-afk', GITHUB_TRIGGERING_ACTOR: 'hakaru4i-afk',
   GITHUB_ACTOR_ID: '349383214', GITHUB_RUN_ID: '1001', GITHUB_RUN_ATTEMPT: '2',
-  FQ_QA_CHECKPOINT_WINDOW: 'task25-shared-recovery', GH_TOKEN: 'synthetic', SUPABASE_ACCESS_TOKEN: 'synthetic-management',
+  GITHUB_SHA: '0123456789abcdef0123456789abcdef01234567', FQ_QA_CHECKPOINT_WINDOW: 'task25-shared-recovery', GH_TOKEN: 'synthetic', SUPABASE_ACCESS_TOKEN: 'synthetic-management',
   PGHOST: 'aws-1-eu-central-1.pooler.supabase.com', PGPORT: '5432',
   PGUSER: 'fq_staging_qa_lock.ibclzdkxiozbzmniiygv', PGDATABASE: 'postgres',
   PGSSLMODE: 'verify-full', PGSSLROOTCERT: '/synthetic-ca', PGPASSWORD: 'synthetic-pg',
@@ -38,8 +38,12 @@ test('checks exactly this GitHub run attempt and rejects unrelated/duplicate hol
   await assert.rejects(assertHolderJob(env, async()=>jobResponse({...a,status:'completed'})),/NOT_RUNNING/);
 });
 
+const testTime=1797308100000;
+const pinned={pid:74,started:'2026-12-15 04:00:00+00',deadline:testTime+65*60_000,
+  tag:'fq-checkpoint:1001:2:'+(testTime+65*60_000)};
+
 test('uses only read-only staging catalog, exact single-key lock, role and application name', async () => {
-  const identity={pid:74,started:'2026-12-15 04:00:00+00'};
+  const identity={pid:pinned.pid,started:pinned.started,tag:pinned.tag};
   const lease=await readLease(env,async(url,opts)=>{
     assert.match(url,/ibclzdkxiozbzmniiygv\/database\/query$/);
     const body=JSON.parse(opts.body);
@@ -50,8 +54,8 @@ test('uses only read-only staging catalog, exact single-key lock, role and appli
     assert.match(body.query,/a\.usename = 'fq_staging_qa_lock'/);
     return response([identity]);
   });
-  assert.equal(sameLease(lease,identity),true);
-  assert.equal(sameLease(lease,{...identity,started:'2026-12-15 04:01:00+00'}),false);
+  assert.equal(sameLease(lease,pinned),true);
+  assert.equal(sameLease(lease,{...pinned,started:'2026-12-15 04:01:00+00'}),false);
   assert.equal(sameLease(lease,null),false);
   await assert.rejects(readLease(env,async()=>response([identity,identity])),/AMBIGUOUS/);
 });
@@ -121,4 +125,57 @@ test('workflow keeps one release mutex, adds no dispatch mode or secret to Pages
   const deploy=src.match(/\n  deploy:\n([\s\S]+?)\n  verify:/)[1];
   assert.doesNotMatch(deploy,/FQ_STAGING_QA_LOCK_PASSWORD|SUPABASE_ACCESS_TOKEN/);
   assert.match(src,/node --test[^\n]*tests\/locked-qa-checkpoint-lease.test.mjs/);
+});
+
+test('legacy=false waits; ready readback must preserve the first lease before preflight runs', async ()=>{
+  let time=testTime, calls=0;
+  const trace=[];
+  const lease=await awaitLegacyLease(env, {
+    now:()=>time, read:async()=>pinned, holder:async()=>{},
+    legacyReady:async()=>{ trace.push(calls===0?'legacy=false':'legacy=true'); return ++calls>1; },
+    wait:async()=>{trace.push('wait'); time+=5000;},
+  });
+  assert.equal(sameLease(lease,pinned),true);
+  trace.push('schema-preflight');
+  assert.deepEqual(trace,['legacy=false','wait','legacy=true','schema-preflight']);
+  const source=readFileSync(new URL('../.github/workflows/locked-qa-staging.yml',import.meta.url),'utf8');
+  assert.ok(source.indexOf('await-legacy _') < source.indexOf('preflight candidate-backend'));
+  assert.ok(source.indexOf('preflight candidate-backend') < source.indexOf('prepare candidate-web "$LOCKED_STAGE_DIR/pages"'));
+});
+
+test('missing or replaced PID/backend start cannot be repinned after legacy is ready', async ()=>{
+  for(const candidate of [null,{...pinned,pid:75},{...pinned,started:'2026-12-15 04:02:00+00'}]){
+    let reads=0;
+    await assert.rejects(awaitLegacyLease(env,{
+      now:()=>testTime, read:async()=>++reads===1?pinned:candidate, holder:async()=>{},
+      legacyReady:async()=>true, wait:async()=>{},
+    }),/WORKING_LEASE_CHANGED/);
+  }
+});
+
+test('Pages accepts only a fresh immutable receipt for this SHA, run, attempt, build and PID', ()=>{
+  const digest='a'.repeat(64), fresh={kind:'staging-checkpoint-before-pages',sha:env.GITHUB_SHA,
+    runId:env.GITHUB_RUN_ID,attempt:env.GITHUB_RUN_ATTEMPT,buildDigest:digest,lease:pinned,checkedAt:testTime};
+  assert.doesNotThrow(()=>verifyPagesProof(fresh,pinned,digest,env,testTime+1000));
+  for (const bad of [{...fresh,lease:{...pinned,pid:2}},{...fresh,lease:{...pinned,started:'2026-12-15 04:04:00+00'}},
+    {...fresh,attempt:'1'},{...fresh,runId:'1000'},{...fresh,sha:'a'.repeat(40)},{...fresh,buildDigest:'b'.repeat(64)},
+    {...fresh,checkedAt:testTime-181_000},{...fresh,checkedAt:testTime+3_000}]) {
+    assert.throws(()=>verifyPagesProof(bad,pinned,digest,env,testTime+1000),/PROOF_STALE_OR_MISMATCH/);
+  }
+  assert.throws(()=>assertLeaseBudget(pinned,env,PAGES_RESERVE_MS,pinned.deadline-PAGES_RESERVE_MS+1),/BUDGET_EXHAUSTED/);
+  assert.throws(()=>verifyPagesProof({...fresh,checkedAt:pinned.deadline-30*60_000},pinned,digest,env,pinned.deadline-30*60_000),/BUDGET_EXHAUSTED/);
+});
+
+test('the Pages job needs a protected readback artifact and checks it before deploy; verify rechecks afterwards', ()=>{
+  const source=readFileSync(new URL('../.github/workflows/locked-qa-staging.yml',import.meta.url),'utf8');
+  const gate=source.match(/\n  checkpoint-before-pages:\n([\s\S]+?)\n  deploy:/)[1];
+  assert.match(gate,/environment: isolated-qa/);
+  const pages=source.match(/\n  deploy:\n([\s\S]+?)\n  verify:/)[1];
+  assert.match(pages,/needs\.checkpoint-before-pages\.result == 'success'/);
+  assert.match(pages,/inputs\.confirmation == 'STAGING ONLY' && needs\.checkpoint-before-pages\.result == 'skipped'/);
+  assert.match(pages,/artifact-ids: \$\{\{ needs\.checkpoint-before-pages\.outputs\.lease_artifact \}\}/);
+  assert.ok(pages.indexOf('verify-root _ _ verified-stage/build-proof.json verified-lease')<pages.indexOf('actions/deploy-pages'));
+  assert.doesNotMatch(pages,/FQ_STAGING_QA_LOCK_PASSWORD|SUPABASE_ACCESS_TOKEN/);
+  const verify=source.match(/\n  verify:\n([\s\S]+?)\n  rollback-api:/)[1];
+  assert.ok(verify.indexOf('postdeploy _ _')<verify.indexOf('verify candidate-web _'));
 });

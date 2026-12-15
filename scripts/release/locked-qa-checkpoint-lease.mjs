@@ -13,6 +13,12 @@ const lockMatch = `l.locktype = 'advisory' AND l.granted AND l.mode = 'Exclusive
     AND l.classid::bigint = ((${key} >> 32) & 4294967295)
     AND l.objid::bigint = (${key} & 4294967295)`;
 const check = (ok, code) => { if (!ok) throw new Error(code); };
+const minute = 60_000;
+// Holder job: 85 min; hard lease: 78 min including startup. At the Pages
+// boundary reserve 15 min deployment + 20 min verification + 7 min queues.
+export const LEASE_MS = 78 * minute;
+export const PAGES_RESERVE_MS = 42 * minute;
+export const PAGES_PROOF_MAX_AGE_MS = 3 * minute;
 const guards = [
   'GITHUB_EVENT_NAME', 'GITHUB_REPOSITORY', 'GITHUB_REF', 'GITHUB_ACTOR',
   'GITHUB_TRIGGERING_ACTOR', 'GITHUB_ACTOR_ID', 'FQ_QA_CHECKPOINT_WINDOW',
@@ -64,27 +70,75 @@ export async function readLease(env, request = fetch) {
       authorization: 'Bearer ' + env.SUPABASE_ACCESS_TOKEN, 'content-type': 'application/json',
     },
     body: JSON.stringify({ read_only: true, parameters: [tag], query:
-      `SELECT a.pid, a.backend_start::text AS started
+      `SELECT a.pid, a.backend_start::text AS started, a.application_name AS tag
         FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
         WHERE ${lockMatch} AND a.datname = 'postgres' AND a.usename = '${role}'
-          AND a.application_name = $1` }),
+          AND starts_with(a.application_name, $1 || ':')` }),
   });
   check(response.ok, 'QA_CHECKPOINT_STAGING_READ_FAILED');
   const rows = await response.json();
   check(Array.isArray(rows) && rows.length <= 1, 'QA_CHECKPOINT_STAGING_LEASE_AMBIGUOUS');
   if (rows.length === 0) return null;
-  const { pid, started } = rows[0];
-  check(Number.isSafeInteger(pid) && pid > 0 && typeof started === 'string' && started.length > 10,
+  const { pid, started, tag: observed } = rows[0];
+  const suffix = typeof observed === 'string' && observed.startsWith(tag + ':') ? observed.slice(tag.length + 1) : '';
+  const deadline = /^[0-9]{13}$/.test(suffix) ? Number(suffix) : NaN;
+  check(Number.isSafeInteger(pid) && pid > 0 && typeof started === 'string' && started.length > 10 && Number.isSafeInteger(deadline),
     'QA_CHECKPOINT_STAGING_LEASE_SHAPE');
-  return { pid, started };
+  return { pid, started, deadline, tag: observed };
 }
 
 export function sameLease(left, right) {
-  return left != null && right != null && left.pid === right.pid && left.started === right.started;
+  return left != null && right != null && left.pid === right.pid && left.started === right.started &&
+    left.deadline === right.deadline && left.tag === right.tag;
 }
 
-export async function hold(env, { start = spawn, request = fetch, wait = sleep, now = Date.now, finishMs = 62 * 60_000 } = {}) {
+export function assertLeaseBudget(lease, env, minMs, now = Date.now()) {
   const tag = context(env);
+  check(lease && Number.isSafeInteger(lease.pid) && lease.pid > 0 &&
+    typeof lease.started === 'string' && lease.started.length > 10 &&
+    Number.isSafeInteger(lease.deadline) && lease.tag === `${tag}:${lease.deadline}`,
+  'QA_CHECKPOINT_WORKING_LEASE_MISSING');
+  check(lease.deadline - now >= minMs && lease.deadline - now <= LEASE_MS + 5_000,
+    'QA_CHECKPOINT_LEASE_BUDGET_EXHAUSTED');
+}
+
+export async function awaitLegacyLease(env, {
+  read = readLease, holder = assertHolderJob, legacyReady, now = Date.now, wait = sleep,
+  maxWaitMs = 15 * minute,
+} = {}) {
+  const end = now() + maxWaitMs;
+  let pinned;
+  while (now() < end) {
+    const current = await read(env);
+    if (pinned) check(sameLease(pinned,current),'QA_CHECKPOINT_WORKING_LEASE_CHANGED');
+    if (current) {
+      pinned ??= current;
+      assertLeaseBudget(pinned,env,PAGES_RESERVE_MS,now());
+      await holder(env);
+      if (await legacyReady()) {
+        check(sameLease(pinned,await read(env)),'QA_CHECKPOINT_WORKING_LEASE_CHANGED');
+        return pinned;
+      }
+    }
+    await wait(5_000);
+  }
+  throw new Error('QA_CHECKPOINT_LEGACY_WAIT_TIMEOUT_KEEP_WRITE_FENCE');
+}
+
+export function verifyPagesProof(proof, pinned, buildDigest, env, now = Date.now()) {
+  context(env);
+  check(proof?.kind === 'staging-checkpoint-before-pages' && proof.sha === env.GITHUB_SHA &&
+    proof.runId === env.GITHUB_RUN_ID && proof.attempt === env.GITHUB_RUN_ATTEMPT &&
+    proof.buildDigest === buildDigest && sameLease(proof.lease,pinned) &&
+    Number.isSafeInteger(proof.checkedAt) && proof.checkedAt <= now &&
+    now - proof.checkedAt <= PAGES_PROOF_MAX_AGE_MS,
+  'QA_CHECKPOINT_PAGES_LEASE_PROOF_STALE_OR_MISMATCH');
+  assertLeaseBudget(pinned,env,PAGES_RESERVE_MS,now);
+}
+
+export async function hold(env, { start = spawn, request = fetch, wait = sleep, now = Date.now, finishMs = LEASE_MS } = {}) {
+  const deadline = now() + finishMs;
+  const tag = context(env) + ':' + deadline;
   check(env.PGHOST === 'aws-1-eu-central-1.pooler.supabase.com' && env.PGPORT === '5432' &&
     env.PGUSER === role + '.' + project && env.PGDATABASE === 'postgres' &&
     env.PGSSLMODE === 'verify-full' && env.PGSSLROOTCERT && env.PGPASSWORD, 'QA_CHECKPOINT_PG_TARGET_DENIED');
@@ -114,7 +168,6 @@ export async function hold(env, { start = spawn, request = fetch, wait = sleep, 
       check(!row.done && row.value === expected, 'QA_CHECKPOINT_PG_SESSION_REJECTED');
     } finally { timer.abort(); }
   }
-  const deadline = now() + finishMs;
   try {
     await exchange(`SET statement_timeout = '6s';
 SET idle_session_timeout = '70s';
@@ -161,6 +214,7 @@ SELECT 1/0;
         while (now() < deadline) { await wait(10_000); await exchange(heartbeat, 'retained'); }
         throw new Error('QA_CHECKPOINT_VERIFY_NOT_PASSED');
       }
+      check(now() < deadline, 'QA_CHECKPOINT_LEASE_DEADLINE');
       await exchange(heartbeat, 'retained');
       await exchange(`SELECT CASE WHEN pg_advisory_unlock(${key}) THEN 'released' ELSE 'lost' END;`, 'released');
       child.stdin.end('\\q\n');

@@ -187,7 +187,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && inputs.confirmation == 'RECONCILE QA CHECKPOINT' && inputs.selection_commit == '' && inputs.selection_sha256 == '' && inputs.adopted_pair == '' && inputs.recovery_run == '' && inputs.recovery_attempt == '' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-shared-recovery'
     environment: isolated-qa
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 85
     permissions:
       contents: read
       actions: read
@@ -304,6 +304,13 @@ jobs:
           token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Wait for recovery and pin the original working lease before schema preflight
+        if: inputs.confirmation == 'RECONCILE QA CHECKPOINT'
+        env:
+          FQ_QA_CHECKPOINT_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/locked-qa-shared-checkpoint.mjs await-legacy _ _ _ "$RUNNER_TEMP/qa-checkpoint-pinned.json"
       - name: Read-only isolated QA schema compatibility preflight before build or deployment
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -351,7 +358,7 @@ jobs:
           FQ_QA_CHECKPOINT_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/release/locked-qa-shared-checkpoint.mjs prepare candidate-web "$LOCKED_STAGE_DIR/pages" "$LOCKED_STAGE_DIR/build-proof.json"
+        run: node scripts/release/locked-qa-shared-checkpoint.mjs prepare candidate-web "$LOCKED_STAGE_DIR/pages" "$LOCKED_STAGE_DIR/build-proof.json" "$RUNNER_TEMP/qa-checkpoint-pinned.json"
       - name: Reuse or build and independently read back the existing isolated QA function
         if: inputs.confirmation == 'STAGING ONLY'
         env:
@@ -379,9 +386,46 @@ jobs:
         run: |
           set -euo pipefail
           case "$LOCKED_STAGE_DIR" in "$RUNNER_TEMP"/locked-staging.*) rm -rf "$LOCKED_STAGE_DIR";; *) exit 1;; esac
-  deploy:
+  checkpoint-before-pages:
     needs: prepare
-    if: needs.prepare.result == 'success'
+    if: needs.prepare.result == 'success' && inputs.confirmation == 'RECONCILE QA CHECKPOINT'
+    environment: isolated-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      lease_artifact: ${{ steps.lease_proof.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: locked-staging-input-proofs-attempt-${{ github.run_attempt }}
+          path: verified-stage
+      - name: Read back the exact pinned lease in the staging catalog
+        env:
+          FQ_QA_CHECKPOINT_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/locked-qa-shared-checkpoint.mjs predeploy _ _ verified-stage/build-proof.json checkpoint-deploy-lease.json
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        id: lease_proof
+        with:
+          name: locked-staging-checkpoint-deploy-lease-attempt-${{ github.run_attempt }}
+          path: checkpoint-deploy-lease.json
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    needs: [prepare, checkpoint-before-pages]
+    if: always() && !cancelled() && needs.prepare.result == 'success' && ((inputs.confirmation == 'STAGING ONLY' && needs.checkpoint-before-pages.result == 'skipped') || (inputs.confirmation == 'RECONCILE QA CHECKPOINT' && needs.checkpoint-before-pages.result == 'success' && needs.checkpoint-before-pages.outputs.lease_artifact != ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
@@ -404,6 +448,11 @@ jobs:
         with:
           name: locked-staging-input-proofs-attempt-${{ github.run_attempt }}
           path: verified-stage
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: inputs.confirmation == 'RECONCILE QA CHECKPOINT'
+        with:
+          artifact-ids: ${{ needs.checkpoint-before-pages.outputs.lease_artifact }}
+          path: verified-lease
       - name: Confirm unchanged production root immediately before Pages deployment
         env:
           FQ_QA_CHECKPOINT_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
@@ -412,7 +461,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$CHECKPOINT_MODE" = 'RECONCILE QA CHECKPOINT' ]; then
-            node scripts/release/locked-qa-shared-checkpoint.mjs verify-root _ _ verified-stage/build-proof.json
+            node scripts/release/locked-qa-shared-checkpoint.mjs verify-root _ _ verified-stage/build-proof.json verified-lease/checkpoint-deploy-lease.json
           else
             node scripts/release/locked-staging.mjs verify-root verified-stage/root-proof.json
           fi
@@ -428,7 +477,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$CHECKPOINT_MODE" = 'RECONCILE QA CHECKPOINT' ]; then
-            node scripts/release/locked-qa-shared-checkpoint.mjs verify-root _ _ verified-stage/build-proof.json
+            node scripts/release/locked-qa-shared-checkpoint.mjs verify-root-after _ _ verified-stage/build-proof.json
           else
             node scripts/release/locked-staging.mjs verify-root verified-stage/root-proof.json
           fi
@@ -450,6 +499,18 @@ jobs:
         with:
           package-manager-cache: false
           node-version: '24'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: inputs.confirmation == 'RECONCILE QA CHECKPOINT'
+        with:
+          name: locked-staging-input-proofs-attempt-${{ github.run_attempt }}
+          path: post-pages-checkpoint
+      - name: Read back the pinned lease directly after Pages
+        if: inputs.confirmation == 'RECONCILE QA CHECKPOINT'
+        env:
+          FQ_QA_CHECKPOINT_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/locked-qa-shared-checkpoint.mjs postdeploy _ _ post-pages-checkpoint/build-proof.json
       - id: lock
         run: |
           set -euo pipefail
