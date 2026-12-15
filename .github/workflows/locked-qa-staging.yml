@@ -308,7 +308,7 @@ jobs:
         if: inputs.confirmation == 'RECONCILE QA CHECKPOINT'
         env:
           FQ_QA_CHECKPOINT_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release/locked-qa-shared-checkpoint.mjs await-legacy _ _ _ "$RUNNER_TEMP/qa-checkpoint-pinned.json"
       - name: Read-only isolated QA schema compatibility preflight before build or deployment
@@ -357,6 +357,7 @@ jobs:
         env:
           FQ_QA_CHECKPOINT_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release/locked-qa-shared-checkpoint.mjs prepare candidate-web "$LOCKED_STAGE_DIR/pages" "$LOCKED_STAGE_DIR/build-proof.json" "$RUNNER_TEMP/qa-checkpoint-pinned.json"
       - name: Reuse or build and independently read back the existing isolated QA function
@@ -412,7 +413,7 @@ jobs:
       - name: Read back the exact pinned lease in the staging catalog
         env:
           FQ_QA_CHECKPOINT_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release/locked-qa-shared-checkpoint.mjs predeploy _ _ verified-stage/build-proof.json checkpoint-deploy-lease.json
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -508,7 +509,7 @@ jobs:
         if: inputs.confirmation == 'RECONCILE QA CHECKPOINT'
         env:
           FQ_QA_CHECKPOINT_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release/locked-qa-shared-checkpoint.mjs postdeploy _ _ post-pages-checkpoint/build-proof.json
       - id: lock
@@ -550,6 +551,7 @@ jobs:
         env:
           FQ_QA_CHECKPOINT_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release/locked-qa-shared-checkpoint.mjs verify candidate-web _ verified-stage/build-proof.json
       - name: Independently attest served staging assets and QA package bytes

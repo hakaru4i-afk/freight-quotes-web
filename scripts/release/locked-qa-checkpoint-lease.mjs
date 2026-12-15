@@ -9,7 +9,7 @@ const role = 'fq_staging_qa_lock';
 const holderJob = 'Hold staging checkpoint lease';
 const key = "hashtextextended('freight:backup:maintenance:v1:freight_qa_rc20261110', 0)";
 const lockMatch = `l.locktype = 'advisory' AND l.granted AND l.mode = 'ExclusiveLock'
-    AND l.objsubid = 1 AND l.database = (SELECT oid FROM pg_database WHERE datname = 'postgres')
+    AND l.objsubid = 1 AND l.database = (SELECT oid FROM pg_catalog.pg_database WHERE datname = 'postgres')
     AND l.classid::bigint = ((${key} >> 32) & 4294967295)
     AND l.objid::bigint = (${key} & 4294967295)`;
 const check = (ok, code) => { if (!ok) throw new Error(code); };
@@ -64,14 +64,14 @@ export async function assertHolderJob(env, request = fetch) {
 
 export async function readLease(env, request = fetch) {
   const tag = context(env);
-  check(env.SUPABASE_ACCESS_TOKEN, 'QA_CHECKPOINT_STAGING_READ_UNAVAILABLE');
-  const response = await request(`https://api.supabase.com/v1/projects/${project}/database/query`, {
+  check(env.FQ_TASK25_DB_READ_TOKEN, 'QA_CHECKPOINT_STAGING_READ_UNAVAILABLE');
+  const response = await request(`https://api.supabase.com/v1/projects/${project}/database/query/read-only`, {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000), headers: {
-      authorization: 'Bearer ' + env.SUPABASE_ACCESS_TOKEN, 'content-type': 'application/json',
+      authorization: 'Bearer ' + env.FQ_TASK25_DB_READ_TOKEN, 'content-type': 'application/json',
     },
-    body: JSON.stringify({ read_only: true, parameters: [tag], query:
+    body: JSON.stringify({ parameters: [tag], query:
       `SELECT a.pid, a.backend_start::text AS started, a.application_name AS tag
-        FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+        FROM pg_catalog.pg_locks l JOIN pg_catalog.pg_stat_activity a ON a.pid = l.pid
         WHERE ${lockMatch} AND a.datname = 'postgres' AND a.usename = '${role}'
           AND starts_with(a.application_name, $1 || ':')` }),
   });
