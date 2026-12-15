@@ -147,10 +147,10 @@ test('concurrent business readers have separate exact fixtures and no unreviewed
   assert.equal(reviewedGroupOperation(group,{method:'GET',path:'/api/task2'}),'read');
   assert.equal(reviewedGroupOperation(group,{method:'POST',path:'/api/site-events'}),'suppress');
   assert.equal(reviewedGroupOperation(group,{method:'POST',path:'/api/requests',body:{}}),'deny');
-  assert.equal(reviewedGroupOperation(group,{method:'POST',path:'/api/task2',body:{action:'geocode_route',order:tenderOrder},modeOrders}),'deny');
+  assert.equal(reviewedGroupOperation(group,{method:'POST',path:'/api/task2',body:{action:'geocode_route',order:tenderOrder},modeOrders}),group==='TENDER_PDF'?'suppress':'deny');
  }
  assert.equal(reviewedGroupOperation('MODE_MATRIX',{method:'POST',path:'/api/task2',body:{action:'geocode_route',order:modeOrders[0]},modeOrders}),'scoped-geocode');
- assert.equal(reviewedGroupOperation('TENDER_PDF',{method:'POST',path:'/api/task2',body:{action:'geocode_route',order:modeOrders[0]},modeOrders}),'deny');
+ assert.equal(reviewedGroupOperation('TENDER_PDF',{method:'POST',path:'/api/task2',body:{action:'geocode_route',order:modeOrders[0]},modeOrders}),'suppress');
  assert.equal(reviewedGroupOperation('MODE_MATRIX',{method:'POST',path:'/api/route-distance',body:{action:'geocode_points',addresses:['a']}}),'cache');
  assert.equal(reviewedGroupOperation('TENDER_PDF',{method:'POST',path:'/api/route-distance',body:{action:'geocode_points',addresses:['a']}}),'suppress');
  const report={runId,runAttempt,frontendSha:runtime.frontendSha,backendSourceCommit:runtime.sourceCommit,backendFunction:runtime.function,backendVersion:runtime.version,backendBundle:runtime.bundle,transport:'TLS_VERIFIED_REAL_HTTP',mocks:false,sourceTreeDirty:false,immutableSource:true,actorConcurrency:1,calls:[{method:'GET',status:200}]};
