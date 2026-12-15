@@ -210,7 +210,7 @@ test('passive malformed-login cookie diagnostics classifies presence without lea
   for(const entry of raw)headers.append('set-cookie',entry);
   const cookieEvidence=classifyQaResponseCookies(headers);
   assert.deepEqual(cookieEvidence,{cookieClassificationAvailable:available,
-   applicationSessionCookiePresent:app,otherCookiePresent:other});
+   applicationSessionCookiePresent:app,otherCookiePresent:other,cloudflareBotCookieOnly:false});
   if(!raw.length)continue;
   const data={error:'private-response-body'};
   let evidence;
@@ -313,4 +313,37 @@ test('task25 auth gate occurs after proof and before OIDC; AFTER is checked on n
  assert.match(final,/qa-task25-auth-gate\.mjs --require/);
  const auth=readFileSync(new URL('./task12-ci-auth.mjs',import.meta.url),'utf8');
  assert.match(auth,/report\.task25AuthPrecheck=requireTask25AuthEvidence\(\);[\s\S]+?\}else\{\n\s+report\.malformedLogin=await verifyMalformedQaLogin/);
+});
+
+test('ordinary staging accepts only the single known edge cookie and no credential', async()=>{
+ const options={standardStagingEdge:true};
+ const mock=(entries,over={})=>{
+  const headers=new Headers();
+  for(const entry of entries)headers.append('set-cookie',entry);
+  return {...strictQaRejection,setCookiePresent:headers.has('set-cookie'),
+   cookieEvidence:classifyQaResponseCookies(headers),...over};
+ };
+ const edge='__cf_bm=synthetic-edge-cookie';
+ const cases=[
+  ['no cookie',mock([]),{},true],
+  ['ordinary staging edge cookie',mock([edge]),options,true],
+  ['strict default',mock([edge]),undefined,false],
+  ['application session',mock(['freight_session=synthetic-session']),options,false],
+  ['mixed cookies',mock([edge,'freight_session=synthetic-session']),options,false],
+  ['unknown cookie',mock(['unknown=synthetic-other']),options,false],
+  ['duplicate edge cookies',mock([edge,edge]),options,false],
+  ['valid Expires comma',mock([edge+'; Expires=Wed, 21 Oct 2030 07:28:00 GMT']),options,true],
+  ['combined cookies',mock([edge+', freight_session=synthetic-session']),options,false],
+  ['combined cookies after attributes',mock([edge+'; Secure, freight_session=synthetic-session']),options,false],
+  ['empty edge value',mock(['__cf_bm=']),options,false],
+  ['token present',mock([edge],{data:{error:'safe mock',sessionToken:null}}),options,false],
+  ['wrong status',mock([edge],{status:200}),options,false],
+  ['unclassifiable header',mock([edge],{cookieEvidence:classifyQaResponseCookies({has:()=>true})}),options,false],
+  ['single unparseable header',mock(['invalid-cookie-without-separator']),options,false],
+ ];
+ for(const [name,response,scope,pass] of cases){
+  const promise=verifyMalformedQaLogin(async()=>response,()=>{},scope);
+  if(pass)assert.deepEqual(await promise,{result:'PASS',status:400,sessionCredentialIssued:false},name);
+  else await assert.rejects(promise,{message:'QA_MALFORMED_LOGIN_NOT_DENIED'},name);
+ }
 });
