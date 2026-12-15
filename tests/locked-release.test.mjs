@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import './locked-backup-inventory.test.mjs';
 import {spawnSync} from 'node:child_process';
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {delimiter, join} from 'node:path';
@@ -85,7 +86,7 @@ test('backup preflight reports only a fixed phase and safe GitHub status', t => 
 const path = process.argv[3];
 const [phase, response] = [
   ['MAIN_REF', {object: {sha: '${lock.backendSha}'}}, '/git/ref/heads/main'],
-  ['RUN_INVENTORY', {workflow_runs: []}, '/runs?'],
+  ['RUN_INVENTORY', {total_count: 0, workflow_runs: []}, '/runs?'],
   ['DISPATCH', {}, '/dispatches']
 ].find(([, , part]) => path.includes(part)) ?? [];
 if (!phase) process.exit(2);
@@ -1032,7 +1033,7 @@ test('release preflight reports named missing evidence, not a masked generic err
 test('readiness discovers every missing group without approving release or retrying tests', () => {
   const root=mkdtempSync(join(tmpdir(),'release-readiness-'));
   try {
-    writeFileSync(join(root,'gh'),'#!/bin/sh\ncase "$1 $2" in "api repos/"*/actions/workflows/*/runs*) printf \'%s\\n\' \'{"workflow_runs":[]}\';; *) exit 99;; esac\n',{mode:0o700});
+    writeFileSync(join(root,'gh'),'#!/bin/sh\ncase "$1 $2" in "api repos/"*/actions/workflows/*/runs*) printf \'%s\\n\' \'{"total_count":0,"workflow_runs":[]}\';; *) exit 99;; esac\n',{mode:0o700});
     const env={...process.env,PATH:root+delimiter+process.env.PATH,WEB_TOKEN:'mock-read-only',RUNNER_TEMP:root,RELEASE_APPROVAL:'',FRONTEND_RUN_ID:'',BACKEND_RUN_ID:'',E2E_RUN_ID:''};
     const cli=fileURLToPath(new URL('../scripts/release/locked-release.mjs',import.meta.url));
     const r=spawnSync(process.execPath,[cli,'readiness'],{encoding:'utf8',timeout:10000,env});
