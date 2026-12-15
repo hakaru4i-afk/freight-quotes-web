@@ -69,6 +69,46 @@ jobs:
           node --test tests/locked-staging.test.mjs tests/locked-qa-package.test.mjs tests/locked-qa-rollback.test.mjs tests/locked-qa-pages-rollback.test.mjs tests/task25-qa-transport.test.mjs tests/locked-qa-task25-route.test.mjs tests/compose-release-tree.test.mjs
       - name: Read-only complete live production inventory preflight (no credentials or deployment)
         run: node --input-type=module -e 'import {captureRoot} from "./scripts/release/locked-staging.mjs"; console.log("LIVE_ROOT_INVENTORY_PASS",(await captureRoot()).size)'
+      - name: Verify staging pooler TLS before manual QA probe (no credentials)
+        if: github.head_ref == 'ci/2-5-qa-broker-probe' && github.base_ref == 'main'
+        shell: bash
+        env:
+          PGHOST: &fq_staging_pooler aws-1-eu-central-1.pooler.supabase.com
+          PGPORT: &fq_staging_pooler_port '5432'
+          FQ_STAGING_CA_SHA256: &fq_staging_ca_sha 700723581420dd1ac98fd7e9ac529f0ef210eadcaf87fc868a3ad7d114c2f3b7
+          FQ_STAGING_CA_PEM: &fq_staging_ca |
+            -----BEGIN CERTIFICATE-----
+            MIIDxDCCAqygAwIBAgIUbLxMod62P2ktCiAkxnKJwtE9VPYwDQYJKoZIhvcNAQEL
+            BQAwazELMAkGA1UEBhMCVVMxEDAOBgNVBAgMB0RlbHdhcmUxEzARBgNVBAcMCk5l
+            dyBDYXN0bGUxFTATBgNVBAoMDFN1cGFiYXNlIEluYzEeMBwGA1UEAwwVU3VwYWJh
+            c2UgUm9vdCAyMDIxIENBMB4XDTIxMDQyODEwNTY1M1oXDTMxMDQyNjEwNTY1M1ow
+            azELMAkGA1UEBhMCVVMxEDAOBgNVBAgMB0RlbHdhcmUxEzARBgNVBAcMCk5ldyBD
+            YXN0bGUxFTATBgNVBAoMDFN1cGFiYXNlIEluYzEeMBwGA1UEAwwVU3VwYWJhc2Ug
+            Um9vdCAyMDIxIENBMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqQXW
+            QyHOB+qR2GJobCq/CBmQ40G0oDmCC3mzVnn8sv4XNeWtE5XcEL0uVih7Jo4Dkx1Q
+            DmGHBH1zDfgs2qXiLb6xpw/CKQPypZW1JssOTMIfQppNQ87K75Ya0p25Y3ePS2t2
+            GtvHxNjUV6kjOZjEn2yWEcBdpOVCUYBVFBNMB4YBHkNRDa/+S4uywAoaTWnCJLUi
+            cvTlHmMw6xSQQn1UfRQHk50DMCEJ7Cy1RxrZJrkXXRP3LqQL2ijJ6F4yMfh+Gyb4
+            O4XajoVj/+R4GwywKYrrS8PrSNtwxr5StlQO8zIQUSMiq26wM8mgELFlS/32Uclt
+            NaQ1xBRizkzpZct9DwIDAQABo2AwXjALBgNVHQ8EBAMCAQYwHQYDVR0OBBYEFKjX
+            uXY32CztkhImng4yJNUtaUYsMB8GA1UdIwQYMBaAFKjXuXY32CztkhImng4yJNUt
+            aUYsMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggEBAB8spzNn+4VU
+            tVxbdMaX+39Z50sc7uATmus16jmmHjhIHz+l/9GlJ5KqAMOx26mPZgfzG7oneL2b
+            VW+WgYUkTT3XEPFWnTp2RJwQao8/tYPXWEJDc0WVQHrpmnWOFKU/d3MqBgBm5y+6
+            jB81TU/RG2rVerPDWP+1MMcNNy0491CTL5XQZ7JfDJJ9CCmXSdtTl4uUQnSuv/Qx
+            Cea13BX2ZgJc7Au30vihLhub52De4P/4gonKsNHYdbWjg7OWKwNv/zitGDVDB9Y2
+            CMTyZKG3XEu5Ghl1LEnI3QmEKsqaCLv12BnVjbkSeZsMnevJPs1Ye6TjjJwdik5P
+            o/bKiIz+Fq8=
+            -----END CERTIFICATE-----
+        run: |
+          set -euo pipefail
+          ca_file="$(mktemp "${RUNNER_TEMP}/fq-staging-ca.XXXXXX")"
+          trap 'rm -f -- "$ca_file"' EXIT
+          printf '%s' "$FQ_STAGING_CA_PEM" > "$ca_file"
+          printf '%s  %s\n' "$FQ_STAGING_CA_SHA256" "$ca_file" | sha256sum --check --status
+          timeout 15s openssl s_client -4 -starttls postgres -connect "$PGHOST:$PGPORT" \
+            -servername "$PGHOST" -verify_hostname "$PGHOST" -verify_return_error -CAfile "$ca_file" -brief </dev/null
+          echo 'QA_LOCK_POOLER_TLS_PASS'
   prepare-selection:
     if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'PREPARE SELECTION'
     environment: isolated-qa
@@ -519,17 +559,23 @@ jobs:
         env:
           PGPASSWORD: ${{ secrets.FQ_STAGING_QA_LOCK_PASSWORD }}
           # Supabase Staging shared Session pooler (IPv4); transaction mode cannot retain session locks.
-          PGHOST: aws-1-eu-central-1.pooler.supabase.com
-          PGPORT: '5432'
+          PGHOST: *fq_staging_pooler
+          PGPORT: *fq_staging_pooler_port
           PGDATABASE: postgres
           PGUSER: fq_staging_qa_lock.ibclzdkxiozbzmniiygv
           PGSSLMODE: verify-full
-          PGSSLROOTCERT: /etc/ssl/certs/ca-certificates.crt
+          FQ_STAGING_CA_SHA256: *fq_staging_ca_sha
+          FQ_STAGING_CA_PEM: *fq_staging_ca
           PGCONNECT_TIMEOUT: '8'
         run: |
           set -euo pipefail
           test -n "${PGPASSWORD:-}" || { echo 'QA_LOCK_SECRET_UNAVAILABLE'; exit 1; }
           command -v psql >/dev/null || { echo 'QA_LOCK_PSQL_UNAVAILABLE'; exit 1; }
+          ca_file="$(mktemp "${RUNNER_TEMP}/fq-staging-ca.XXXXXX")"
+          trap 'rm -f -- "$ca_file"' EXIT
+          printf '%s' "$FQ_STAGING_CA_PEM" > "$ca_file"
+          printf '%s  %s\n' "$FQ_STAGING_CA_SHA256" "$ca_file" | sha256sum --check --status
+          export PGSSLROOTCERT="$ca_file"
           timeout 25s psql -X -w -q -v ON_ERROR_STOP=1 <<'SQL'
           SELECT current_user = 'fq_staging_qa_lock' AND current_database() = 'postgres'
             AND current_setting('default_transaction_read_only') = 'on' AS identity_ok \gset

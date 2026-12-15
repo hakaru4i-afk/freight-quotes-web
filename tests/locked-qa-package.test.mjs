@@ -198,8 +198,13 @@ test('mobile staging dispatch requires an explicit selection and defaults to no 
  assert.match(deployment,/needs\.prepare\.result == 'success'/);
  const lockProbe=workflow.match(/^  qa-lock-session-probe:\n([\s\S]*?)(?=^  task25-route:)/m)?.[1]||'';
  for (const required of ["github.event_name == 'workflow_dispatch'", "github.ref == 'refs/heads/main'", "github.actor_id == '349383214'", "inputs.confirmation == 'PROBE QA LOCK SESSION'", "environment: isolated-qa", "permissions: {}", "PGSSLMODE: verify-full", "ON_ERROR_STOP=1", "objsubid = 2", "QA_LOCK_SESSION_PROBE_PASS"]) assert.ok(lockProbe.includes(required), required);
- assert.match(lockProbe,/^          PGHOST: aws-1-eu-central-1\.pooler\.supabase\.com$/m);
- assert.match(lockProbe,/^          PGPORT: '5432'$/m);
+ assert.match(workflow,/^          PGHOST: &fq_staging_pooler aws-1-eu-central-1\.pooler\.supabase\.com$/m);
+ assert.match(lockProbe,/^          PGHOST: \*fq_staging_pooler$/m);
+ assert.match(workflow,/^          PGPORT: &fq_staging_pooler_port '5432'$/m);
+ assert.match(lockProbe,/^          PGPORT: \*fq_staging_pooler_port$/m);
+ assert.match(lockProbe,/FQ_STAGING_CA_PEM: \*fq_staging_ca/);
+ assert.match(lockProbe,/sha256sum --check --status[\s\S]*export PGSSLROOTCERT/);
+ assert.match(workflow,/-verify_hostname "\$PGHOST" -verify_return_error -CAfile "\$ca_file"/);
  assert.match(lockProbe,/^          PGUSER: fq_staging_qa_lock\.ibclzdkxiozbzmniiygv$/m);
  assert.match(lockProbe,/current_user = 'fq_staging_qa_lock'/);
  assert.doesNotMatch(lockProbe,/deploy-pages|SUPABASE_ACCESS_TOKEN|pages: write|id-token: write|freight:backup:maintenance/);
