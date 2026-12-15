@@ -405,6 +405,27 @@ export function verifyBackup(run, jobs, proof, {id, parent}) {
     restore.verificationRecipientDestroyed === true, 'BACKUP_OR_RESTORE_PROOF_INVALID');
 }
 
+// Never infer capture absence from a truncated GitHub inventory.
+export function readCompleteBackupInventory(readPage) {
+  const perPage = 100, maxPages = 5, seen = new Set(), runs = [];
+  let expected;
+  for (let page = 1; page <= maxPages; page++) {
+    const result = readPage(page, perPage);
+    const total = result?.total_count, entries = result?.workflow_runs;
+    requireCheck(Number.isSafeInteger(total) && total >= 0 && total <= perPage * maxPages &&
+      (expected === undefined || total === expected) && Array.isArray(entries), 'BACKUP_RUN_INVENTORY_INCOMPLETE');
+    expected = total;
+    requireCheck(entries.length === Math.min(perPage, expected - runs.length), 'BACKUP_RUN_INVENTORY_INCOMPLETE');
+    for (const run of entries) {
+      requireCheck(Number.isSafeInteger(run?.id) && run.id > 0 && !seen.has(run.id), 'BACKUP_RUN_INVENTORY_INCOMPLETE');
+      seen.add(run.id);
+      runs.push(run);
+    }
+    if (runs.length === expected) return runs;
+  }
+  throw Error('BACKUP_RUN_INVENTORY_INCOMPLETE');
+}
+
 export function currentBackupRun(runs, parent, workflowSha) {
   requireCheck(Array.isArray(runs), 'BACKUP_RUN_INVENTORY_MISSING');
   const matching = runs.filter(run => run.display_title === 'Production backup ' + parent && run.conclusion !== 'cancelled');
@@ -536,8 +557,10 @@ async function dispatchBackup(env) {
     {id, parent, workflowSha: trustedWorkflowSha}
   );
   const getJobs = run => backupGithubJson('JOB_INVENTORY', runPath + run.id + '/attempts/' + run.run_attempt + '/jobs?per_page=100', token);
-  const previous = currentBackupRun(backupGithubJson('RUN_INVENTORY', repository + '/actions/workflows/' + backupWorkflow +
-    '/runs?event=workflow_dispatch&branch=main&per_page=100', token)?.workflow_runs, parent, trustedWorkflowSha);
+  const inventory = readCompleteBackupInventory((page, perPage) => backupGithubJson('RUN_INVENTORY',
+    repository + '/actions/workflows/' + backupWorkflow +
+    '/runs?event=workflow_dispatch&branch=main&per_page=' + perPage + '&page=' + page, token));
+  const previous = currentBackupRun(inventory, parent, trustedWorkflowSha);
   const policy = backupRunnerPolicy(env.RELEASE_BACKUP_RUNNER);
   let runner = previous ? null : policy.initial;
   let id = previous?.id ?? launch(runner);
@@ -608,3 +631,4 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
     process.exitCode = 1;
   }
 }
+
