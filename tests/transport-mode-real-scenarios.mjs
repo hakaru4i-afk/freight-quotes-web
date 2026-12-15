@@ -23,13 +23,14 @@ export async function transportModeScenarios({page,actor,base,sessions,rec,repor
 // preparation path. Keep a bounded deadline and require the complete PNG.
 export async function captureMapRegion(page,clip,file){
  const cdp=await page.context().newCDPSession(page);
- let timer;
+ let timer,stage='layout_metrics';
  try{
   const png=await Promise.race([
    (async()=>{
     const {cssVisualViewport:v}=await cdp.send('Page.getLayoutMetrics');
     assert.ok(v&&v.scale===1,'QA_MAP_CAPTURE_UNEXPECTED_VIEWPORT_SCALE');
     const inside=clip.x>=v.pageX&&clip.y>=v.pageY&&clip.x+clip.width<=v.pageX+v.clientWidth&&clip.y+clip.height<=v.pageY+v.clientHeight;
+    stage='surface_capture';
     const {data}=await cdp.send('Page.captureScreenshot',{format:'png',clip:{...clip,scale:1},fromSurface:true,captureBeyondViewport:!inside,optimizeForSpeed:true});
     const bytes=Buffer.from(data,'base64');
     assert.ok(bytes.length>24&&bytes.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'))&&bytes.toString('ascii',12,16)==='IHDR','QA_MAP_CAPTURE_INVALID_PNG');
@@ -37,7 +38,7 @@ export async function captureMapRegion(page,clip,file){
     assert.equal(bytes.readUInt32BE(20),clip.height,'QA_MAP_CAPTURE_HEIGHT_MISMATCH');
     return bytes;
    })(),
-   new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('QA_MAP_CAPTURE_CDP_TIMEOUT_20000MS')),20000);})
+   new Promise((_,reject)=>{timer=setTimeout(()=>reject(Object.assign(Error('QA_MAP_CAPTURE_CDP_TIMEOUT_20000MS'),{captureStage:stage})),20000);})
   ]);
   await writeFile(file,png);
  }finally{
@@ -85,7 +86,7 @@ export async function stableMapScreenshot({page,map,fixture,mode,width,expectedM
    try{
     await captureMapRegion(page,clip,file);
    }catch(error){
-    console.log('QA_MAP_CAPTURE_FAILURE',JSON.stringify({tag:fixture.tag,mode,width,clip,elapsedMs:Date.now()-captureStarted,error:error.name}));
+    console.log('QA_MAP_CAPTURE_FAILURE',JSON.stringify({tag:fixture.tag,mode,width,clip,elapsedMs:Date.now()-captureStarted,error:error.name,stage:error.captureStage??null}));
     throw error;
    }
    console.log('QA_MAP_CAPTURE_DONE',JSON.stringify({tag:fixture.tag,mode,width,elapsedMs:Date.now()-captureStarted}));

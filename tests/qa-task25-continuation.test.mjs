@@ -75,10 +75,12 @@ test('fixture readback is closed to the dedicated schema and forbids partial sel
  assert.ok(!query.includes('UPDATE')&&!query.includes('DELETE'));
  assert.throws(()=>fixtureSql([{...seeds[0],order:"QA-UI-111' OR true"},...seeds.slice(1)],tender));
 });
-test('tender browser aborts only the isolated synthetic automatic geocode',()=>{
+test('tender browser aborts automatic geocode while preserving the dedicated fixture guard',()=>{
  const req={method:'POST',path:'/api/task2',body:{action:'geocode_route',order:'QA-UI-111'},dedicated:true};
  assert.equal(reviewedGroupOperation('TENDER_PDF',req),'suppress');
- assert.equal(reviewedGroupOperation('TENDER_PDF',{...req,dedicated:false}),'deny');
+ assert.equal(reviewedGroupOperation('TENDER_PDF',{...req,dedicated:false}),'suppress');
+ assert.equal(reviewedGroupOperation('TENDER_PDF',{...req,dedicated:false,body:{...req.body,order:'T-2026-1'}}),'suppress');
+ assert.equal(reviewedGroupOperation('TENDER_PDF',{...req,dedicated:false,body:{...req.body,extra:1}}),'deny');
  assert.equal(reviewedGroupOperation('TENDER_PDF',{...req,body:{...req.body,order:'T-2026-1'}}),'deny');
  assert.equal(reviewedGroupOperation('TENDER_PDF',{...req,body:{...req.body,action:'geocode_retry'}}),'deny');
  assert.equal(reviewedGroupOperation('TENDER_PDF',{...req,body:{...req.body,extra:1}}),'deny');

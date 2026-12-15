@@ -24,3 +24,24 @@ test('persistent geometry change remains failure',async()=>{const x=fixture({mov
 
 test('oversized region captures beyond viewport without truncating the map',async()=>{let options,detached=false;const page={context:()=>({newCDPSession:async()=>({send:async(method,opts)=>{if(method==='Page.getLayoutMetrics')return {cssVisualViewport:{pageX:0,pageY:0,clientWidth:390,clientHeight:844,scale:1}};options=opts;return {data:pngHeader(390,900)};},detach:async()=>{detached=true;}})})};const file=join(dir,'oversized.png');await captureMapRegion(page,{x:0,y:20,width:390,height:900},file);assert.equal(options.captureBeyondViewport,true);assert.equal(options.clip.height,900);assert.equal((await readFile(file)).readUInt32BE(20),900);assert.equal(detached,true);});
 test('truncated dimensions fail and release the CDP session',async()=>{let detached=false;const page={context:()=>({newCDPSession:async()=>({send:async(method)=>method==='Page.getLayoutMetrics'?{cssVisualViewport:{pageX:0,pageY:0,clientWidth:390,clientHeight:844,scale:1}}:{data:pngHeader(390,499)},detach:async()=>{detached=true;}})})};await assert.rejects(captureMapRegion(page,{x:0,y:20,width:390,height:500},join(dir,'invalid.png')),/QA_MAP_CAPTURE_HEIGHT_MISMATCH/);assert.equal(detached,true);});
+
+for(const stage of ['layout_metrics','surface_capture']){
+ test('CDP timeout identifies '+stage+' under the unchanged deadline',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  let detached=false;
+  const page={context:()=>({newCDPSession:async()=>({
+   send:async method=>method==='Page.getLayoutMetrics'&&stage==='surface_capture'
+    ?{cssVisualViewport:{pageX:0,pageY:0,clientWidth:320,clientHeight:320,scale:1}}
+    :new Promise(()=>{}),
+   detach:async()=>{detached=true;}
+  })})};
+  const file=join(dir,stage+'.png');
+  const outcome=assert.rejects(captureMapRegion(page,{x:0,y:0,width:20,height:30},file),
+   error=>error.message==='QA_MAP_CAPTURE_CDP_TIMEOUT_20000MS'&&error.captureStage===stage);
+  await new Promise(setImmediate);
+  t.mock.timers.tick(20000);
+  await outcome;
+  assert.equal(detached,true);
+  await assert.rejects(readFile(file),{code:'ENOENT'});
+ });
+}

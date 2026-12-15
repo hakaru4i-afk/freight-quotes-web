@@ -25,9 +25,9 @@ export function reviewedGroupOperation(group,{method,path,body,modeOrders=[],ded
  }
  // The read-only tender browser does not need the map's automatic geocode.
  // Abort this exact background shape before transport; never respond with mock data.
- if(dedicated&&group==='TENDER_PDF'&&method==='POST'&&path==='/api/task2'&&
+ if(group==='TENDER_PDF'&&method==='POST'&&path==='/api/task2'&&
     body?.action==='geocode_route'&&Object.keys(body).sort().join(',')==='action,order'&&
-    typeof body.order==='string'&&/^QA(?:-|_ONLY_)[A-Z0-9_-]{1,120}$/.test(body.order))return 'suppress';
+    typeof body.order==='string'&&(dedicated?/^QA(?:-|_ONLY_)[A-Z0-9_-]{1,120}$/.test(body.order):body.order.length<=128&&body.order.trim().length>0))return 'suppress';
  if(group==='MODE_MATRIX'&&method==='POST'&&path==='/api/task2'&&body?.action==='geocode_route'&&modeOrders.includes(body.order))return 'scoped-geocode';
  return 'deny';
 }
