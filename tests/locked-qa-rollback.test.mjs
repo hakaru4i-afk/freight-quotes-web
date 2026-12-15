@@ -59,3 +59,30 @@ test('protected workflow saves encrypted rollback before mutation and covers dow
  assert.match(workflow,/rollback-api:[\s\S]*needs: \[prepare, deploy, verify\][\s\S]*needs.verify.result != 'success'/);
  assert.match(workflow,/path: \|\s*\$\{\{ env.LOCKED_STAGE_DIR \}\}\/rollback.enc/);
 });
+
+test('provider file URI accepts exact v81 metadata and preserves rollback bytes',async()=>{
+ const f=fixture(),original=f.client.metadata;
+ const prefix='file:///tmp/user_fn_'+qaProject+'_'+id+'_80/source/';
+ f.client.metadata=async()=>({...await original(),entrypoint_path:prefix+'index.ts',import_map_path:prefix+'deno.json'});
+ const snapshot=await captureQaRollback(f.client,planned);
+ assert.equal(snapshot.previous.version,81);
+ assert.deepEqual(snapshot.files,{'index.ts':Buffer.from(entry).toString('base64'),'deno.json':Buffer.from(config).toString('base64')});
+ assert.equal((await restoreQaApi(f.client,snapshot,{pause})).version,81);
+ assert.equal(f.writes(),0);
+});
+
+test('provider file URI rejects foreign identity, authority, traversal and suffixes before reading files',async()=>{
+ const valid='file:///tmp/user_fn_'+qaProject+'_'+id+'_80/source/index.ts';
+ for(const entrypoint_path of [
+  valid.replace(qaProject,'ooclsrndeygojtofuyte'),valid.replace(id,'1d4cedaf-3bcd-487b-b820-7b6a0b8d5a82'),
+  valid.replace('file:///','file://localhost/'),valid.replace('/source/','/source/../source/'),
+  valid.replace('index.ts','%69ndex.ts'),valid+'?v=81',valid+'#fragment',valid+'\n',
+  valid.replace('_80/','_0/'),valid.replace('index.ts','deno.json')
+ ]){
+  const f=fixture(),original=f.client.metadata;
+  f.client.metadata=async()=>({...await original(),entrypoint_path});
+  f.client.files=async()=>assert.fail('provider body must not be read for unreviewed metadata');
+  await assert.rejects(captureQaRollback(f.client,planned),/QA_ROLLBACK_UNREVIEWED_PACKAGE_PATH|QA_ROLLBACK_UNSUPPORTED_PACKAGE/);
+  assert.equal(f.writes(),0);
+ }
+});
