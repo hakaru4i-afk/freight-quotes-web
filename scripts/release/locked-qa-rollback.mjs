@@ -1,6 +1,13 @@
 import {createCipheriv,createDecipheriv,createHmac,randomBytes} from 'node:crypto';
 import {digest,qaFunction,qaProject,qaRun,requireCheck,sha40,sha64} from './locked-release.mjs';
-import {task25FunctionUrl} from './locked-qa-task25.mjs';
+import {matchesTask25Pair,task25,task25FunctionUrl} from './locked-qa-task25.mjs';
+
+// Keep the shared Staging backup and recovery path for the approved SLA fix
+// without widening the dedicated task 2.5 identity or granting release authority.
+export function requiresQaStagingRollback(lock){
+ return matchesTask25Pair(lock)||(lock?.frontendSha===task25.frontendSha&&
+  lock?.backendSha==='e0d4292a9a530631e4686fc0b168601935a7ab2c');
+}
 
 const names=['index.ts','deno.json'];
 const path='https://api.supabase.com/v1/projects/'+qaProject+'/functions/';

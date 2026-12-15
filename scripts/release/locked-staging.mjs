@@ -2,9 +2,9 @@ import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {join,dirname,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {digest,ghJson,qaProject,qaFunction,readLock,requireCheck} from './locked-release.mjs';
-import {assertQaBeforeDeploy,captureQaRollback,openRollback,qaRollbackProvider,restoreQaApi,sealRollback} from './locked-qa-rollback.mjs';
+import {assertQaBeforeDeploy,captureQaRollback,openRollback,qaRollbackProvider,requiresQaStagingRollback,restoreQaApi,sealRollback} from './locked-qa-rollback.mjs';
 import {captureQaPages,packageQaRecovery,verifyQaRecoveredPages,verifyRootFiles,assertRecoverablePages} from './locked-qa-pages-rollback.mjs';
-import {matchesTask25Pair,task25} from './locked-qa-task25.mjs';
+import {task25} from './locked-qa-task25.mjs';
 import {checkoutSha,runReceipt,readJson} from './locked-evidence-run.mjs';
 import {captureRoot, stagingFiles, live} from './locked-pages-assets.mjs';
 export {captureRoot, stagingFiles, rootInventory, live} from './locked-pages-assets.mjs';
@@ -39,7 +39,7 @@ async function provider(url,token,options={}){
 }
 async function verifyAnonymousDenial(lock) {
  const url=new URL('https://'+qaProject+'.supabase.co/functions/v1/'+qaFunction+'/api/owner-register-execution?register=remarks');
- if(matchesTask25Pair(lock))url.searchParams.set('forceFunctionRegion',task25.region);
+ if(requiresQaStagingRollback(lock))url.searchParams.set('forceFunctionRegion',task25.region);
  const denial=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(20000)});
  requireCheck(denial.status===401||denial.status===403,'QA_PRIVATE_REGISTER_ACCESS_NOT_DENIED');
 }
@@ -58,7 +58,7 @@ export async function deployQa(api,lock,proof,token,snapshot){
  };
  let same=false;try{await matches(previous);same=true;}catch(e){if(e.message!=='SERVED_QA_API_SOURCE_MISMATCH'&&e.message!=='UNEXPECTED_QA_API_DOWNLOAD_PART')throw e;}
  if(!same){
-  if(matchesTask25Pair(lock)){
+  if(requiresQaStagingRollback(lock)){
    requireCheck(snapshot&&JSON.stringify(snapshot.planned)===JSON.stringify(proof),'QA_ROLLBACK_SNAPSHOT_REQUIRED');
    await assertQaBeforeDeploy(qaRollbackProvider(provider,token),snapshot);
   }
@@ -78,7 +78,7 @@ export async function deployQa(api,lock,proof,token,snapshot){
 }
 
 async function planQaRollback(source,api,snapshotFile,lock,env){
- if(!matchesTask25Pair(lock))return;
+ if(!requiresQaStagingRollback(lock))return;
  const proof=buildQaApi(source,api,lock);
  const token=env.SUPABASE_ACCESS_TOKEN;
  requireCheck(token,'QA_PROVIDER_CREDENTIAL_REQUIRED');
@@ -98,8 +98,8 @@ async function prepareStagingApi(source,api,receipt,lock,env,snapshotFile) {
  // is applied separately; exact deployed bytes and a fixed restricted-role read-only check
  // must prove the live schema before staging Pages can be touched.
  const input=qaInputSha256(source,lock);
- const dedicated=matchesTask25Pair(lock);
- const prior=dedicated?null:findStagingProof(lock,input,env.GH_TOKEN,{requireFrontend:false});
+ const protectRollback=requiresQaStagingRollback(lock);
+ const prior=protectRollback?null:findStagingProof(lock,input,env.GH_TOKEN,{requireFrontend:false});
  let proof, deployment;
  if(prior) {
   try {
@@ -115,7 +115,7 @@ async function prepareStagingApi(source,api,receipt,lock,env,snapshotFile) {
   }
  }
  if(!proof) {
-  const snapshot=dedicated?openRollback(readFileSync(snapshotFile),runReceipt(lock,'qa-staging'),env.SUPABASE_ACCESS_TOKEN):null;
+  const snapshot=protectRollback?openRollback(readFileSync(snapshotFile),runReceipt(lock,'qa-staging'),env.SUPABASE_ACCESS_TOKEN):null;
   proof=snapshot?verifyQaPackageProof(snapshot.planned,lock,input,rfqRequired,fqR01Required):buildQaApi(source,api,lock);
   deployment=await deployQa(api,lock,proof,env.SUPABASE_ACCESS_TOKEN,snapshot);
  }
@@ -148,7 +148,7 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
  else if(mode==='plan-rollback')await planQaRollback(a,b,c,lock,process.env);
  else if(mode==='prepare-api')await prepareStagingApi(a,b,c,lock,process.env,d);
  else if(mode==='rollback-api'){
-  requireCheck(matchesTask25Pair(lock),'QA_ROLLBACK_PAIR_REQUIRED');
+  requireCheck(requiresQaStagingRollback(lock),'QA_ROLLBACK_PAIR_REQUIRED');
   const token=process.env.SUPABASE_ACCESS_TOKEN;
   const origin=readJson(b);
   const recovery=process.env.QA_RECOVERY_SOURCE_RUN;
