@@ -179,8 +179,8 @@ test('mobile staging dispatch requires an explicit selection and defaults to no 
  assert.match(workflow,/default: 'CANCEL'/);
  assert.match(workflow,/inputs\.confirmation == 'STAGING ONLY'/);
  assert.doesNotMatch(workflow,/inputs\.confirmation == 'CANCEL'/);
- const selection=workflow.match(/^  prepare-selection:\n([\s\S]*?)(?=^  prepare:)/m)?.[1]||'';
- const staging=workflow.match(/^  prepare:\n([\s\S]*?)(?=^  deploy:)/m)?.[1]||'';
+ const selection=workflow.match(/^  prepare-selection:\n([\s\S]*?)(?=^  checkpoint-lease:)/m)?.[1]||'';
+ const staging=workflow.match(/^  prepare:\n([\s\S]*?)(?=^  checkpoint-before-pages:)/m)?.[1]||'';
  const deployment=workflow.match(/^  deploy:\n([\s\S]*?)(?=^  verify:)/m)?.[1]||'';
  assert.match(selection,/github\.ref == 'refs\/heads\/main'/);
  assert.match(selection,/github\.actor == 'hakaru4i-afk'/);
@@ -194,7 +194,10 @@ test('mobile staging dispatch requires an explicit selection and defaults to no 
  for(const required of ["github.event_name == 'workflow_dispatch'", "github.repository == 'hakaru4i-afk/freight-quotes-web'", "github.ref == 'refs/heads/main'", "github.actor == 'hakaru4i-afk'", "github.triggering_actor == 'hakaru4i-afk'", "(inputs.confirmation == 'STAGING ONLY' && vars.FREIGHT_QA_BROKER_WINDOW == '')", "(inputs.confirmation == 'RECONCILE QA CHECKPOINT' && github.actor_id == '349383214' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-shared-recovery')"]){
   assert.ok(dispatchGate.includes(required), required);
  }
- assert.match(deployment,/needs: prepare/);
+ assert.match(deployment,/^    needs: \[prepare, checkpoint-before-pages\]$/m);
+ assert.match(deployment,/!cancelled\(\)/);
+ assert.match(deployment,/inputs\.confirmation == 'STAGING ONLY' && needs\.checkpoint-before-pages\.result == 'skipped'/);
+ assert.match(deployment,/inputs\.confirmation == 'RECONCILE QA CHECKPOINT' && needs\.checkpoint-before-pages\.result == 'success' && needs\.checkpoint-before-pages\.outputs\.lease_artifact != ''/);
  assert.match(deployment,/needs\.prepare\.result == 'success'/);
  const lockProbe=workflow.match(/^  qa-lock-session-probe:\n([\s\S]*?)(?=^  task25-route:)/m)?.[1]||'';
  for (const required of ["github.event_name == 'workflow_dispatch'", "github.ref == 'refs/heads/main'", "github.actor_id == '349383214'", "inputs.confirmation == 'PROBE QA LOCK SESSION'", "environment: isolated-qa", "permissions: {}", "PGSSLMODE: verify-full", "ON_ERROR_STOP=1", "objsubid = 2", "QA_LOCK_SESSION_PROBE_PASS"]) assert.ok(lockProbe.includes(required), required);

@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { assertHolderJob, assertLeaseBudget, awaitLegacyLease, PAGES_RESERVE_MS, readLease, sameLease, verifyPagesProof } from './locked-qa-checkpoint-lease.mjs';
 import { digest, qaProject, qaFunction, readLock, requireCheck } from './locked-release.mjs';
 import { captureRoot, live, stagingFiles } from './locked-pages-assets.mjs';
 import { attestQaApi, createStagingPair, stagingIdentityAssets, stagingPairBytes, stagingPairFile, verifyActiveStagingPair, verifyServedAssets } from './locked-qa-runtime.mjs';
@@ -26,7 +27,7 @@ export function classifyCheckpoint(bytes,expected){
  requireCheck(digest(bytes)===previousPairSha,'QA_CHECKPOINT_UNRELATED_PAGES');
  return 'observed-split';
 }
-async function liveBarrier(){
+async function liveBarrier({ allowLegacyPending = false } = {}){
  const base='https://'+qaProject+'.supabase.co/functions/v1/'+qaFunction;
  const get=async path=>{
   const r=await fetch(base+path,{method:'GET',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});
@@ -36,9 +37,12 @@ async function liveBarrier(){
  const [health,barrier]=await Promise.all([get('/health'),get('/api/backup-maintenance')]);
  requireCheck(health.ok===true&&health.projectRef===qaProject&&health.environment==='staging'&&health.qaRun==='rc20261110'&&
   health.backendSha===checkpoint.backendSha&&health.deploymentId===[qaProject,deployment.id,deployment.version].join('_')&&
-  health.legacyQaSchemaReady===true&&(health.qaDataSchema===undefined||health.qaDataSchema==='freight_qa_rc20261110'),
-  'QA_CHECKPOINT_LIVE_LEGACY_OR_IDENTITY_NOT_READY');
+  (health.qaDataSchema===undefined||health.qaDataSchema==='freight_qa_rc20261110'),
+  'QA_CHECKPOINT_LIVE_IDENTITY_CHANGED');
  requireCheck(barrier.maintenance===true,'QA_CHECKPOINT_MAINTENANCE_CLOSED_GATE_REQUIRED');
+ if (allowLegacyPending && health.legacyQaSchemaReady===false) return false;
+ requireCheck(health.legacyQaSchemaReady===true,'QA_CHECKPOINT_LIVE_LEGACY_NOT_READY');
+ return true;
 }
 async function fresh(frontend,token){
  await liveBarrier();
@@ -56,16 +60,54 @@ async function checkPages(frontend,plan){
  await verifyActiveStagingPair(frontend,checkpoint,deployment,await verifyServedAssets(frontend));
  verifyRootFiles(await captureRoot(),plan.root);
 }
-export async function main([mode,frontend,pages,proofPath],env){
+export async function main([mode,frontend,pages,proofPath,leasePath],env){
  authorizeCheckpoint({event:env.GITHUB_EVENT_NAME,repository:env.GITHUB_REPOSITORY,ref:env.GITHUB_REF,actor:env.GITHUB_ACTOR,triggeringActor:env.GITHUB_TRIGGERING_ACTOR,actorId:env.GITHUB_ACTOR_ID,window:env.FQ_QA_CHECKPOINT_WINDOW,lock:readLock()});
- if(mode==='verify-root'){
-  const previous=JSON.parse(readFileSync(proofPath));
-  requireCheck(previous.kind==='qa-checkpoint-only'&&previous.productionAuthorized===false&&previous.apiMutationAuthorized===false&&previous.runId===env.GITHUB_RUN_ID&&previous.attempt===env.GITHUB_RUN_ATTEMPT,'QA_CHECKPOINT_PROOF_WRONG_RUN');
-  requireCheck(previous.root.manifest===rootManifestSha,'QA_CHECKPOINT_PRODUCTION_ROOT_CHANGED');
-  verifyRootFiles(await captureRoot(),previous.root);
-  await liveBarrier();
+ const scope={sha:env.GITHUB_SHA,runId:env.GITHUB_RUN_ID,attempt:env.GITHUB_RUN_ATTEMPT};
+ requireCheck(/^[a-f0-9]{40}$/.test(scope.sha),'QA_CHECKPOINT_WORKFLOW_SHA_INVALID');
+ const scoped=proof=>proof?.sha===scope.sha&&proof.runId===scope.runId&&proof.attempt===scope.attempt;
+ if(mode==='await-legacy'){
+  const lease=await awaitLegacyLease(env,{legacyReady:()=>liveBarrier({allowLegacyPending:true})});
+  writeFileSync(leasePath,JSON.stringify({...scope,lease})+'\n',{flag:'wx'});
   return;
  }
+ const previousBytes=mode==='prepare' ? null : readFileSync(proofPath);
+ const previous=previousBytes ? JSON.parse(previousBytes) : null;
+ if(previous) {
+  requireCheck(scoped(previous)&&previous.kind==='qa-checkpoint-only'&&previous.productionAuthorized===false&&
+    previous.apiMutationAuthorized===false,'QA_CHECKPOINT_PROOF_WRONG_RUN');
+  requireCheck(previous.root.manifest===rootManifestSha,'QA_CHECKPOINT_PRODUCTION_ROOT_CHANGED');
+ }
+ if(mode==='verify-root'||mode==='verify-root-after'){
+  verifyRootFiles(await captureRoot(),previous.root);
+  await assertHolderJob(env);
+  await liveBarrier();
+  if(mode==='verify-root'){
+   verifyPagesProof(JSON.parse(readFileSync(leasePath)),previous.lease,digest(previousBytes),env);
+  } else {
+   assertLeaseBudget(previous.lease,env,120_000);
+  }
+  return;
+ }
+ if(mode==='predeploy'||mode==='postdeploy'){
+  await assertHolderJob(env);
+  await liveBarrier();
+  const actual=await readLease(env);
+  requireCheck(sameLease(previous.lease,actual),'QA_CHECKPOINT_WORKING_LEASE_CHANGED');
+  if(mode==='postdeploy'){
+   assertLeaseBudget(actual,env,120_000);
+   return;
+  }
+  assertLeaseBudget(actual,env,PAGES_RESERVE_MS);
+  writeFileSync(leasePath,JSON.stringify({...scope,kind:'staging-checkpoint-before-pages',
+   buildDigest:digest(previousBytes),lease:actual,checkedAt:Date.now()})+'\n',{flag:'wx'});
+  return;
+ }
+ const pinned=mode==='prepare' ? JSON.parse(readFileSync(leasePath)) : previous;
+ requireCheck(scoped(pinned),'QA_CHECKPOINT_PROOF_WRONG_RUN');
+ const lease=pinned.lease;
+ assertLeaseBudget(lease,env,mode==='prepare' ? PAGES_RESERVE_MS : 120_000);
+ requireCheck(sameLease(lease,await readLease(env)),'QA_CHECKPOINT_WORKING_LEASE_CHANGED');
+ await assertHolderJob(env);
  const current=await fresh(frontend,env.SUPABASE_ACCESS_TOKEN);
  const observed=classifyCheckpoint(await live(receiptPath),current.pair);
  if(mode==='prepare'){
@@ -73,13 +115,17 @@ export async function main([mode,frontend,pages,proofPath],env){
   for(const [name,bytes] of stagingFiles(frontend))requireCheck(readFileSync(join(pages,name)).equals(bytes),'QA_CHECKPOINT_PACKAGE_DRIFT');
   verifyRootFiles(await captureRoot(),current.root);
   writeFileSync(join(pages,receiptPath),stagingPairBytes(current.pair),{flag:'wx'});
-  writeFileSync(proofPath,JSON.stringify({...current,observed,kind:'qa-checkpoint-only',productionAuthorized:false,apiMutationAuthorized:false,runId:env.GITHUB_RUN_ID,attempt:env.GITHUB_RUN_ATTEMPT})+'\n',{flag:'wx'});
+  requireCheck(sameLease(lease,await readLease(env)),'QA_CHECKPOINT_WORKING_LEASE_CHANGED');
+  writeFileSync(proofPath,JSON.stringify({...current,lease,observed,kind:'qa-checkpoint-only',productionAuthorized:false,apiMutationAuthorized:false,...scope})+'\n',{flag:'wx'});
  } else if(mode==='verify'){
-  const previous=JSON.parse(readFileSync(proofPath));
   requireCheck(previous.kind==='qa-checkpoint-only'&&previous.productionAuthorized===false&&previous.apiMutationAuthorized===false&&previous.runId===env.GITHUB_RUN_ID&&previous.attempt===env.GITHUB_RUN_ATTEMPT&&stagingPairBytes(previous.pair).equals(stagingPairBytes(current.pair)),'QA_CHECKPOINT_PROOF_WRONG_RUN');
+  requireCheck(sameLease(previous.lease,lease),'QA_CHECKPOINT_WORKING_LEASE_CHANGED');
   requireCheck(observed==='checkpoint','QA_CHECKPOINT_NOT_LIVE');
   await checkPages(frontend,previous);
   await liveBarrier();
+  requireCheck(sameLease(lease,await readLease(env)),'QA_CHECKPOINT_WORKING_LEASE_CHANGED');
+  await assertHolderJob(env);
+  assertLeaseBudget(lease,env,60_000);
   console.log('QA_CHECKPOINT_VERIFIED_NON_FQ_637_API_V81_NO_PRODUCTION');
  } else throw Error('QA_CHECKPOINT_UNKNOWN_MODE');
 }
