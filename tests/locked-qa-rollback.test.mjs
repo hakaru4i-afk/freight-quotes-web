@@ -2,7 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import {digest,qaFunction,qaProject,qaRun} from '../scripts/release/locked-release.mjs';
-import {assertQaBeforeDeploy,captureQaRollback,openRollback,restoreQaApi,sealRollback} from '../scripts/release/locked-qa-rollback.mjs';
+import {assertQaBeforeDeploy,captureQaRollback,openRollback,requiresQaStagingRollback,restoreQaApi,sealRollback} from '../scripts/release/locked-qa-rollback.mjs';
+import {matchesTask25Pair,task25} from '../scripts/release/locked-qa-task25.mjs';
+
+test('the exact Backend-only SLA fix keeps shared Staging rollback and stays out of the dedicated lane',()=>{
+ const pair={frontendSha:task25.frontendSha,backendSha:'e0d4292a9a530631e4686fc0b168601935a7ab2c'};
+ assert.equal(requiresQaStagingRollback(pair),true);
+ assert.equal(matchesTask25Pair(pair),false);
+ assert.equal(requiresQaStagingRollback(task25),true);
+ assert.equal(requiresQaStagingRollback({...pair,frontendSha:'a'.repeat(40)}),false);
+ assert.equal(requiresQaStagingRollback({...pair,backendSha:'a'.repeat(40)}),false);
+});
 
 const id='0d4cedaf-3bcd-487b-b820-7b6a0b8d5a82';
 const settings={slug:qaFunction,name:qaFunction,status:'ACTIVE',id,verify_jwt:false};
