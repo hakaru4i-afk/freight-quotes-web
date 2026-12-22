@@ -20,7 +20,7 @@ on:
       confirmation:
         description: "Выбрать STAGING ONLY для подготовки теста; Production не разрешается"
         type: choice
-        options: ['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION', 'RECOVER STAGING', 'PREPARE ISOLATED 2.5', 'RECONCILE QA CHECKPOINT', 'PROBE QA LOCK SESSION']
+        options: ['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION', 'RECOVER STAGING', 'PREPARE ISOLATED 2.5', 'RECONCILE QA CHECKPOINT', 'PROBE QA LOCK SESSION', 'PROBE OWNER INIT LOCK']
         default: 'CANCEL'
         required: true
       selection_commit:
@@ -777,3 +777,72 @@ jobs:
           name: task25-route-receipt-attempt-${{ github.run_attempt }}
           path: task25-route-receipt.json
           if-no-files-found: error
+
+  qa-owner-init-lock-probe:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && inputs.confirmation == 'PROBE OWNER INIT LOCK' && inputs.selection_commit == '' && inputs.selection_sha256 == '' && inputs.adopted_pair == '' && inputs.recovery_run == '' && inputs.recovery_attempt == '' && vars.FREIGHT_QA_BROKER_WINDOW == ''
+    environment: isolated-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Prove simultaneous PostgreSQL administrative lock conflict in Staging
+        shell: bash
+        env:
+          PGPASSWORD: ${{ secrets.FQ_STAGING_QA_LOCK_PASSWORD }}
+          PGHOST: *fq_staging_pooler
+          PGPORT: *fq_staging_pooler_port
+          PGDATABASE: postgres
+          PGUSER: fq_staging_qa_lock.ibclzdkxiozbzmniiygv
+          PGSSLMODE: verify-full
+          FQ_STAGING_CA_SHA256: *fq_staging_ca_sha
+          FQ_STAGING_CA_PEM: *fq_staging_ca
+          PGCONNECT_TIMEOUT: '8'
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "${PGPASSWORD:-}"
+          command -v psql >/dev/null
+          work="$(mktemp -d "${RUNNER_TEMP}/fq-owner-lock.XXXXXX")"
+          holder_job=''
+          cleanup() {
+            if [ -n "$holder_job" ]; then
+              kill "$holder_job" 2>/dev/null || true
+              wait "$holder_job" 2>/dev/null || true
+            fi
+            rm -rf -- "$work"
+          }
+          trap cleanup EXIT
+          printf '%s' "$FQ_STAGING_CA_PEM" > "$work/ca.pem"
+          printf '%s  %s\n' "$FQ_STAGING_CA_SHA256" "$work/ca.pem" | sha256sum --check --status
+          export PGSSLROOTCERT="$work/ca.pem"
+          timeout 26s psql -X -w -qAt -v ON_ERROR_STOP=1 > "$work/holder.txt" <<'SQL' &
+          BEGIN READ WRITE;
+          SET LOCAL statement_timeout='20s';
+          SET LOCAL lock_timeout='150ms';
+          SET LOCAL idle_in_transaction_session_timeout='5s';
+          SELECT fq_owner_init_probe_20261222.lock_probe('holder');
+          ROLLBACK;
+          SQL
+          holder_job=$!
+          challenge=''
+          for i in 1 2 3 4 5 6; do
+            sleep 1
+            challenge="$(timeout 10s psql -X -w -qAt -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN READ WRITE;
+          SET LOCAL statement_timeout='5s';
+          SET LOCAL lock_timeout='150ms';
+          SET LOCAL idle_in_transaction_session_timeout='5s';
+          SELECT fq_owner_init_probe_20261222.lock_probe('challenger');
+          ROLLBACK;
+          SQL
+          )"
+            [ "$challenge" = WAIT ] || break
+          done
+          wait "$holder_job"
+          holder_job=''
+          holder="$(cat "$work/holder.txt")"
+          [[ "$holder" =~ ^HOLDER:[1-9][0-9]*$ ]]
+          [[ "$challenge" =~ ^CONFLICT:[1-9][0-9]*:[1-9][0-9]*:55P03$ ]]
+          IFS=: read -r status observed challenger conflict <<< "$challenge"
+          [[ "$holder" == "HOLDER:$observed" && "$observed" != "$challenger" ]]
+          printf 'OWNER_INIT_ADMIN_CONFLICT_PASS holder_pid=%s challenger_pid=%s sqlstate=%s\n' "$observed" "$challenger" "$conflict"
