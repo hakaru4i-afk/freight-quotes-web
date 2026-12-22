@@ -5,6 +5,10 @@ on:
     - cron: '0 6 1,15 * *' # 1st and 15th at 09:00 Minsk (06:00 UTC); diagnostic only
   workflow_dispatch:
     inputs:
+      initialize_standard_owner:
+        description: "Однократно инициализировать пустой реестр Owner на проверенной Staging v87 перед штатным E2E"
+        type: boolean
+        default: false
       qa_request:
         description: "СЛУЖЕБНОЕ — оставить пустым при ручном запуске"
         type: string
@@ -53,7 +57,7 @@ permissions:
   id-token: write
 jobs:
   broker-probe:
-    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && vars.FREIGHT_QA_BROKER_WINDOW != '' && !startsWith(vars.FREIGHT_QA_BROKER_WINDOW, 'task25-') && inputs.diagnostic_mode == 'broker_probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk'
+    if: inputs.initialize_standard_owner != true && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && vars.FREIGHT_QA_BROKER_WINDOW != '' && !startsWith(vars.FREIGHT_QA_BROKER_WINDOW, 'task25-') && inputs.diagnostic_mode == 'broker_probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk'
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 6
@@ -86,7 +90,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
   task25-probe:
-    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_probe' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk'
+    if: inputs.initialize_standard_owner != true && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_probe' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk'
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -174,7 +178,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   task25-readback-diagnostic:
-    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_readback' && inputs.source_run_id == '48968705667' && inputs.qa_request == '' && inputs.second_run_id == '' && inputs.broker_proof == '' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk' && github.run_attempt == 1
+    if: inputs.initialize_standard_owner != true && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_readback' && inputs.source_run_id == '48968705667' && inputs.qa_request == '' && inputs.second_run_id == '' && inputs.broker_proof == '' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk' && github.run_attempt == 1
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -228,6 +232,7 @@ jobs:
     # Allow remaining evidence and cleanup steps to complete; credential broker lease is unchanged.
     timeout-minutes: 65
     env:
+      QA_STANDARD_OWNER_INIT: ${{ github.event_name == 'workflow_dispatch' && inputs.initialize_standard_owner }}
       QA_SESSIONS_FILE: /tmp/freight-ci-qa/sessions.json
       QA_BROWSER_PUBLISHED: 'true'
       QA_SCENARIO_STATE_DIR: /tmp/freight-ci-qa
@@ -295,6 +300,15 @@ jobs:
             assert.notEqual(first,second,'QA_RUN_IDS_MUST_DIFFER');
           }else assert.equal(second,'','UNEXPECTED_QA_SECOND_RUN_ID');
           JS
+      - name: Validate exact one-time standard Owner initialization before credentials
+        if: env.QA_STANDARD_OWNER_INIT == 'true'
+        run: |
+          node --input-type=module <<'JS'
+          import {readFileSync} from 'node:fs';
+          import {authorize} from './scripts/release/locked-qa-owner-init.mjs';
+          const lock=JSON.parse(readFileSync('release-lock.json','utf8'));
+          authorize(process.env,JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')).inputs,lock);
+          JS
       - name: Validate exact Owner QA dispatch before credentials
         if: github.event_name == 'workflow_dispatch' && inputs.qa_request != ''
         env:
@@ -336,7 +350,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node --test tests/qa-dependency-planner.test.mjs tests/qa-impact-plan.test.mjs tests/qa-orchestration-rehearsal.test.mjs tests/weekly-qa-diagnostic.test.mjs
+          node --test tests/qa-dependency-planner.test.mjs tests/qa-impact-plan.test.mjs tests/qa-orchestration-rehearsal.test.mjs tests/weekly-qa-diagnostic.test.mjs tests/locked-qa-owner-init.test.mjs
           for file in tests/*.e2e.mjs tests/task12-ci-*.mjs scripts/release/locked-*.mjs; do
             test -f "$file"
             node --check "$file"
@@ -485,6 +499,18 @@ jobs:
         if: env.CUMULATIVE_MODE != 'true'
         id: qa_auth
         run: node tests/task12-ci-auth.mjs
+      - name: Initialize the empty standard Owner register in the protected staging window
+        if: env.QA_STANDARD_OWNER_INIT == 'true' && steps.qa_auth.outcome == 'success'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/release/locked-qa-owner-init.mjs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: env.QA_STANDARD_OWNER_INIT == 'true'
+        with:
+          name: standard-owner-init-proof-attempt-${{ github.run_attempt }}
+          path: ${{ env.LOCKED_QA_DIR }}/owner-init-proof.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Diagnose only the previous failed performance measurement
         if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '')
         env:
@@ -1189,7 +1215,7 @@ jobs:
           node --input-type=module -e 'import assert from "node:assert/strict";import {readFileSync} from "node:fs";const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};assert.deepEqual(read(process.argv[1]),read(process.argv[2]));' "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/root-after.json"
           echo SH87_ROOT_DIAGNOSTIC_ONLY_NO_RELEASE_RECEIPT
   maintenance-rehearsal:
-    if: vars.FREIGHT_QA_BROKER_WINDOW == '' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'maintenance') && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk'
+    if: inputs.initialize_standard_owner != true && vars.FREIGHT_QA_BROKER_WINDOW == '' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'maintenance') && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk'
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 18
