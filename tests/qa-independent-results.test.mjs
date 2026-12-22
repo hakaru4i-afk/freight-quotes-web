@@ -216,7 +216,11 @@ test('manual diagnostics use one exclusive choice and preserve ordinary and Owne
  assert.doesNotMatch(source,/^  local-owner-qa:/m);
  for(const mode of ['carrier_history','maintenance'])assert.ok(source.includes('k==="diagnostic_mode"&&v==="'+mode+'"'));
  assert.ok(source.includes('UNKNOWN_QA_DIAGNOSTIC_MODE'));
- assert.deepEqual([...header.matchAll(/^      ([a-z0-9_]+):/gm)].map(x=>x[1]),['qa_request','diagnostic_mode','source_run_id','second_run_id','broker_proof']);
+ assert.deepEqual([...header.matchAll(/^      ([a-z0-9_]+):/gm)].map(x=>x[1]),['initialize_standard_owner','qa_request','diagnostic_mode','source_run_id','second_run_id','broker_proof']);
+ assert.match(header,/initialize_standard_owner:\n[^\n]*\n\s*type: boolean\n\s*default: false/);
+ assert.ok(protectedQa.includes("if: env.QA_STANDARD_OWNER_INIT == 'true'"));
+ assert.ok(protectedQa.indexOf('Validate exact one-time standard Owner initialization before credentials')<protectedQa.indexOf('Issue scoped synthetic QA credentials through GitHub OIDC'));
+ assert.ok(protectedQa.includes("if: env.QA_STANDARD_OWNER_INIT == 'true' && steps.qa_auth.outcome == 'success'"));
  assert.match(header,/broker_proof:\n[\s\S]*?type: string\n\s*default: ''/);
  const probeJob=source.slice(source.indexOf('  broker-probe:\n'),source.indexOf('  real-qa:\n'));
  assert.match(probeJob,/github\.event_name == 'workflow_dispatch'/);
@@ -233,7 +237,7 @@ test('manual diagnostics use one exclusive choice and preserve ordinary and Owne
  assert.match(probeJob,/vars\.FREIGHT_QA_BROKER_WINDOW != ''/);
  assert.match(probeJob,/Persist cleanup intent before any live request/);
  assert.ok(realCondition?.includes("vars.FREIGHT_QA_BROKER_WINDOW == ''"));
- assert.match(source.slice(source.indexOf('  maintenance-rehearsal:\n')),/if: vars\.FREIGHT_QA_BROKER_WINDOW == ''/);
+ assert.match(source.slice(source.indexOf('  maintenance-rehearsal:\n')),/if: inputs\.initialize_standard_owner != true && vars\.FREIGHT_QA_BROKER_WINDOW == ''/);
 });
 
 
