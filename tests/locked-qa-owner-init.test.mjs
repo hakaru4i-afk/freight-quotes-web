@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {authorize,initialize,permanentSql,probeSql,target,validateRuntime} from '../scripts/release/locked-qa-owner-init.mjs';
+import {authorize,initialize,permanentSql,probeSql,target,validateRuntime,managementQueryRequest} from '../scripts/release/locked-qa-owner-init.mjs';
 
 const tag='fq-owner-init:123';
 const rehearsal=await readFile(new URL('../scripts/release/locked-qa-owner-init-rehearsal.sql',import.meta.url),'utf8');
@@ -38,6 +38,14 @@ test('retains exact reviewed SQL, only final commit and proof change; no other s
   assert.match(sql,/FQ_STAGE_NON_MARKER_ROWS_CHANGED/);
   assert.throws(()=>permanentSql(rehearsal.replace('ROLLBACK','COMMIT')),/DIGEST_MISMATCH/);
   assert.throws(()=>probeSql("fq-owner-init:22';DROP"),/INVALID_RUN_TAG/);
+});
+test('Management query transport has fixed project and explicit read_only, no fallback',()=>{
+ const read=managementQueryRequest('SELECT 1',true),write=managementQueryRequest('BEGIN; ROLLBACK;',false);
+ assert.equal(read.url,'https://api.supabase.com/v1/projects/'+target.project+'/database/query');
+ assert.equal(write.url,read.url);
+ assert.deepEqual(JSON.parse(read.body),{query:'SELECT 1',read_only:true});
+ assert.deepEqual(JSON.parse(write.body),{query:'BEGIN; ROLLBACK;',read_only:false});
+ assert.throws(()=>managementQueryRequest('SELECT 1',undefined),/QUERY_MODE_INVALID/);
 });
 test('runtime attestation rejects drift, production, and stale receipt',()=>{
   validateRuntime(r());
