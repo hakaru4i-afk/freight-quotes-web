@@ -50,7 +50,7 @@ function harness(options={}){
  const q=async(sql,readonly)=>{
   statements.push({sql,readonly});
   if(sql.includes('pg_sleep(15)'))return [{holder_pid:111,tag}];
-  if(sql.includes('FROM pg_locks l JOIN pg_stat_activity a')&&sql.startsWith('SELECT')){
+  if(sql.includes('FROM pg_catalog.pg_locks l JOIN pg_catalog.pg_stat_activity a')&&sql.startsWith('SELECT')){
    return options.serialized?[]:[{holder_pid:111}];
   }
   if(sql.includes('ROW EXCLUSIVE MODE NOWAIT')&&sql.includes('$probe$')){
@@ -67,7 +67,8 @@ function harness(options={}){
   throw Error('unexpected query');
  };
  const metadata=async()=>({id:target.deployment,slug:target.api,status:'ACTIVE',version:target.version,ezbr_sha256:target.bundle,verify_jwt:false});
- const health=async()=>{identities++;return {ok:true,environment:'staging',projectRef:target.project,qaDataSchema:target.schema,
+ const health=async()=>{identities++;return {ok:true,environment:'staging',projectRef:target.project,qaRun:options.wrongQaRun?'other':'rc20261110',legacyQaSchemaReady:!options.notReady,
+  ...(options.wrongSchema?{qaDataSchema:'freight'}:{}),
   backendSha:options.drift&&identities>1?'b'.repeat(40):target.backend,deploymentId:id}};
  const ownerRead=async()=>{ownerReads++;return committed?{status:options.postFail?503:200,data:{ok:!options.postFail,register:'updates',items:[]}}:
   {status:options.preWrong?200:503,data:{error:'TASK_CLASSIFICATION_STORAGE_NOT_READY'}}};
@@ -82,7 +83,7 @@ test('success requires different simultaneous backend PIDs, 55P03, one commit an
 });
 for(const [name,options] of Object.entries({serialized:{serialized:true},samePid:{samePid:true},
   noConflict:{badConflict:true},nonempty:{nonempty:true},wrongOwnerPrecondition:{preWrong:true},
-  providerDrift:{drift:true}})){
+  providerDrift:{drift:true},wrongQaRun:{wrongQaRun:true},wrongSchema:{wrongSchema:true},schemaNotReady:{notReady:true}})){
  test(name+' blocks before permanent apply',async()=>{
   const h=harness(options);await assert.rejects(initialize(h.args),/OWNER_INIT_/);assert.equal(h.count(),0);
  });

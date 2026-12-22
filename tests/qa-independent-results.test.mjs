@@ -237,7 +237,7 @@ test('manual diagnostics use one exclusive choice and preserve ordinary and Owne
  assert.match(probeJob,/vars\.FREIGHT_QA_BROKER_WINDOW != ''/);
  assert.match(probeJob,/Persist cleanup intent before any live request/);
  assert.ok(realCondition?.includes("vars.FREIGHT_QA_BROKER_WINDOW == ''"));
- assert.match(source.slice(source.indexOf('  maintenance-rehearsal:\n')),/if: inputs\.initialize_standard_owner != true && vars\.FREIGHT_QA_BROKER_WINDOW == ''/);
+ assert.match(source.slice(source.indexOf('  maintenance-rehearsal:\n')),/if: vars\.FREIGHT_QA_BROKER_WINDOW == '' && inputs\.initialize_standard_owner != true/);
 });
 
 

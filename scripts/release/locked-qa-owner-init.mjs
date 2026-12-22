@@ -94,16 +94,16 @@ ROLLBACK;`;
   // Read locks from a DIFFERENT request, and refuse to accept a stale or
   // serialized observation. The probe performs no DML even if lock succeeds.
   const observe=`SELECT l.pid AS holder_pid
-FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid
+FROM pg_catalog.pg_locks l JOIN pg_catalog.pg_stat_activity a ON a.pid=l.pid
 WHERE l.relation='${table}'::regclass AND l.granted
 AND l.mode='ShareRowExclusiveLock' AND a.application_name='${tag}'
-AND l.pid<>pg_backend_pid();`;
+AND l.pid<>pg_catalog.pg_backend_pid();`;
   const challenger=common+`DO $probe$
 DECLARE holder_pid integer; n integer;
 BEGIN
  IF current_user<>'${target.role}' THEN RAISE EXCEPTION 'OWNER_INIT_CHALLENGER_SCOPE'; END IF;
  SELECT count(*), min(l.pid) INTO n, holder_pid
- FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid
+ FROM pg_catalog.pg_locks l JOIN pg_catalog.pg_stat_activity a ON a.pid=l.pid
  WHERE l.relation='${table}'::regclass AND l.granted
  AND l.mode='ShareRowExclusiveLock' AND a.application_name='${tag}';
  IF n<>1 OR holder_pid=pg_backend_pid() THEN RAISE EXCEPTION 'OWNER_INIT_HOLDER_NOT_CONCURRENT'; END IF;
@@ -161,7 +161,8 @@ export async function initialize({tag,rehearsal,runtime,ownerToken,query,metadat
     check(m?.id===target.deployment&&m?.slug===target.api&&m?.status==='ACTIVE'&&
       m?.version===target.version&&m?.ezbr_sha256===target.bundle&&m?.verify_jwt===false&&
       h?.ok===true&&h?.environment==='staging'&&h?.projectRef===target.project&&
-      h?.qaDataSchema===target.schema&&h?.backendSha===target.backend&&
+      h?.qaRun==='rc20261110'&&h?.legacyQaSchemaReady===true&&
+      (h.qaDataSchema===undefined||h.qaDataSchema===target.schema)&&h?.backendSha===target.backend&&
       h?.deploymentId===[target.project,target.deployment,target.version].join('_'),
       'OWNER_INIT_LIVE_IDENTITY_CHANGED');
   };
