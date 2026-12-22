@@ -125,10 +125,24 @@ const stateSql=`SELECT count(*) FILTER (WHERE key='${marker}')::int AS markers,
    OR key LIKE 'owner-dispatch-journal:v1:%')::int AS namespace_rows
  FROM ${table};`;
 function one(rows,code){check(Array.isArray(rows)&&rows.length===1,code);return rows[0];}
+export function managementQueryRequest(query,readonly){
+  // Supabase's ordinary Management query endpoint accepts an explicit read_only
+  // flag (same contract used by the provider's SQL tooling). Never fall back
+  // to a writable request for read-only observation or on a denied response.
+  check(typeof query==='string'&&typeof readonly==='boolean','OWNER_INIT_QUERY_MODE_INVALID');
+  return {url:provider+'/database/query',body:JSON.stringify({query,read_only:readonly})};
+}
+function queryPhase(sql,readonly){
+  if(readonly)return sql===stateSql?'STATE':'OBSERVE';
+  if(sql.includes('pg_sleep(15)'))return 'HOLDER';
+  if(sql.includes('$probe$'))return 'CHALLENGER';
+  if(sql.includes('FQ_STAGE_OWNER_PERMANENT_APPLY'))return 'APPLY';
+  throw Error('OWNER_INIT_QUERY_PHASE_UNKNOWN');
+}
 export async function proveConcurrency(tag,query,wait=sleep){
   const s=probeSql(tag);
   // Attach a rejection handler immediately; never retry or cancel a holder.
-  const holderPromise=query(s.holder,false,25_000).then(value=>({value}),()=>({failed:true}));
+  const holderPromise=query(s.holder,false,25_000).then(value=>({value}),error=>({failed:true,error}));
   let observed,challenge;
   try {
     for(let i=0;i<4;i++){
@@ -145,7 +159,7 @@ export async function proveConcurrency(tag,query,wait=sleep){
       posInt(challenge.challenger_pid)&&challenge.challenger_pid!==observed,'OWNER_INIT_ADMIN_CONFLICT_NOT_PROVED');
   } finally {
     const result=await holderPromise;
-    check(!result.failed,'OWNER_INIT_HOLDER_FAILED');
+    if(result.failed)throw Error(/^OWNER_INIT_SQL_HOLDER_HTTP_[1-5][0-9]{2}$/.test(result.error?.message||'')?result.error.message:'OWNER_INIT_HOLDER_FAILED');
     const row=one(result.value,'OWNER_INIT_HOLDER_RESULT_INVALID');
     check(row.tag===tag&&posInt(row.holder_pid)&&(observed===undefined||row.holder_pid===observed),
       'OWNER_INIT_HOLDER_IDENTITY_MISMATCH');
@@ -210,10 +224,12 @@ async function main(){
   const managementHeaders={Authorization:'Bearer '+e.SUPABASE_ACCESS_TOKEN,'Content-Type':'application/json'};
   const readJson=async(url,options,code)=>{
     const r=await fetch(url,{...options,redirect:'error',signal:AbortSignal.timeout(options.timeout||10_000)});
-    check(r.ok,code);return r.json();
+    check(r.ok,code+'_HTTP_'+r.status);return r.json();
   };
-  const query=(query,readonly,timeout)=>readJson(provider+'/database/query'+(readonly?'/read-only':''),{
-    method:'POST',headers:managementHeaders,body:JSON.stringify({query}),timeout},'OWNER_INIT_SQL_REQUEST_FAILED');
+  const query=(sql,readonly,timeout)=>{
+    const req=managementQueryRequest(sql,readonly),phase=queryPhase(sql,readonly);
+    return readJson(req.url,{method:'POST',headers:managementHeaders,body:req.body,timeout},'OWNER_INIT_SQL_'+phase);
+  };
   const result=await initialize({tag,rehearsal,runtime,ownerToken:sessions.owner,query,
     metadata:()=>readJson(provider+'/functions/'+target.api,{headers:managementHeaders},'OWNER_INIT_PROVIDER_READ_FAILED'),
     health:()=>readJson(base+'/health',{},'OWNER_INIT_HEALTH_FAILED'),
