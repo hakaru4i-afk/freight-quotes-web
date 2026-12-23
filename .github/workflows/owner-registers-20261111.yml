@@ -17,28 +17,42 @@ on:
       - 'tests/owner-registers-browser.test.mjs'
       - '.github/workflows/owner-registers-20261111.yml'
   workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'One protected Staging API check; default cancels'
+        type: choice
+        options: ['CANCEL', 'STAGING API CHECK']
+        default: 'CANCEL'
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.event_name == 'workflow_dispatch' && 'owner-portal-production-release' || github.workflow }}
+  cancel-in-progress: false
 jobs:
   static:
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk' && github.run_attempt == '1' && inputs.confirmation == 'STAGING API CHECK')
     runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
           node-version: '24'
       - run: node --test tests/owner-registers-20261111.test.mjs tests/current-workspace-help.test.mjs tests/owner-workspace-compact.test.mjs tests/lw-permanent-delete-staging.test.mjs tests/role-help-20261111.test.mjs
   served:
-    if: github.event_name == 'workflow_dispatch'
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk' && github.run_attempt == '1' && inputs.confirmation == 'STAGING API CHECK'
     needs: static
     runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
     timeout-minutes: 9
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - name: Verify served HTML and exact JS/CSS/FAQ bytes
         shell: bash
         run: |
@@ -57,12 +71,15 @@ jobs:
           echo '::error::Staging is not serving exact committed files'
           exit 1
   browser:
-    if: github.event_name == 'workflow_dispatch'
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk' && github.run_attempt == '1' && inputs.confirmation == 'STAGING API CHECK'
     needs: served
     runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
@@ -76,7 +93,10 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-node24-playwright-1.56.1-v2
       - run: npm install --no-save playwright@1.56.1
       - run: npx playwright install chromium
-      - run: node --test tests/owner-registers-browser.test.mjs tests/role-help-browser.test.mjs
+      - name: Run the explicit real served diagnostic
+        env:
+          FQ_OWNER_REGISTER_SERVED_LIVE: STAGING API CHECK
+        run: node --test tests/owner-registers-browser.test.mjs tests/role-help-browser.test.mjs
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:

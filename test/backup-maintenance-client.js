@@ -8,7 +8,8 @@
   zh:'正在创建备份快照，暂时无法写入。请勿刷新页面，保留当前表单和文件，维护结束后手动重试。'
  };
  const titles={ru:'Идут технические работы',en:'Maintenance in progress',zh:'系统维护中'};
- let active=false,rejections=0,inFlight=false,banner=null,title=null,detail=null;
+ const checkLabels={ru:'Проверить окончание техработ',en:'Check maintenance status',zh:'检查维护状态'};
+ let active=false,rejections=0,inFlight=false,banner=null,title=null,detail=null,check=null;
  const lang=()=>{try{const selected=w.localStorage.getItem('freight-language');if(labels[selected])return selected;}catch{}const l=d.documentElement.lang.slice(0,2);return labels[l]?l:'ru';};
  const message=()=>labels[lang()];
  const isApi=input=>{
@@ -16,7 +17,7 @@
  };
  function render(){
   if(!d.body)return;
-  if(!active){if(banner?.open)banner.close();banner?.remove();banner=title=detail=null;return;}
+  if(!active){if(banner?.open)banner.close();banner?.remove();banner=title=detail=check=null;return;}
   if(!banner){
    banner=d.createElement('dialog');banner.id='freight-backup-maintenance';
    banner.setAttribute('aria-labelledby','freight-maintenance-title');
@@ -25,12 +26,16 @@
    title=d.createElement('h1');title.id='freight-maintenance-title';title.tabIndex=-1;
    title.style.cssText='margin:0 0 .75rem;font:700 1.5em/1.2 system-ui;';
    detail=d.createElement('p');detail.id='freight-maintenance-detail';detail.style.margin='0';
-   banner.append(title,detail);
+   check=d.createElement('button');check.id='freight-backup-maintenance-check';check.type='button';
+   check.style.cssText='margin-top:1rem;padding:.65rem 1rem;border:1px solid #9a6a13;border-radius:.5rem;background:white;color:#3d3100;font:inherit;cursor:pointer';
+   check.addEventListener('click',()=>poll());
+   banner.append(title,detail,check);
    banner.addEventListener('cancel',e=>e.preventDefault());
    d.body.appendChild(banner);
   }
   title.textContent=titles[lang()];
   detail.textContent=message();
+  check.textContent=checkLabels[lang()];check.disabled=inFlight;
   if(!banner.open){banner.showModal();title.focus();}
  }
  function setState(next){active=next;render();}
@@ -54,7 +59,7 @@
   return new Response(JSON.stringify({...body,error:message(),message:message()}),{status:503,headers});
  };
  async function poll(){
-  if(inFlight)return;inFlight=true;
+  if(inFlight)return;inFlight=true;if(check)check.disabled=true;
   const atStart=rejections;
   try{
    const r=await original('/api/backup-maintenance',{method:'GET',cache:'no-store',signal:AbortSignal.timeout(5000)});
@@ -62,9 +67,8 @@
    if(x.protocol===PROTOCOL&&typeof x.maintenance==='boolean'&&atStart===rejections)setState(x.maintenance);
   }catch{}finally{inFlight=false;render();}
  }
- // An unsupported or unavailable status endpoint must not clear a known lock.
- w.addEventListener('focus',poll);d.addEventListener('visibilitychange',()=>{if(!d.hidden)void poll();});
- d.addEventListener('DOMContentLoaded',()=>{render();void poll();},{once:true});
- w.setInterval(()=>{if(!d.hidden)void poll();},10000);
- if(d.readyState!=='loading')void poll();
+ // The status endpoint remains fail-closed. No periodic or focus reads:
+ // one initial check, or an explicit click on the maintenance dialog.
+ if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',()=>{render();void poll();},{once:true});
+ else void poll();
 })();

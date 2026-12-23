@@ -159,15 +159,12 @@ test('owner polling reads fresh release status, drops stale responses and never 
  const bad=ctx.refresh();pending[3].resolve({ok:false,status:503,json:async()=>({ok:false,error:'unavailable'})});
  await bad;assert.equal(ctx.releaseRun.status,'unknown');assert.equal(ctx.releaseRun.progress,undefined);
 });
-test('visible Owner cabinet polls every 30 seconds, but not during editing, hidden tab or active handoff',()=>{
- const timer=stage.split('\n').find(s=>s.startsWith('setInterval(')&&s.includes('refreshReleaseProgress'));
- assert.ok(timer);let callback,period,reads=0;
- const ctx={document:{visibilityState:'visible',activeElement:null},data:{owner:true},handoffBusy:false,busy:false,
- setInterval:(fn,ms)=>{callback=fn;period=ms;},fetchExecutions:async()=>{reads++;},refreshReleaseReadiness:()=>{reads++;},refreshReleaseProgress:()=>{reads++;},render:()=>{}};
- runInNewContext(timer,ctx);assert.equal(period,30000);callback();assert.equal(reads,3);
- for(const [key,val] of [['busy',true],['handoffBusy',true]]){ctx[key]=val;callback();ctx[key]=false;}
- ctx.document.visibilityState='hidden';callback();ctx.document.visibilityState='visible';ctx.data.owner=false;callback();ctx.data.owner=true;
- ctx.document.activeElement={closest:()=>true};callback();assert.equal(reads,3);
+test('Owner cabinet never polls; explicit selection still reads readiness and progress',()=>{
+ assert.doesNotMatch(stage,/\bsetInterval\(/);
+ assert.doesNotMatch(stage,/addEventListener\(["'](?:focus|visibilitychange|online)["']/);
+ const selection=stage.slice(stage.indexOf('if(id){selected=id;render();'),stage.indexOf('if(id){selected=id;render();')+420);
+ assert.ok(selection.startsWith('if(id){selected=id;render();'));
+ assert.match(selection,/void refreshReleaseReadiness\(\);void refreshReleaseProgress\(\)/);
 });
 test('progress counts reject incomplete totals instead of falsely displaying 100 percent',()=>{
  const source=stage.slice(stage.indexOf('function verifiedCountsMarkup'),stage.indexOf('function taskPriorityQueueOrder'));

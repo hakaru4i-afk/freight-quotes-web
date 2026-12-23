@@ -1,3 +1,4 @@
+import {awaitClosedIntake} from './helpers/qa-await-intake.mjs';
 import {qaQuoteValidity} from './helpers/qa-quote-validity.mjs';
 import {task25,task25DeploymentFromReceipt} from '../scripts/release/locked-qa-task25.mjs';
 import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
@@ -22,6 +23,7 @@ import {resolve,extname} from 'node:path';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
+assert.notEqual(process.env.QA_FQ_R01_BROWSER,'true','RETIRED_QA_DIAGNOSTIC_MODE');
 async function revealForm(form){await form.waitFor({state:'attached',timeout:60000});const summary=form.locator('xpath=ancestor::details[1]/summary');if(await summary.count()&&await form.isHidden())await summary.click();}
 const evidenceDir=process.env.QA_BROWSER_EVIDENCE_DIR||'reports/isolated-rc';
 const map50=process.env.QA_MAP50==='true';
@@ -202,35 +204,6 @@ try{await runActors(actors,async actor=>{
   await page.getByText(/^(Выйти|Sign out|退出)$/).first().waitFor({timeout:60000});
   rec.dom=await page.evaluate(()=>[...document.querySelectorAll('main,section,[class*=workspace],[class*=cabinet]')].slice(0,35).map(x=>({tag:x.tagName,cls:x.className,section:x.getAttribute('data-section'),role:x.getAttribute('data-cabinet-role')})));
   await writeFile(evidenceDir+'/'+actor+'-dom.json',JSON.stringify(rec.dom,null,2));
-  if(process.env.QA_FQ_R01_BROWSER==='true'){
-   assert.ok(['owner','carrierB'].includes(actor));assert.equal(published,true);
-   const fixture=JSON.parse(await readFile('reports/isolated-rc/fq-r01-acceptance.json','utf8'));
-   assert.equal(fixture.result,'PASS');assert.equal(fixture.runId,process.env.GITHUB_RUN_ID);assert.equal(fixture.runAttempt,process.env.GITHUB_RUN_ATTEMPT);
-   assert.equal(fixture.frontendSha,gitSha);assert.equal(fixture.runtime.backendSha,runtime.backendSha);
-   const order=fixture.order;assert.match(order,/^QA-CI-\d+-FQ-R01-[A-F0-9]{8}$/);
-   await page.locator('.cabinet-sidebar nav a[href="#approved-shipments"]').first().evaluate(el=>el.click());
-   await page.locator('#t2-select').selectOption(order,{timeout:60000});
-   await page.waitForFunction(()=>document.querySelector('#task2-root')?.getAttribute('aria-busy')==='false');
-   await page.getByText('Ставка победителя',{exact:true}).waitFor({state:'visible',timeout:60000});
-   const history=page.locator('[data-t2-assignment-history]');
-   if(actor==='owner'){
-    // Historical panel is read-only and contains the previous assignment.
-    if(!await history.count()){
-     const tab=page.locator('[data-t2-tab="history"]');
-     await tab.click({timeout:30000});
-    }
-    await history.waitFor({state:'visible',timeout:60000});
-    const previous=history.locator('details').filter({hasText:'rc20261110-carriera'}).first();
-    await previous.locator('summary').click();
-    assert.ok(await previous.getByText('Контрольные точки',{exact:true}).isVisible());
-    assert.ok(await previous.getByText(/Brest/).first().isVisible());
-    assert.equal(await previous.locator('button,input,select,textarea,[data-t2-action]').count(),0);
-   }else{
-    assert.equal(await history.count(),0);
-    assert.equal(await page.locator('#task2-root').getByText('rc20261110-carriera',{exact:false}).count(),0);
-   }
-   rec.fqR01={order,role:actor,historyVisible:actor==='owner',readOnly:true,actualPublishedUi:true};
-  }
   if(process.env.QA_BROWSER_LOGISTIC_SECURITY==='true'&&actor==='logistic')await addressedLogisticScenario({page,rec,base,sessions});
   if(process.env.QA_OWNER_REGISTERS==='true')await (await import('./nov14-owner-registers-real.mjs')).ownerRegistersScenario({page,actor,base,sessions,rec,report,evidenceDir});
   if(process.env.QA_NOV14_PHASE)await (await import('./nov14-real-scenario.mjs')).nov14Scenario({page,actor,base,sessions,rec,report,evidenceDir});
@@ -441,15 +414,10 @@ try{await runActors(actors,async actor=>{
    const {order,round:sourceRound}=previous?continuedOwnerCreate(previous):
     ownerCreateFixture(JSON.parse(await readFile(evidenceDir+'/browser-results-owner-create.json','utf8')),report);
    rec.createdOrder=order;
-   const until=Date.now()+7*60000;
-   for(;;){
+   await awaitClosedIntake({round:sourceRound,limitMs:7*60000,read:async()=>{
     const status=await directQaFetch('/api/requests?order='+encodeURIComponent(order),{headers:{Authorization:'Bearer '+sessions.owner}});
-    assert.equal(status.status,200);const payload=await status.json();
-    assert.equal(payload.request.round_id,sourceRound);assert.equal(payload.request.lifecycle_state,'active');
-    if(payload.closed===true)break;
-    assert.ok(Date.now()<until&&Date.parse(payload.request.deadline+'+03:00')<=until,'Synthetic intake deadline did not close in the expected window');
-    await page.waitForTimeout(3000);
-   }
+    assert.equal(status.status,200);return status.json();
+   }});
    await page.reload({waitUntil:'domcontentloaded'});
    await page.locator('.cabinet-sidebar nav a[href="#answers"]').first().evaluate(el=>el.click());
    const answers=page.locator('.cabinet-panel[data-section="answers"]');await answers.waitFor({state:'visible'});

@@ -9,17 +9,35 @@ import {downloadVerifiedArtifact,verifyRuntime} from './locked-cumulative-eviden
 import {planGroupRetry,qaGroupDependencies} from './qa-impact-plan.mjs';
 import {verifyReuseGit,verifyReuseRuntime,verifyReviewedBackendSource} from './qa-reuse-policy.mjs';
 const names=Object.keys(qaGroupDependencies);
-// Ordinary protected QA must have one real job. Other declared modes must
-// have been skipped, not executed. Unknown or repeated jobs fail closed.
-// Retired workflow inventories are not eligible for retry; select fresh ordinary QA.
-const retryAuxiliaryJobs=new Set(['maintenance-rehearsal']);
-export function selectRealQaJob(inventory){
+// Ordinary protected QA must have exactly one real job. The current workflow
+// still declares four mutually exclusive diagnostic jobs. For a *fresh same
+// revision* source, GitHub must report all four as completed/skipped, bound to
+// the same run, attempt and SHA. Older inventories keep the existing strict
+// policy; this is not permission to reuse retired or cancelled evidence.
+const legacyRetryAuxiliaryJobs=new Set(['maintenance-rehearsal']);
+const currentRetryAuxiliaryJobs=Object.freeze(['broker-probe','maintenance-rehearsal','task25-probe','task25-readback-diagnostic']);
+export function selectRealQaJob(inventory,{run,workflowSha}={}){
  assert.ok(Array.isArray(inventory.jobs),'RETRY_JOB_INVENTORY_INVALID');
  assert.equal(inventory.total_count,inventory.jobs.length,'RETRY_JOB_INVENTORY_INCOMPLETE');
  const real=inventory.jobs.filter(j=>j.name==='real-qa');
  const auxiliary=inventory.jobs.filter(j=>j.name!=='real-qa');
  assert.equal(real.length,1,'RETRY_REAL_JOB_NOT_UNIQUE');
- assert.ok(new Set(auxiliary.map(j=>j.name)).size===auxiliary.length&&auxiliary.every(j=>retryAuxiliaryJobs.has(j.name)&&j.status==='completed'&&j.conclusion==='skipped'),'RETRY_UNEXPECTED_AUXILIARY_JOB');
+ if(run&&run.head_sha===workflowSha){
+  assert.match(workflowSha,/^[a-f0-9]{40}$/,'RETRY_SOURCE_WORKFLOW_INVALID');
+  assert.ok(validId(run.id)&&validId(run.run_attempt));
+  assert.equal(run.repository?.full_name,web);assert.equal(run.head_repository?.full_name,web);
+  assert.equal(run.head_branch,'main');assert.equal(run.event,'workflow_dispatch');
+  assert.equal(run.path,'.github/workflows/isolated-qa-oidc-browser.yml');
+  assert.equal(run.actor?.login,'hakaru4i-afk');assert.equal(run.triggering_actor?.login,'hakaru4i-afk');
+  assert.equal(run.status,'completed');assert.ok(['success','failure'].includes(run.conclusion),'RETRY_SOURCE_NOT_COMPLETED');
+  assert.deepEqual(auxiliary.map(j=>j.name).sort(),[...currentRetryAuxiliaryJobs],'RETRY_CURRENT_JOB_INVENTORY_MISMATCH');
+  for(const j of inventory.jobs){
+   assert.equal(j.run_id,run.id);assert.equal(j.run_attempt,run.run_attempt);assert.equal(j.head_sha,workflowSha);
+   assert.equal(j.status,'completed');assert.equal(j.conclusion,j.name==='real-qa'?run.conclusion:'skipped','RETRY_UNEXPECTED_AUXILIARY_JOB');
+  }
+ }else{
+  assert.ok(new Set(auxiliary.map(j=>j.name)).size===auxiliary.length&&auxiliary.every(j=>legacyRetryAuxiliaryJobs.has(j.name)&&j.status==='completed'&&j.conclusion==='skipped'),'RETRY_UNEXPECTED_AUXILIARY_JOB');
+ }
  return real[0];
 }
 export function selectRetry({run,job,receipt,lock,runtime,workflowSha,now=Date.now(),git,backendGit}){
@@ -105,7 +123,7 @@ async function loadRetryPlan(id,{token,lock,runtime,workflowSha,currentRunId}){
  assert.ok(validId(id)&&String(id)!==String(currentRunId),'INVALID_RETRY_SOURCE');
  const base='repos/'+web+'/actions/runs/'+id,run=ghJson(base,token);
  assert.equal(run.id,Number(id));
- const job=selectRealQaJob(ghJson(base+'/attempts/'+run.run_attempt+'/jobs?per_page=100',token));
+ const job=selectRealQaJob(ghJson(base+'/attempts/'+run.run_attempt+'/jobs?per_page=100',token),{run,workflowSha});
  const inventory=ghJson(base+'/artifacts?per_page=100',token);
  const artifact=exactArtifact(inventory,run,'qa-retry-source');
  const receipt=await readVerifiedMeta(artifact,run,'full-retry-source.json',token);
@@ -204,7 +222,7 @@ async function automaticQa(dir){
   inspect:run=>ghJson('repos/'+web+'/actions/runs/'+run.id+'/artifacts?per_page=100',token),
   loadCompletedRetry:async(run,artifact)=>{
    const path='repos/'+web+'/actions/runs/'+run.id;
-   const job=selectRealQaJob(ghJson(path+'/attempts/'+run.run_attempt+'/jobs?per_page=100',token));
+   const job=selectRealQaJob(ghJson(path+'/attempts/'+run.run_attempt+'/jobs?per_page=100',token),{run,workflowSha:identity.workflowSha});
    assert.equal(job.run_id,run.id);assert.equal(job.run_attempt,run.run_attempt);assert.equal(job.head_sha,run.head_sha);
    assert.equal(job.status,'completed');assert.equal(job.conclusion,'success');
    for(const name of ['Verify the live staging assets and deployed isolated API before opening sessions','Verify real QA sessions and role identities','Verify selected retry groups without issuing release acceptance','Close issued synthetic QA credentials and revoke their sessions','Verify revocation and remove private runner files']){

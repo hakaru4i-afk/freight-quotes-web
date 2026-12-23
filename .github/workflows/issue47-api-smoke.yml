@@ -1,15 +1,26 @@
 name: Issue47 staging API smoke
 on:
+  # Historic diagnostics are not standard release evidence and consume live quota.
   workflow_dispatch:
-  push:
-    paths: [.github/workflows/issue47-api-smoke.yml]
+    inputs:
+      confirmation:
+        description: 'Live Staging diagnostics only after checking free quota'
+        type: choice
+        required: true
+        options: ['CANCEL', 'STAGING API CHECK']
+        default: 'CANCEL'
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: owner-portal-production-release
+  cancel-in-progress: false
 jobs:
   check:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      github.ref_protected && github.actor == 'hakaru4i-afk' &&
+      github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk' &&
+      github.run_attempt == '1' && inputs.confirmation == 'STAGING API CHECK'
     runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
     timeout-minutes: 5
     steps:

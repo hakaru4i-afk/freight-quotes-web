@@ -150,7 +150,7 @@ jobs:
         run: node --test tests/role-report-charts.test.mjs
       - name: QA workflow and retry regressions
         if: matrix.group == 'release'
-        run: node --test tests/qa-independent-results.test.mjs tests/fetch-with-retry.test.mjs tests/qa-carrier-fixture.test.mjs tests/qa-broker-probe.test.mjs tests/qa-quote-validity.test.mjs
+        run: node --test tests/qa-independent-results.test.mjs tests/fetch-with-retry.test.mjs tests/qa-carrier-fixture.test.mjs tests/qa-broker-probe.test.mjs tests/qa-quote-validity.test.mjs tests/qa-budget-intake.test.mjs
       - name: Verify the exact-pair QA impact planner and fail-closed receipts
         if: matrix.group == 'release'
         run: node --test tests/qa-impact-plan.test.mjs tests/retry-cabinet-matrix.test.mjs tests/compose-release-tree.test.mjs
@@ -182,6 +182,9 @@ jobs:
             tests/owner-process-control-ui.test.mjs \
             tests/owner-offer-status-clarity-sh70.test.mjs \
             tests/owner-offer-scoring-r3.test.mjs
+      - name: Verify manual refresh and compact in-flight reads without network
+        if: matrix.group == 'regression'
+        run: node --test --test-concurrency=2 tests/manual-refresh-policy.test.mjs tests/manual-refresh-current-main.test.mjs tests/coalesced-read-policy.test.mjs tests/transport-list-compact-client.test.mjs
       - name: Verify P0 startup recovery and access denial
         if: matrix.group == 'regression'
         run: node --test tests/p0-443-startup-fix.test.mjs
@@ -264,7 +267,7 @@ jobs:
           else
             echo "owner_transport=false" >> "$GITHUB_OUTPUT"
           fi
-          if grep -Eq '^test/process-editor-20261111\.mjs$|^tests/process-editor-loading\.test\.mjs$|^tests/owner-registers-browser\.test\.mjs$' /tmp/fixture-diff.txt; then
+          if grep -Eq '^(test/)?owner-registers-20261111\.js$|^test/process-editor-20261111\.mjs$|^tests/process-editor-loading\.test\.mjs$|^tests/owner-registers-browser\.test\.mjs$' /tmp/fixture-diff.txt; then
             echo "process_editor=true" >> "$GITHUB_OUTPUT"
           else
             echo "process_editor=false" >> "$GITHUB_OUTPUT"

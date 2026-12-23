@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import './locked-backup-inventory.test.mjs';
 import {spawnSync} from 'node:child_process';
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {delimiter, join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
@@ -1062,7 +1062,19 @@ test('automatic readiness workflow has no publishing or dispatch privileges',()=
 
 
 test('replacement release credential is wired only to existing protected release consumers',()=>{
-  const expected={".github/workflows/owner-portal-release.yml":2,".github/workflows/owner-sh88-rollback.yml":1,".github/workflows/maintenance-provider-bundle-only.yml":3,".github/workflows/employee-roles-emergency-20261127.yml":1};
+  const expected={".github/workflows/owner-portal-release.yml":2,".github/workflows/owner-sh88-rollback.yml":1,".github/workflows/maintenance-provider-bundle-only.yml":1};
+  const workflowPaths=readdirSync('.github/workflows').filter(name=>/\.ya?ml$/.test(name)).map(name=>'.github/workflows/'+name);
+  const observed=Object.fromEntries(workflowPaths.map(path=>[path,readFileSync(path,'utf8').split('secrets.BACKEND_RELEASE_TOKEN_V2 }}').length-1]).filter(([,n])=>n));
+  assert.deepEqual(observed,expected,'unexpected protected backend token consumer');
+  // Two legacy rollback/staging mechanisms are deliberately retained until their
+  // protected replacement is accepted. No one-off direct publication remains.
+  assert.deepEqual(workflowPaths.filter(path=>/\bpages:\s*write\b/.test(readFileSync(path,'utf8'))).sort(),[
+    '.github/workflows/locked-qa-staging.yml',
+    '.github/workflows/owner-portal-release.yml',
+    '.github/workflows/owner-sh88-rollback.yml',
+    '.github/workflows/sh59-staging-only-pages.yml',
+    '.github/workflows/sh73-restore-previous-pages.yml'
+  ]);
   for(const [path,count] of Object.entries(expected)){
     const w=readFileSync(path,'utf8');
     assert.equal(w.split('secrets.BACKEND_RELEASE_TOKEN_V2 }}').length-1,count,path);
