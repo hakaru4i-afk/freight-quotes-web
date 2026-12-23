@@ -11,7 +11,7 @@ for(const env of ['production','staging'])test(env+' startup survives transient 
  const host=env==='staging'?'ibclzdkxiozbzmniiygv.supabase.co':'ooclsrndeygojtofuyte.supabase.co';
  const browser=await chromium.launch({headless:true});
  const context=await browser.newContext({viewport:{width:1366,height:900},serviceWorkers:'block'});
- let owner=false,deny=false,failFirst=true,accessReads=0,unexpected=[];
+ let owner=false,deny=false,failFirst=true,accessReads=0,unexpected=[],sessionReads=0;
  const authHeaders={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS'};
  try{
   await context.route('**/*',async route=>{
@@ -33,7 +33,7 @@ for(const env of ['production','staging'])test(env+' startup survives transient 
     if(!owner||deny)return json(403,{error:'fixture denied'});
     return json(200,{access:{role:'owner',owner:true,login:'qa-fixture',permissions:['workspace.read','requests.manage','documents.read'],scope:'assigned',tasks:[]},users:[],roles:[],profiles:[],roleProfiles:[]});
    }
-   if(path==='/api/session')return json(200,{role:owner?'owner':null,authenticated:owner,carrierPolicy:null});
+   if(path==='/api/session'){sessionReads++;return json(200,{role:owner?'owner':null,authenticated:owner,carrierPolicy:null});}
    if(path==='/api/test-cabinets')return json(200,{environment:env,presets:[],users:[]});
    if(path==='/api/data')return json(200,{role:'owner',bids:[],answers:[],selections:[],reports:[],approvals:[],notifications:[],requests:[]});
    if(path==='/api/workload')return json(200,{total:0,requests:0,shipments:0,categories:[],counts:{deliveries:0,incidents:0},items:[]});
@@ -63,7 +63,11 @@ for(const env of ['production','staging'])test(env+' startup survives transient 
    accessReads=0;failFirst=false;
    await page.reload({waitUntil:'domcontentloaded'});
   }
-  await page.locator('#root [role=alert]').filter({hasText:/Права доступа не подтверждены/}).first().waitFor({state:'visible',timeout:15000});
+  const denial=page.locator('#root [role=alert]').filter({hasText:/Права доступа не подтверждены/}).first();
+  try{await denial.waitFor({state:'visible',timeout:15000});}catch(error){
+   const state=await page.evaluate(()=>({hash:location.hash,rootText:document.querySelector('#root')?.textContent?.slice(0,350),alert:[...document.querySelectorAll('#root [role=alert]')].map(e=>({text:e.textContent?.slice(0,200),visible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length)})),sidebar:document.querySelectorAll('.cabinet-sidebar').length,accessIsNull:window.freightAccess===null,lang:document.documentElement.lang}));
+   throw Error('EXPLICIT_DENIAL_NOT_VISIBLE '+JSON.stringify({env,accessReads,sessionReads,state,errors:errors.slice(0,3)})+' '+error.message);
+  }
   if(env==='staging')assert.equal(accessReads,1,'explicit reload sees the terminal access denial without retry');
   assert.equal(await page.locator('.cabinet-sidebar').count(),0,'denied access must not mount authenticated workspace');
   assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);

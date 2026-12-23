@@ -5,11 +5,11 @@ import vm from 'node:vm';
 const source=readFileSync(new URL('../test/backup-maintenance-client.js',import.meta.url),'utf8');
 const blocked=()=>new Response(JSON.stringify({code:'BACKUP_MAINTENANCE',error:'ru'}),{status:503,headers:{'X-Freight-Maintenance':'backup'}});
 function fixture(lang){
- const calls=[],listeners={},body={children:[],appendChild(x){this.children.push(x);}},document={body,readyState:'loading',hidden:false,documentElement:{lang},createElement(){return {style:{},children:[],textContent:'',open:false,setAttribute(){},append(...children){this.children.push(...children);},addEventListener(){},showModal(){this.open=true;},close(){this.open=false;},focus(){},remove(){body.children=body.children.filter(x=>x!==this);}}},addEventListener(n,f){listeners[n]=f;}};
+ const calls=[],listeners={},body={children:[],appendChild(x){this.children.push(x);}},document={body,readyState:'loading',hidden:false,documentElement:{lang},createElement(){return {style:{},children:[],textContent:'',open:false,setAttribute(){},append(...children){this.children.push(...children);},events:{},addEventListener(n,f){this.events[n]=f;},showModal(){this.open=true;},close(){this.open=false;},focus(){},remove(){body.children=body.children.filter(x=>x!==this);}}},addEventListener(n,f){listeners[n]=f;}};
  let next=blocked();
- const window={localStorage:{getItem:()=>lang},fetch:async(input,init)=>{calls.push({input,init});return next;},addEventListener(n,f){listeners[n]=f;},setInterval(){}};
+ const window={localStorage:{getItem:()=>lang},fetch:async(input,init)=>{calls.push({input,init});return next;},addEventListener(n,f){listeners[n]=f;},setInterval(){throw Error('automatic polling is forbidden');}};
  vm.runInNewContext(source,{window,document,location:{href:'https://hakaru4i-afk.github.io/freight-quotes-web/test/',origin:'https://hakaru4i-afk.github.io'},Request,Response,Headers,URL,AbortSignal,Error});
- return {window,body,calls,listeners,setNext(r){next=r;}};
+ return {window,body,calls,listeners,check(){return body.children[0].children[2].events.click();},setNext(r){next=r;}};
 }
 for(const [lang,expected] of [['ru','Создаётся'],['en','Backup snapshot'],['zh','正在创建']]){
  test('localized rejection and no replay: '+lang,async()=>{
@@ -19,7 +19,8 @@ for(const [lang,expected] of [['ru','Создаётся'],['en','Backup snapshot
   assert.equal(f.body.children[0].open,true);
   assert.match(f.body.children[0].children[1].textContent,new RegExp(expected));
   f.setNext(new Response(JSON.stringify({protocol:'freight-backup-admission-v1',maintenance:false})));
-  await f.listeners.focus();assert.equal(f.body.children.length,0);assert.equal(f.calls.length,2);
+  assert.equal(f.listeners.focus,undefined);assert.equal(f.listeners.visibilitychange,undefined);
+  await f.check();assert.equal(f.body.children.length,0);assert.equal(f.calls.length,2);
  });
 }
 test('ordinary 503 and non-API responses unchanged',async()=>{
@@ -34,16 +35,26 @@ test('a stale idle poll cannot hide a newly confirmed maintenance banner', async
  const f=fixture('ru');
  let finish;
  f.setNext(new Promise(resolve=>{finish=resolve;}));
- const previousStatus=f.listeners.focus();
+ f.listeners.DOMContentLoaded();
  f.setNext(blocked());
  await assert.rejects(f.window.fetch('/api/quote',{method:'POST'}),e=>e.code==='BACKUP_MAINTENANCE');
  assert.equal(f.body.children.length,1);
  const idle=()=>new Response(JSON.stringify({protocol:'freight-backup-admission-v1',maintenance:false}));
  finish(idle());
- await previousStatus;
+ await new Promise(resolve=>setImmediate(resolve));
  assert.equal(f.body.children.length,1);
  f.setNext(idle());
- await f.listeners.focus();
+ await f.check();
  assert.equal(f.body.children.length,0);
  assert.deepEqual(f.calls.map(x=>x.init?.method),['GET','POST','GET']);
+});
+
+test('manual status failure or unrecognized protocol does not dismiss maintenance or retry',async()=>{
+ const f=fixture('ru');await assert.rejects(f.window.fetch('/api/quote',{method:'POST'}),e=>e.code==='BACKUP_MAINTENANCE');
+ assert.equal(f.body.children[0].children[2].textContent,'Проверить окончание техработ');
+ for(const r of [new Response('unavailable',{status:503}),new Response(JSON.stringify({maintenance:false,protocol:'foreign'})),new Response(JSON.stringify({maintenance:true,protocol:'freight-backup-admission-v1'}))]){
+  f.setNext(r);await f.check();assert.equal(f.body.children[0].open,true);
+ }
+ assert.equal(f.calls.length,4);assert.deepEqual(f.calls.map(x=>x.init?.method),['POST','GET','GET','GET']);
+ assert.equal(f.listeners.focus,undefined);assert.equal(f.listeners.visibilitychange,undefined);
 });
