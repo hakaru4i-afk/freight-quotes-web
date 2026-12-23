@@ -23,7 +23,6 @@ on:
           - security
           - remaining
           - legacy_retry
-          - carrier_history
           - maintenance
           - broker_probe
           - task25_probe
@@ -247,9 +246,8 @@ jobs:
       CUMULATIVE_BASE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'cumulative') && inputs.source_run_id || '' }}
       CUMULATIVE_RETRY_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'cumulative') && inputs.second_run_id || '' }}
       PERFORMANCE_DIAGNOSTIC_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'performance') && inputs.source_run_id || '' }}
-      REMAINING_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'remaining') || (inputs.diagnostic_mode == 'security') || (inputs.diagnostic_mode == 'cleanup') || (inputs.diagnostic_mode == 'carrier_history')) }}
-      FQ_R01_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'carrier_history') }}
-      CLEANUP_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'cleanup') || (inputs.diagnostic_mode == 'carrier_history')) }}
+      REMAINING_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'remaining') || (inputs.diagnostic_mode == 'security') || (inputs.diagnostic_mode == 'cleanup')) }}
+      CLEANUP_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'cleanup')) }}
       SECURITY_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'security')) }}
       RETRY_FAILED_CHAIN: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'legacy_retry')) }}
       RETRY_SOURCE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'retry') && inputs.source_run_id || '' }}
@@ -288,7 +286,7 @@ jobs:
           import assert from 'node:assert/strict';
           const mode=process.env.DIAGNOSTIC_MODE||'none';
           const first=process.env.SOURCE_RUN_ID||'',second=process.env.SECOND_RUN_ID||'';
-          assert.ok(['none','cleanup','security','remaining','legacy_retry','carrier_history','maintenance','cabinets','published_root','task25_full','retry','cumulative','performance'].includes(mode),'UNKNOWN_QA_DIAGNOSTIC_MODE');
+          assert.ok(['none','cleanup','security','remaining','legacy_retry','maintenance','cabinets','published_root','task25_full','retry','cumulative','performance'].includes(mode),'UNKNOWN_QA_DIAGNOSTIC_MODE');
           if(mode==='task25_full')assert.equal(process.env.OWNER_QA_REQUEST||'','','TASK25_FULL_REQUIRES_STANDALONE_DISPATCH');
           if(['retry','cumulative','performance','task25_full'].includes(mode))assert.match(first,/^[1-9][0-9]*$/,'QA_SOURCE_RUN_ID_REQUIRED');
           else assert.equal(first,'','UNEXPECTED_QA_SOURCE_RUN_ID');
@@ -325,10 +323,6 @@ jobs:
       - name: Reject conflicting diagnostic modes
         if: (((env.REMAINING_ONLY == 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '') || (env.RETRY_FAILED_CHAIN == 'true' && (env.REMAINING_ONLY == 'true' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '')) || (env.RETRY_SOURCE_RUN_ID != '' && (env.CUMULATIVE_MODE == 'true' || env.RETRY_FAILED_CHAIN == 'true' || env.REMAINING_ONLY == 'true' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''))) || (env.CABINET_ONLY == 'true' && (env.CUMULATIVE_MODE == 'true' || env.REMAINING_ONLY == 'true' || env.RETRY_FAILED_CHAIN == 'true' || env.RETRY_SOURCE_RUN_ID != '' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '')))
         run: exit 1
-      - name: Reject mixed FQ-R01 diagnostic inputs
-        if: env.FQ_R01_ONLY == 'true'
-        run: |
-          node --input-type=module -e 'import {readFileSync} from "node:fs";const inputs=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs;if(Object.entries(inputs??{}).some(([k,v])=>!(k==="diagnostic_mode"&&v==="carrier_history")&&![false,"false","",null].includes(v)))process.exit(1);'
       - name: Resolve the immutable candidate from the trusted main lock
         id: lock
         run: |
@@ -528,29 +522,6 @@ jobs:
         continue-on-error: true
         if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true') && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'CARRIER_PREFLIGHT')) && env.CABINET_ONLY != 'true'
         run: node tests/task12-business-api.e2e.mjs --preflight
-      - name: FQ-R01 authenticated carrier replacement acceptance
-        if: env.FQ_R01_ONLY == 'true'
-        id: fq_r01
-        run: node tests/task12-business-api.e2e.mjs --fq-r01-only
-      - name: Install pinned browser for FQ-R01 history acceptance
-        if: env.FQ_R01_ONLY == 'true'
-        run: |
-          npm install --no-save --ignore-scripts playwright@1.56.1 axe-core@4.10.2
-          npx playwright install --with-deps chromium
-      - name: FQ-R01 actual published Owner and Carrier B history
-        if: env.FQ_R01_ONLY == 'true'
-        env:
-          QA_FQ_R01_BROWSER: 'true'
-          QA_BROWSER_ACTORS: owner,carrierB
-        id: fq_r01_browser
-        run: node tests/task12-isolated-browser.e2e.mjs
-      - name: FQ-R01 verify unchanged locked runtime
-        if: always() && env.FQ_R01_ONLY == 'true' && steps.fq_r01.outcome == 'success' && steps.fq_r01_browser.outcome == 'success'
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: |
-          node scripts/release/locked-qa-runtime.mjs attest candidate-web candidate-backend "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/fq-r01-after.json"
-          node --input-type=module -e 'import assert from "node:assert/strict";import {readFileSync} from "node:fs";const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};assert.deepEqual(read(process.argv[1]),read(process.argv[2]));' "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/fq-r01-after.json"
       - run: npm install --no-save --ignore-scripts playwright@1.56.1 axe-core@4.10.2
         if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true')
       - run: npx playwright install --with-deps chromium
@@ -1108,7 +1079,6 @@ jobs:
             reports/isolated-rc/site-audit-real.json
             reports/isolated-rc/security-gate-real.json
             reports/isolated-rc/business-api-real.json
-            reports/isolated-rc/fq-r01-acceptance.json
             reports/isolated-rc/business-fixture-preflight.json
             reports/isolated-rc/previous-production-ui-compatibility.json
             reports/isolated-rc/sh87-root-cabinet-diagnostic.json
