@@ -466,7 +466,8 @@ test('quote calendar repair carries only unaffected real groups for exact immuta
   if(args[0]==='rev-parse'){
    const [ref,path]=args[1].split(':');
    if(path==='test')return 'e'.repeat(40);
-   if(path==='tests/qa-impact-plan.test.mjs'&&ref===target)return createHash('sha1').update('blob '+Buffer.byteLength(readFileSync(path))+'\0').update(readFileSync(path)).digest('hex');
+   // The historical calendar transition is pinned to its historical test blob, not this later regression file.
+   if(path==='tests/qa-impact-plan.test.mjs'&&ref===target)return 'ad1de4bc14e9bfe473af5a0c15a07d913ce1e813';
    return paths[path]?.[ref===source?0:1]||'d'.repeat(40);
   }
   throw Error('unexpected git');
@@ -487,3 +488,57 @@ test('quote calendar repair carries only unaffected real groups for exact immuta
  assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='diff'&&args.includes(source)?raw.replace(row('tests/helpers/qa-quote-validity.mjs',true),''):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
 });
 
+test('exact addressed logistic transport repair invalidates the dependent chain and rejects unrelated edits',async()=>{
+ const source='1bc2ef07893cad8be7d1b9413f9d3a062c466f30',target='f'.repeat(40);
+ const lock={frontendSha:'57fd98d54f3962551cfa94e00d4089b8187a9ce5',backendSha:'c013b4110fcb73cf3b351763e53ced872722018f'};
+ const gitBlob=path=>{const bytes=readFileSync(path);return createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');};
+ const paths={
+  'tests/task12-isolated-browser.e2e.mjs':['81fa1adb470b0d850d5ba8a369196d9c739197e3','8ac648538f15ad58c42b56120dc9fa06fc16f782'],
+  'tests/helpers/qa-logistic-completion-transport.mjs':[null,'f90b199662d59c6cc3b6434f929b1c38a4a25218'],
+  'tests/fetch-with-retry.test.mjs':['14b73f705488691260d3a40b80408123c2c38056','b53ecf8e248c9b24bf3ccd58d6636f2772055606'],
+  'scripts/release/qa-reuse-policy.mjs':['c652fe9c8bd426f96caa5bb77c0a5efb18caf5a4',gitBlob('scripts/release/qa-reuse-policy.mjs')],
+  'tests/qa-impact-plan.test.mjs':['ad1de4bc14e9bfe473af5a0c15a07d913ce1e813',gitBlob('tests/qa-impact-plan.test.mjs')]
+ };
+ const row=(p,add=false)=>':'+(add?'000000 100644 0000000 2222222 A':'100644 100644 1111111 2222222 M')+'\0'+p+'\0';
+ const input={sourceWorkflowSha:source,targetWorkflowSha:target,sourceLock:lock,targetLock:lock};
+ const raw=Object.entries(paths).map(([p,v])=>row(p,v[0]===null)).join('');
+ const git=(...args)=>{
+  if(args[0]==='merge-base')return '';
+  if(args[0]==='show')return JSON.stringify(lock);
+  if(args[0]==='diff')return args.includes(source)?raw:'';
+  if(args[0]==='rev-parse'){
+   const [ref,path]=args[1].split(':');if(path==='test')return 'e'.repeat(40);
+   return paths[path]?.[ref===source?0:1]||'d'.repeat(40);
+  }throw Error('unexpected git');
+ };
+ const proof=verifyReuseGit(input,git);
+ assert.deepEqual(proof.invalidated,['LOGISTIC_DOCUMENT']);
+ const outcomes={...all(),MAP50:'failure',BUSINESS_API:'failure',MODE_MATRIX:'skipped',TENDER_PDF:'skipped',SITE_AUDIT:'skipped'};
+ const plan=planGroupRetry(outcomes,{...verified,invalidatedGroups:proof.invalidated});
+ assert.deepEqual(plan.retry,['CARRIER_PREFLIGHT','REQUEST_CREATE','BID_CSV','BID_XLSX','SELECTION','CARRIER_ACCEPT','CARRIER_TRACK','VED_WORK','LOGISTIC_DOCUMENT','VED_VERIFY','LOGISTIC_SECURITY','MAP50','BUSINESS_API','MODE_MATRIX','TENDER_PDF','SITE_AUDIT']);
+ assert.deepEqual(plan.carry,['CABINET_READ','NOV14','API_PERFORMANCE','SECURITY','OWNER_ALIGNMENT','PRIVATE_DENIALS','CABINET_MATRIX','PREVIOUS_UI_COMPATIBILITY']);
+ assert.equal(plan.releaseAuthorized,false);
+ for(const [path,blobs] of Object.entries(paths)){
+  if(blobs[0])assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='rev-parse'&&args[1]===source+':'+path?'0'.repeat(40):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+  assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='rev-parse'&&args[1]===target+':'+path?'0'.repeat(40):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ }
+ for(const p of ['test/app.js','.github/workflows/isolated-qa-oidc-browser.yml','scripts/release/locked-dynamic-cumulative.mjs','tests/other.mjs'])assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='diff'&&args.includes(source)?raw+row(p):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='diff'&&!args.includes(source)?row('test/app.js'):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='diff'&&args.includes(source)?raw.replace(row('tests/helpers/qa-logistic-completion-transport.mjs',true),''):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='diff'&&args.includes(source)?raw.replace(row('tests/helpers/qa-logistic-completion-transport.mjs',true),row('tests/helpers/qa-logistic-completion-transport.mjs')):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ assert.throws(()=>verifyReuseGit({...input,sourceWorkflowSha:'1'.repeat(40)},(...args)=>args[0]==='diff'&&args.includes('1'.repeat(40))?raw:git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ // An unreviewed edit to the executing policy must fail even if Git reports
+ // the digest of that edited policy as the target blob.
+ const {mkdtempSync,writeFileSync,copyFileSync,rmSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os');const {join}=await import('node:path');
+ const {pathToFileURL}=await import('node:url');
+ const tmp=mkdtempSync(join(tmpdir(),'qa-logistic-policy-'));
+ try{
+  const path=join(tmp,'qa-reuse-policy.mjs');
+  writeFileSync(path,readFileSync('scripts/release/qa-reuse-policy.mjs','utf8')+'\n// unreviewed change\n');
+  copyFileSync('scripts/release/qa-impact-plan.mjs',join(tmp,'qa-impact-plan.mjs'));
+  copyFileSync('scripts/release/qa-dependency-planner.mjs',join(tmp,'qa-dependency-planner.mjs'));
+  const mutated=await import(pathToFileURL(path).href);
+  assert.throws(()=>mutated.verifyReuseGit(input,(...args)=>args[0]==='rev-parse'&&args[1]===target+':scripts/release/qa-reuse-policy.mjs'?gitBlob(path):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ }finally{rmSync(tmp,{recursive:true,force:true});}
+});
