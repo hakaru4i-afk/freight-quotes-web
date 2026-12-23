@@ -97,3 +97,30 @@ test('QA observer: no background polling; initial load and explicit refresh only
   release(); await new Promise(resolve=>setImmediate(resolve));
   await handler(); assert.equal(count,8);
 });
+
+// These two one-off historical jobs have no local source test to retain.
+for (const [file, probe] of [['issue47-api-smoke.yml','/api/task2'],['issue43-qa-smoke.yml','/api/requests?order=ISSUE43-NOT-A-REAL-ORDER']]) {
+  test(file + ': historical live diagnostics require a protected explicit window', () => {
+    const yaml=read('.github/workflows',file);
+    assert.doesNotMatch(yaml,/^  (?:push|pull_request|schedule|workflow_run):/m);
+    assert.match(yaml,/workflow_dispatch:/);
+    assert.match(yaml,/default: 'CANCEL'/);
+    const match=yaml.match(/^    if: >-\n((?:      [^\n]+\n)+)/m);
+    assert.ok(match);
+    assert.deepEqual(match[1].trim().split(/\s+&&\s+/).map(s=>s.trim()).sort(),[
+      "github.event_name == 'workflow_dispatch'",
+      "github.ref == 'refs/heads/main'",
+      "github.ref_protected",
+      "github.actor == 'hakaru4i-afk'",
+      "github.actor_id == '349383214'",
+      "github.triggering_actor == 'hakaru4i-afk'",
+      "github.run_attempt == '1'",
+      "inputs.confirmation == 'STAGING API CHECK'"
+    ].sort());
+    assert.match(yaml,/group: owner-portal-production-release/);
+    assert.match(yaml,/cancel-in-progress: false/);
+    assert.ok(yaml.includes(probe));
+    assert.match(yaml,/401/); assert.match(yaml,/403/);
+    for(const line of yaml.split('\n').filter(line=>line.includes('"$api/'))) assert.doesNotMatch(line,/--retry/);
+  });
+}

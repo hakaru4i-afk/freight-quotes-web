@@ -1,17 +1,26 @@
 name: Issue43 isolated QA served smoke
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/issue43-qa-smoke.yml'
-      - 'test/qa-issue43/**'
+  # Historic diagnostics are not standard release evidence and consume live quota.
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Live Staging diagnostics only after checking free quota'
+        type: choice
+        required: true
+        options: ['CANCEL', 'STAGING API CHECK']
+        default: 'CANCEL'
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: owner-portal-production-release
+  cancel-in-progress: false
 jobs:
   smoke:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      github.ref_protected && github.actor == 'hakaru4i-afk' &&
+      github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk' &&
+      github.run_attempt == '1' && inputs.confirmation == 'STAGING API CHECK'
     runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
     timeout-minutes: 12
     steps:
@@ -27,7 +36,7 @@ jobs:
           printf '%s  %s\n' 'c090c779ee8519cd20b634397407ee996b4d9f4feb7f9c95087385c06956dc18' '/tmp/issue43-app.js' | shasum -a 256 -c -
           printf '%s  %s\n' '354c910bd460e24daf24fa38a428697f5d627c06f0002e0917eb73fc9247f6ef' '/tmp/issue43-index.html' | shasum -a 256 -c -
           printf '%s  %s\n' 'cbb469c19907d98ec7a664a1948490534b3680235a8efe4dd3e45a0d48dc8ca6' '/tmp/issue43-build-info.json' | shasum -a 256 -c -
-          curl --fail --silent --show-error --location --retry 5 --retry-delay 2 --retry-all-errors "$api/health" -o /tmp/issue43-health.json
+          curl --fail --silent --show-error --max-time 20 "$api/health" -o /tmp/issue43-health.json
           node --input-type=module -e '
             import fs from "node:fs";
             const b=JSON.parse(fs.readFileSync("/tmp/issue43-build-info.json","utf8"));
@@ -37,6 +46,6 @@ jobs:
             if(h.ok!==true||h.build!==source||h.qaRun!=="20261101a"||h.environment!=="staging")process.exit(11);
             console.log("ISSUE43_SERVED_ASSETS_AND_API_HEALTH_PASS");
           '
-          status=$(curl -sS -o /tmp/issue43-unauth.json -w '%{http_code}' "$api/api/requests?order=ISSUE43-NOT-A-REAL-ORDER")
+          status=$(curl -sS --max-time 20 -o /tmp/issue43-unauth.json -w '%{http_code}' "$api/api/requests?order=ISSUE43-NOT-A-REAL-ORDER")
           test "$status" = "401" -o "$status" = "403" || { echo "ISSUE43_UNAUTH_DENIAL_FAILED status=$status"; exit 12; }
           echo "ISSUE43_UNAUTH_ACCESS_DENIED_PASS"
