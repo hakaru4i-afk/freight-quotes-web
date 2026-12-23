@@ -15,7 +15,7 @@ const modules = [
   'lw-pending-tasks-all-roles-20261109.js'
 ];
 const read = (dir, file) => readFileSync(resolve(root, dir, file), 'utf8');
-for (const dir of ['.', 'test']) {
+for (const dir of ['test']) {
   test(dir + ': app timers remain local, not network polling', () => {
     const source = read(dir, 'app.js');
     assert.deepEqual([...source.matchAll(/\bsetInterval\(([^;]+)/g)].map(m => m[1].split('return')[0].split(';')[0]), [

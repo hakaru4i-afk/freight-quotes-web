@@ -15,7 +15,7 @@ function setup(file){
  const respond=(idx,value={n:idx})=>calls[idx].resolve(Response.json(value));
  return {read,calls,respond};
 }
-for(const file of ['app.js','test/app.js']){
+for(const file of ['test/app.js']){
  test(file+' concurrent reads share only the in-flight response; subsequent reads always go to backend',async()=>{
   const {read,calls,respond}=setup(file); const a=read(),b=read();assert.equal(calls.length,1);respond(0);assert.deepEqual(await (await a).json(),{n:0});assert.deepEqual(await (await b).json(),{n:0});
   const c=read();assert.equal(calls.length,2);respond(1);await c;

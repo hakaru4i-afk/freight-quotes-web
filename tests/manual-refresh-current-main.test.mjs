@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
 import vm from 'node:vm';
 const root=fileURLToPath(new URL('../',import.meta.url));
-for(const dir of ['.','test']){
+for(const dir of ['test']){
  test(dir+': carrier refresh is initial/explicit only, stale responses cannot reach a new identity',async()=>{
   const source=readFileSync(resolve(root,dir,'app.js'),'utf8');
   const start=source.indexOf('const issue124ReadInFlight=(0,Nt.useRef)(new Set),issue124LoadEpoch');

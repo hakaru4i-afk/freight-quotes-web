@@ -86,7 +86,7 @@ test("Carrier-only heading says awarded work; other role titles remain unchanged
  assert.equal(api.word("heading"),"Задачи, ожидающие выполнения");
 });
 
-test("Owner process-control addition preserves published SH71 carrier logic except exact removed background listeners",()=>{
+test("Owner process-control addition preserves every line of published SH71 carrier logic",()=>{
  const p=readFileSync("lw-pending-tasks-all-roles-20261109.js","utf8");
  const staging=readFileSync("test/lw-pending-tasks-all-roles-20261109.js","utf8");
  const start=p.indexOf('\nconst CONTROL_ID="lw-owner-process-control";');
@@ -98,11 +98,7 @@ test("Owner process-control addition preserves published SH71 carrier logic exce
   .replace('if(!roles.has(role)){clearControl();state.role="";','if(!roles.has(role)){state.role="";')
   .replace('if(role!==state.role){clearControl();state.visible=5;','if(role!==state.role){state.visible=5;')
   .replace(' }catch(_){\n  clearControl();\n  state.items=[];state.total=0;state.errors=["network"];',' }catch(_){\n  state.items=[];state.total=0;state.errors=["network"];');
- const focus='window.addEventListener("focus",()=>{if(Date.now()-state.updated>60000)refresh();});\n';
- const visibility='document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh();});\n';
- assert.equal(published.split(focus).length,2);
- assert.equal(published.split(visibility).length,2);
- assert.equal(original,published.replace(focus,'').replace(visibility,''));
+ assert.equal(original,published);
  assert.notEqual(staging,published);
  assert.match(source,/async function fetchCarrier\(\)/);
  assert.doesNotMatch(source,/tasks.push\(makeTask\("invite:"/);

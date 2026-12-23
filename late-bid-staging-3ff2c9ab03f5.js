@@ -112,7 +112,6 @@ function lockWinnerButtons(active){
    if(isBlocked){btn.disabled=true;btn.title="Пока готовится поздняя ставка, выбор победителя заблокирован";}
  });
 }
-let initialRefreshAttempted=false;
 async function refresh(){
  // Late-bid checks belong only to Owner and Carrier. Never call the API
  // or show diagnostic status in VED, Supplier, Designer or other cabinets.
@@ -130,7 +129,7 @@ async function refresh(){
    document.querySelector('#late-bid-controls-owner,#late-bid-controls-carrier')?.remove();
    return;
  }
- if(refreshPending)return;refreshPending=true;initialRefreshAttempted=true;
+ if(refreshPending)return;refreshPending=true;
  try{
   const data=await api(quotePage?"?order="+encodeURIComponent(orderCode()):"");
   latest=data;
@@ -167,7 +166,7 @@ document.addEventListener("click",ev=>{
 if(quotePage){document.addEventListener("change",ev=>{if(ev.target.matches('input[name="order"]'))refresh();});}
 const observer=new MutationObserver(()=>{
  if(!latest){
-   if(!initialRefreshAttempted&&(quotePage||location.hash.split("?")[0]==="#carrier-orders"||location.hash.split("?")[0]==="#offers"))refresh();
+   if(quotePage||location.hash.split("?")[0]==="#carrier-orders"||location.hash.split("?")[0]==="#offers")refresh();
    return;
  }
  if(quotePage){const root=document.querySelector("#late-bid-controls");if(!root)quoteView(latest);return;}
@@ -185,6 +184,7 @@ const observer=new MutationObserver(()=>{
 });
 observer.observe(document.documentElement,{childList:true,subtree:true});
 document.addEventListener("DOMContentLoaded",refresh);
-window.addEventListener("hashchange",()=>{initialRefreshAttempted=false;refresh();});
+window.addEventListener("hashchange",refresh);
+setInterval(()=>{if(!document.hidden)refresh();},20000);
 refresh();
 })();

@@ -75,6 +75,6 @@ async function load(){
 }
 
 let tick=false;new MutationObserver(()=>{if(tick)return;tick=true;requestAnimationFrame(()=>{tick=false;const role=signed()?(owner()?'owner':'staff'):'guest';if(role!==currentRole)paint()})}).observe(document.documentElement,{subtree:true,childList:true});
-function start(){document.body.append(root);load();}
+function start(){document.body.append(root);load();setInterval(load,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })();

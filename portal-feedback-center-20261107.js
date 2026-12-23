@@ -352,5 +352,6 @@ const obs=new MutationObserver(()=>{
  pending=true;requestAnimationFrame(()=>{pending=false;lastRoot=r;loaded=false;render();void load();});
 });
 obs.observe(document.documentElement,{childList:true,subtree:true});
+setInterval(()=>{if(document.visibilityState==='visible'&&data.owner&&selected){void fetchExecutions().then(()=>render()).catch(()=>{error='GitHub status is temporarily unavailable';render();});void refreshReleaseReadiness();void refreshReleaseProgress();}},30000);
 if(root()){render();void load();}
 })();

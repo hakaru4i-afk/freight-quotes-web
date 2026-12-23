@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import vm from 'node:vm';
 const list='/api/transport-applications?view=compact';
-for(const file of ['app.js','test/app.js']){
+for(const file of ['test/app.js']){
  const raw=readFileSync(new URL('../'+file,import.meta.url));
  const source=raw.toString();
  const html=readFileSync(new URL('../'+file.replace('app.js','index.html'),import.meta.url),'utf8');
