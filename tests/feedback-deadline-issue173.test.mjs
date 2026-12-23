@@ -28,9 +28,11 @@ function probe(script=source){
  return context.__probe;
 }
 
-test('published bytes match the approved release and staging retains the Issue #173 behavior',()=>{
- const published=readFileSync(paths[0],'utf8');
- assert.equal(readFileSync(paths[2],'utf8'),published,paths[2]);
+test('historical approved release stays intact; candidate only removes the read timer and preserves Issue #173',()=>{
+ const published=readFileSync(paths[2],'utf8');
+ const timer="setInterval(()=>{if(document.visibilityState==='visible'&&data.owner&&selected){void fetchExecutions().then(()=>render()).catch(()=>{error='GitHub status is temporarily unavailable';render();});void refreshReleaseReadiness();void refreshReleaseProgress();}},30000);"+'\n';
+ assert.equal(published.split(timer).length,2,'only exact approved periodic read may be removed');
+ assert.equal(readFileSync(paths[0],'utf8'),published.replace(timer,''),'all other approved bytes must remain intact');
  const stage=probe(readFileSync(paths[1],'utf8'));
  assert.equal(stage.requestStatus({status:'release',release_date:'2026-11-22'}),'Выпуск');
  assert.equal(stage.deadlineState({status:'in_progress',release_date:'2026-11-22'},{}),'Просрочено');

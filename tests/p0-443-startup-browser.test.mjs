@@ -53,9 +53,14 @@ for(const env of ['production','staging'])test(env+' startup survives transient 
   await page.locator('.cabinet-sidebar').first().waitFor({state:'visible',timeout:15000});
   assert.equal(accessReads,2);
   deny=true;
-  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await page.evaluate(()=>{window.dispatchEvent(new Event('focus'));document.dispatchEvent(new Event('visibilitychange'));});
+  await page.waitForTimeout(250);
+  assert.equal(accessReads,2,'focus and visibility must not issue access reads');
+  accessReads=0;failFirst=false;
+  await page.reload({waitUntil:'domcontentloaded'});
   await page.locator('#root [role=alert]').filter({hasText:/Права доступа не подтверждены/}).first().waitFor({state:'visible',timeout:15000});
-  assert.equal(await page.locator('.cabinet-sidebar').count(),0,'denied access must unmount authenticated workspace');
+  assert.equal(accessReads,1,'explicit reload sees the terminal access denial without retry');
+  assert.equal(await page.locator('.cabinet-sidebar').count(),0,'denied access must not mount authenticated workspace');
   assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
  }finally{await context.close();await browser.close();}
 });
