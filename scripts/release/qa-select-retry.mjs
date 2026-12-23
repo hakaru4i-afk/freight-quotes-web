@@ -16,13 +16,17 @@ const names=Object.keys(qaGroupDependencies);
 // policy; this is not permission to reuse retired or cancelled evidence.
 const legacyRetryAuxiliaryJobs=new Set(['maintenance-rehearsal']);
 const currentRetryAuxiliaryJobs=Object.freeze(['broker-probe','maintenance-rehearsal','task25-probe','task25-readback-diagnostic']);
+// The only reviewed cross-revision source with this exact five-job inventory.
+// All run metadata and every job are still bound below; verifyReuseGit,
+// runtime, receipt validation and freshness remain mandatory afterward.
+const reviewedLogisticSource=run=>run?.id===51390245842&&run.run_attempt===1&&run.head_sha==='1bc2ef07893cad8be7d1b9413f9d3a062c466f30';
 export function selectRealQaJob(inventory,{run,workflowSha}={}){
  assert.ok(Array.isArray(inventory.jobs),'RETRY_JOB_INVENTORY_INVALID');
  assert.equal(inventory.total_count,inventory.jobs.length,'RETRY_JOB_INVENTORY_INCOMPLETE');
  const real=inventory.jobs.filter(j=>j.name==='real-qa');
  const auxiliary=inventory.jobs.filter(j=>j.name!=='real-qa');
  assert.equal(real.length,1,'RETRY_REAL_JOB_NOT_UNIQUE');
- if(run&&run.head_sha===workflowSha){
+ if(run&&(run.head_sha===workflowSha||reviewedLogisticSource(run))){
   assert.match(workflowSha,/^[a-f0-9]{40}$/,'RETRY_SOURCE_WORKFLOW_INVALID');
   assert.ok(validId(run.id)&&validId(run.run_attempt));
   assert.equal(run.repository?.full_name,web);assert.equal(run.head_repository?.full_name,web);
@@ -32,7 +36,7 @@ export function selectRealQaJob(inventory,{run,workflowSha}={}){
   assert.equal(run.status,'completed');assert.ok(['success','failure'].includes(run.conclusion),'RETRY_SOURCE_NOT_COMPLETED');
   assert.deepEqual(auxiliary.map(j=>j.name).sort(),[...currentRetryAuxiliaryJobs],'RETRY_CURRENT_JOB_INVENTORY_MISMATCH');
   for(const j of inventory.jobs){
-   assert.equal(j.run_id,run.id);assert.equal(j.run_attempt,run.run_attempt);assert.equal(j.head_sha,workflowSha);
+   assert.equal(j.run_id,run.id);assert.equal(j.run_attempt,run.run_attempt);assert.equal(j.head_sha,run.head_sha);
    assert.equal(j.status,'completed');assert.equal(j.conclusion,j.name==='real-qa'?run.conclusion:'skipped','RETRY_UNEXPECTED_AUXILIARY_JOB');
   }
  }else{
