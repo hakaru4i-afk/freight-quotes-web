@@ -1,6 +1,6 @@
 {
   "environment": "staging",
-  "version": "5c8d8fc78cb09c14a977",
+  "version": "875cb42d8ed766f39af3",
   "releaseVersion": "SH-01.30.59 v",
   "ownerReleaseVersion": "OW-01.30.52 v",
   "releaseNotice": "release-status.json",
@@ -27,7 +27,7 @@
   "stagingPatch": "SH-01.30.50 v candidate: canonical archives, cooperation and process drafts; RELEASE_BLOCKED. Full acceptance remains open.",
   "patchSourceBranch": "fix/issue47-complete-staging",
   "patchSourceCommit": "5a7b3bce66565dfc9de76e3fb746e4a8d2d89986",
-  "servedAppBlobSha": "4bf4951092e1e245af57544aeba5d3fbc4098a4c",
+  "servedAppBlobSha": "5695088a039ec9e7f31280c9f942faf1e9dcb075",
   "sourceHashNote": "Original Task1 bundle provenance retained. The staging API deployment and served asset hashes are recorded separately. Source candidate identity only; no staging or production deployment performed.",
   "task2Complete": false,
   "task2": {
@@ -71,8 +71,8 @@
     },
     "frontendCandidateComponents": {
       "app.js": {
-        "gitBlob": "4bf4951092e1e245af57544aeba5d3fbc4098a4c",
-        "sha256": "d66667095b5c5eaf52343ad432dd77aee345858f03f012eb5d569936489f22b3"
+        "gitBlob": "5695088a039ec9e7f31280c9f942faf1e9dcb075",
+        "sha256": "e79b833ef85735484e0617eb842e73c6f4a71dc5181a2821fbf9af7737818e31"
       },
       "task2-panel.js": {
         "gitBlob": "e27b3d0f22b436fd1ef9ecc0eb49932e08972007",
@@ -573,7 +573,7 @@
     "sharedBackendBundleSha256": "ee71d39784b7d463c3f7d545d3c264b156b164a12ce10ec1d2f165af4904ee66"
   },
   "businessProcessReview": {
-    "modelVersion": "20261205-logic-21-a04-answer-filters",
+    "modelVersion": "20261223-logic-22-manual-refresh",
     "scope": "unpublished-candidate",
     "status": "RELEASE_BLOCKED",
     "technicalAndLogicSeparate": true,
@@ -592,12 +592,12 @@
     "blobSha": "516d6ad7209f653e66a4ebeb5c1c63a8148e383f",
     "status": "CANDIDATE_SPA_MOUNT_FIX"
   },
-  "stagingAssetBuildId": "5c8d8fc78cb09c14a977",
+  "stagingAssetBuildId": "875cb42d8ed766f39af3",
   "currentAssetSha256": {
     "action-layout-hotfix.css": "86974b0594d3dca6530309cdda6c86771078961d1a272066ff5675d75560db11",
     "alignment-help-20261111.js": "279833eb3a91385bd2df8f0410f3ddf8038dcd6ceb8733abcaefcee5cacc3672",
     "alignment-role-help.json": "e58fafaf4fa0ffb268167650e0d50a5c649bb3066548e9c6662de8a13f8297a3",
-    "app.js": "d66667095b5c5eaf52343ad432dd77aee345858f03f012eb5d569936489f22b3",
+    "app.js": "e79b833ef85735484e0617eb842e73c6f4a71dc5181a2821fbf9af7737818e31",
     "backup-maintenance-client.js": "4b26d89e125451e3aa1afa11fd98c7b2ca0deba26cadcb18238b21eac4e13594",
     "carrier-acceptance-workflow-20261107.css": "929353a9a86ca9128a9b99c51240112c26e73d39dc7741fb206d08c9d5ea53e3",
     "carrier-acceptance-workflow-20261107.js": "686b4ba2b95d92fa7807c8ba388d5bb6ddbe3332da4b966405d0a86994054a91",
@@ -644,7 +644,7 @@
     "owner-register-task-actions-20261121.css": "f8300e1eb786dd9592629508df7703621a87aff066ba78231637307726e26984",
     "owner-register-task-actions-20261121.js": "e2e88e336d85472baae66b60f842a6f3eb5114b19f28bfc3d14240a902d80217",
     "owner-registers-20261111.css": "36003be4c0853fb1decf7c1dbeca0ae12e446880d6d2d3f5bba58c4faaea6dd1",
-    "owner-registers-20261111.js": "7a0b5045729e31bfdca62407715ed58f4bf7959efc9f44e9e32c9fb119f2b829",
+    "owner-registers-20261111.js": "a283a150311f4a91d69d73b48b4425fb1c0307eb78bce3b419f838727c6264f0",
     "owner-team-users-20261117.css": "2b0146ed84d868d1a0b0f1bf55892b79a4d311b61db0991729720553a85c6a4c",
     "owner-team-users-20261117.js": "61a2159ce5e986be3df70155f073ffb3a5064dbf312d2c324f4ec7c33fb48fbb",
     "owner-ui-unification-20261117.css": "a681eeb095b75e7cedae8a9dbde4d995adddaacdff372ec52c8c5047210e2205",
@@ -711,8 +711,8 @@
   "sourceCommitKind": "HISTORICAL_ORIGINAL_BUNDLE",
   "sourceHashKind": "HISTORICAL_ORIGINAL_BUNDLE",
   "builtAtKind": "HISTORICAL_ORIGINAL_BUNDLE_BUILD",
-  "assetBuildRecordedAt": "2026-12-23T06:37:36.990Z",
-  "processModelVersion": "20261205-logic-21-a04-answer-filters",
+  "assetBuildRecordedAt": "2026-12-23T06:56:33.771Z",
+  "processModelVersion": "20261223-logic-22-manual-refresh",
   "mapGeocode01": {
     "issue": 50,
     "businessVersion": "SH-01.30.52 v",

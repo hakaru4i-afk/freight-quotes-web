@@ -7,7 +7,6 @@ import vm from 'node:vm';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const modules = [
   'lw-ved-shared-chat-20261109.js',
-  'owner-registers-20261111.js',
   'owner-command-center-20261108.js',
   'portal-release-status-20261117.js',
   'portal-feedback-center-20261107.js',
@@ -64,3 +63,11 @@ for (const dir of ['test']) {
     assert.equal(requests.length, 2);
   });
 }
+
+// The two deployed copies of this specific module must remain byte-identical
+// until a protected dual-environment promotion. Do not count it as optimized.
+test('Owner register polling removal remains blocked by exact production/staging parity', () => {
+  const published = read('.', 'owner-registers-20261111.js');
+  assert.equal(read('test', 'owner-registers-20261111.js'), published);
+  assert.match(published, /setInterval\(/, 'known remaining polling, not a manual-refresh PASS');
+});
