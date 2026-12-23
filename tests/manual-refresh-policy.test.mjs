@@ -71,3 +71,29 @@ test('Owner register polling removal remains blocked by exact production/staging
   assert.equal(read('test', 'owner-registers-20261111.js'), published);
   assert.match(published, /setInterval\(/, 'known remaining polling, not a manual-refresh PASS');
 });
+
+// Legacy smoke tests retain their real denials, but cannot spend Staging quota on push.
+for (const [file, probe] of [['issue47-late-staging.yml','/api/late-bid-drafts'],['lw-permanent-delete-staging.yml','/api/registry'],['owner-permanent-delete.yml','/api/registry']]) {
+  test(file + ': source checks stay automatic; live checks are explicitly gated', () => {
+    const yaml=read('.github/workflows',file);
+    assert.match(yaml,/push:/); assert.match(yaml,/node --test/);
+    assert.match(yaml,/workflow_dispatch:/); assert.match(yaml,/default: 'CANCEL'/);
+    assert.ok(yaml.includes("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'STAGING API CHECK'"));
+    assert.ok(yaml.includes("owner-portal-production-release"));
+    assert.ok(yaml.includes(probe)); assert.match(yaml,/403/);
+  });
+}
+test('QA observer: no background polling; initial load and explicit refresh only; concurrent clicks coalesce', async () => {
+  const html=read('test','qa-observer.html');
+  assert.doesNotMatch(html,/\bsetInterval\(/);
+  const start=html.indexOf('let refreshing=false;'),end=html.indexOf('</script>',start);
+  assert.ok(start>=0&&end>start);
+  let release,handler,count=0;
+  const wait=new Promise(resolve=>{release=resolve});
+  const load=()=>{count++;return wait};
+  const context={load,live:load,loadRobots:load,loadRelease:load,document:{getElementById(id){assert.equal(id,'refresh-qa');return {addEventListener(name,fn){assert.equal(name,'click');handler=fn}}}}};
+  vm.runInNewContext(html.slice(start,end),context);
+  assert.equal(count,4); await handler(); assert.equal(count,4);
+  release(); await new Promise(resolve=>setImmediate(resolve));
+  await handler(); assert.equal(count,8);
+});

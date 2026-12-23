@@ -171,7 +171,7 @@ async function live(){
   document.getElementById("live-jobs").replaceChildren(el("p","Автопроверки не получают статус полного E2E.","meta"));
  }
 }
-document.getElementById("refresh-qa").addEventListener("click",()=>{load();live()});
+
 async function loadRobots(){
  const state=document.getElementById("robot-state");
  try{
@@ -208,6 +208,14 @@ async function loadRelease(){
   for(const b of (j.blockers||[]).slice(0,12)){const li=el("li");li.append(el("strong",b.id+": "));li.append(el("span",b.reason||"Без доказательства"));list.append(li)}
  }catch(e){state.textContent="Данные проверки допуска временно недоступны; по умолчанию выпуск заблокирован. "+e.message}
 }
-load();live();loadRobots();loadRelease();setInterval(()=>{if(!document.hidden){load();live();loadRobots();loadRelease()}},90000);
+let refreshing=false;
+async function refreshObserver(){
+ if(refreshing)return;
+ refreshing=true;
+ try{await Promise.all([load(),live(),loadRobots(),loadRelease()])}
+ finally{refreshing=false}
+}
+document.getElementById("refresh-qa").addEventListener("click",refreshObserver);
+void refreshObserver();
 </script>
 </body></html>

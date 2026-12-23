@@ -7,10 +7,18 @@ on:
       - 'test/late-bid-staging.js'
       - 'test/index.html'
       - 'test/build-info.json'
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Live Staging diagnostics only after checking free quota'
+        type: choice
+        required: true
+        options: ['CANCEL', 'STAGING API CHECK']
+        default: 'CANCEL'
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  group: ${{ github.event_name == 'workflow_dispatch' && inputs.confirmation == 'STAGING API CHECK' && 'owner-portal-production-release' || format('{0}-{1}-{2}', github.workflow, github.event_name, github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   verify:
@@ -25,7 +33,8 @@ jobs:
       - run: node --check test/app.js
       - run: node --check test/late-bid-staging.js
       - run: node --test tests/issue47-late-ui.test.mjs tests/issue47-task2-csv.test.mjs
-      - name: Staging-only API auth smoke
+      - name: Staging-only API auth smoke (explicit live window)
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'STAGING API CHECK'
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';

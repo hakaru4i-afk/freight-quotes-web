@@ -9,10 +9,17 @@ on:
       - "tests/owner-permanent-delete.test.mjs"
       - ".github/workflows/owner-permanent-delete.yml"
   workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Live Staging diagnostics only after checking free quota'
+        type: choice
+        required: true
+        options: ['CANCEL', 'STAGING API CHECK']
+        default: 'CANCEL'
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  group: ${{ github.event_name == 'workflow_dispatch' && inputs.confirmation == 'STAGING API CHECK' && 'owner-portal-production-release' || format('{0}-{1}-{2}', github.workflow, github.event_name, github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   code:
@@ -27,7 +34,7 @@ jobs:
       - name: Verify registry, FAQ, permanent delete and syntax
         run: node --test tests/owner-permanent-delete.test.mjs
   served-staging:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'STAGING API CHECK'
     needs: code
     runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
     timeout-minutes: 8
@@ -53,6 +60,7 @@ jobs:
           echo 'FAIL: Pages is not serving the expected staging app'
           exit 1
   api-negative:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'STAGING API CHECK'
     needs: code
     runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
     timeout-minutes: 3
