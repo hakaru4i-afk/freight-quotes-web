@@ -1,3 +1,4 @@
+import {selectRealQaJob,selectRetry} from '../scripts/release/qa-select-retry.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
@@ -31,4 +32,24 @@ test('protected job reserves 10 minutes and never wraps evidence or session clea
  assert.ok(job.indexOf('id: previous_ui_compatibility')<job.indexOf('id: nov14'));
  const work=job.slice(0,job.indexOf('name: Record exact full-run retry source'));assert.match(work,/qa_budget node tests\/map50-published-chain/);assert.match(work,/qa_budget node tests\/site-audit-real/);
  const cleanup=job.slice(job.indexOf('name: Close issued synthetic QA credentials'));assert.ok(cleanup.includes('Verify revocation and remove private runner files'));assert.doesNotMatch(cleanup.split('  maintenance-rehearsal:')[0],/qa_budget node/);
+});
+
+test('fresh exact ordinary QA inventory matches every declared job, all diagnostic jobs skipped',()=>{
+ const workflow=readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
+ const declared=[...workflow.slice(workflow.indexOf('\njobs:\n')).matchAll(/^  ([a-z][a-z0-9-]*):\s*$/gm)].map(m=>m[1]).sort();
+ const expected=['broker-probe','maintenance-rehearsal','real-qa','task25-probe','task25-readback-diagnostic'];
+ assert.deepEqual(declared,expected);
+ const c='c'.repeat(40),d='d'.repeat(40),repo='hakaru4i-afk/freight-quotes-web';
+ const run={id:12345,run_attempt:1,head_sha:c,head_branch:'main',event:'workflow_dispatch',repository:{full_name:repo},head_repository:{full_name:repo},path:'.github/workflows/isolated-qa-oidc-browser.yml',actor:{login:'hakaru4i-afk'},triggering_actor:{login:'hakaru4i-afk'},status:'completed',conclusion:'failure'};
+ const identity={run,workflowSha:run.head_sha};
+ const real={name:'real-qa',run_id:run.id,run_attempt:run.run_attempt,head_sha:c,status:'completed',conclusion:'failure'};
+ const auxiliary=expected.filter(n=>n!=='real-qa').map(name=>({name,run_id:run.id,run_attempt:run.run_attempt,head_sha:run.head_sha,status:'completed',conclusion:'skipped'}));
+ const jobs=[real,...auxiliary],inv=jobs=>({total_count:jobs.length,jobs});
+ assert.equal(selectRealQaJob(inv(jobs),identity),real);
+ assert.throws(()=>selectRealQaJob(inv(jobs)),/RETRY_UNEXPECTED_AUXILIARY_JOB/);
+ assert.throws(()=>selectRealQaJob(inv(jobs),{run,workflowSha:d}),/RETRY_UNEXPECTED_AUXILIARY_JOB/);
+ for(const bad of [jobs.slice(0,-1),[...jobs,auxiliary[0]],[...jobs,{...auxiliary[0],name:'fast-release'}],...['success','failure','cancelled'].map(conclusion=>[real,{...auxiliary[0],conclusion},...auxiliary.slice(1)]),[real,{...auxiliary[0],run_attempt:2},...auxiliary.slice(1)],[real,{...auxiliary[0],head_sha:d},...auxiliary.slice(1)],[real,{...auxiliary[0],run_id:999},...auxiliary.slice(1)]])assert.throws(()=>selectRealQaJob(inv(bad),identity));
+ assert.throws(()=>selectRealQaJob(inv(jobs),{run:{...run,conclusion:'cancelled'},workflowSha:c}),/RETRY_SOURCE_NOT_COMPLETED/);
+ assert.throws(()=>selectRealQaJob(inv(jobs),{run:{...run,actor:{login:'other'}},workflowSha:c}));
+ assert.throws(()=>selectRetry({run:{...run,conclusion:'cancelled'},job:{...real,conclusion:'cancelled'}}));
 });

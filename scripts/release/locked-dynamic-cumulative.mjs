@@ -10,7 +10,7 @@ import {selectRetry,verifySelectedOutcomes,selectRealQaJob} from './qa-select-re
 import {qaGroups,evidenceGroup,reconcileGroups,verifyGroupProvenance} from './qa-group-evidence.mjs';
 import {compileE2e,candidateRequiresRoleReports} from './locked-e2e-evidence.mjs';
 const read=p=>JSON.parse(readFileSync(p,'utf8'));
-async function loadSource(id,scope,root,token,workflowSha,now){
+async function loadSource(id,scope,root,token,workflowSha,compilerWorkflowSha,now){
  assert.ok(validId(id));const path='repos/'+web+'/actions/runs/'+id;
  const run=ghJson(path,token);
  assert.equal(run.id,Number(id));assert.ok(validId(run.run_attempt));
@@ -23,7 +23,7 @@ async function loadSource(id,scope,root,token,workflowSha,now){
  requireFreshTime(run.run_started_at,now-24*60*60*1000,now);
  requireFreshTime(run.updated_at,Date.parse(run.run_started_at),now);
  const jobs=ghJson(path+'/attempts/'+run.run_attempt+'/jobs?per_page=100',token);
- const job=selectRealQaJob(jobs);assert.equal(job.name,'real-qa');assert.equal(job.run_id,run.id);assert.equal(job.run_attempt,run.run_attempt);
+ const job=selectRealQaJob(jobs,{run,workflowSha:compilerWorkflowSha});assert.equal(job.name,'real-qa');assert.equal(job.run_id,run.id);assert.equal(job.run_attempt,run.run_attempt);
  assert.equal(job.head_sha,workflowSha);assert.equal(job.status,'completed');assert.equal(job.conclusion,run.conclusion);
  for(const name of ['Verify the live staging assets and deployed isolated API before opening sessions','Verify real QA sessions and role identities','Close issued synthetic QA credentials and revoke their sessions','Verify revocation and remove private runner files',scope==='base'?'Record exact full-run retry source':'Verify selected retry groups without issuing release acceptance']){
   assert.equal(job.steps.filter(s=>s.name===name&&s.conclusion==='success').length,1,'SOURCE_STEP_NOT_PASSED:'+name);
@@ -86,8 +86,8 @@ export async function compileDynamic({baseId,retryId,current,after,run,output,to
   const retrySha=ghJson('repos/'+web+'/actions/runs/'+retryId,token).head_sha;
   if(sourceSha===retrySha)verifyDynamicCompilerRevision(sourceSha,run.workflowSha,baseId,retryId);
   else assert.equal(retrySha,run.workflowSha,'CROSS_REVISION_COMPILER_CHANGED');
-  const base=await loadSource(baseId,'base',root,token,sourceSha,now);
-  const retry=await loadSource(retryId,'retry',root,token,retrySha,now);
+  const base=await loadSource(baseId,'base',root,token,sourceSha,run.workflowSha,now);
+  const retry=await loadSource(retryId,'retry',root,token,retrySha,run.workflowSha,now);
   assert.ok(base.source.endedAt<=retry.source.startedAt,'DYNAMIC_SOURCE_ORDER_INVALID');
   const plan=selectRetry({run:base.run,job:base.job,receipt:base.receipt,lock,runtime:current,workflowSha:retrySha,now});
   const rr=retry.receipt;
