@@ -1,3 +1,4 @@
+import {awaitClosedIntake} from './helpers/qa-await-intake.mjs';
 import {task25,task25DeploymentFromReceipt} from '../scripts/release/locked-qa-task25.mjs';
 import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
 import {verifyBrowserHealth} from './helpers/isolated-qa-acceptance.mjs';
@@ -81,14 +82,7 @@ async function linkedMarket(kind,amountB){
  // would misclassify even already submitted timely offers as missed responses.
  // Prepare both independent rounds before waiting so their clocks overlap.
  return async()=>{
-  const limit=Date.now()+5*60000;
-  for(;;){
-   const source=ok(await call('owner','/api/requests?order='+encodeURIComponent(order)),'read deadline');
-   assert.equal(source.request.round_id,round);assert.equal(source.request.lifecycle_state,'active');
-   if(source.closed===true)break;
-   assert.ok(Date.now()<limit&&Date.parse(source.request.deadline+'+03:00')<=limit,'Privacy fixture intake did not close');
-   await new Promise(resolve=>setTimeout(resolve,3000));
-  }
+  await awaitClosedIntake({round,limitMs:5*60000,read:async()=>ok(await call('owner','/api/requests?order='+encodeURIComponent(order)),'read deadline')});
   for(const actor of ['carrierA','carrierB']){
    const {policy}=ok(await call('owner','/api/service-level?login='+encodeURIComponent(actors[actor].login)),'read fixture policy');
    assert.equal(policy.tenderEligible,true,'SECURITY carrier must remain eligible: '+actor+' score='+policy.score);

@@ -1,3 +1,4 @@
+import {awaitClosedIntake} from './helpers/qa-await-intake.mjs';
 import {qaQuoteValidity} from './helpers/qa-quote-validity.mjs';
 import {task25,task25DeploymentFromReceipt} from '../scripts/release/locked-qa-task25.mjs';
 import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
@@ -413,15 +414,10 @@ try{await runActors(actors,async actor=>{
    const {order,round:sourceRound}=previous?continuedOwnerCreate(previous):
     ownerCreateFixture(JSON.parse(await readFile(evidenceDir+'/browser-results-owner-create.json','utf8')),report);
    rec.createdOrder=order;
-   const until=Date.now()+7*60000;
-   for(;;){
+   await awaitClosedIntake({round:sourceRound,limitMs:7*60000,read:async()=>{
     const status=await directQaFetch('/api/requests?order='+encodeURIComponent(order),{headers:{Authorization:'Bearer '+sessions.owner}});
-    assert.equal(status.status,200);const payload=await status.json();
-    assert.equal(payload.request.round_id,sourceRound);assert.equal(payload.request.lifecycle_state,'active');
-    if(payload.closed===true)break;
-    assert.ok(Date.now()<until&&Date.parse(payload.request.deadline+'+03:00')<=until,'Synthetic intake deadline did not close in the expected window');
-    await page.waitForTimeout(3000);
-   }
+    assert.equal(status.status,200);return status.json();
+   }});
    await page.reload({waitUntil:'domcontentloaded'});
    await page.locator('.cabinet-sidebar nav a[href="#answers"]').first().evaluate(el=>el.click());
    const answers=page.locator('.cabinet-panel[data-section="answers"]');await answers.waitFor({state:'visible'});

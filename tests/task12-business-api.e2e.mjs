@@ -1,3 +1,4 @@
+import {awaitClosedIntake} from './helpers/qa-await-intake.mjs';
 import {task25,task25DeploymentFromReceipt} from '../scripts/release/locked-qa-task25.mjs';
 import {protectedQaEvent} from './helpers/protected-qa-event.mjs';
 // Actual isolated QA HTTP requests. No fixture can target staging or production.
@@ -43,14 +44,7 @@ async function create(order,sourceLogistics=logistics,deadline='2099-12-15T12:00
 const variant=(amount=1500)=>({mode:'Авто',currency:'USD',amount,pickup:'2099-12-05',days:21,insurance:'Включено',includes:'Transport and documents',extras:'No extras',validUntil:'2099-12-20',incotermPlace:'Brest warehouse',dangerousGoods:'no',note:'Synthetic isolated QA offer',requestId:randomUUID()});
 const carriers=['carrierA','carrierB'];
 async function awaitIntake(order,round){
- const limit=Date.now()+4*60000;
- for(;;){
-  const payload=ok(await call('owner','/api/requests?order='+encodeURIComponent(order)));
-  assert.equal(payload.request.round_id,round);assert.equal(payload.request.lifecycle_state,'active');
-  if(payload.closed===true)return;
-  assert.ok(Date.now()<limit&&Date.parse(payload.request.deadline+'+03:00')<=limit,'Synthetic intake must close before selection');
-  await new Promise(resolve=>setTimeout(resolve,3000));
- }
+ await awaitClosedIntake({round,limitMs:4*60000,read:async()=>ok(await call('owner','/api/requests?order='+encodeURIComponent(order)))});
 }
 async function confirmSelection(order,round,body){
  await awaitIntake(order,round);

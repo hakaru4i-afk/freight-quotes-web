@@ -89,7 +89,7 @@ async function main(){
  const result=await executeReadOnlyGroups(async ({id})=>{
   const g=selected[id];
   const exit=await new Promise(resolve=>{
-   const child=spawn(process.execPath,[g.script],{env:{...process.env,...g.env,QA_READ_ONLY_GROUP_PARALLEL:'true',...(id==='PREVIOUS_UI_COMPATIBILITY'?{}:{QA_REVIEWED_BROWSER_GROUP:id})},stdio:'inherit'});
+   const child=spawn('bash',['scripts/release/qa-budget.sh',process.execPath,g.script],{env:{...process.env,...g.env,QA_READ_ONLY_GROUP_PARALLEL:'true',...(id==='PREVIOUS_UI_COMPATIBILITY'?{}:{QA_REVIEWED_BROWSER_GROUP:id})},stdio:'inherit'});
    child.once('error',()=>resolve(null));child.once('close',code=>resolve(code));
   });
   if(exit!==0)return 'failure';
