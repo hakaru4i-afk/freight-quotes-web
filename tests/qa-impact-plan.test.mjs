@@ -441,3 +441,49 @@ test('Owner continuation is bound to the exact prior run and attempt and cannot 
  assert.equal(requireOwnerContinuation(second,prior,{action:'CUMULATIVE',retryId:'12345'}).action,'CUMULATIVE');
  assert.deepEqual(parseOwnerQaRequest(id+':'+c,c),{requestId:id,workflowSha:c});
 });
+
+import {createHash} from 'node:crypto';
+
+test('quote calendar repair carries only unaffected real groups for exact immutable transition',()=>{
+ const source='32c2031da3ccdb913d59edb20aaf8e195090db3a',target='f'.repeat(40);
+ const lock={frontendSha:'57fd98d54f3962551cfa94e00d4089b8187a9ce5',backendSha:'27bad52b90d6da2c1ccda94db2416bbb84588501'};
+ const paths={
+  '.github/workflows/pr-quick-checks.yml':['d556af5b0c2afd15ec4a7745974b45f2c2416671','70189ffc427f7f5f08831bd0fe102094039ca072'],
+  'tests/task12-isolated-browser.e2e.mjs':['09d09deeef22c0c3405184e33a4d3bc11f1c8408','f23e7c01fc89b82ecc71b39c480ed79125917915'],
+  'tests/task12-published-qa20.e2e.mjs':['3d7aa63c8860bb4bf7656faa88c72c58524c493e','409dc0ec40b78621868cd71a1cabd338d9e138ad'],
+  'tests/helpers/qa-quote-validity.mjs':[null,'c43495cd770fbb3953619da313ddf6593f0e9d78'],
+  'tests/qa-quote-validity.test.mjs':[null,'420a3649fbff4f3f207210d334777043f6b07f73'],
+  'scripts/release/qa-reuse-policy.mjs':['3481a049992b573215cbee0f763a02ed21d6c498',null],
+  'tests/qa-impact-plan.test.mjs':['e8ebb79014e727aa1754a3a526d40bd660a77183',null]
+ };
+ const row=(p,add=false)=>':'+(add?'000000 100644 0000000 2222222 A':'100644 100644 1111111 2222222 M')+'\0'+p+'\0';
+ const input={sourceWorkflowSha:source,targetWorkflowSha:target,sourceLock:lock,targetLock:lock};
+ const raw=Object.entries(paths).map(([p,v])=>row(p,v[0]===null)).join('');
+ const git=(...args)=>{
+  if(args[0]==='merge-base')return '';
+  if(args[0]==='show')return JSON.stringify(lock);
+  if(args[0]==='diff')return args.includes(source)?raw:'';
+  if(args[0]==='rev-parse'){
+   const [ref,path]=args[1].split(':');
+   if(path==='test')return 'e'.repeat(40);
+   if(path==='tests/qa-impact-plan.test.mjs'&&ref===target)return createHash('sha1').update('blob '+Buffer.byteLength(readFileSync(path))+'\0').update(readFileSync(path)).digest('hex');
+   return paths[path]?.[ref===source?0:1]||'d'.repeat(40);
+  }
+  throw Error('unexpected git');
+ };
+ const proof=verifyReuseGit(input,git);
+ assert.deepEqual(proof.invalidated,['BID_CSV','BID_XLSX','MAP50','NOV14']);
+ const plan=planGroupRetry(all(),{...verified,invalidatedGroups:proof.invalidated});
+ for(const n of ['NOV14','API_PERFORMANCE','REQUEST_CREATE','BID_CSV','BID_XLSX','SELECTION','CARRIER_ACCEPT','CARRIER_TRACK','VED_WORK','LOGISTIC_DOCUMENT','VED_VERIFY','LOGISTIC_SECURITY','MAP50','BUSINESS_API','MODE_MATRIX','TENDER_PDF','SITE_AUDIT'])assert.ok(plan.retry.includes(n),n);
+ for(const n of ['CABINET_READ','SECURITY','OWNER_ALIGNMENT','PRIVATE_DENIALS','CABINET_MATRIX','PREVIOUS_UI_COMPATIBILITY'])assert.ok(plan.carry.includes(n),n);
+ assert.equal(plan.releaseAuthorized,false);
+ for(const [path,blobs] of Object.entries(paths)){
+  if(blobs[0])assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='rev-parse'&&args[1]===source+':'+path?'0'.repeat(40):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+  if(blobs[1]||path==='tests/qa-impact-plan.test.mjs')assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='rev-parse'&&args[1]===target+':'+path?'0'.repeat(40):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ }
+ for(const p of ['test/app.js','.github/workflows/isolated-qa-oidc-browser.yml','scripts/release/locked-dynamic-cumulative.mjs'])assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='diff'&&args.includes(source)?raw+row(p):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ assert.throws(()=>verifyReuseGit({...input,sourceWorkflowSha:'1'.repeat(40)},(...args)=>args[0]==='diff'&&args.includes('1'.repeat(40))?raw:git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='diff'&&!args.includes(source)?row('test/app.js'):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='diff'&&args.includes(source)?raw.replace(row('tests/helpers/qa-quote-validity.mjs',true),''):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+});
+

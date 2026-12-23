@@ -1,3 +1,4 @@
+import {qaQuoteValidity} from './helpers/qa-quote-validity.mjs';
 import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
 import{map50Scenario}from'./map50-real-scenario.mjs';
 import{addressedLogisticScenario}from'./addressed-logistic-real-scenario.mjs';
@@ -162,6 +163,7 @@ try{for(const actor of (process.env.QA_BROWSER_ACTORS||'owner,carrierA,carrierB,
     rec.publication.registrationNumber=stored.registration_no;rec.publication.registrationReadbackRequestId=readback.headers.get('x-freight-request-id');rec.publication.bitrixNumbers=2;
   }
   if(process.env.QA_BROWSER_BID==='true'&&['carrierA','carrierB'].includes(actor)){
+   const quoteValidity=qaQuoteValidity();
    const previous=JSON.parse(await readFile(evidenceDir+'/browser-results-owner.json','utf8'));const order=previous.roles[0].createdOrder;rec.bidOrder=order;
    await page.locator('.cabinet-sidebar nav a[href="#carrier-orders"]').first().evaluate(el=>el.click());
    const card=page.locator('article.carrier-request').filter({hasText:order}).first();await card.waitFor({state:'visible',timeout:60000});
@@ -174,7 +176,7 @@ try{for(const actor of (process.env.QA_BROWSER_ACTORS||'owner,carrierA,carrierB,
    await v.locator('select[name$=".mode"]').selectOption({label:process.env.QA_NOV14_RAIL==='true'?'ЖД':'Авто'});await v.locator('input[name$=".pickup"]').fill(map50?'2026-11-02':'2026-12-05');await v.locator('input[name$=".days"]').fill(process.env.QA_NOV14_RAIL==='true'?'65':'21');
    await v.locator('input[name$=".incotermPlace"]').fill(process.env.QA_NOV14_RAIL==='true'?'Китай, Пекин, станция Beijing Railway Station':map50?'Китай, Шэньчжэнь, порт Yantian':'Brest warehouse');
    if(map50)await v.locator('textarea[name$=".waypoints"]').fill(process.env.QA_NOV14_RAIL==='true'?'Россия, Забайкальск, станция Забайкальск':(actor==='carrierA'?'Китай, Шанхай':'Китай, Нинбо')+'\nБеларусь, Брест');await v.locator('select[name$=".insurance"]').selectOption({label:'Включено'});
-   await v.locator('input[name$=".validUntil"]').fill('2026-12-20');await v.locator('textarea[name$=".includes"]').fill('Transport and documents');await v.locator('textarea[name$=".extras"]').fill('No extras');
+   await v.locator('input[name$=".validUntil"]').fill(quoteValidity.iso);await v.locator('textarea[name$=".includes"]').fill('Transport and documents');await v.locator('textarea[name$=".extras"]').fill('No extras');
    if(process.env.QA_BROWSER_IMPORT==='xlsx'){
     const downloaded=page.waitForEvent('download');
     await form.getByRole('button',{name:'Скачать Excel-шаблон',exact:true}).click();
@@ -201,10 +203,10 @@ try{for(const actor of (process.env.QA_BROWSER_ACTORS||'owner,carrierA,carrierB,
     assert.equal(await amount.inputValue(),'1','Invalid date must reject the entire import');
     assert.ok(dialogs.some(d=>d.type==='alert'&&/дата/i.test(d.message)),'Invalid date needs an actionable message: '+JSON.stringify(dialogs));
     const before=report.calls.filter(c=>c.path==='/api/quote'&&c.method==='POST').length;
-    const bytes=Buffer.from('\uFEFF'+names.join(';')+'\r\n1550;20.12.2026;ВКЛЮЧЕНО\r\n');
+    const bytes=Buffer.from('\uFEFF'+names.join(';')+'\r\n1550;'+quoteValidity.csv+';ВКЛЮЧЕНО\r\n');
     await upload.setInputFiles({name:'qa-valid.csv',mimeType:'text/csv',buffer:bytes});
     await page.waitForFunction(()=>document.querySelector('input[aria-label="Общая ставка за партию"]').value==='1550');
-    assert.equal(await v.locator('input[name$=".validUntil"]').inputValue(),'2026-12-20');
+    assert.equal(await v.locator('input[name$=".validUntil"]').inputValue(),quoteValidity.iso);
     assert.equal(report.calls.filter(c=>c.path==='/api/quote'&&c.method==='POST').length,before);
     assert.ok(dialogs.some(d=>d.type==='confirm'));
     rec.csvImport={status:'PASS',utf8Bom:true,invalidDateRejectedAtomically:true,previewConfirmed:true,importDidNotSubmit:true,sha256:createHash('sha256').update(bytes).digest('hex')};
