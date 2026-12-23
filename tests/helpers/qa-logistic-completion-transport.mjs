@@ -40,8 +40,9 @@ async function once(url,options,ms,{fetchImpl,timeoutSignal},state){
  });
  const work=withQaRequestBudget(url,async()=>{
   signal.throwIfAborted();state.phase='await-headers';
-  const response=await fetchImpl(url,{...options,signal});
+  const response=await fetchImpl(url,{...options,signal,redirect:'manual'});
   state.httpStatus=response.status;state.phase='drain-body';
+  if(response.status>=300&&response.status<400){await response.body?.cancel();throw Error('QA_LOGISTIC_RECOVERY_REDIRECT_FORBIDDEN');}
   if(response.body)await response.clone().arrayBuffer();
   return response;
  },signal);
@@ -57,6 +58,7 @@ function exactReadback(s,c){
  const matching=s.tasks?.filter(t=>t.id===c.taskId)||[];
  assert.equal(matching.length,1,'QA_LOGISTIC_RECOVERY_TASK_IDENTITY');
  const t=matching[0];
+ assert.equal(t.order_code,c.order);assert.equal(t.source_kind,'request');assert.equal(t.source_id,c.sourceId);assert.equal(t.award_id,c.awardId);
  assert.equal(t.task_type,'ved_request_logistic');assert.equal(t.assigned_role,'logistic');assert.equal(t.assigned_login,c.actor);
  assert.ok(['open','in_progress','completed'].includes(t.status),'QA_LOGISTIC_RECOVERY_TASK_STATUS');
  const fileIds=(t.payload?.files||[]).map(f=>typeof f==='string'?f:f.id);

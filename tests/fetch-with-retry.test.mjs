@@ -15,7 +15,7 @@ import {exactLogisticCompletion,fetchLogisticCompletion,RECOVERY_BACKEND,RECOVER
 const endpoint='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-api-qa-rc20261110/api/task2?forceFunctionRegion=eu-central-1';
 const c={backend:RECOVERY_BACKEND,frontend:RECOVERY_FRONTEND,actor:'rc20261110-logistic',token:'synthetic-local-only',order:'QA-UI-123',taskId:'00000000-0000-4000-8000-000000000001',fileId:'00000000-0000-4000-8000-000000000002',sourceId:'source',awardId:'award'};
 const opts={method:'POST',headers:{Authorization:'Bearer '+c.token,'Content-Type':'application/json'},body:JSON.stringify({order:c.order,taskId:c.taskId,action:'complete_task'})};
-function snapshot(status='open'){return {ok:true,addressedOnly:true,role:'logistic',viewer:c.actor,shipment:{order_code:c.order,source_id:c.sourceId,award_id:c.awardId},tasks:[{id:c.taskId,task_type:'ved_request_logistic',assigned_role:'logistic',assigned_login:c.actor,status,payload:{files:[c.fileId]}}],docs:[{id:c.fileId,actor:c.actor}]};}
+function snapshot(status='open'){return {ok:true,addressedOnly:true,role:'logistic',viewer:c.actor,shipment:{order_code:c.order,source_id:c.sourceId,award_id:c.awardId},tasks:[{id:c.taskId,order_code:c.order,source_kind:'request',source_id:c.sourceId,award_id:c.awardId,task_type:'ved_request_logistic',assigned_role:'logistic',assigned_login:c.actor,status,payload:{files:[c.fileId]}}],docs:[{id:c.fileId,actor:c.actor}]};}
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'content-type':'application/json'}});
 test('logistic exact scope rejects different runtime, actor, token, endpoint, query, action and body',async()=>{
  assert.ok(exactLogisticCompletion(endpoint,opts,c));
@@ -50,7 +50,7 @@ for(const committed of [false,true])test('loopback lost response '+(committed?'a
  }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
 for(const mutate of [
- s=>s.shipment.award_id='foreign',s=>s.shipment.source_id='foreign',s=>s.tasks[0].assigned_login='other',
+ s=>s.shipment.award_id='foreign',s=>s.shipment.source_id='foreign',s=>s.tasks[0].order_code='foreign',s=>s.tasks[0].source_id='foreign',s=>s.tasks[0].award_id='foreign',s=>s.tasks[0].source_kind='foreign',s=>s.tasks[0].assigned_login='other',
  s=>s.tasks[0].payload.files=[],s=>s.docs[0].actor='other',s=>s.tasks[0].status='cancelled',s=>s.addressedOnly=false
 ])test('logistic mismatched readback fails closed without second write',async()=>{
  const calls=[];const s=snapshot();mutate(s);
@@ -69,4 +69,11 @@ test('logistic completed readback requires actual already receipt',async()=>{
 test('logistic external cancellation never replays',async()=>{
  const ctl=new AbortController();const calls=[];
  await assert.rejects(fetchLogisticCompletion(endpoint,{...opts,signal:ctl.signal},c,{fetchImpl:async(u,o)=>{calls.push(o.method);ctl.abort();throw new TypeError('lost');}}));assert.deepEqual(calls,['POST']);
+});
+
+for(const status of [302,307])test('logistic redirect '+status+' is not followed or retried',async()=>{
+ const calls=[];await assert.rejects(fetchLogisticCompletion(endpoint,opts,c,{fetchImpl:async(u,o)=>{calls.push(o.method);assert.equal(o.redirect,'manual');return new Response(null,{status,headers:{location:'https://example.invalid'}});}}),/QA_LOGISTIC_RECOVERY_REDIRECT_FORBIDDEN/);assert.deepEqual(calls,['POST']);
+});
+test('logistic explicit denial with lost body never replays',async()=>{
+ const calls=[];await assert.rejects(fetchLogisticCompletion(endpoint,opts,c,{fetchImpl:async(u,o)=>{calls.push(o.method);return new Response(new ReadableStream({start(ctrl){ctrl.error(new TypeError('body failed'));}}),{status:403});}}),/body failed/);assert.deepEqual(calls,['POST']);
 });
