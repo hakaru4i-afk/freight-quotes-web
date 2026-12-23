@@ -496,6 +496,7 @@ test('exact addressed logistic transport repair invalidates the dependent chain 
   'tests/task12-isolated-browser.e2e.mjs':['81fa1adb470b0d850d5ba8a369196d9c739197e3','8ac648538f15ad58c42b56120dc9fa06fc16f782'],
   'tests/helpers/qa-logistic-completion-transport.mjs':[null,'f90b199662d59c6cc3b6434f929b1c38a4a25218'],
   'tests/fetch-with-retry.test.mjs':['14b73f705488691260d3a40b80408123c2c38056','b53ecf8e248c9b24bf3ccd58d6636f2772055606'],
+  'scripts/release/qa-select-retry.mjs':['9724ff4e98929a33d232627a401acaf1baf0651f','5b34c5e6d18c1b1126782c3e2889cd9546f4b39e'],
   'scripts/release/qa-reuse-policy.mjs':['c652fe9c8bd426f96caa5bb77c0a5efb18caf5a4',gitBlob('scripts/release/qa-reuse-policy.mjs')],
   'tests/qa-impact-plan.test.mjs':['ad1de4bc14e9bfe473af5a0c15a07d913ce1e813',gitBlob('tests/qa-impact-plan.test.mjs')]
  };
@@ -541,4 +542,25 @@ test('exact addressed logistic transport repair invalidates the dependent chain 
   const mutated=await import(pathToFileURL(path).href);
   assert.throws(()=>mutated.verifyReuseGit(input,(...args)=>args[0]==='rev-parse'&&args[1]===target+':scripts/release/qa-reuse-policy.mjs'?gitBlob(path):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
  }finally{rmSync(tmp,{recursive:true,force:true});}
+});
+
+test('reviewed #159 cross-revision source requires every exact skipped diagnostic job and original attempt',()=>{
+ const source='1bc2ef07893cad8be7d1b9413f9d3a062c466f30',target='f'.repeat(40);
+ const repo={full_name:'hakaru4i-afk/freight-quotes-web'},owner={login:'hakaru4i-afk'};
+ const run={id:51390245842,run_attempt:1,head_sha:source,repository:repo,head_repository:repo,head_branch:'main',event:'workflow_dispatch',path:'.github/workflows/isolated-qa-oidc-browser.yml',actor:owner,triggering_actor:owner,status:'completed',conclusion:'failure'};
+ const job=(name,conclusion)=>({name,conclusion,status:'completed',run_id:run.id,run_attempt:1,head_sha:source});
+ const real=job('real-qa','failure'),jobs=[real,...['task25-probe','broker-probe','task25-readback-diagnostic','maintenance-rehearsal'].map(n=>job(n,'skipped'))];
+ const inventory=jobs=>({total_count:jobs.length,jobs});
+ assert.equal(selectRealQaJob(inventory(jobs),{run,workflowSha:target}),real);
+ for(const altered of [
+  {...run,id:1},{...run,run_attempt:2},{...run,head_sha:'a'.repeat(40)},{...run,head_branch:'other'},
+  {...run,actor:{login:'other'}},{...run,triggering_actor:{login:'other'}},{...run,conclusion:'cancelled'}
+ ])assert.throws(()=>selectRealQaJob(inventory(jobs),{run:altered,workflowSha:target}));
+ for(const altered of [
+  jobs.slice(0,-1),[...jobs,jobs[1]],[...jobs,job('unknown','skipped')],[...jobs,job('fast-release-prepare','skipped')],
+  jobs.map((j,i)=>i===1?{...j,conclusion:'success'}:j),jobs.map((j,i)=>i===1?{...j,status:'in_progress'}:j),
+  jobs.map((j,i)=>i===1?{...j,head_sha:target}:j),jobs.map((j,i)=>i===1?{...j,run_attempt:2}:j),jobs.map((j,i)=>i===1?{...j,run_id:1}:j)
+ ])assert.throws(()=>selectRealQaJob(inventory(altered),{run,workflowSha:target}));
+ // A same-revision source also uses its own SHA, not any other job head.
+ assert.equal(selectRealQaJob(inventory(jobs),{run,workflowSha:source}),real);
 });
