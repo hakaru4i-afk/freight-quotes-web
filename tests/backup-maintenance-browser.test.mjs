@@ -40,8 +40,8 @@ async function fixture(t){
   if(req.method()==="OPTIONS")return route.fulfill({status:204,headers:{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"*","Access-Control-Allow-Methods":"GET,POST,OPTIONS"}});
   if(path==="/api/backup-maintenance")return respond(200,{protocol:"freight-backup-admission-v1",maintenance});
   if(path==="/api/test-cabinets")return respond(200,{environment:"staging",presets:[],users:[]});
-  if(path==="/api/session")return respond(200,{role:"owner"});
-  if(path==="/api/access")return respond(200,{access:{owner:true,permissions:["workspace.read","requests.manage","documents.read"]},users:[],roles:[],profiles:[],roleProfiles:[]});
+  if(path==="/api/session")return respond(200,{role:"owner",authenticated:true,carrierPolicy:null});
+  if(path==="/api/access")return respond(200,{access:{role:"owner",owner:true,login:"qa-fixture",permissions:["workspace.read","requests.manage","documents.read"],scope:"assigned",tasks:[]},users:[],roles:[],profiles:[],roleProfiles:[]});
   if(path==="/api/data")return respond(200,{role:"owner",bids:[],answers:[],selections:[],reports:[],approvals:[],notifications:[],requests:[]});
   if(path==="/api/documents"&&req.method()==="GET")return respond(200,{files:[],access:"QA-ISOLATED-ONLY"});
   if(path==="/api/workload")return respond(200,{total:0,requests:0,shipments:0,categories:[],counts:{deliveries:0,incidents:0},items:[]});

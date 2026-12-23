@@ -51,3 +51,28 @@ for(const dir of ['test']){
   assert.doesNotMatch(access,/setInterval|addEventListener/);
  });
 }
+
+// The actual JSX translation wrapper passes only its `original` props to the
+// component. A denial must travel through that wrapper, not merely its outer props.
+test('Staging initial 403 reaches wrapped session gate; preview only after verified Owner access',()=>{
+ const source=readFileSync(resolve(root,'test','app.js'),'utf8');
+ const dy=source.slice(source.indexOf('function Dy('),source.indexOf('function bf('));
+ const wrapped=source.slice(source.indexOf('function u0('),source.indexOf('var o=r;'));
+ const ny=source.slice(source.indexOf('function ny('),source.indexOf('var ry=',source.indexOf('function ny(')));
+ const jsx=(type,props,key)=>({type,props,key});
+ let access=null;const ctx={we:{jsx,Fragment:'Fragment'},Lm:'Translated',bd:()=>{},ee:{useState:()=>[],useEffect:()=>{},cloneElement:(node,p)=>({...node,props:{...node.props,...p}})},qi:{useState:()=>[],useEffect:()=>{}},location:{search:''},URLSearchParams,ke:x=>x,dn:'ru',fqStartupMessage:e=>e.code,No:()=>{},X0:()=>{},wd:()=>{},Ur:'/',kD:()=>{}};
+ const api=vm.runInNewContext(wrapped+';var o=r;'+dy+ny+';({r,Dy,ny,u0})',ctx);
+ const child=api.r(api.ny,{});
+ ctx.ee.useState=(()=>{let n=0;return ()=>[n++%2===0?access:'',()=>{}]})();
+ const denied=api.Dy({children:child}).props.original.children;
+ assert.equal(denied[0],null,'unverified access cannot mount Owner preview');
+ const sessionProps=api.u0(denied[1].props).props;
+ assert.equal(sessionProps.accessDenied,true,'wrapped session gate must receive initial denial');
+ ctx.qi.useState=(()=>{let n=0;return ()=>[n++%2===0?'owner':'',()=>{}]})();
+ const alert=api.ny(sessionProps).props.original.children[0];
+ assert.equal(alert.props.original.role,'alert');assert.equal(alert.props.original.children,'DENIED');
+ access={role:'owner',owner:true,permissions:[]};
+ const verified=api.Dy({children:child}).props.original.children;
+ assert.ok(verified[0],'verified Owner can access preview');
+ assert.equal(api.u0(verified[1].props).props.accessDenied,false);
+});
