@@ -424,37 +424,8 @@ function render(){
  else{if(source?.name!==id)source=null;paintArchive(host,id);if(!source&&!loading)void load(id,host);}
 }
 function schedule(){if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;render();});}
-setInterval(()=>{if(document.visibilityState==='hidden'||!owner())return;const id=selected();if(!['remarks','developments','updates'].includes(id)||!source||source.name!==id||loading||executionBusy)return;void refreshExecution(id).then(()=>{const host=document.getElementById('ow-workspace');if(host&&selected()===id)paintArchive(host,id);});},60000);
 document.addEventListener('click',e=>{const a=e.target.closest?.('a[data-ow-register]');if(a&&owner()?.contains(a)){e.preventDefault();e.stopImmediatePropagation();navigate(a.dataset.owRegister);return;}if(e.target.closest?.('.cabinet-sidebar nav a')&&selected())navigate('');},true);
 for(const event of ['hashchange','popstate','freight-access-updated'])window.addEventListener(event,schedule);
-// Lightweight metadata polling; Owner's live registry never needs a frontend rebuild
-// to display a new record. Keep unsaved dialogs intact and avoid false zero counts.
-let livePollBusy=false;
-async function pollLiveRegisters(){
- if(livePollBusy||document.visibilityState==='hidden'||document.querySelector('dialog[open]'))return;
- const id=selected(),host=document.getElementById('ow-workspace');
- if(!host||!['remarks','developments','updates','acceptance'].includes(id))return;
- if(id==='acceptance'&&(!acceptanceReady||acceptanceBusy))return;
- if(id!=='acceptance'&&(!source||source.name!==id||loading))return;
- livePollBusy=true;
- try{
-  for(const name of (id==='acceptance'?['remarks','developments','updates']:[id])){
-   const response=await fetch('/api/engineering-registers?name='+name+'&meta=1',{cache:'no-store'});
-   if(!response.ok)throw Error('HTTP '+response.status);
-   const meta=await response.json();
-   if(!meta.ok||!meta.liveRevision)continue;
-   const known=id==='acceptance'?acceptanceRevisions[name]:source?.liveRevision;
-   if(meta.liveRevision!==known){
-    if(id==='acceptance')await refreshAcceptance();
-    else await load(id,host);
-    break;
-   }
-  }
- }catch(e){console.warn('Owner register live refresh unavailable',String(e?.message||e))}
- finally{livePollBusy=false}
-}
-setInterval(()=>void pollLiveRegisters(),30000);
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void pollLiveRegisters()});
 new MutationObserver(schedule).observe(document.getElementById('root')||document.body,{childList:true,subtree:true});new MutationObserver(()=>{key='';schedule();}).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});schedule();
 window.owOwnerRegistersVersion='OW-REG-20261117-ACCEPTANCE';
 })();
