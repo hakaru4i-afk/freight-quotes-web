@@ -52,7 +52,7 @@ for (const dir of ['.', 'test']) {
     const component = vm.runInNewContext('(' + source.slice(start, end) + ')', { ee, window, Ze });
     component({ role: 'carrier' });
     await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(requests, ['/api/transport-applications']);
+    assert.deepEqual(requests, ['/api/transport-applications?view=compact']);
     assert.deepEqual(counts, [1]);
     for (const event of ['focus', 'visibilitychange', 'online']) await listeners.get(event)?.();
     assert.equal(requests.length, 1);
