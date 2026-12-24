@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 export const reviewedSource=Object.freeze({
-  "app.js": "44fe527051312eb5c87ab94db930632dd95d321d",
-  "index.html": "13b486b2f1d0190455b0efe580298dc3516dbeee",
+  "app.js": "ae6aa427dd29bd05eb6ab492c33d369a09526fd2",
+  "index.html": "f1dcb1e9597f01e67b019083e1f0373af090153c",
   "late-bid-staging-3ff2c9ab03f5.js": "1ed429f1b474bd05ba479a4dd07e93d78d33f447",
   "lw-pending-tasks-all-roles-20261109.js": "240f7c57d0f19d0efa021814cd5059a6a0fa14eb",
   "lw-ved-shared-chat-20261109.js": "be5659894358f415c0476b3079fda9cf0f9c6715",
