@@ -14,7 +14,7 @@ const modules = [
   'lw-pending-tasks-all-roles-20261109.js'
 ];
 const read = (dir, file) => readFileSync(resolve(root, dir, file), 'utf8');
-for (const dir of ['test']) {
+for (const dir of ['.', 'test']) {
   test(dir + ': app timers remain local, not network polling', () => {
     const source = read(dir, 'app.js');
     assert.deepEqual([...source.matchAll(/\bsetInterval\(([^;]+)/g)].map(m => m[1].split('return')[0].split(';')[0]), [
@@ -64,12 +64,14 @@ for (const dir of ['test']) {
   });
 }
 
-// The two deployed copies of this specific module must remain byte-identical
-// until a protected dual-environment promotion. Do not count it as optimized.
-test('Owner register polling removal remains blocked by exact production/staging parity', () => {
+// The protected final dual-environment promotion removes the remaining polling
+// while preserving exact root/staging bytes. This is not a live publication receipt.
+test('Owner register copies stay identical and never poll the server', () => {
   const published = read('.', 'owner-registers-20261111.js');
   assert.equal(read('test', 'owner-registers-20261111.js'), published);
-  assert.match(published, /setInterval\(/, 'known remaining polling, not a manual-refresh PASS');
+  assert.doesNotMatch(published, /setInterval\(|pollLiveRegisters|addEventListener\(['"]visibilitychange/);
+  assert.match(published, /refresh\.onclick=\(\)=>void load\(id,host\)/);
+  assert.match(published, /refresh\.onclick=\(\)=>void refreshAcceptance\(\)/);
 });
 
 // Legacy smoke tests retain their real denials, but cannot spend Staging quota on push.
