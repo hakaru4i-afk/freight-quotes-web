@@ -529,7 +529,7 @@ export async function waitForBackupRunIdentity(readRun, {id, parent, workflowSha
 export function backupRunnerPolicy(value) {
   const mode = value || 'auto';
   requireCheck(['auto','mac','github'].includes(mode), 'INVALID_BACKUP_RUNNER_POLICY');
-  return {initial: mode === 'github' ? 'github' : 'mac', fallback: mode === 'auto'};
+  return {initial: mode === 'mac' ? 'mac' : 'github', fallback: false};
 }
 
 async function dispatchBackup(env) {
@@ -562,27 +562,9 @@ async function dispatchBackup(env) {
     '/runs?event=workflow_dispatch&branch=main&per_page=' + perPage + '&page=' + page, token));
   const previous = currentBackupRun(inventory, parent, trustedWorkflowSha);
   const policy = backupRunnerPolicy(env.RELEASE_BACKUP_RUNNER);
-  let runner = previous ? null : policy.initial;
-  let id = previous?.id ?? launch(runner);
-  let waitingSince = null;
+  const id = previous?.id ?? launch(policy.initial);
   let run = await getRun(id);
   while (run.status !== 'completed' && Date.now() < deadline) {
-    if (policy.fallback && runner === 'mac') {
-      const unattended = waitingForBackupGuest(getJobs(run));
-      waitingSince = unattended ? waitingSince ?? Date.now() : null;
-      if (waitingSince !== null && Date.now() - waitingSince >= 120000 && waitingForBackupGuest(getJobs(run))) {
-        // No capture has started. Cancel only our own backup request before reusing the protected queue.
-        gh(['run', 'cancel', String(id), '--repo', backend], token);
-        const cancellationDeadline = Date.now() + 90000;
-        do {
-          await pause();
-          run = await getRun(id);
-        } while (run.status !== 'completed' && Date.now() < cancellationDeadline);
-        requireCheck(run.status === 'completed' && run.conclusion === 'cancelled', 'MAC_BACKUP_CANCELLATION_UNCONFIRMED');
-        runner = 'github';
-        id = launch(runner);
-      }
-    }
     await pause();
     run = await getRun(id);
   }
