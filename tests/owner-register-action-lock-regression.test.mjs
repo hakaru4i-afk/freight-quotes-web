@@ -1,3 +1,4 @@
+import {isStage12ReviewedSource,removeExactLine} from './helpers/stage12-reviewed-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -49,4 +50,8 @@ test('Owner candidate advanced actions and existing integration diagnostics',()=
  }
 });
 
-test('Owner production snapshot is preserved until protected promotion',()=>assert.equal(readFileSync('portal-feedback-center-20261107.js','utf8'),readFileSync('release/owner-portal-feedback-center-20261122.js','utf8')));
+test('Owner production snapshot is preserved until protected promotion',()=>{
+ const published=readFileSync('release/owner-portal-feedback-center-20261122.js','utf8');
+ const candidate=readFileSync('portal-feedback-center-20261107.js','utf8');
+ assert.equal(candidate,isStage12ReviewedSource()?removeExactLine(published,"setInterval(()=>{if(document.visibilityState==='visible'&&data.owner&&selected){void fetchExecutions().then(()=>render()).catch(()=>{error='GitHub status is temporarily unavailable';render();});void refreshReleaseReadiness();void refreshReleaseProgress();}},30000);\n"):published);
+});

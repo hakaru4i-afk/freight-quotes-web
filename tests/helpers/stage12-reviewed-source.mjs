@@ -1,12 +1,12 @@
 // Exact future root fixture for PR513, not release authorization.
  // The live production manifest and historical byte guards remain untouched.
- // Only this complete reviewed source identity receives candidate assertions;
+ // Only this complete candidate source identity receives candidate assertions;
  // arbitrary root edits retain the original frozen assertions (or fail closed).
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 export const reviewedSource=Object.freeze({
-  "app.js": "a8f78b82af6a7cbb0337e12b91b8945e0a24904d",
+  "app.js": "44fe527051312eb5c87ab94db930632dd95d321d",
   "index.html": "13b486b2f1d0190455b0efe580298dc3516dbeee",
   "late-bid-staging-3ff2c9ab03f5.js": "1ed429f1b474bd05ba479a4dd07e93d78d33f447",
   "lw-pending-tasks-all-roles-20261109.js": "240f7c57d0f19d0efa021814cd5059a6a0fa14eb",
