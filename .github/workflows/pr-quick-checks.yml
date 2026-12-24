@@ -2,11 +2,9 @@
 name: PR quick checks
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - '**'
-      - '!test/process-history/**'
-      - '!test/processes/**'
+    # Keep the final status visible for every PR; do not silently exempt paths.
+    # Existing job-level reviewed impact still selects affected browser fixtures.
+    types: [opened, synchronize, reopened, ready_for_review, edited]
   workflow_dispatch:
 permissions:
   contents: read
@@ -216,17 +214,36 @@ jobs:
 
   fast:
     name: Syntax and fast Node tests
-    needs: fast-parallel
-    if: >-
-      always() && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'))
+    needs: [qa-orchestrator-preflight, fast-parallel, browser-fixture-regression]
+    # No checkout or PR-controlled executable in the final aggregation job.
+    # Untrusted PRs must not turn skipped prerequisites into a green status.
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Require all independent quick-check groups to pass
+        shell: bash
         env:
+          EVENT_NAME: ${{ github.event_name }}
+          TRUSTED_PR: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' }}
+          PREFLIGHT_RESULT: ${{ needs.qa-orchestrator-preflight.result }}
           MATRIX_RESULT: ${{ needs.fast-parallel.result }}
+          BROWSER_RESULT: ${{ needs.browser-fixture-regression.result }}
         run: |
+          set -euo pipefail
+          test "$PREFLIGHT_RESULT" = success
           test "$MATRIX_RESULT" = success
+          case "$EVENT_NAME" in
+            pull_request)
+              test "$TRUSTED_PR" = true
+              test "$BROWSER_RESULT" = success
+              ;;
+            workflow_dispatch)
+              # The browser fixture job is intentionally PR-only.
+              test "$BROWSER_RESULT" = skipped
+              ;;
+            *) exit 1 ;;
+          esac
 
   browser-fixture-regression:
     needs: qa-orchestrator-preflight

@@ -73,3 +73,21 @@ for(const name of ['duplicatedFailure','duplicateSuccess','wrongAttempt']){
   assert.throws(()=>verifyEvidenceRun('e2e',e.run,e.jobs,e.artifacts,e.run.id,now),/REQUIRED_RELEASE_JOB_NOT_PASSED/);
  });
 }
+
+test('always-reported quick-check aggregate requires preflight, matrix, and browser on every PR',()=>{
+ const workflow=readFileSync(resolve(dirname(fileURLToPath(import.meta.url)),'../.github/workflows/pr-quick-checks.yml'),'utf8');
+ const on=workflow.slice(workflow.indexOf('on:\n'),workflow.indexOf('permissions:'));
+ assert.doesNotMatch(on,/^\s+paths(?:-ignore)?:/m);
+ const fast=workflow.slice(workflow.indexOf('\n  fast:\n'),workflow.indexOf('\n  browser-fixture-regression:\n'));
+ assert.match(fast,/needs: \[qa-orchestrator-preflight, fast-parallel, browser-fixture-regression\]/);
+ assert.match(fast,/if: always\(\)/);
+ assert.doesNotMatch(fast,/uses:|continue-on-error:/);
+ const shell=fast.split('        run: |\n')[1].trimEnd().split('\n').map(line=>line.replace(/^ {10}/,'')).join('\n');
+ const legit={EVENT_NAME:'pull_request',TRUSTED_PR:'true',PREFLIGHT_RESULT:'success',MATRIX_RESULT:'success',BROWSER_RESULT:'success'};
+ const run=env=>spawnSync('bash',['-c',shell],{env:{PATH:process.env.PATH,...legit,...env},encoding:'utf8'}).status;
+ assert.equal(run({}),0);
+ for(const key of ['PREFLIGHT_RESULT','MATRIX_RESULT','BROWSER_RESULT'])for(const status of ['failure','cancelled','skipped',''])assert.notEqual(run({[key]:status}),0,key+':'+status);
+ assert.notEqual(run({TRUSTED_PR:'false'}),0);assert.notEqual(run({EVENT_NAME:'unknown'}),0);
+ assert.equal(run({EVENT_NAME:'workflow_dispatch',TRUSTED_PR:'false',BROWSER_RESULT:'skipped'}),0);
+ for(const status of ['failure','cancelled','success',''])assert.notEqual(run({EVENT_NAME:'workflow_dispatch',BROWSER_RESULT:status}),0);
+});
