@@ -1,3 +1,4 @@
+import {isStage12ReviewedSource,removeExactLine} from './helpers/stage12-reviewed-source.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
@@ -98,7 +99,10 @@ test("Owner process-control addition preserves every line of published SH71 carr
   .replace('if(!roles.has(role)){clearControl();state.role="";','if(!roles.has(role)){state.role="";')
   .replace('if(role!==state.role){clearControl();state.visible=5;','if(role!==state.role){state.visible=5;')
   .replace(' }catch(_){\n  clearControl();\n  state.items=[];state.total=0;state.errors=["network"];',' }catch(_){\n  state.items=[];state.total=0;state.errors=["network"];');
- assert.equal(original,published);
+ const expected=isStage12ReviewedSource()
+  ?removeExactLine(removeExactLine(published,'window.addEventListener("focus",()=>{if(Date.now()-state.updated>60000)refresh();});\n'),'document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh();});\n')
+  :published;
+ assert.equal(original,expected,'All SH71 carrier source preserved except the two exact reviewed automatic refresh hooks');
  assert.notEqual(staging,published);
  assert.match(source,/async function fetchCarrier\(\)/);
  assert.doesNotMatch(source,/tasks.push\(makeTask\("invite:"/);

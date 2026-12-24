@@ -184,7 +184,7 @@ jobs:
             tests/owner-offer-scoring-r3.test.mjs
       - name: Verify manual refresh and compact in-flight reads without network
         if: matrix.group == 'regression'
-        run: node --test --test-concurrency=2 tests/manual-refresh-policy.test.mjs tests/manual-refresh-current-main.test.mjs tests/coalesced-read-policy.test.mjs tests/transport-list-compact-client.test.mjs tests/owner-register-manual-refresh.test.mjs tests/ved-chat-list-reuse.test.mjs
+        run: node --test --test-concurrency=2 tests/manual-refresh-policy.test.mjs tests/manual-refresh-current-main.test.mjs tests/coalesced-read-policy.test.mjs tests/transport-list-compact-client.test.mjs tests/owner-register-manual-refresh.test.mjs tests/ved-chat-list-reuse.test.mjs tests/stage12-reviewed-source.test.mjs
       - name: Verify P0 startup recovery and access denial
         if: matrix.group == 'regression'
         run: node --test tests/p0-443-startup-fix.test.mjs

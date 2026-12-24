@@ -1,3 +1,4 @@
+import {isStage12ReviewedSource,removeExactLine} from './helpers/stage12-reviewed-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {scoreOffers as candidate} from '../release/candidates/offer-scoring-clear-status-sh70.mjs';
@@ -87,9 +88,21 @@ test('Tied 97/100 offers do not get a false worst label',()=>{
 test('Historical SH70 and current method retain criteria and owner-only winner selection; numerical caps are retired',()=>{
  for(const list of groups){
   const a=candidate(list,{},when),b=current(list,{},when);
+  const reviewed=isStage12ReviewedSource();
+  const proof=Object.fromEntries(list.filter(bid=>bid.waypoints==='Хоргос, Достык').map(bid=>[bid.id,{borderEvidence:{version:1,confirmed:true,bidId:bid.id,roundId:bid.round_id,orderCode:bid.order_code,waypoints:bid.waypoints,route:bid.route}}]));
+  const verified=reviewed?current(list,{},when,proof):null;
   for(const id of Object.keys(a)){
    assert.equal(b[id].score,Object.values(b[id].breakdown).reduce((n,v)=>n+v,0));
-   assert.deepEqual(a[id].breakdown,b[id].breakdown);
+   if(reviewed){
+    // DEF-01: description alone is not proof. These exact fixture groups
+    // retain all six other criteria, and verified border restores SH70 points.
+    const expectedBorder=proof[id]?7:0;
+    assert.deepEqual(b[id].breakdown,{...a[id].breakdown,border:expectedBorder});
+    assert.deepEqual(verified[id].breakdown,a[id].breakdown);
+    assert.equal(verified[id].score,Object.values(verified[id].breakdown).reduce((n,v)=>n+v,0));
+    assert.ok(!('winner' in verified[id]));
+   }else assert.deepEqual(a[id].breakdown,b[id].breakdown);
+   assert.ok(!('winner' in b[id]));
    for(const key of ['eligible','ownerDecisionRequired','comparableTotal','groupSize'])
     assert.deepEqual(a[id][key],b[id][key],key+': '+id);
    assert.ok(!('winner' in a[id]));

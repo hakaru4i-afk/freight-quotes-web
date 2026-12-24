@@ -1,3 +1,4 @@
+import {isStage12ReviewedSource,removeExactLine} from './helpers/stage12-reviewed-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -53,7 +54,8 @@ for(const env of ['production','staging'])test(env+' startup survives transient 
   await page.locator('.cabinet-sidebar').first().waitFor({state:'visible',timeout:15000});
   assert.equal(accessReads,2);
   deny=true;
-  if(env==='production'){
+  const manualRefresh=env==='staging'||isStage12ReviewedSource();
+  if(!manualRefresh){
    // Published root remains unchanged until protected promotion.
    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
   }else{
@@ -68,7 +70,7 @@ for(const env of ['production','staging'])test(env+' startup survives transient 
    const state=await page.evaluate(()=>({hash:location.hash,rootText:document.querySelector('#root')?.textContent?.slice(0,350),alert:[...document.querySelectorAll('#root [role=alert]')].map(e=>({text:e.textContent?.slice(0,200),visible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length)})),sidebar:document.querySelectorAll('.cabinet-sidebar').length,accessIsNull:window.freightAccess===null,lang:document.documentElement.lang}));
    throw Error('EXPLICIT_DENIAL_NOT_VISIBLE '+JSON.stringify({env,accessReads,sessionReads,state,errors:errors.slice(0,3)})+' '+error.message);
   }
-  if(env==='staging'){assert.equal(accessReads,1,'explicit reload sees the terminal access denial without retry');assert.equal(previewReads,0,'denied access cannot read Owner preview cabinets');}
+  if(manualRefresh){assert.equal(accessReads,1,'explicit reload sees the terminal access denial without retry');assert.equal(previewReads,0,'denied access cannot read Owner preview cabinets');}
   assert.equal(await page.locator('.cabinet-sidebar').count(),0,'denied access must not mount authenticated workspace');
   assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
  }finally{await context.close();await browser.close();}

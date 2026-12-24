@@ -1,3 +1,4 @@
+import {isStage12ReviewedSource,removeExactLine} from './helpers/stage12-reviewed-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -29,8 +30,16 @@ function probe(script=source){
 }
 
 test('published bytes match the approved release and staging retains the Issue #173 behavior',()=>{
- const published=readFileSync(paths[0],'utf8');
- assert.equal(readFileSync(paths[2],'utf8'),published,paths[2]);
+ const published=readFileSync(paths[2],'utf8');
+ const root=readFileSync(paths[0],'utf8');
+ const reviewed=isStage12ReviewedSource();
+ if(reviewed){
+  const removed="setInterval(()=>{if(document.visibilityState==='visible'&&data.owner&&selected){void fetchExecutions().then(()=>render()).catch(()=>{error='GitHub status is temporarily unavailable';render();});void refreshReleaseReadiness();void refreshReleaseProgress();}},30000);\n";
+  assert.equal(root,removeExactLine(published,removed),'Exact reviewed removal of feedback polling, no historical edits');
+  const active=probe(root);
+  assert.equal(active.requestStatus({status:'release',release_date:'2026-11-22'}),'Выпуск');
+  assert.equal(active.deadlineState({status:'in_progress',release_date:'2026-11-22'},{}),'Просрочено');
+ }else assert.equal(published,root,paths[2]);
  const stage=probe(readFileSync(paths[1],'utf8'));
  assert.equal(stage.requestStatus({status:'release',release_date:'2026-11-22'}),'Выпуск');
  assert.equal(stage.deadlineState({status:'in_progress',release_date:'2026-11-22'},{}),'Просрочено');

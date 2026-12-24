@@ -1,6 +1,6 @@
 {
   "environment": "staging",
-  "version": "71a4743480d19ab7309f",
+  "version": "29e11a948ccbff4bb4fc",
   "releaseVersion": "SH-01.30.59 v",
   "ownerReleaseVersion": "OW-01.30.52 v",
   "releaseNotice": "release-status.json",
@@ -27,7 +27,7 @@
   "stagingPatch": "SH-01.30.50 v candidate: canonical archives, cooperation and process drafts; RELEASE_BLOCKED. Full acceptance remains open.",
   "patchSourceBranch": "fix/issue47-complete-staging",
   "patchSourceCommit": "5a7b3bce66565dfc9de76e3fb746e4a8d2d89986",
-  "servedAppBlobSha": "6a8295ab6cb905444945c28688b664eb14372283",
+  "servedAppBlobSha": "ce93f0320253718c4ff18aaf67d827a8daa9a91e",
   "sourceHashNote": "Original Task1 bundle provenance retained. The staging API deployment and served asset hashes are recorded separately. Source candidate identity only; no staging or production deployment performed.",
   "task2Complete": false,
   "task2": {
@@ -71,8 +71,8 @@
     },
     "frontendCandidateComponents": {
       "app.js": {
-        "gitBlob": "6a8295ab6cb905444945c28688b664eb14372283",
-        "sha256": "780e5f2e70aaa3c88561f9813dc44af0cb503b27e8b85659b4c0074b5f2e7c57"
+        "gitBlob": "ce93f0320253718c4ff18aaf67d827a8daa9a91e",
+        "sha256": "923c7c3a26fa33f6bbd9b547b43f144affb800aefe4094cfc31f7dc340fc0b9c"
       },
       "task2-panel.js": {
         "gitBlob": "e27b3d0f22b436fd1ef9ecc0eb49932e08972007",
@@ -592,12 +592,12 @@
     "blobSha": "516d6ad7209f653e66a4ebeb5c1c63a8148e383f",
     "status": "CANDIDATE_SPA_MOUNT_FIX"
   },
-  "stagingAssetBuildId": "71a4743480d19ab7309f",
+  "stagingAssetBuildId": "29e11a948ccbff4bb4fc",
   "currentAssetSha256": {
     "action-layout-hotfix.css": "86974b0594d3dca6530309cdda6c86771078961d1a272066ff5675d75560db11",
     "alignment-help-20261111.js": "279833eb3a91385bd2df8f0410f3ddf8038dcd6ceb8733abcaefcee5cacc3672",
     "alignment-role-help.json": "e58fafaf4fa0ffb268167650e0d50a5c649bb3066548e9c6662de8a13f8297a3",
-    "app.js": "780e5f2e70aaa3c88561f9813dc44af0cb503b27e8b85659b4c0074b5f2e7c57",
+    "app.js": "923c7c3a26fa33f6bbd9b547b43f144affb800aefe4094cfc31f7dc340fc0b9c",
     "backup-maintenance-client.js": "52347e20a73e82f7c4f7ea4a754803fd84d4a96335877118bbec974bfcd3a473",
     "carrier-acceptance-workflow-20261107.css": "929353a9a86ca9128a9b99c51240112c26e73d39dc7741fb206d08c9d5ea53e3",
     "carrier-acceptance-workflow-20261107.js": "686b4ba2b95d92fa7807c8ba388d5bb6ddbe3332da4b966405d0a86994054a91",
@@ -630,7 +630,7 @@
     "lw-public-cooperation-20261108.css": "3d84bda6b1cbb3ccbff46ed8113cd627a91b01a39bb16332f3b6184253c3dc1a",
     "lw-public-cooperation-20261108.js": "2a7586e0ba859c1bc751c4001688f223d5f20c6adc08a9d910e9aecceee482ce",
     "lw-ved-shared-chat-20261109.css": "0fd71ba3f4e67a156c6a89721e4b54f2f616a0757fc46fa174d71cc0a769e3ce",
-    "lw-ved-shared-chat-20261109.js": "0267b774d9e8bf588797898a724bb6424ac068702386f8595b833bacd10103fb",
+    "lw-ved-shared-chat-20261109.js": "5168e311e8d739056f3b4f4899ec52853b17ab81f217c7e79bef82b63470d4a7",
     "lw2-staging-20261107.css": "6f1bd4d26407198fcebe0823d2cba2c2d52455025a8d5b2e580200bd8925a852",
     "lw2-staging-20261107.js": "d455c5d28b7c20c037e99a4d4fdefed8b8faa73932d6bffec683e49cd50c62d6",
     "offer-edit-modal-readability-20261108.css": "ac402655682dfe32bca0b35b39a55a5dc3b391b16b44b9a226644c0c7369fd65",
@@ -644,7 +644,7 @@
     "owner-register-task-actions-20261121.css": "f8300e1eb786dd9592629508df7703621a87aff066ba78231637307726e26984",
     "owner-register-task-actions-20261121.js": "e2e88e336d85472baae66b60f842a6f3eb5114b19f28bfc3d14240a902d80217",
     "owner-registers-20261111.css": "36003be4c0853fb1decf7c1dbeca0ae12e446880d6d2d3f5bba58c4faaea6dd1",
-    "owner-registers-20261111.js": "a283a150311f4a91d69d73b48b4425fb1c0307eb78bce3b419f838727c6264f0",
+    "owner-registers-20261111.js": "13c3575538d1a0b8c8c7f075e578527398ad255541a98ef7e6715e050985dc2e",
     "owner-team-users-20261117.css": "2b0146ed84d868d1a0b0f1bf55892b79a4d311b61db0991729720553a85c6a4c",
     "owner-team-users-20261117.js": "61a2159ce5e986be3df70155f073ffb3a5064dbf312d2c324f4ec7c33fb48fbb",
     "owner-ui-unification-20261117.css": "a681eeb095b75e7cedae8a9dbde4d995adddaacdff372ec52c8c5047210e2205",
@@ -711,7 +711,7 @@
   "sourceCommitKind": "HISTORICAL_ORIGINAL_BUNDLE",
   "sourceHashKind": "HISTORICAL_ORIGINAL_BUNDLE",
   "builtAtKind": "HISTORICAL_ORIGINAL_BUNDLE_BUILD",
-  "assetBuildRecordedAt": "2026-12-23T07:07:32.866Z",
+  "assetBuildRecordedAt": "2026-12-24T13:53:07.904Z",
   "processModelVersion": "20261223-logic-22-manual-refresh",
   "mapGeocode01": {
     "issue": 50,
