@@ -15,13 +15,19 @@ test('all public process maps only link to literal cabinet destinations',()=>{
  assert.ok(paths.length>=28);
  for(const path of paths){
   const html=readFileSync(path,'utf8');
-  const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
-  assert.equal(scripts.length,1,path);
+  // These are generated, fixed-format trusted fixtures, not arbitrary HTML.
+  // Read the one script body without a tag-filtering regular expression.
+  const lower=html.toLowerCase(), openTag='<script>', closeTag='</script>';
+  const start=lower.indexOf(openTag), end=lower.indexOf(closeTag,start+openTag.length);
+  assert.ok(start>=0&&end>start,path);
+  assert.equal(lower.indexOf(openTag,start+openTag.length),-1,path);
+  assert.equal(lower.indexOf(closeTag,end+closeTag.length),-1,path);
+  const script=html.slice(start+openTag.length,end);
   const links=[];let handler;
   const root={replaceChildren(){links.length=0;},append(a){links.push(a);}};
   const document={getElementById(id){return id==='role'?{addEventListener(_,fn){handler=fn;}}:root;},
    querySelectorAll(){return [];},createElement(){return {};}};
-  runInNewContext(scripts[0][1],{document},{timeout:1000});
+  runInNewContext(script,{document},{timeout:1000});
   const roles=[...html.matchAll(/<option value="([^"]+)"/g)].map(m=>m[1]);
   assert.ok(roles.includes('all')&&roles.includes('owner'));
   for(const role of roles) {
