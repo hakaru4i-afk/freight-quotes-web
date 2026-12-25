@@ -24,6 +24,9 @@ test('new department and process produce every diagram without changing the gene
  assert.match(files.get('test/business-process-current.drawio'),/name="Новый процесс"/);
  assert.match(files.get('test/processes/overview.mmd'),/P09 -->\|Новый процесс\| P99/);
  assert.match(files.get('test/process-map.html'),/data-roles="new_department owner"/);
+ assert.match(files.get('test/process-map.html'),/case 'new_department':a\.href='processes\/cabinet-new_department\.svg';break;/);
+ assert.match(files.get('test/process-map.html'),/default:return;/);
+ assert.doesNotMatch(files.get('test/process-map.html'),/a\.href='processes\/cabinet-'\+this\.value/);
 });
 test('unknown roles, missing established processes, invalid links and unbound sources fail closed',()=>{
  let m=extended();m.processes.at(-1).nodes[0].alsoRoles=['unknown'];assert.throws(()=>validate(m),/Unknown role/);
@@ -31,6 +34,7 @@ test('unknown roles, missing established processes, invalid links and unbound so
  m=extended();m.overview.push(['P99','P100','invalid']);assert.throws(()=>validate(m),/Invalid overview edge/);
  m=extended();m.registeredSources={'test/new.mjs':['P100']};assert.throws(()=>validate(m),/Unknown process/);
  m=extended();m.registeredSources={'test/../outside.mjs':['P99']};assert.throws(()=>validate(m),/Invalid registered source/);
+ m=extended();m.roles["bad'role"]='Неверный кабинет';assert.throws(()=>validate(m),/Invalid cabinet role ID/);assert.throws(()=>outputs(m),/Invalid cabinet role ID/);
 });
 test('review plan distinguishes new, changed and removed modules without silently accepting them',()=>{
  const m=extended(), next={...m.reviewedSourceSignatures};
