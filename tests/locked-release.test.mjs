@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import './locked-backup-inventory.test.mjs';
 import {spawnSync} from 'node:child_process';
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {delimiter, join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
-import {retryEvidenceRead, approval, backend, backupRunnerPolicy, backupWorkflow, currentBackupRun, digest, downloadBackupJobLog, parseBackupRestoreProof, evidenceWorkflows, findEvidenceRun, nextVersion, project, qaFunction, qaProject, readLock, stagingUrl, targetFunction, validateLock, verifyBackup, verifyCandidateEvidence, verifyE2eReceipt, verifyEvidenceRun, verifyRegressionReceipt, waitingForBackupGuest, waitForBackupRunIdentity, web} from '../scripts/release/locked-release.mjs';
+import {approval, backend, backupRunnerPolicy, backupWorkflow, currentBackupRun, digest, downloadBackupJobLog, parseBackupRestoreProof, evidenceWorkflows, findEvidenceRun, nextVersion, project, qaFunction, qaProject, readLock, stagingUrl, targetFunction, validateLock, verifyBackup, verifyCandidateEvidence, verifyE2eReceipt, verifyEvidenceRun, verifyRegressionReceipt, waitingForBackupGuest, waitForBackupRunIdentity, web} from '../scripts/release/locked-release.mjs';
 import {compileE2e} from '../scripts/release/locked-e2e-evidence.mjs';
 import {verifyScoringBytes,verifyScoringPair,verifyServedScoring} from '../scripts/release/locked-offer-scoring.mjs';
 import {createStagingPair,stagingPairBytes,verifyDownloadedPackage,qaPackageFilename,verifyServedAssets} from '../scripts/release/locked-qa-runtime.mjs';
@@ -85,7 +86,7 @@ test('backup preflight reports only a fixed phase and safe GitHub status', t => 
 const path = process.argv[3];
 const [phase, response] = [
   ['MAIN_REF', {object: {sha: '${lock.backendSha}'}}, '/git/ref/heads/main'],
-  ['RUN_INVENTORY', {workflow_runs: []}, '/runs?'],
+  ['RUN_INVENTORY', {total_count: 0, workflow_runs: []}, '/runs?'],
   ['DISPATCH', {}, '/dispatches']
 ].find(([, , part]) => path.includes(part)) ?? [];
 if (!phase) process.exit(2);
@@ -982,34 +983,104 @@ test('P0 owner permanent delete: production and staging allowed, other environme
  assert.throws(()=>enableProductionPermanentDelete(before.replace('Физическое удаление пока доступно только в тестовой среде','changed')),/UNREVIEWED_PERMANENT_DELETE_TRANSFORMATION/);
 });
 
+test('release evidence retries transient 502 and timeouts with safe diagnostics', async () => {
+  const {evidenceRead} = await import('../scripts/release/locked-release.mjs');
+  const delays=[], warnings=[]; let attempts=0, resets=0;
+  const result=evidenceRead('BACKEND_JOBS',{execute:()=>{
+    attempts++;
+    if(attempts===1)throw Object.assign(Error('private command'),{stderr:'gh: Bad Gateway (HTTP 502)'});
+    if(attempts===2)throw Object.assign(Error('private command'),{code:'ETIMEDOUT'});
+    return 'verified';
+  },pause:ms=>delays.push(ms),warn:s=>warnings.push(s),reset:()=>resets++});
+  assert.equal(result,'verified'); assert.equal(attempts,3); assert.equal(resets,2);
+  assert.deepEqual(delays,[2000,4000]);
+  assert.match(warnings[0],/BACKEND_JOBS:HTTP_502/);
+  assert.match(warnings[1],/NETWORK_TRANSIENT/);
+  assert.ok(warnings.every(s=>!s.includes('private command')));
+});
 
-test('release evidence retries transient GitHub reads, preserves results and fails closed', () => {
-  const fail = (status, stdout = '') => Object.assign(Error('PRIVATE_COMMAND'), {stderr: 'gh: PRIVATE_TOKEN (HTTP ' + status + ')', stdout});
-  let calls = 0, waits = [], messages = [];
-  const opts = {pause: ms => waits.push(ms), report: m => messages.push(m), now: () => 0};
-  assert.equal(retryEvidenceRead('BACKEND_JOBS', () => { if (++calls < 3) throw fail(502); return 'verified'; }, opts), 'verified');
-  assert.equal(calls, 3);
-  assert.deepEqual(waits, [2000,4000]);
-  assert.deepEqual(messages, ['RELEASE_EVIDENCE_BACKEND_JOBS_HTTP_502_RETRY_1_WAIT_MS_2000','RELEASE_EVIDENCE_BACKEND_JOBS_HTTP_502_RETRY_2_WAIT_MS_4000']);
-  for (const status of [401,403,404,422]) {
-    calls=0; waits=[];
-    assert.throws(() => retryEvidenceRead('FRONTEND_RUN', () => {calls++; throw fail(status);}, opts), {message:'RELEASE_EVIDENCE_FRONTEND_RUN_HTTP_'+status});
-    assert.equal(calls,1); assert.deepEqual(waits,[]);
+test('release evidence exhausts bounded retries and never accepts failure', async () => {
+  const {evidenceRead} = await import('../scripts/release/locked-release.mjs');
+  const delays=[]; let attempts=0;
+  assert.throws(()=>evidenceRead('FRONTEND_DOWNLOAD',{execute:()=>{attempts++;throw Object.assign(Error('failure'),{stderr:'HTTP 503'});},pause:ms=>delays.push(ms),warn:()=>{}}),/RELEASE_EVIDENCE_FRONTEND_DOWNLOAD_HTTP_503/);
+  assert.equal(attempts,6); assert.deepEqual(delays,[2000,4000,8000,16000,32000]);
+});
+
+test('release evidence respects bounded Retry-After and fails closed on authorization or integrity errors', async () => {
+  const {evidenceRead} = await import('../scripts/release/locked-release.mjs');
+  let attempts=0; const delays=[];
+  assert.equal(evidenceRead('E2E_RUN',{execute:()=>{if(++attempts===1)throw Object.assign(Error('rate'),{stderr:'HTTP 429\nRetry-After: 10'});return 1;},pause:ms=>delays.push(ms),warn:()=>{}}),1);
+  assert.deepEqual(delays,[10000]);
+  for(const stderr of ['HTTP 401','HTTP 403','HTTP 404','invalid archive','HTTP 429\nRetry-After: 120']){
+    let calls=0;
+    assert.throws(()=>evidenceRead('E2E_DOWNLOAD',{execute:()=>{calls++;throw Object.assign(Error('secret'),{stderr});},pause:()=>assert.fail('unexpected retry'),warn:()=>{}}),/RELEASE_EVIDENCE_E2E_DOWNLOAD_/);
+    assert.equal(calls,1);
   }
-  for (const status of [500,502,503,504]) {
-    calls=0; waits=[];
-    assert.throws(() => retryEvidenceRead('BACKEND_JOBS', () => {calls++; throw fail(status);}, opts), {message:'RELEASE_EVIDENCE_BACKEND_JOBS_HTTP_'+status});
-    assert.equal(calls,6); assert.deepEqual(waits,[2000,4000,8000,16000,32000]);
+});
+
+test('release preflight reports named missing evidence, not a masked generic error', async () => {
+  const {safeEvidenceError} = await import('../scripts/release/locked-release.mjs');
+  for (const kind of ['frontend','backend','e2e']) {
+    const code = 'FRESH_EXACT_PAIR_RUN_NOT_FOUND:' + kind;
+    assert.equal(safeEvidenceError(Error(code)),code);
   }
-  calls=0; waits=[];
-  assert.equal(retryEvidenceRead('E2E_RUN', () => {if (++calls===1) throw fail(429,'HTTP/2 429 Too Many Requests\r\nRetry-After: 9\r\n\r\n{}'); return 42;}, opts),42);
-  assert.deepEqual(waits,[9000]);
-  calls=0; waits=[];
-  assert.throws(() => retryEvidenceRead('E2E_RUN', () => {calls++;throw fail(429,'HTTP/2 429\r\nRetry-After: 120\r\n\r\n{}');}, opts), {message:'RELEASE_EVIDENCE_E2E_RUN_HTTP_429_RETRY_AFTER_EXCEEDS_BUDGET'});
-  assert.equal(calls,1); assert.deepEqual(waits,[]);
-  calls=0; waits=[];
-  assert.equal(retryEvidenceRead('E2E_DOWNLOAD', () => {if(++calls===1)throw Object.assign(Error('PRIVATE'),{code:'ETIMEDOUT'});return 'bytes';},opts),'bytes');
-  assert.deepEqual(waits,[2000]);
-  assert.throws(() => retryEvidenceRead('E2E_DOWNLOAD', () => {throw Error('PRIVATE_TOKEN');},opts), {message:'RELEASE_EVIDENCE_E2E_DOWNLOAD_COMMAND_FAILED'});
-  assert.ok(messages.every(m => !m.includes('PRIVATE')));
+  assert.equal(safeEvidenceError(Error('RELEASE_PROOF_RUN_MISMATCH:release-stabilization.yml')),'RELEASE_PROOF_RUN_MISMATCH:release-stabilization.yml');
+  assert.equal(safeEvidenceError(Error('RELEASE_EVIDENCE_FILE_MISSING:run-receipt.json')),'RELEASE_EVIDENCE_FILE_MISSING:run-receipt.json');
+  assert.equal(safeEvidenceError(Error('private credential token=value')),'LOCKED_RELEASE_PREFLIGHT_FAILED');
+  assert.equal(safeEvidenceError(new SyntaxError('private report contents')),'RELEASE_EVIDENCE_INVALID_JSON');
+});
+
+test('readiness discovers every missing group without approving release or retrying tests', () => {
+  const root=mkdtempSync(join(tmpdir(),'release-readiness-'));
+  try {
+    writeFileSync(join(root,'gh'),'#!/bin/sh\ncase "$1 $2" in "api repos/"*/actions/workflows/*/runs*) printf \'%s\\n\' \'{"total_count":0,"workflow_runs":[]}\';; *) exit 99;; esac\n',{mode:0o700});
+    const env={...process.env,PATH:root+delimiter+process.env.PATH,WEB_TOKEN:'mock-read-only',RUNNER_TEMP:root,RELEASE_APPROVAL:'',FRONTEND_RUN_ID:'',BACKEND_RUN_ID:'',E2E_RUN_ID:''};
+    const cli=fileURLToPath(new URL('../scripts/release/locked-release.mjs',import.meta.url));
+    const r=spawnSync(process.execPath,[cli,'readiness'],{encoding:'utf8',timeout:10000,env});
+    assert.equal(r.status,1,r.stderr);
+    assert.equal(r.stdout,'');
+    for(const kind of ['frontend','backend','e2e']) {
+      assert.ok(r.stderr.includes('FRESH_EXACT_PAIR_RUN_NOT_FOUND:'+kind),r.stderr);
+    }
+    assert.match(r.stderr,/RELEASE_EVIDENCE_BLOCKED:FRONTEND:BACKEND:E2E/);
+    const release=spawnSync(process.execPath,[cli,'evidence'],{encoding:'utf8',timeout:10000,env});
+    assert.equal(release.status,1);
+    assert.match(release.stderr,/OWNER_APPROVAL_FOR_EXACT_LOCK_REQUIRED/);
+    assert.doesNotMatch(release.stderr,/RELEASE_EVIDENCE_STATUS/);
+  } finally {rmSync(root,{recursive:true,force:true});}
+});
+
+test('automatic readiness workflow has no publishing or dispatch privileges',()=>{
+  const w=readFileSync('.github/workflows/locked-release-readiness.yml','utf8');
+  assert.match(w,/workflow_run:/);
+  assert.match(w,/types: \[completed\]/);
+  assert.match(w,/actions: read/);
+  assert.match(w,/contents: read/);
+  assert.match(w,/locked-release\.mjs readiness/);
+  assert.doesNotMatch(w,/(?:actions|contents|pages|id-token): write|secrets\.|gh workflow run|deploy-pages/);
+});
+
+
+test('replacement release credential is wired only to existing protected release consumers',()=>{
+  const expected={".github/workflows/owner-portal-release.yml":2,".github/workflows/owner-sh88-rollback.yml":1,".github/workflows/maintenance-provider-bundle-only.yml":1};
+  const workflowPaths=readdirSync('.github/workflows').filter(name=>/\.ya?ml$/.test(name)).map(name=>'.github/workflows/'+name);
+  const observed=Object.fromEntries(workflowPaths.map(path=>[path,readFileSync(path,'utf8').split('secrets.BACKEND_RELEASE_TOKEN_V2 }}').length-1]).filter(([,n])=>n));
+  assert.deepEqual(observed,expected,'unexpected protected backend token consumer');
+  // Two legacy rollback/staging mechanisms are deliberately retained until their
+  // protected replacement is accepted. No one-off direct publication remains.
+  assert.deepEqual(workflowPaths.filter(path=>/\bpages:\s*write\b/.test(readFileSync(path,'utf8'))).sort(),[
+    '.github/workflows/locked-qa-staging.yml',
+    '.github/workflows/owner-portal-release.yml',
+    '.github/workflows/owner-sh88-rollback.yml',
+    '.github/workflows/sh59-staging-only-pages.yml',
+    '.github/workflows/sh73-restore-previous-pages.yml'
+  ]);
+  for(const [path,count] of Object.entries(expected)){
+    const w=readFileSync(path,'utf8');
+    assert.equal(w.split('secrets.BACKEND_RELEASE_TOKEN_V2 }}').length-1,count,path);
+    assert.equal(w.includes('secrets.BACKEND_RELEASE_TOKEN }}'),false,path);
+  }
+  const release=readFileSync('.github/workflows/owner-portal-release.yml','utf8');
+  assert.ok(release.includes('BACKEND_RELEASE_TOKEN: $'+'{{ secrets.BACKEND_RELEASE_TOKEN_V2 }}'));
+  assert.ok(release.includes('secrets.BACKEND_QA_READ_TOKEN'));
 });

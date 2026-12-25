@@ -35,15 +35,28 @@ on:
         required: false
         default: false
         type: boolean
-permissions:
-  contents: write
-  issues: write
-  pull-requests: write
+permissions: {}
 concurrency:
   group: owner-codex-${{ inputs.dispatch_key }}
   cancel-in-progress: false
 jobs:
+  reject-untrusted-ref:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Reject dispatch outside canonical main
+        shell: bash
+        run: |
+          echo '::error::OWNER_DISPATCH_UNTRUSTED_REF'
+          exit 1
   codex:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
     runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
     timeout-minutes: 110
     env:

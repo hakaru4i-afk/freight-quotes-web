@@ -1,10 +1,14 @@
 name: Isolated QA browser with GitHub OIDC
-run-name: ${{ inputs.qa_request != '' && format('Locked QA {0}', inputs.qa_request) || 'Isolated QA browser with GitHub OIDC' }}
+run-name: ${{ inputs.diagnostic_mode == 'task25_full' && 'Isolated task 2.5 / full' || inputs.diagnostic_mode == 'task25_probe' && 'Isolated task 2.5 / probe' || inputs.diagnostic_mode == 'task25_readback' && 'Isolated task 2.5 / readback' || inputs.qa_request != '' && format('Locked QA {0}', inputs.qa_request) || 'Isolated QA browser with GitHub OIDC' }}
 on:
   schedule:
-    - cron: '35 5 * * 1' # Monday 08:35 Minsk; diagnostic only
+    - cron: '0 6 1,15 * *' # 1st and 15th at 09:00 Minsk (06:00 UTC); diagnostic only
   workflow_dispatch:
     inputs:
+      initialize_standard_owner:
+        description: "Однократно инициализировать пустой реестр Owner на проверенной Staging v87 перед штатным E2E"
+        type: boolean
+        default: false
       qa_request:
         description: "СЛУЖЕБНОЕ — оставить пустым при ручном запуске"
         type: string
@@ -19,10 +23,11 @@ on:
           - security
           - remaining
           - legacy_retry
-          - carrier_history
           - maintenance
-          - infrastructure
-          - legacy_polling
+          - broker_probe
+          - task25_probe
+          - task25_readback
+          - task25_full
           - cabinets
           - published_root
           - retry
@@ -30,11 +35,15 @@ on:
           - performance
         default: none
       source_run_id:
-        description: "ID исходного запуска — только для режимов retry, cumulative и performance; иначе пусто"
+        description: "ID исходного запуска: task25_probe — PREPARE; task25_readback — 48968705667; task25_full — успешная проба; либо retry/cumulative/performance"
         type: string
         default: ''
       second_run_id:
-        description: "ID повторного запуска — только для режима cumulative; иначе пусто"
+        description: "cumulative — ID повтора; task25_full — 49020144603 для продолжения; 49160711296 только для SITE_AUDIT; пусто для нового FULL"
+        type: string
+        default: ''
+      broker_proof:
+        description: "Только broker_probe: версия:SHA256:normal или версия:SHA256:blocked"
         type: string
         default: ''
 concurrency:
@@ -46,164 +55,215 @@ permissions:
   contents: read
   id-token: write
 jobs:
-  fast-release-prepare:
-    # Infrastructure acceptance is independent of every business release lock.
-    # This gate never emits the locked-release-evidence artifact.
-    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && (inputs.diagnostic_mode == 'infrastructure')
+  broker-probe:
+    if: inputs.initialize_standard_owner != true && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && vars.FREIGHT_QA_BROKER_WINDOW != '' && !startsWith(vars.FREIGHT_QA_BROKER_WINDOW, 'task25-') && inputs.diagnostic_mode == 'broker_probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk'
     environment: isolated-qa
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 6
+    env:
+      FREIGHT_QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
     permissions:
+      id-token: write
       contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Persist cleanup intent before any live request
+        run: node tests/qa-broker-probe.mjs --intent
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: qa-broker-intent-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/freight-qa-broker-intent.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Verify exactly one synthetic session against the reviewed QA broker
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node tests/qa-broker-probe.mjs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: qa-broker-requests-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/freight-qa-broker-requests.ndjson
+          if-no-files-found: ignore
+          retention-days: 7
+  task25-probe:
+    if: inputs.initialize_standard_owner != true && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_probe' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk'
+    environment: isolated-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      id-token: write
       actions: read
-      pull-requests: read
-    outputs:
-      frontend: ${{ steps.pair.outputs.frontend }}
-      backend: ${{ steps.pair.outputs.backend }}
+      contents: read
+    env:
+      FREIGHT_QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
           node-version: '24'
-      - name: Reject mixed modes before accessing credentials
-        run: |
-          node --input-type=module -e 'import {readFileSync} from "node:fs";const x=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs??{};if(Object.entries(x).some(([k,v])=>!(k==="diagnostic_mode"&&v==="infrastructure")&&![false,"false","",null].includes(v)))throw Error("FAST_RELEASE_MIXED_DIAGNOSTIC_MODE");'
-      - name: Verify the existing main-only protected QA environment
+      - name: Verify the immutable protected prepare run
+        if: github.run_attempt == 1
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node tests/task12-ci-environment-policy.mjs
-      - id: pair
-        name: Resolve independently reviewed infrastructure PR pair automatically
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BACKEND_QA_READ_TOKEN: ${{ secrets.BACKEND_QA_READ_TOKEN }}
-        run: node scripts/release/fast-release-infrastructure-pair.mjs
-  fast-release-frontend:
-    needs: fast-release-prepare
-    if: needs.fast-release-prepare.result == 'success'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+          PREPARE_RUN: ${{ inputs.source_run_id }}
+        run: node tests/qa-task25-prepare-evidence.mjs
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: github.run_attempt == 1
         with:
-          ref: ${{ needs.fast-release-prepare.outputs.frontend }}
-          persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with:
-          package-manager-cache: false
-          node-version: '24'
-      - name: Execute dependency scheduler, isolated child processes and exact candidate receipts
+          name: task25-route-receipt-attempt-1
+          path: ${{ runner.temp }}/task25-prepare-proof
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+      - name: Record the isolated intent before issuing credentials
+        if: github.run_attempt == 1
+        id: intent
         run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "${{ needs.fast-release-prepare.outputs.frontend }}"
-          node --test tests/qa-dependency-planner.test.mjs tests/qa-orchestration-rehearsal.test.mjs tests/qa-impact-plan.test.mjs tests/qa-candidate-lane-target.test.mjs tests/qa-independent-results.test.mjs
-      - name: Verify Owner one-click controls without publication
-        run: node --test tests/owner-ci-release-control.test.mjs tests/owner-portal-one-click-release.test.mjs
-  fast-release-backend:
-    needs: fast-release-prepare
-    if: needs.fast-release-prepare.result == 'success'
-    environment: isolated-qa
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+          node tests/qa-task25-live-probe.mjs --intent
+          node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; console.log("backend="+readLock().backendSha)' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: github.run_attempt == 1
+        with:
+          name: task25-probe-intent-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/task25-probe-intent.json
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        if: github.run_attempt == 1
         with:
           repository: hakaru4i-afk/freight-quotes
-          ref: ${{ needs.fast-release-prepare.outputs.backend }}
+          ref: ${{ steps.intent.outputs.backend }}
+          path: candidate-backend
           token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      - name: Verify isolated OIDC, one Storage object and session revocation
+        if: github.run_attempt == 1
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
+        run: node tests/qa-task25-live-probe.mjs candidate-backend
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: github.run_attempt == 1
         with:
-          package-manager-cache: false
-          node-version: '24'
-      - name: Verify exact candidate checkout and build both isolated API packages
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "${{ needs.fast-release-prepare.outputs.backend }}"
-          node --test tests/qa-candidate-lane.test.mjs tests/owner-portal-release.test.mjs tests/qa-oidc-policy.test.mjs
-      - name: Rehearse two isolated candidate schemas and autonomous QA queue
-        run: |
-          set -euo pipefail
-          docker pull postgres@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b
-          python3 tests/qa-candidate-lane-schema.py
-          python3 tests/owner-qa-continuation-schema.py
-  fast-release-infrastructure-result:
-    needs: [fast-release-prepare, fast-release-frontend, fast-release-backend]
-    if: always() && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && (inputs.diagnostic_mode == 'infrastructure')
+          name: task25-probe-result-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/task25-probe-result.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Load the aborted probe's immutable intent
+        if: github.run_attempt > 1
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: task25-probe-intent-attempt-1
+          path: ${{ runner.temp }}
+          run-id: ${{ github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Recover the original run only; never issue credentials on a rerun
+        if: github.run_attempt > 1
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
+        run: node tests/qa-task25-live-probe.mjs --recover
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: github.run_attempt > 1
+        with:
+          name: task25-probe-recovery-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/task25-probe-recovered.json
+          if-no-files-found: error
+          retention-days: 7
+  task25-readback-diagnostic:
+    if: inputs.initialize_standard_owner != true && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_readback' && inputs.source_run_id == '48968705667' && inputs.qa_request == '' && inputs.second_run_id == '' && inputs.broker_proof == '' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk' && github.run_attempt == 1
+    environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      actions: read
       contents: read
     env:
-      PREPARE: ${{ needs.fast-release-prepare.result }}
-      FRONTEND: ${{ needs.fast-release-frontend.result }}
-      BACKEND: ${{ needs.fast-release-backend.result }}
-      FRONTEND_SHA: ${{ needs.fast-release-prepare.outputs.frontend }}
-      BACKEND_SHA: ${{ needs.fast-release-prepare.outputs.backend }}
+      FREIGHT_QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
     steps:
-      - name: Report exact infrastructure results without business release authorization
-        run: |
-          set -euo pipefail
-          mkdir -p reports/fast-release-infrastructure
-          node --input-type=module <<'JS'
-          import {writeFileSync,appendFileSync} from 'node:fs';
-          const e=process.env, checks={prepare:e.PREPARE,frontend:e.FRONTEND,backend:e.BACKEND};
-          const passed=Object.values(checks).every(v=>v==='success');
-          const report={kind:'fast-release-infrastructure',scope:'PROTECTED_OFFLINE_INTEGRATION',frontendSha:e.FRONTEND_SHA,backendSha:e.BACKEND_SHA,runId:e.GITHUB_RUN_ID,attempt:e.GITHUB_RUN_ATTEMPT,workflowSha:e.GITHUB_SHA,checks,offlineIntegrationPassed:passed,liveCandidateAcceptance:'NOT_VERIFIED',releaseAuthorized:false,productionAuthorized:false,generatedAt:new Date().toISOString()};
-          writeFileSync('reports/fast-release-infrastructure/result.json',JSON.stringify(report,null,2)+'\n');
-          appendFileSync(e.GITHUB_STEP_SUMMARY,'## Fast Release 2.0 — separate infrastructure integration\n'+Object.entries(checks).map(([k,v])=>'- '+k+': '+v).join('\n')+'\n- Live candidate acceptance: NOT VERIFIED\n- Production authorization: NO\n');
-          if(!passed)process.exitCode=1;
-          JS
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          name: fast-release-infrastructure-attempt-${{ github.run_attempt }}
-          path: reports/fast-release-infrastructure/result.json
-          if-no-files-found: error
-          retention-days: 14
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - name: Verify the one original failed run and immutable intent artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tests/qa-task25-readback-diagnostic.mjs --verify-source
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          artifact-ids: '16614557306'
+          path: ${{ runner.temp }}/task25-readback-original
+          run-id: '48968705667'
+          github-token: ${{ github.token }}
+      - name: Diagnose the exact cleanup SELECT without OIDC or recovery writes
+        env:
+          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
+        run: node tests/qa-task25-readback-diagnostic.mjs --readback
   real-qa:
-    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && !(inputs.diagnostic_mode == 'maintenance') && !(inputs.diagnostic_mode == 'infrastructure') && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk') || github.event_name == 'schedule')
+    # FULL has its own exclusive window. An empty window only enables ordinary QA.
+    if: >-
+      github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' &&
+      ((vars.FREIGHT_QA_BROKER_WINDOW == 'task25-full' &&
+        github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_full' &&
+        inputs.qa_request == '' && (inputs.second_run_id == '' || inputs.second_run_id == '49020144603' || inputs.second_run_id == '49160711296') && inputs.broker_proof == '' &&
+        github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk') ||
+       (vars.FREIGHT_QA_BROKER_WINDOW == '' &&
+        ((github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode != 'maintenance' &&
+          inputs.diagnostic_mode != 'broker_probe' && inputs.diagnostic_mode != 'task25_probe' &&
+          inputs.diagnostic_mode != 'task25_full' && inputs.diagnostic_mode != 'task25_cleanup' &&
+          inputs.diagnostic_mode != 'task25_readback' &&
+          inputs.broker_proof == '' &&
+          github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk') ||
+         github.event_name == 'schedule')))
     environment: isolated-qa
     # The isolated credentials broker requires a GitHub-hosted OIDC identity.
     runs-on: ubuntu-24.04 # Playwright 1.56.1 supports Ubuntu 24.04; avoid rolling image incompatibility
     # Allow remaining evidence and cleanup steps to complete; credential broker lease is unchanged.
     timeout-minutes: 65
     env:
+      QA_STANDARD_OWNER_INIT: ${{ github.event_name == 'workflow_dispatch' && inputs.initialize_standard_owner }}
       QA_SESSIONS_FILE: /tmp/freight-ci-qa/sessions.json
       QA_BROWSER_PUBLISHED: 'true'
       QA_SCENARIO_STATE_DIR: /tmp/freight-ci-qa
       AXE_CORE_PATH: node_modules/axe-core/axe.min.js
-      FAST_RELEASE_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'legacy_polling') }}
       CABINET_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'cabinets') || (inputs.diagnostic_mode == 'published_root')) }}
       PRODUCTION_ROOT_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'published_root') }}
+      FREIGHT_QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
+      QA_TASK25_FULL_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_full' }}
+      TASK25_RETRY_FROM: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_full' && inputs.second_run_id || '' }}
       WEEKLY_REGRESSION: ${{ github.event_name == 'schedule' }}
       CUMULATIVE_MODE: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'cumulative') }}
       CUMULATIVE_BASE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'cumulative') && inputs.source_run_id || '' }}
       CUMULATIVE_RETRY_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'cumulative') && inputs.second_run_id || '' }}
       PERFORMANCE_DIAGNOSTIC_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'performance') && inputs.source_run_id || '' }}
-      REMAINING_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'remaining') || (inputs.diagnostic_mode == 'security') || (inputs.diagnostic_mode == 'cleanup') || (inputs.diagnostic_mode == 'carrier_history')) }}
-      FQ_R01_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'carrier_history') }}
-      CLEANUP_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'cleanup') || (inputs.diagnostic_mode == 'carrier_history')) }}
+      REMAINING_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'remaining') || (inputs.diagnostic_mode == 'security') || (inputs.diagnostic_mode == 'cleanup')) }}
+      CLEANUP_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'cleanup')) }}
       SECURITY_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'security')) }}
       RETRY_FAILED_CHAIN: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'legacy_retry')) }}
       RETRY_SOURCE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'retry') && inputs.source_run_id || '' }}
     steps:
+      - name: Reserve time for exact evidence and synthetic session cleanup
+        run: |
+          set -euo pipefail
+          # 65-minute job, 60-minute broker lease; stop business work at minute 55.
+          echo "QA_E2E_STOP_EPOCH=$(( $(date +%s) + 3300 ))" >> "$GITHUB_ENV"
       - name: Verify weekly schedule identity before opening any QA credentials
         if: env.WEEKLY_REGRESSION == 'true'
         env:
           SCHEDULE: ${{ github.event.schedule }}
         run: |
           set -euo pipefail
-          test "$SCHEDULE" = '35 5 * * 1'
+          test "$SCHEDULE" = '0 6 1,15 * *'
           test "$GITHUB_ACTOR" = 'hakaru4i-afk'
           test "$GITHUB_ACTOR_ID" = '349383214'
           test "$GITHUB_TRIGGERING_ACTOR" = 'hakaru4i-afk'
@@ -216,24 +276,41 @@ jobs:
         with:
           package-manager-cache: false
           node-version: '24'
+      - name: Verify scheduled diagnostic scope after checkout
+        if: env.WEEKLY_REGRESSION == 'true'
+        run: node --input-type=module -e 'import {weeklyDiagnosticIdentity} from "./scripts/release/locked-evidence-run.mjs";weeklyDiagnosticIdentity({});'
       - name: Validate diagnostic selection before credentials
         if: github.event_name == 'workflow_dispatch'
         env:
           DIAGNOSTIC_MODE: ${{ inputs.diagnostic_mode }}
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
           SECOND_RUN_ID: ${{ inputs.second_run_id }}
+          OWNER_QA_REQUEST: ${{ inputs.qa_request }}
         run: |
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           const mode=process.env.DIAGNOSTIC_MODE||'none';
           const first=process.env.SOURCE_RUN_ID||'',second=process.env.SECOND_RUN_ID||'';
-          assert.ok(['none','cleanup','security','remaining','legacy_retry','carrier_history','maintenance','infrastructure','legacy_polling','cabinets','published_root','retry','cumulative','performance'].includes(mode),'UNKNOWN_QA_DIAGNOSTIC_MODE');
-          if(['retry','cumulative','performance'].includes(mode))assert.match(first,/^[1-9][0-9]*$/,'QA_SOURCE_RUN_ID_REQUIRED');
+          assert.ok(['none','cleanup','security','remaining','legacy_retry','maintenance','cabinets','published_root','task25_full','retry','cumulative','performance'].includes(mode),'UNKNOWN_QA_DIAGNOSTIC_MODE');
+          if(mode==='task25_full')assert.equal(process.env.OWNER_QA_REQUEST||'','','TASK25_FULL_REQUIRES_STANDALONE_DISPATCH');
+          if(['retry','cumulative','performance','task25_full'].includes(mode))assert.match(first,/^[1-9][0-9]*$/,'QA_SOURCE_RUN_ID_REQUIRED');
           else assert.equal(first,'','UNEXPECTED_QA_SOURCE_RUN_ID');
           if(mode==='cumulative'){
             assert.match(second,/^[1-9][0-9]*$/,'QA_SECOND_RUN_ID_REQUIRED');
             assert.notEqual(first,second,'QA_RUN_IDS_MUST_DIFFER');
+          }else if(mode==='task25_full'&&second!==''){
+            assert.ok(['49020144603','49160711296'].includes(second),'TASK25_CONTINUATION_SOURCE');
+            assert.notEqual(first,second,'QA_RUN_IDS_MUST_DIFFER');
           }else assert.equal(second,'','UNEXPECTED_QA_SECOND_RUN_ID');
+          JS
+      - name: Validate exact one-time standard Owner initialization before credentials
+        if: env.QA_STANDARD_OWNER_INIT == 'true'
+        run: |
+          node --input-type=module <<'JS'
+          import {readFileSync} from 'node:fs';
+          import {authorize} from './scripts/release/locked-qa-owner-init.mjs';
+          const lock=JSON.parse(readFileSync('release-lock.json','utf8'));
+          authorize(process.env,JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')).inputs,lock);
           JS
       - name: Validate exact Owner QA dispatch before credentials
         if: github.event_name == 'workflow_dispatch' && inputs.qa_request != ''
@@ -249,12 +326,8 @@ jobs:
           assert.ok(Object.entries(inputs??{}).every(([key,v])=>key==='qa_request'||(key==='diagnostic_mode'&&v==='none')||[false,'false','',null].includes(v)),'QA_REQUEST_MIXED_DIAGNOSTIC_MODE');
           JS
       - name: Reject conflicting diagnostic modes
-        if: (((env.REMAINING_ONLY == 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '') || (env.RETRY_FAILED_CHAIN == 'true' && (env.REMAINING_ONLY == 'true' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '')) || (env.RETRY_SOURCE_RUN_ID != '' && (env.CUMULATIVE_MODE == 'true' || env.RETRY_FAILED_CHAIN == 'true' || env.REMAINING_ONLY == 'true' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''))) || (env.CABINET_ONLY == 'true' && (env.CUMULATIVE_MODE == 'true' || env.REMAINING_ONLY == 'true' || env.RETRY_FAILED_CHAIN == 'true' || env.RETRY_SOURCE_RUN_ID != '' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''))) || (env.FAST_RELEASE_ONLY == 'true' && (env.CABINET_ONLY == 'true' || env.CUMULATIVE_MODE == 'true' || env.REMAINING_ONLY == 'true' || env.RETRY_FAILED_CHAIN == 'true' || env.RETRY_SOURCE_RUN_ID != '' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''))
+        if: (((env.REMAINING_ONLY == 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '') || (env.RETRY_FAILED_CHAIN == 'true' && (env.REMAINING_ONLY == 'true' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '')) || (env.RETRY_SOURCE_RUN_ID != '' && (env.CUMULATIVE_MODE == 'true' || env.RETRY_FAILED_CHAIN == 'true' || env.REMAINING_ONLY == 'true' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''))) || (env.CABINET_ONLY == 'true' && (env.CUMULATIVE_MODE == 'true' || env.REMAINING_ONLY == 'true' || env.RETRY_FAILED_CHAIN == 'true' || env.RETRY_SOURCE_RUN_ID != '' || env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '')))
         run: exit 1
-      - name: Reject mixed FQ-R01 diagnostic inputs
-        if: env.FQ_R01_ONLY == 'true'
-        run: |
-          node --input-type=module -e 'import {readFileSync} from "node:fs";const inputs=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).inputs;if(Object.entries(inputs??{}).some(([k,v])=>!(k==="diagnostic_mode"&&v==="carrier_history")&&![false,"false","",null].includes(v)))process.exit(1);'
       - name: Resolve the immutable candidate from the trusted main lock
         id: lock
         run: |
@@ -276,7 +349,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node --test tests/qa-dependency-planner.test.mjs tests/qa-impact-plan.test.mjs tests/qa-orchestration-rehearsal.test.mjs
+          node --test tests/qa-dependency-planner.test.mjs tests/qa-impact-plan.test.mjs tests/qa-orchestration-rehearsal.test.mjs tests/weekly-qa-diagnostic.test.mjs tests/locked-qa-owner-init.test.mjs
           for file in tests/*.e2e.mjs tests/task12-ci-*.mjs scripts/release/locked-*.mjs; do
             test -f "$file"
             node --check "$file"
@@ -316,6 +389,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FQ_TASK25_DB_READ_TOKEN: ${{ env.QA_TASK25_FULL_REQUESTED == 'true' && secrets.FQ_TASK25_DB_READ_TOKEN || '' }}
         run: |
           set -euo pipefail
           output=$(mktemp -d)
@@ -326,16 +400,50 @@ jobs:
             echo "LOCKED_QA_DIR=$output"
             echo "QA_LOCKED_FRONTEND_DIR=$GITHUB_WORKSPACE/candidate-web"
             echo "QA_BROWSER_BACKEND_PROOF_FILE=$output/before.json"
+            if node -e 'process.exit(require(process.argv[1]).frontendTransport==="RUNNER_FROZEN_GIT"?0:1)' "$output/before.json"; then
+              printf '%s\n' 'export NODE_OPTIONS="--import=$GITHUB_WORKSPACE/scripts/release/task25-qa-transport.mjs"' > "$output/task25-shell"
+              echo "QA_TASK25_ROUTE=true"
+              echo "BASH_ENV=$output/task25-shell"
+            fi
           } >> "$GITHUB_ENV"
+      - name: Verify the protected task 2.5 probe run before FULL
+        if: env.QA_TASK25_ROUTE == 'true'
+        env:
+          PROBE_RUN: ${{ inputs.source_run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: node tests/qa-task25-probe-evidence.mjs --run
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        if: env.QA_TASK25_ROUTE == 'true'
+        with:
+          name: task25-probe-result-attempt-1
+          path: ${{ runner.temp }}/task25-probe-proof
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source_run_id }}
+      - name: Verify the probe used this exact API and broker before opening sessions
+        if: env.QA_TASK25_ROUTE == 'true'
+        env:
+          PROBE_RUN: ${{ inputs.source_run_id }}
+          PROBE_FILE: ${{ runner.temp }}/task25-probe-proof/task25-probe-result.json
+        run: node tests/qa-task25-probe-evidence.mjs --receipt
       - name: Select required retry groups from verified full-run receipt
         id: select_retry
-        if: env.RETRY_SOURCE_RUN_ID != '' || (env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '')
+        if: env.RETRY_SOURCE_RUN_ID != '' || (env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.CABINET_ONLY != 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '')
         env:
           QA_REQUEST: ${{ inputs.qa_request }}
           GH_TOKEN: ${{ github.token }}
+          FQ_TASK25_DB_READ_TOKEN: ${{ env.TASK25_RETRY_FROM != '' && secrets.FQ_TASK25_DB_READ_TOKEN || '' }}
         run: |
           set -euo pipefail
-          if [ -n "$RETRY_SOURCE_RUN_ID" ]; then
+          if [ "${QA_TASK25_ROUTE:-false}" = true ]; then
+            test "$QA_TASK25_FULL_REQUESTED" = true
+            test -z "$RETRY_SOURCE_RUN_ID"
+            test "$CUMULATIVE_MODE" = false
+            if [ -n "$TASK25_RETRY_FROM" ]; then
+              node scripts/release/task25-continue.mjs prepare
+            else
+              echo 'QA_AUTOMATIC_ACTION {"action":"FULL","reason":"explicit isolated 2.5","releaseAuthorized":false}'
+            fi
+          elif [ -n "$RETRY_SOURCE_RUN_ID" ]; then
             node scripts/release/qa-select-retry.mjs select "$LOCKED_QA_DIR"
           else
             node scripts/release/qa-select-retry.mjs auto "$LOCKED_QA_DIR"
@@ -356,19 +464,52 @@ jobs:
           node scripts/release/locked-qa-runtime.mjs attest candidate-web candidate-backend "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/final.json"
           node --input-type=module -e 'import assert from "node:assert/strict";import {readFileSync} from "node:fs";const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};assert.deepEqual(read(process.argv[1]),read(process.argv[2]));' "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/final.json"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        if: env.CUMULATIVE_MODE == 'true' && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
+        if: env.CUMULATIVE_MODE == 'true' && env.CABINET_ONLY != 'true' && env.QA_TASK25_ROUTE != 'true'
         with:
           name: locked-release-evidence-attempt-${{ github.run_attempt }}
           path: ${{ env.LOCKED_QA_DIR }}/evidence/*.json
           if-no-files-found: error
           retention-days: 2
+      - name: Read dedicated QA session state before the existing login rejection check
+        if: env.QA_TASK25_FULL_REQUESTED == 'true'
+        id: task25_auth_before
+        env:
+          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
+        run: node tests/qa-task25-auth-gate.mjs --before
+      - name: Verify the existing dedicated QA login rejection without credentials
+        if: env.QA_TASK25_FULL_REQUESTED == 'true' && steps.task25_auth_before.outcome == 'success'
+        id: task25_auth_negative
+        run: env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL node tests/qa-task25-auth-gate.mjs --negative
+      - name: Read dedicated QA session state immediately after login rejection
+        if: ${{ !cancelled() && env.QA_TASK25_FULL_REQUESTED == 'true' && steps.task25_auth_before.outcome == 'success' }}
+        id: task25_auth_after
+        env:
+          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
+        run: node tests/qa-task25-auth-gate.mjs --after
       - name: Issue scoped synthetic QA credentials through GitHub OIDC
-        if: env.CUMULATIVE_MODE != 'true'
-        run: node tests/task12-ci-oidc-bindings.mjs
+        if: env.CUMULATIVE_MODE != 'true' && (env.TASK25_RETRY_FROM == '' || steps.select_retry.outcome == 'success')
+        run: |
+          set -euo pipefail
+          if [ "$QA_TASK25_FULL_REQUESTED" = true ]; then
+            node tests/qa-task25-auth-gate.mjs --require
+          fi
+          node tests/task12-ci-oidc-bindings.mjs
       - name: Verify real QA sessions and role identities
         if: env.CUMULATIVE_MODE != 'true'
         id: qa_auth
         run: node tests/task12-ci-auth.mjs
+      - name: Initialize the empty standard Owner register in the protected staging window
+        if: env.QA_STANDARD_OWNER_INIT == 'true' && steps.qa_auth.outcome == 'success'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/release/locked-qa-owner-init.mjs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: env.QA_STANDARD_OWNER_INIT == 'true'
+        with:
+          name: standard-owner-init-proof-attempt-${{ github.run_attempt }}
+          path: ${{ env.LOCKED_QA_DIR }}/owner-init-proof.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Diagnose only the previous failed performance measurement
         if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '')
         env:
@@ -384,68 +525,52 @@ jobs:
       - name: Verify carrier eligibility before launching the real browser suite
         id: carrier_preflight
         continue-on-error: true
-        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'CARRIER_PREFLIGHT')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
-        run: node tests/task12-business-api.e2e.mjs --preflight
-      - name: FQ-R01 authenticated carrier replacement acceptance
-        if: env.FQ_R01_ONLY == 'true'
-        id: fq_r01
-        run: node tests/task12-business-api.e2e.mjs --fq-r01-only
-      - name: Install pinned browser for FQ-R01 history acceptance
-        if: env.FQ_R01_ONLY == 'true'
-        run: |
-          npm install --no-save --ignore-scripts playwright@1.56.1 axe-core@4.10.2
-          npx playwright install --with-deps chromium
-      - name: FQ-R01 actual published Owner and Carrier B history
-        if: env.FQ_R01_ONLY == 'true'
-        env:
-          QA_FQ_R01_BROWSER: 'true'
-          QA_BROWSER_ACTORS: owner,carrierB
-        id: fq_r01_browser
-        run: node tests/task12-isolated-browser.e2e.mjs
-      - name: FQ-R01 verify unchanged locked runtime
-        if: always() && env.FQ_R01_ONLY == 'true' && steps.fq_r01.outcome == 'success' && steps.fq_r01_browser.outcome == 'success'
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: |
-          node scripts/release/locked-qa-runtime.mjs attest candidate-web candidate-backend "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/fq-r01-after.json"
-          node --input-type=module -e 'import assert from "node:assert/strict";import {readFileSync} from "node:fs";const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};assert.deepEqual(read(process.argv[1]),read(process.argv[2]));' "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/fq-r01-after.json"
+        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true') && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'CARRIER_PREFLIGHT')) && env.CABINET_ONLY != 'true'
+        run: bash scripts/release/qa-budget.sh node tests/task12-business-api.e2e.mjs --preflight
       - run: npm install --no-save --ignore-scripts playwright@1.56.1 axe-core@4.10.2
         if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true')
       - run: npx playwright install --with-deps chromium
         if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true')
       - name: Install final protocol PDF text verifier
-        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true') && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
+        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true') && env.CABINET_ONLY != 'true'
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends poppler-utils
-      - name: Final Fast Release targeted control and live polling checks
-        if: env.FAST_RELEASE_ONLY == 'true'
-        id: fast_release_probe
-        env:
-          QA_BROWSER_FAST_RELEASE: 'true'
-          QA_BROWSER_ACTORS: owner
-        run: |
-          set -euo pipefail
-          cmp test/portal-feedback-center-20261107.js candidate-web/test/portal-feedback-center-20261107.js
-          node --test tests/owner-ci-release-control.test.mjs tests/qa-independent-results.test.mjs
-          (cd candidate-backend && node --test tests/owner-portal-release.test.mjs tests/qa-oidc-policy.test.mjs)
-          node tests/task12-isolated-browser.e2e.mjs
       - name: Run independent authenticated read-only E2E groups in parallel
         id: read_only_groups
-        if: env.CUMULATIVE_MODE != 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && (env.RETRY_SOURCE_RUN_ID == '' || (contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'CABINET_READ') && contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'PREVIOUS_UI_COMPATIBILITY'))) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
+        if: env.CUMULATIVE_MODE != 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || (contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'CABINET_READ') && contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'PREVIOUS_UI_COMPATIBILITY'))) && env.CABINET_ONLY != 'true'
         run: node scripts/release/qa-read-only-groups.mjs
       - name: Read all role cabinets from actual published assets
         id: cabinet_read
         continue-on-error: true
-        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'CABINET_READ')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
+        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true') && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'CABINET_READ')) && env.CABINET_ONLY != 'true'
         env:
           PARALLEL_GROUP_JOB_STATUS: ${{ steps.read_only_groups.outcome }}
           PARALLEL_GROUP_OUTCOME: ${{ steps.read_only_groups.outputs.cabinet_read }}
           QA_BROWSER_SMOKE: 'true'
         run: |
+          source scripts/release/qa-budget.sh
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_CABINET_READ=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_CABINET_READ=failure" >> "$GITHUB_ENV"; fi' EXIT
           if [ "$PARALLEL_GROUP_JOB_STATUS" = success ]; then
             test "$PARALLEL_GROUP_OUTCOME" = success
           elif [ "$PARALLEL_GROUP_JOB_STATUS" = skipped ]; then
-            node tests/task12-isolated-browser.e2e.mjs
+            qa_budget node tests/task12-isolated-browser.e2e.mjs
+          else
+            echo '::error::QA_READ_ONLY_GROUP_ORCHESTRATION_INCOMPLETE'
+            exit 1
+          fi
+      - name: Verify previous production UI against candidate API using read-only QA sessions
+        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true') && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'PREVIOUS_UI_COMPATIBILITY')) && env.CABINET_ONLY != 'true'
+        id: previous_ui_compatibility
+        continue-on-error: true
+        env:
+          PARALLEL_GROUP_JOB_STATUS: ${{ steps.read_only_groups.outcome }}
+          PARALLEL_GROUP_OUTCOME: ${{ steps.read_only_groups.outputs.previous_ui_compatibility }}
+        run: |
+          source scripts/release/qa-budget.sh
+          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_PREVIOUS_UI_COMPATIBILITY=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_PREVIOUS_UI_COMPATIBILITY=failure" >> "$GITHUB_ENV"; fi' EXIT
+          if [ "$PARALLEL_GROUP_JOB_STATUS" = success ]; then
+            test "$PARALLEL_GROUP_OUTCOME" = success
+          elif [ "$PARALLEL_GROUP_JOB_STATUS" = skipped ]; then
+            qa_budget node tests/production-previous-ui-compatibility.e2e.mjs
           else
             echo '::error::QA_READ_ONLY_GROUP_ORCHESTRATION_INCOMPLETE'
             exit 1
@@ -453,63 +578,69 @@ jobs:
       - name: Full published railway and VED review lifecycle for 14 November
         id: nov14
         continue-on-error: true
-        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true')) && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'NOV14')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
+        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true')) && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'NOV14')) && env.CABINET_ONLY != 'true'
         env:
           QA_MAP_ORDER: QA-NOV14-${{ github.run_id }}-${{ github.run_attempt }}
           QA_NOV14_INCLUDE_ORDINARY: 'true'
         run: |
+          source scripts/release/qa-budget.sh
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_NOV14=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_NOV14=failure" >> "$GITHUB_ENV"; fi' EXIT
-          node tests/nov14-published-chain.e2e.mjs
+          qa_budget node tests/nov14-published-chain.e2e.mjs
       - name: Verify parallel shipment, VED document and chat reads after the full lifecycle
-        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'API_PERFORMANCE')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true') && steps.nov14.outcome == 'success'
+        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true') && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'API_PERFORMANCE')) && env.CABINET_ONLY != 'true') && steps.nov14.outcome == 'success'
         id: api_performance
         continue-on-error: true
         run: |
+          source scripts/release/qa-budget.sh
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_API_PERFORMANCE=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_API_PERFORMANCE=failure" >> "$GITHUB_ENV"; fi' EXIT
-          node tests/issue99-real-performance.mjs
+          qa_budget node tests/issue99-real-performance.mjs
       - name: Owner creates an isolated request through published UI
         id: request_create
         continue-on-error: true
-        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'REQUEST_CREATE')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true') && steps.carrier_preflight.outcome == 'success'
+        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'REQUEST_CREATE')) && env.CABINET_ONLY != 'true') && (steps.carrier_preflight.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success'))
         env:
           QA_BROWSER_ACTORS: owner
           QA_BROWSER_CREATE: 'true'
         run: |
+          source scripts/release/qa-budget.sh
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_REQUEST_CREATE=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_REQUEST_CREATE=failure" >> "$GITHUB_ENV"; fi' EXIT
-          node tests/task12-isolated-browser.e2e.mjs
+          qa_budget node tests/task12-isolated-browser.e2e.mjs
       - name: Carrier A imports CSV and submits a real isolated bid
         id: bid_csv
         continue-on-error: true
-        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'BID_CSV')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true') && steps.request_create.outcome == 'success'
+        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'BID_CSV')) && env.CABINET_ONLY != 'true') && (steps.request_create.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success'))
         env:
           QA_BROWSER_ACTORS: carrierA
           QA_BROWSER_BID: 'true'
           QA_BROWSER_IMPORT: csv
         run: |
+          source scripts/release/qa-budget.sh
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_BID_CSV=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_BID_CSV=failure" >> "$GITHUB_ENV"; fi' EXIT
-          node tests/task12-isolated-browser.e2e.mjs
+          qa_budget node tests/task12-isolated-browser.e2e.mjs
       - name: Carrier submits a real isolated bid through published UI
         id: bid_xlsx
         continue-on-error: true
-        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'BID_XLSX')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true') && steps.request_create.outcome == 'success'
+        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'BID_XLSX')) && env.CABINET_ONLY != 'true') && (steps.request_create.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success'))
         env:
           QA_BROWSER_ACTORS: carrierB
           QA_BROWSER_BID: 'true'
           QA_BROWSER_IMPORT: xlsx
         run: |
+          source scripts/release/qa-budget.sh
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_BID_XLSX=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_BID_XLSX=failure" >> "$GITHUB_ENV"; fi' EXIT
-          node tests/task12-isolated-browser.e2e.mjs
+          qa_budget node tests/task12-isolated-browser.e2e.mjs
       - name: Owner compares both offers and chooses one winner
-        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'SELECTION')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true') && steps.bid_csv.outcome == 'success' && steps.bid_xlsx.outcome == 'success'
+        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'SELECTION')) && env.CABINET_ONLY != 'true') && (steps.bid_csv.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success')) && (steps.bid_xlsx.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success'))
         id: selection
         continue-on-error: true
         env:
           QA_BROWSER_ACTORS: owner
           QA_BROWSER_SELECT: 'true'
         run: |
+          source scripts/release/qa-budget.sh
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_SELECTION=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_SELECTION=failure" >> "$GITHUB_ENV"; fi' EXIT
-          node tests/task12-isolated-browser.e2e.mjs
-          node --input-type=module <<'JS'
+          qa_budget node tests/task12-isolated-browser.e2e.mjs
+          qa_budget node --input-type=module <<'JS'
           import {readFileSync,appendFileSync} from 'node:fs';
           const winner=JSON.parse(readFileSync('reports/isolated-rc/browser-results-owner.json','utf8')).roles[0].selection.winnerActor;
           if(!['carrierA','carrierB'].includes(winner))throw Error('INVALID_WINNER_ACTOR');
@@ -518,85 +649,93 @@ jobs:
       - name: Winning carrier accepts; loser and premature VED access are denied
         id: carrier_accept
         continue-on-error: true
-        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'CARRIER_ACCEPT')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true') && steps.selection.outcome == 'success'
+        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'CARRIER_ACCEPT')) && env.CABINET_ONLY != 'true') && steps.selection.outcome == 'success'
         env:
           QA_BROWSER_ACTORS: ${{ steps.selection.outputs.winner_actor }}
           QA_BROWSER_ACCEPT: 'true'
         run: |
+          source scripts/release/qa-budget.sh
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_CARRIER_ACCEPT=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_CARRIER_ACCEPT=failure" >> "$GITHUB_ENV"; fi' EXIT
           case "$QA_BROWSER_ACTORS" in carrierA|carrierB) ;; *) echo 'QA_FIXTURE_MISSING_WINNER'; exit 1 ;; esac
-          node tests/task12-isolated-browser.e2e.mjs
+          qa_budget node tests/task12-isolated-browser.e2e.mjs
       - name: Winning carrier tracks dates, four changes and containers without duplicate history
         id: carrier_track
         continue-on-error: true
-        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'CARRIER_TRACK')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true') && steps.carrier_accept.outcome == 'success'
+        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'CARRIER_TRACK')) && env.CABINET_ONLY != 'true') && (steps.carrier_accept.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outputs.selection_carried == 'true'))
         env:
-          QA_BROWSER_ACTORS: ${{ steps.selection.outputs.winner_actor }}
+          QA_BROWSER_ACTORS: ${{ steps.selection.outputs.winner_actor || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outputs.selection_carried == 'true' && steps.select_retry.outputs.carried_winner) }}
           QA_BROWSER_TRACK: 'true'
         run: |
+          source scripts/release/qa-budget.sh
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_CARRIER_TRACK=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_CARRIER_TRACK=failure" >> "$GITHUB_ENV"; fi' EXIT
           case "$QA_BROWSER_ACTORS" in carrierA|carrierB) ;; *) echo 'QA_FIXTURE_MISSING_WINNER'; exit 1 ;; esac
-          node tests/task12-isolated-browser.e2e.mjs
+          qa_budget node tests/task12-isolated-browser.e2e.mjs
       - name: VED assigns documents and sends a real shared message with attachment
         id: ved_work
         continue-on-error: true
-        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'VED_WORK')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true') && steps.carrier_track.outcome == 'success'
+        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'VED_WORK')) && env.CABINET_ONLY != 'true') && steps.carrier_track.outcome == 'success'
         env:
           QA_BROWSER_ACTORS: ved
           QA_BROWSER_VED_WORK: 'true'
         run: |
+          source scripts/release/qa-budget.sh
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_VED_WORK=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_VED_WORK=failure" >> "$GITHUB_ENV"; fi' EXIT
-          node tests/task12-isolated-browser.e2e.mjs
+          qa_budget node tests/task12-isolated-browser.e2e.mjs
       - name: Addressed Logistic uploads documents and confirms the handoff
         id: logistic_document
         continue-on-error: true
-        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'LOGISTIC_DOCUMENT')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true') && steps.ved_work.outcome == 'success'
+        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'LOGISTIC_DOCUMENT')) && env.CABINET_ONLY != 'true') && steps.ved_work.outcome == 'success'
         env:
           QA_BROWSER_ACTORS: logistic
           QA_BROWSER_LOGISTIC_DOCUMENT: 'true'
         run: |
+          source scripts/release/qa-budget.sh
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_LOGISTIC_DOCUMENT=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_LOGISTIC_DOCUMENT=failure" >> "$GITHUB_ENV"; fi' EXIT
-          node tests/task12-isolated-browser.e2e.mjs
+          qa_budget node tests/task12-isolated-browser.e2e.mjs
       - name: Verify VED draft persistence, reload and no repeated submissions
         id: ved_verify
         continue-on-error: true
-        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'VED_VERIFY')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true') && steps.logistic_document.outcome == 'success'
+        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'VED_VERIFY')) && env.CABINET_ONLY != 'true') && steps.logistic_document.outcome == 'success'
         env:
           QA_BROWSER_ACTORS: ved
           QA_BROWSER_VED_VERIFY: 'true'
         run: |
+          source scripts/release/qa-budget.sh
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_VED_VERIFY=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_VED_VERIFY=failure" >> "$GITHUB_ENV"; fi' EXIT
-          node tests/task12-isolated-browser.e2e.mjs
+          qa_budget node tests/task12-isolated-browser.e2e.mjs
       - name: Verify addressed Logistic file isolation and duplicate submission protection
         id: logistic_security
         continue-on-error: true
-        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'LOGISTIC_SECURITY')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true') && steps.ved_verify.outcome == 'success'
+        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'LOGISTIC_SECURITY')) && env.CABINET_ONLY != 'true') && steps.ved_verify.outcome == 'success'
         env:
           QA_BROWSER_ACTORS: logistic
           QA_BROWSER_LOGISTIC_SECURITY: 'true'
         run: |
+          source scripts/release/qa-budget.sh
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_LOGISTIC_SECURITY=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_LOGISTIC_SECURITY=failure" >> "$GITHUB_ENV"; fi' EXIT
-          node tests/task12-isolated-browser.e2e.mjs
+          qa_budget node tests/task12-isolated-browser.e2e.mjs
       - name: Run real Carrier A B and Supplier A B privacy gate
-        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'SECURITY')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true') && steps.carrier_preflight.outcome == 'success'
+        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.CLEANUP_ONLY != 'true') && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'SECURITY')) && env.CABINET_ONLY != 'true') && (steps.carrier_preflight.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success'))
         id: security
         continue-on-error: true
         run: |
+          source scripts/release/qa-budget.sh
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_SECURITY=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_SECURITY=failure" >> "$GITHUB_ENV"; fi' EXIT
-          node tests/task12-business-api.e2e.mjs --refresh-fixtures
-          node tests/security-gate-real.e2e.mjs
+          qa_budget node tests/task12-business-api.e2e.mjs --refresh-fixtures
+          qa_budget node tests/security-gate-real.e2e.mjs
       - name: Verify private registers, proposals and draft editor as Owner
-        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'OWNER_ALIGNMENT')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
+        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true') && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'OWNER_ALIGNMENT')) && env.CABINET_ONLY != 'true' && (env.TASK25_RETRY_FROM == '' || steps.select_retry.outputs.classification_ready == 'true')
         id: owner_alignment
         continue-on-error: true
         env:
           QA_BROWSER_ACTORS: owner
           QA_BROWSER_ALIGNMENT: 'true'
         run: |
+          source scripts/release/qa-budget.sh
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_OWNER_ALIGNMENT=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_OWNER_ALIGNMENT=failure" >> "$GITHUB_ENV"; fi' EXIT
-          node tests/task12-isolated-browser.e2e.mjs
+          qa_budget node tests/task12-isolated-browser.e2e.mjs
       - name: Verify all other roles cannot read private engineering archives
-        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'PRIVATE_DENIALS')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true') && steps.owner_alignment.outcome == 'success'
+        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true') && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'PRIVATE_DENIALS')) && env.CABINET_ONLY != 'true') && steps.owner_alignment.outcome == 'success'
         id: private_denials
         continue-on-error: true
         env:
@@ -604,44 +743,50 @@ jobs:
           QA_BROWSER_ALIGNMENT: 'true'
           QA_BROWSER_PRIVATE_DENIALS: 'true'
         run: |
+          source scripts/release/qa-budget.sh
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_PRIVATE_DENIALS=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_PRIVATE_DENIALS=failure" >> "$GITHUB_ENV"; fi' EXIT
-          node tests/task12-isolated-browser.e2e.mjs
+          qa_budget node tests/task12-isolated-browser.e2e.mjs
       - name: Verify eleven cabinets in RU EN ZH on desktop and mobile
-        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'CABINET_MATRIX')) && env.FAST_RELEASE_ONLY != 'true' && env.PRODUCTION_ROOT_ONLY != 'true'
+        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true') && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'CABINET_MATRIX')) && env.PRODUCTION_ROOT_ONLY != 'true'
         id: cabinet_matrix
         continue-on-error: true
         env:
           QA_BROWSER_MATRIX: 'true'
         run: |
+          source scripts/release/qa-budget.sh
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_CABINET_MATRIX=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_CABINET_MATRIX=failure" >> "$GITHUB_ENV"; fi' EXIT
-          node scripts/release/retry-cabinet-matrix.mjs
+          qa_budget node scripts/release/retry-cabinet-matrix.mjs
       - name: Diagnose exact SH87 published root with all eleven isolated actors
         id: sh87_root_diagnostic
         if: env.PRODUCTION_ROOT_ONLY == 'true'
         run: node tests/sh87-root-cabinet-diagnostic.e2e.mjs
       - name: MAP50 published Owner two carriers winner and two weekly reports
-        if: ((env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true')) && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'MAP50')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true') && steps.carrier_preflight.outcome == 'success'
+        if: ((env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true')) && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'MAP50')) && env.CABINET_ONLY != 'true') && (steps.carrier_preflight.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success'))
         id: map50
         continue-on-error: true
         run: |
+          source scripts/release/qa-budget.sh
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_MAP50=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_MAP50=failure" >> "$GITHUB_ENV"; fi' EXIT
-          node tests/task12-business-api.e2e.mjs --refresh-fixtures
-          node tests/map50-published-chain.e2e.mjs
+          if [ -z "$TASK25_RETRY_FROM" ]; then
+            qa_budget node tests/task12-business-api.e2e.mjs --refresh-fixtures
+          fi
+          qa_budget node tests/map50-published-chain.e2e.mjs
       - name: Verify additional required fields, variants, late preparation, tender and session policy
-        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'BUSINESS_API')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true') && steps.carrier_preflight.outcome == 'success'
+        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'BUSINESS_API')) && env.CABINET_ONLY != 'true') && (steps.carrier_preflight.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success'))
         id: business_api
         continue-on-error: true
         run: |
+          source scripts/release/qa-budget.sh
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_BUSINESS_API=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_BUSINESS_API=failure" >> "$GITHUB_ENV"; fi' EXIT
-          node tests/task12-business-api.e2e.mjs --refresh-fixtures
-          node tests/task12-business-api.e2e.mjs
+          qa_budget node tests/task12-business-api.e2e.mjs --refresh-fixtures
+          qa_budget node tests/task12-business-api.e2e.mjs
       - name: Run independent transport mode and tender PDF browser groups
         id: business_read_groups
-        if: env.CUMULATIVE_MODE != 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && (env.RETRY_SOURCE_RUN_ID == '' || (contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'MODE_MATRIX') && contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'TENDER_PDF'))) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true' && steps.business_api.outcome == 'success' && steps.business_api.outputs.mode_ready == 'true' && steps.business_api.outputs.tender_ready == 'true'
+        if: env.CUMULATIVE_MODE != 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || (contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'MODE_MATRIX') && contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'TENDER_PDF'))) && env.CABINET_ONLY != 'true' && (steps.business_api.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success')) && steps.business_api.outputs.mode_ready == 'true' && (steps.business_api.outputs.tender_ready == 'true' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success'))
         run: node scripts/release/qa-read-only-groups.mjs business-read
       - name: Verify sea air and multimodal tracking through published Carrier UI
         id: mode_matrix
-        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.business_api.outputs.mode_ready == 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'MODE_MATRIX')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true') && steps.business_api.outcome == 'success'
+        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.business_api.outputs.mode_ready == 'true') && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'MODE_MATRIX')) && env.CABINET_ONLY != 'true') && (steps.business_api.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success'))
         continue-on-error: true
         env:
           PARALLEL_GROUP_JOB_STATUS: ${{ steps.business_read_groups.outcome }}
@@ -650,58 +795,45 @@ jobs:
           QA_BROWSER_MODE_MATRIX: 'true'
           QA_MAP50: 'true'
         run: |
+          source scripts/release/qa-budget.sh
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_MODE_MATRIX=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_MODE_MATRIX=failure" >> "$GITHUB_ENV"; fi' EXIT
           if [ "$PARALLEL_GROUP_JOB_STATUS" = success ]; then
             test "$PARALLEL_GROUP_OUTCOME" = success
           elif [ "$PARALLEL_GROUP_JOB_STATUS" = skipped ]; then
-            node tests/task12-isolated-browser.e2e.mjs
+            qa_budget node tests/task12-isolated-browser.e2e.mjs
           else
             echo '::error::QA_BUSINESS_READ_ORCHESTRATION_INCOMPLETE'
             exit 1
           fi
-      - name: Verify previous production UI against candidate API using read-only QA sessions
-        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'PREVIOUS_UI_COMPATIBILITY')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
-        id: previous_ui_compatibility
-        continue-on-error: true
-        env:
-          PARALLEL_GROUP_JOB_STATUS: ${{ steps.read_only_groups.outcome }}
-          PARALLEL_GROUP_OUTCOME: ${{ steps.read_only_groups.outputs.previous_ui_compatibility }}
-        run: |
-          trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_PREVIOUS_UI_COMPATIBILITY=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_PREVIOUS_UI_COMPATIBILITY=failure" >> "$GITHUB_ENV"; fi' EXIT
-          if [ "$PARALLEL_GROUP_JOB_STATUS" = success ]; then
-            test "$PARALLEL_GROUP_OUTCOME" = success
-          elif [ "$PARALLEL_GROUP_JOB_STATUS" = skipped ]; then
-            node tests/production-previous-ui-compatibility.e2e.mjs
-          else
-            echo '::error::QA_READ_ONLY_GROUP_ORCHESTRATION_INCOMPLETE'
-            exit 1
-          fi
       - name: Verify final tender protocol PDF through published Owner UI
         id: tender_pdf
-        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.business_api.outputs.tender_ready == 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'TENDER_PDF')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true') && steps.business_api.outcome == 'success'
+        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && (steps.business_api.outputs.tender_ready == 'true' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success'))) && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'TENDER_PDF')) && env.CABINET_ONLY != 'true') && (steps.business_api.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success'))
         continue-on-error: true
         env:
           PARALLEL_GROUP_JOB_STATUS: ${{ steps.business_read_groups.outcome }}
           PARALLEL_GROUP_OUTCOME: ${{ steps.business_read_groups.outputs.tender_pdf }}
           QA_BROWSER_ACTORS: owner
           QA_BROWSER_TENDER: 'true'
+          QA_REVIEWED_BROWSER_GROUP: ${{ env.TASK25_RETRY_FROM != '' && 'TENDER_PDF' || '' }}
         run: |
+          source scripts/release/qa-budget.sh
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_TENDER_PDF=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_TENDER_PDF=failure" >> "$GITHUB_ENV"; fi' EXIT
           if [ "$PARALLEL_GROUP_JOB_STATUS" = success ]; then
             test "$PARALLEL_GROUP_OUTCOME" = success
           elif [ "$PARALLEL_GROUP_JOB_STATUS" = skipped ]; then
-            node tests/task12-isolated-browser.e2e.mjs
+            qa_budget node tests/task12-isolated-browser.e2e.mjs
           else
             echo '::error::QA_BUSINESS_READ_ORCHESTRATION_INCOMPLETE'
             exit 1
           fi
       - name: Verify actual audit records for every QA cabinet and business operations
-        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.business_api.outputs.audit_ready == 'true') && (env.RETRY_SOURCE_RUN_ID == '' || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'SITE_AUDIT')) && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true') && steps.request_create.outcome == 'success' && steps.bid_csv.outcome == 'success' && steps.bid_xlsx.outcome == 'success' && steps.selection.outcome == 'success' && steps.carrier_accept.outcome == 'success' && steps.carrier_track.outcome == 'success' && steps.ved_work.outcome == 'success' && steps.logistic_document.outcome == 'success' && steps.ved_verify.outcome == 'success' && steps.logistic_security.outcome == 'success' && steps.map50.outcome == 'success' && steps.business_api.outcome == 'success' && steps.mode_matrix.outcome == 'success' && steps.tender_pdf.outcome == 'success' && (env.RETRY_SOURCE_RUN_ID != '' || steps.security.outcome == 'success')
+        if: (env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.SECURITY_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && (steps.business_api.outputs.audit_ready == 'true' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success'))) && ((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || contains(fromJSON(steps.select_retry.outputs.groups || '[]'), 'SITE_AUDIT')) && env.CABINET_ONLY != 'true') && (steps.request_create.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success')) && (steps.bid_csv.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success')) && (steps.bid_xlsx.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success')) && ((steps.selection.outcome == 'success' && steps.carrier_accept.outcome == 'success') || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outputs.selection_carried == 'true')) && ((env.TASK25_RETRY_FROM == '49160711296' && steps.select_retry.outcome == 'success' && steps.select_retry.outputs.audit_only == 'true') || (steps.carrier_track.outcome == 'success' && steps.ved_work.outcome == 'success' && steps.logistic_document.outcome == 'success' && steps.ved_verify.outcome == 'success' && steps.logistic_security.outcome == 'success' && steps.map50.outcome == 'success' && (steps.business_api.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success')) && (steps.mode_matrix.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success')) && (steps.tender_pdf.outcome == 'success' || (env.TASK25_RETRY_FROM != '' && steps.select_retry.outputs.tender_carried == 'true')) && (env.RETRY_SOURCE_RUN_ID != '' || env.TASK25_RETRY_FROM != '' || steps.security.outcome == 'success'))) && (env.TASK25_RETRY_FROM == '' || steps.select_retry.outputs.classification_ready == 'true')
         id: site_audit
         continue-on-error: true
         run: |
+          source scripts/release/qa-budget.sh
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_SITE_AUDIT=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_SITE_AUDIT=failure" >> "$GITHUB_ENV"; fi' EXIT
-          node tests/site-audit-real.e2e.mjs
+          qa_budget node tests/site-audit-real.e2e.mjs
       - name: Verify unchanged live runtime after targeted audit
         if: env.CUMULATIVE_MODE != 'true' && (env.RETRY_FAILED_CHAIN == 'true' && steps.site_audit.outcome == 'success')
         env:
@@ -712,7 +844,7 @@ jobs:
           node --input-type=module -e 'import assert from "node:assert/strict"; import {readFileSync} from "node:fs";const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};assert.deepEqual(read(process.argv[1]),read(process.argv[2]));' "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/after.json"
       - name: Record exact full-run retry source
         id: record_retry_source
-        if: env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (always() && env.LOCKED_QA_DIR != '' && steps.qa_auth.outcome == 'success' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.RETRY_SOURCE_RUN_ID == '') && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
+        if: env.TASK25_RETRY_FROM == '' && env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (always() && env.LOCKED_QA_DIR != '' && steps.qa_auth.outcome == 'success' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.RETRY_SOURCE_RUN_ID == '') && env.CABINET_ONLY != 'true'
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           QA_RESULT_CARRIER_PREFLIGHT: ${{ steps.carrier_preflight.outcome }}
@@ -754,7 +886,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        if: env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (always() && env.LOCKED_QA_DIR != '' && steps.qa_auth.outcome == 'success' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.RETRY_SOURCE_RUN_ID == '') && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true' && steps.record_retry_source.outcome == 'success'
+        if: env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (always() && env.LOCKED_QA_DIR != '' && steps.qa_auth.outcome == 'success' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.RETRY_SOURCE_RUN_ID == '') && env.CABINET_ONLY != 'true' && env.TASK25_RETRY_FROM == '' && steps.record_retry_source.outcome == 'success'
         with:
           name: qa-retry-source-attempt-${{ github.run_attempt }}
           path: ${{ env.LOCKED_QA_DIR }}/full-retry-source.json
@@ -801,7 +933,7 @@ jobs:
           if-no-files-found: error
           retention-days: 2
       - name: Report QA outcomes without failing on skipped dependencies
-        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (always() && env.LOCKED_QA_DIR != '') && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
+        if: env.TASK25_RETRY_FROM == '' && env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (always() && env.LOCKED_QA_DIR != '') && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true') && env.CABINET_ONLY != 'true'
         env:
           QA_RESULT_CARRIER_PREFLIGHT: ${{ steps.carrier_preflight.outcome }}
           QA_RESULT_CABINET_READ: ${{ steps.cabinet_read.outcome }}
@@ -861,7 +993,7 @@ jobs:
           JS
       - name: Require every independent acceptance result before declaring success
         id: qa_acceptance
-        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (always() && env.LOCKED_QA_DIR != '') && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true') && env.RETRY_SOURCE_RUN_ID == '' && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
+        if: env.TASK25_RETRY_FROM == '' && env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && (always() && env.LOCKED_QA_DIR != '') && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true') && env.RETRY_SOURCE_RUN_ID == '' && env.CABINET_ONLY != 'true'
         env:
           QA_RESULT_CARRIER_PREFLIGHT: ${{ steps.carrier_preflight.outcome }}
           QA_RESULT_CABINET_READ: ${{ steps.cabinet_read.outcome }}
@@ -888,6 +1020,10 @@ jobs:
           QA_RESULT_TENDER_PDF: ${{ steps.tender_pdf.outcome }}
           QA_RESULT_SITE_AUDIT: ${{ steps.site_audit.outcome }}
         run: |
+          set -euo pipefail
+          if [ "$QA_TASK25_FULL_REQUESTED" = true ]; then
+            node tests/qa-task25-auth-gate.mjs --require
+          fi
           node --input-type=module <<'JS'
           const required=["QA_RESULT_CARRIER_PREFLIGHT","QA_RESULT_CABINET_READ","QA_RESULT_NOV14","QA_RESULT_API_PERFORMANCE","QA_RESULT_REQUEST_CREATE","QA_RESULT_BID_CSV","QA_RESULT_BID_XLSX","QA_RESULT_SELECTION","QA_RESULT_CARRIER_ACCEPT","QA_RESULT_CARRIER_TRACK","QA_RESULT_VED_WORK","QA_RESULT_LOGISTIC_DOCUMENT","QA_RESULT_VED_VERIFY","QA_RESULT_LOGISTIC_SECURITY","QA_RESULT_SECURITY","QA_RESULT_OWNER_ALIGNMENT","QA_RESULT_PRIVATE_DENIALS","QA_RESULT_CABINET_MATRIX","QA_RESULT_MAP50","QA_RESULT_BUSINESS_API","QA_RESULT_MODE_MATRIX","QA_RESULT_PREVIOUS_UI_COMPATIBILITY","QA_RESULT_TENDER_PDF","QA_RESULT_SITE_AUDIT"];
           const failed=required.filter(k=>process.env[k]==='failure');
@@ -904,7 +1040,7 @@ jobs:
           console.log('QA_INDEPENDENT_ACCEPTANCE_ALL_PASS');
           JS
       - name: Report remaining diagnostics without issuing release acceptance
-        if: env.CUMULATIVE_MODE != 'true' && (always() && env.REMAINING_ONLY == 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.LOCKED_QA_DIR != '' && env.CLEANUP_ONLY != 'true') && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
+        if: env.CUMULATIVE_MODE != 'true' && (always() && env.REMAINING_ONLY == 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.LOCKED_QA_DIR != '' && env.CLEANUP_ONLY != 'true') && env.CABINET_ONLY != 'true'
         env:
           DIAG_CARRIER_PREFLIGHT: ${{ steps.carrier_preflight.outcome }}
           DIAG_SECURITY: ${{ steps.security.outcome }}
@@ -934,7 +1070,7 @@ jobs:
           if(Object.values(checks).some(v=>v!=='success'))process.exit(1);
           JS
       - name: Verify the same live runtime and compile 37 browser and API receipts
-        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.qa_acceptance.outputs.complete == 'true' && env.RETRY_FAILED_CHAIN != 'true') && env.RETRY_SOURCE_RUN_ID == '' && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
+        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && steps.qa_acceptance.outputs.complete == 'true' && env.RETRY_FAILED_CHAIN != 'true') && env.RETRY_SOURCE_RUN_ID == '' && env.CABINET_ONLY != 'true'
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
@@ -942,19 +1078,26 @@ jobs:
             "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/after.json"
           node scripts/release/locked-e2e-evidence.mjs "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/after.json" reports "$LOCKED_QA_DIR/evidence"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        if: env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && steps.qa_acceptance.outputs.complete == 'true' && env.RETRY_FAILED_CHAIN != 'true') && env.RETRY_SOURCE_RUN_ID == '' && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
+        if: env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && steps.qa_acceptance.outputs.complete == 'true' && env.RETRY_FAILED_CHAIN != 'true') && env.RETRY_SOURCE_RUN_ID == '' && env.CABINET_ONLY != 'true' && env.QA_TASK25_ROUTE != 'true'
         with:
           name: locked-release-evidence-attempt-${{ github.run_attempt }}
           path: ${{ env.LOCKED_QA_DIR }}/evidence/*.json
           if-no-files-found: error
           retention-days: 2
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        if: env.WEEKLY_REGRESSION == 'true' && success() && steps.qa_acceptance.outputs.complete == 'true' && env.RETRY_SOURCE_RUN_ID == '' && env.CABINET_ONLY != 'true' && env.FAST_RELEASE_ONLY != 'true'
+        if: env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && steps.qa_acceptance.outputs.complete == 'true' && env.RETRY_FAILED_CHAIN != 'true') && env.RETRY_SOURCE_RUN_ID == '' && env.CABINET_ONLY != 'true' && env.QA_TASK25_ROUTE == 'true'
         with:
-          name: weekly-regression-diagnostic-attempt-${{ github.run_attempt }}
+          name: task25-isolated-e2e-attempt-${{ github.run_attempt }}
           path: ${{ env.LOCKED_QA_DIR }}/evidence/*.json
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 2
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: env.WEEKLY_REGRESSION == 'true' && success() && steps.qa_acceptance.outputs.complete == 'true' && env.RETRY_SOURCE_RUN_ID == '' && env.CABINET_ONLY != 'true'
+        with:
+          name: weekly-regression-diagnostic-attempt-${{ github.run_attempt }}
+          path: ${{ env.LOCKED_QA_DIR }}/evidence/weekly-diagnostic.json
+          if-no-files-found: error
+          retention-days: 35
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: env.CUMULATIVE_MODE != 'true' && (always())
         with:
@@ -964,7 +1107,6 @@ jobs:
             reports/isolated-rc/site-audit-real.json
             reports/isolated-rc/security-gate-real.json
             reports/isolated-rc/business-api-real.json
-            reports/isolated-rc/fq-r01-acceptance.json
             reports/isolated-rc/business-fixture-preflight.json
             reports/isolated-rc/previous-production-ui-compatibility.json
             reports/isolated-rc/sh87-root-cabinet-diagnostic.json
@@ -984,6 +1126,7 @@ jobs:
             !reports/nov14-ordinary/owner-register-*.png
             !reports/nov14-ordinary/owner-cabinet-read*.png
             reports/ci-qa-auth.json
+            reports/task25-auth-precheck-*.json
             reports/ci-qa-environment-policy.json
             reports/isolated-rc/browser-results-*.json
           retention-days: 7
@@ -991,13 +1134,62 @@ jobs:
         if: env.CUMULATIVE_MODE != 'true' && (always())
         run: node tests/task12-ci-auth.mjs --logout --defer-cleanup
       - name: Close issued synthetic QA credentials and revoke their sessions
+        id: continuation_broker_cleanup
         if: env.CUMULATIVE_MODE != 'true' && (always())
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ env.QA_TASK25_FULL_REQUESTED == 'true' && secrets.SUPABASE_ACCESS_TOKEN || '' }}
         run: node tests/task12-ci-oidc-bindings.mjs --finish
       - name: Verify revocation and remove private runner files
+        id: continuation_session_cleanup
         if: env.CUMULATIVE_MODE != 'true' && (always())
         env:
           QA_EXPECT_ALL_SESSIONS: ${{ steps.qa_auth.outcome == 'success' }}
         run: node tests/task12-ci-auth.mjs --verify-revoked
+      - name: Verify continued groups after revocation and reattestation
+        id: task25_continuation_result
+        if: ${{ !cancelled() && env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success' && steps.qa_auth.outcome == 'success' && steps.continuation_broker_cleanup.outcome == 'success' && steps.continuation_session_cleanup.outcome == 'success' }}
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FQ_TASK25_DB_READ_TOKEN: ${{ env.TASK25_RETRY_FROM != '' && secrets.FQ_TASK25_DB_READ_TOKEN || '' }}
+          QA_RESULT_CARRIER_PREFLIGHT: ${{ steps.carrier_preflight.outcome }}
+          QA_RESULT_CABINET_READ: ${{ steps.cabinet_read.outcome }}
+          QA_RESULT_NOV14: ${{ steps.nov14.outcome }}
+          QA_RESULT_API_PERFORMANCE: ${{ steps.api_performance.outcome }}
+          QA_RESULT_REQUEST_CREATE: ${{ steps.request_create.outcome }}
+          QA_RESULT_BID_CSV: ${{ steps.bid_csv.outcome }}
+          QA_RESULT_BID_XLSX: ${{ steps.bid_xlsx.outcome }}
+          QA_RESULT_SELECTION: ${{ steps.selection.outcome }}
+          QA_RESULT_CARRIER_ACCEPT: ${{ steps.carrier_accept.outcome }}
+          QA_RESULT_CARRIER_TRACK: ${{ steps.carrier_track.outcome }}
+          QA_RESULT_VED_WORK: ${{ steps.ved_work.outcome }}
+          QA_RESULT_LOGISTIC_DOCUMENT: ${{ steps.logistic_document.outcome }}
+          QA_RESULT_VED_VERIFY: ${{ steps.ved_verify.outcome }}
+          QA_RESULT_LOGISTIC_SECURITY: ${{ steps.logistic_security.outcome }}
+          QA_RESULT_SECURITY: ${{ steps.security.outcome }}
+          QA_RESULT_OWNER_ALIGNMENT: ${{ steps.owner_alignment.outcome }}
+          QA_RESULT_PRIVATE_DENIALS: ${{ steps.private_denials.outcome }}
+          QA_RESULT_CABINET_MATRIX: ${{ steps.cabinet_matrix.outcome }}
+          QA_RESULT_MAP50: ${{ steps.map50.outcome }}
+          QA_RESULT_BUSINESS_API: ${{ steps.business_api.outcome }}
+          QA_RESULT_MODE_MATRIX: ${{ steps.mode_matrix.outcome }}
+          QA_RESULT_PREVIOUS_UI_COMPATIBILITY: ${{ steps.previous_ui_compatibility.outcome }}
+          QA_RESULT_TENDER_PDF: ${{ steps.tender_pdf.outcome }}
+          QA_RESULT_SITE_AUDIT: ${{ steps.site_audit.outcome }}
+        run: |
+          set -euo pipefail
+          node tests/qa-task25-auth-gate.mjs --require
+          node scripts/release/locked-qa-runtime.mjs attest candidate-web candidate-backend "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/continuation-after.json"
+          node scripts/release/task25-continue.mjs finish
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: ${{ !cancelled() && env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success' }}
+        with:
+          name: task25-continuation-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ env.LOCKED_QA_DIR }}/task25-continuation/manifest.json
+            ${{ env.LOCKED_QA_DIR }}/task25-continuation/outcomes.json
+            ${{ env.LOCKED_QA_DIR }}/task25-continuation/verified-continuation.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Verify measured parallel cabinet execution and unchanged runtime
         if: always() && env.CABINET_ONLY == 'true' && env.PRODUCTION_ROOT_ONLY != 'true'
         env:
@@ -1020,21 +1212,8 @@ jobs:
           node scripts/release/locked-qa-runtime.mjs attest candidate-web candidate-backend "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/root-after.json"
           node --input-type=module -e 'import assert from "node:assert/strict";import {readFileSync} from "node:fs";const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};assert.deepEqual(read(process.argv[1]),read(process.argv[2]));' "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/root-after.json"
           echo SH87_ROOT_DIAGNOSTIC_ONLY_NO_RELEASE_RECEIPT
-      - name: Confirm final Fast Release diagnostic and unchanged runtime
-        if: always() && env.FAST_RELEASE_ONLY == 'true'
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          PROBE_OUTCOME: ${{ steps.fast_release_probe.outcome }}
-        run: |
-          set -euo pipefail
-          test "$PROBE_OUTCOME" = success
-          node scripts/release/locked-qa-runtime.mjs attest candidate-web candidate-backend "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/fast-release-after.json"
-          node --input-type=module -e 'import assert from "node:assert/strict";import {readFileSync} from "node:fs";const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};assert.deepEqual(read(process.argv[1]),read(process.argv[2]));' "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/fast-release-after.json"
-          echo FAST_RELEASE_TARGETED_DIAGNOSTIC_PASS_NO_PUBLICATION
-
-
   maintenance-rehearsal:
-    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'maintenance') && !(inputs.diagnostic_mode == 'infrastructure') && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk'
+    if: vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.initialize_standard_owner != true && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'maintenance') && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk'
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 18
@@ -1107,6 +1286,11 @@ jobs:
             echo "LOCKED_QA_DIR=$output"
             echo "QA_LOCKED_FRONTEND_DIR=$GITHUB_WORKSPACE/candidate-web"
             echo "QA_BROWSER_BACKEND_PROOF_FILE=$output/before.json"
+            if node -e 'process.exit(require(process.argv[1]).frontendTransport==="RUNNER_FROZEN_GIT"?0:1)' "$output/before.json"; then
+              printf '%s\n' 'export NODE_OPTIONS="--import=$GITHUB_WORKSPACE/scripts/release/task25-qa-transport.mjs"' > "$output/task25-shell"
+              echo "QA_TASK25_ROUTE=true"
+              echo "BASH_ENV=$output/task25-shell"
+            fi
           } >> "$GITHUB_ENV"
       - name: Install pinned headless browser before issuing sessions
         run: |

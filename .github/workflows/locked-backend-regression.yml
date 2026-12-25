@@ -248,7 +248,7 @@ jobs:
           const root='docs/releases/PROD-GO-LIVE-20261114/evidence/';
           const commands={
             SUPPORT:{args:['tests/support-requests-integration.mjs'],report:root+'support-postgres-integration.json'},
-            SETTLEMENT:{args:['../scripts/release/run-locked-fq-r01-integration.mjs','.','final-settlement-integration.mjs'],report:root+'final-settlement-postgres.json'}
+            SETTLEMENT:{args:['../scripts/release/run-locked-backend-integration.mjs','.','final-settlement-integration.mjs'],report:root+'final-settlement-postgres.json'}
           };
           const graph=Object.keys(commands).map(id=>({id,needs:[],resources:['synthetic-db:'+id]}));
           const result=await executeChecks(graph,async ({id})=>{
@@ -274,7 +274,7 @@ jobs:
         env:
           QA_POSTGRES_MODULE: ${{ runner.temp }}/freight-tools/node_modules/postgres/src/index.js
           PERFORMANCE_REPORT: docs/releases/PROD-GO-LIVE-20261114/evidence/issue99-postgres-performance.json
-        run: node ../scripts/release/run-locked-fq-r01-integration.mjs . shipment-list-read-integration.mjs
+        run: node ../scripts/release/run-locked-backend-integration.mjs . shipment-list-read-integration.mjs
       - name: Bind the fresh schema report and immutable QA build inputs to the lock
         working-directory: .
         run: |

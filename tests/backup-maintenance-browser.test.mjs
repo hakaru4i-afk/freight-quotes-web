@@ -40,8 +40,8 @@ async function fixture(t){
   if(req.method()==="OPTIONS")return route.fulfill({status:204,headers:{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"*","Access-Control-Allow-Methods":"GET,POST,OPTIONS"}});
   if(path==="/api/backup-maintenance")return respond(200,{protocol:"freight-backup-admission-v1",maintenance});
   if(path==="/api/test-cabinets")return respond(200,{environment:"staging",presets:[],users:[]});
-  if(path==="/api/session")return respond(200,{role:"owner"});
-  if(path==="/api/access")return respond(200,{access:{owner:true,permissions:["workspace.read","requests.manage","documents.read"]},users:[],roles:[],profiles:[],roleProfiles:[]});
+  if(path==="/api/session")return respond(200,{role:"owner",authenticated:true,carrierPolicy:null});
+  if(path==="/api/access")return respond(200,{access:{role:"owner",owner:true,login:"qa-fixture",permissions:["workspace.read","requests.manage","documents.read"],scope:"assigned",tasks:[]},users:[],roles:[],profiles:[],roleProfiles:[]});
   if(path==="/api/data")return respond(200,{role:"owner",bids:[],answers:[],selections:[],reports:[],approvals:[],notifications:[],requests:[]});
   if(path==="/api/documents"&&req.method()==="GET")return respond(200,{files:[],access:"QA-ISOLATED-ONLY"});
   if(path==="/api/workload")return respond(200,{total:0,requests:0,shipments:0,categories:[],counts:{deliveries:0,incidents:0},items:[]});
@@ -159,6 +159,8 @@ test("maintenance: real Owner request form retains draft and requires manual ret
  assert.equal(await input(page,"Ставки принимаются до").inputValue(),"2027-06-15T12:00");
  endMaintenance();
  await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+ assert.equal(await page.locator("#freight-backup-maintenance").isVisible(),true);
+ await page.locator("#freight-backup-maintenance-check").click();
  await page.locator("#freight-backup-maintenance").waitFor({state:"detached",timeout:12000});
  assert.equal(posted.length,1,"unlock must not replay");
  const retried=page.waitForResponse(r=>r.request().method()==="POST"&&new URL(r.url()).pathname.endsWith("/api/requests")&&r.status()===200,{timeout:10000});
@@ -210,6 +212,8 @@ test("maintenance: actual Task2 addressed document form retains selected file by
  assert.deepEqual(await file.evaluate(async node=>({name:node.files[0]?.name,text:await node.files[0]?.text()})),{name:"qa-maintenance.txt",text:"QA original file bytes"});
  assert.equal(await form.locator('select[name="taskId"]').inputValue(),"task-1");
  maintenance=false;await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+ assert.equal(await page.locator("#freight-backup-maintenance").isVisible(),true);
+ await page.locator("#freight-backup-maintenance-check").click();
  await page.locator("#freight-backup-maintenance").waitFor({state:"detached",timeout:12000});
  assert.equal(writes.length,1,"unlock must not replay file upload");
  await form.locator('button[type="submit"]').click();
@@ -240,12 +244,14 @@ test('technical work screen blocks login without losing draft, Escape cannot dis
  assert.equal(await page.locator('dialog').evaluate(el=>el.matches(':modal')),true);
  await page.keyboard.press('Escape');
  assert.equal(await dlg.isVisible(),true);
- const button=page.locator('button');
+ const button=page.getByRole('button',{name:'Войти'});
  await assert.rejects(button.click({timeout:500}),/Timeout|intercepts pointer/);
  assert.equal(submitted,0);
  assert.equal(await page.locator('input').inputValue(),'Сохранённый черновик');
  paused=false;
  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ assert.equal(await dlg.isVisible(),true);
+ await page.locator('#freight-backup-maintenance-check').click();
  await dlg.waitFor({state:'detached'});
  assert.equal(await page.locator('input').inputValue(),'Сохранённый черновик');
  const post=page.waitForResponse(r=>r.url().endsWith('/api/login'));

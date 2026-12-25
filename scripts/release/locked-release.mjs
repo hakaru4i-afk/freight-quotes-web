@@ -68,18 +68,24 @@ export async function readCurrentSite(fetcher = fetch) {
   return manifest;
 }
 
-export function verifyCandidateEvidence(lock, {pair, regression, security, e2e}) {
-  requireCheck(pair?.frontendSha === lock.frontendSha && pair?.servedFrontendSha === lock.frontendSha &&
-    pair?.backendSha === lock.backendSha && sha64.test(pair?.apiBundleSha256) && pair?.servedApiVerified === true,
-  'TESTED_RUNTIME_PAIR_MISMATCH');
+function verifyFrontendReport(lock, regression) {
   requireCheck(regression?.commit === lock.frontendSha && regression?.checks?.FAIL === 0 &&
     regression?.checks?.BLOCKED === 0 && Array.isArray(regression.scenarios) &&
     regression.scenarios.length === ids.length && ids.every(id =>
       regression.scenarios.some(x => x.id === id && ['PARTIAL', 'PASS'].includes(x.status))), 'FRONTEND_REGRESSION_MISSING');
+}
+
+function verifyBackendReport(security) {
   requireCheck(security?.status === 'PASS' && Array.isArray(security.checks) &&
     security.checks.every(check => check.status === 'PASS') &&
     ['private_tables_and_RLS', 'mutation_rolls_back_rows_and_schema'].every(id => security.checks.some(check => check.id === id)),
   'BACKEND_SECURITY_OR_SCHEMA_PROOF_MISSING');
+}
+
+function verifyRuntimeReport(lock, pair, e2e) {
+  requireCheck(pair?.frontendSha === lock.frontendSha && pair?.servedFrontendSha === lock.frontendSha &&
+    pair?.backendSha === lock.backendSha && sha64.test(pair?.apiBundleSha256) && pair?.servedApiVerified === true,
+  'TESTED_RUNTIME_PAIR_MISMATCH');
   const list = e2e?.scenarios;
   requireCheck(e2e?.frontendSha === lock.frontendSha && e2e?.backendSha === lock.backendSha &&
     e2e?.environment === 'isolated-qa' && e2e?.authorized === true && Array.isArray(e2e.criticalDefects) &&
@@ -88,6 +94,48 @@ export function verifyCandidateEvidence(lock, {pair, regression, security, e2e})
       x.id === id && x.status === 'PASS' && x.mode === 'AUTHENTICATED_QA_API' && x.actorRole &&
       x.evidence?.method === 'HTTP_AND_BROWSER' && x.evidence?.responseVerified === true && x.evidence?.traceId)),
   'AUTHENTICATED_37_SCENARIOS_MISSING');
+}
+
+export function verifyCandidateEvidence(lock, {pair, regression, security, e2e}) {
+  verifyFrontendReport(lock, regression);
+  verifyBackendReport(security);
+  verifyRuntimeReport(lock, pair, e2e);
+}
+
+// Retry only evidence reads. Never replay a mutating command or reuse a partial ZIP.
+export function safeEvidenceError(error) {
+  const message = String(error?.message ?? '');
+  if (/^[A-Z0-9_:.-]+$/.test(message)) return message;
+  if (/^(?:FRESH_EXACT_PAIR_RUN_NOT_FOUND|UNTRUSTED_RELEASE_PROOF_RUN|RELEASE_PROOF_ARTIFACT_MISSING_OR_EXPIRED|RELEASE_RUN_RECEIPT_MISMATCH|REGRESSION_SOURCE_OR_REPORT_MISMATCH):(frontend|backend|e2e)$/.test(message)) return message;
+  if (/^RELEASE_PROOF_RUN_MISMATCH:(?:release-stabilization|locked-backend-regression|isolated-qa-oidc-browser|issue29-production-backup-gate)\.yml$/.test(message)) return message;
+  if (/^RELEASE_EVIDENCE_FILE_MISSING:(?:task12-robot-matrix|schema-transition-rehearsal|run-receipt|release-gate-pair|private-authenticated-e2e)\.json$/.test(message)) return message;
+  if (error instanceof SyntaxError) return 'RELEASE_EVIDENCE_INVALID_JSON';
+  return 'LOCKED_RELEASE_PREFLIGHT_FAILED';
+}
+
+export function evidenceFailure(error) {
+  const stderr = String(error.stderr ?? '');
+  const status = /\bHTTP ([1-5]\d{2})\b/i.exec(stderr)?.[1];
+  const retryAfter = /^retry-after:\s*(\d+)\s*$/im.exec(stderr)?.[1];
+  if (status) return {code: 'HTTP_' + status, retry: ['429','502','503','504'].includes(status), retryAfter: retryAfter === undefined ? 0 : Number(retryAfter) * 1000};
+  const retry = error.code === 'ETIMEDOUT' || /\b(?:i\/o timeout|timed out|connection reset|unexpected EOF|TLS handshake timeout)\b/i.test(stderr);
+  return {code: retry ? 'NETWORK_TRANSIENT' : 'COMMAND_FAILED', retry, retryAfter: 0};
+}
+
+export function evidenceRead(operation, {execute, pause = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms), warn = message => console.error(message), reset = () => {}}) {
+  const delays = [2000,4000,8000,16000,32000];
+  for (let attempt = 0; ; attempt++) {
+    try { return execute(); }
+    catch (error) {
+      const failure = evidenceFailure(error);
+      if (!failure.retry || attempt === delays.length || failure.retryAfter > 60000)
+        throw Error('RELEASE_EVIDENCE_' + operation + '_' + failure.code);
+      const delay = Math.max(delays[attempt], failure.retryAfter);
+      warn('RELEASE_EVIDENCE_RETRY:' + operation + ':' + failure.code + ':' + (attempt + 1) + ':DELAY_MS=' + delay);
+      reset();
+      pause(delay);
+    }
+  }
 }
 
 export function gh(args, token, opts = {}) {
@@ -100,46 +148,11 @@ export function gh(args, token, opts = {}) {
   });
 }
 
-// Read-only evidence requests may be repeated; backup dispatch and other mutations must not be.
-const evidenceRetryDelays = [2000, 4000, 8000, 16000, 32000];
-const evidenceSleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-export function retryEvidenceRead(phase, read, {pause = evidenceSleep, report = message => console.error(message), now = Date.now} = {}) {
-  requireCheck(/^[A-Z_]+$/.test(phase), 'INVALID_EVIDENCE_PHASE');
-  for (let attempt = 0; ; attempt++) {
-    try { return read(); }
-    catch (error) {
-      // Only fixed codes are logged; never print arbitrary stderr, stdout, command arguments or credentials.
-      const stderr = String(error.stderr ?? '');
-      const status = /^gh: [^\r\n]*\(HTTP ([45]\d{2})\)\r?$/m.exec(stderr)?.[1];
-      const transport = ['ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN'].includes(error.code) ||
-        /(?:i\/o timeout|TLS handshake timeout|context deadline exceeded|connection reset by peer|unexpected EOF)/i.test(stderr);
-      const code = status ? 'HTTP_' + status : transport ? 'TRANSPORT' : 'COMMAND_FAILED';
-      const failure = 'RELEASE_EVIDENCE_' + phase + '_' + code;
-      if (!(status ? ['429','500','502','503','504'].includes(status) : transport) || attempt >= evidenceRetryDelays.length) throw Error(failure);
-      let delay = evidenceRetryDelays[attempt];
-      if (status === '429' || status === '503') {
-        // gh api --include emits response headers. Inspect only the header block, not the body.
-        const headers = /^HTTP\/[^\r\n]+\r?\n([\s\S]*?)\r?\n\r?\n/.exec(String(error.stdout ?? ''))?.[1] ?? '';
-        const value = /^retry-after:\s*([^\r\n]+)\r?$/im.exec(headers)?.[1]?.trim();
-        if (value) {
-          const requested = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - now();
-          if (!Number.isFinite(requested) || requested > 60000) throw Error(failure + '_RETRY_AFTER_EXCEEDS_BUDGET');
-          delay = Math.max(delay, requested);
-        }
-      }
-      report(failure + '_RETRY_' + (attempt + 1) + '_WAIT_MS_' + delay);
-      pause(delay);
-    }
-  }
-}
 
-function evidenceGithubJson(phase, path, token) {
-  const output = retryEvidenceRead(phase, () => gh(['api', '--include', path], token, {captureStderr: true}));
-  // A successful HTTP response must include its headers and valid JSON.
-  const response = /^HTTP\/[^\r\n]+\r?\n[\s\S]*?\r?\n\r?\n([\s\S]*)$/.exec(output);
-  requireCheck(response, 'RELEASE_EVIDENCE_' + phase + '_INVALID_HTTP_RESPONSE');
-  try { return JSON.parse(response[1]); }
-  catch { throw Error('RELEASE_EVIDENCE_' + phase + '_INVALID_JSON'); }
+function evidenceGithubJson(operation, path, token) {
+  const output = evidenceRead(operation, {execute: () => gh(['api', path], token, {captureStderr:true})});
+  try { return JSON.parse(output); }
+  catch { throw Error('RELEASE_EVIDENCE_' + operation + '_INVALID_JSON'); }
 }
 
 export const ghJson = (path, token, opts) => JSON.parse(gh(['api', path, ...opts?.args ?? []], token, opts));
@@ -179,9 +192,13 @@ export function verifyEvidenceRun(kind, run, jobs, artifacts, id, now = Date.now
     validId(run.run_attempt), 'UNTRUSTED_RELEASE_PROOF_RUN:' + kind);
   requireFreshTime(run.run_started_at, now - maxEvidenceAge, now);
   requireFreshTime(run.updated_at, Date.parse(run.run_started_at), now);
-  requireCheck(Array.isArray(jobs?.jobs) && jobs.total_count === jobs.jobs.length && required.every(name => jobs.jobs.filter(job =>
-    job.name === name && job.run_attempt === run.run_attempt &&
-    job.status === 'completed' && job.conclusion === 'success').length === 1), 'REQUIRED_RELEASE_JOB_NOT_PASSED');
+  // Required non-matrix job names must be unique in the exact attempt inventory.
+  // Counting only successful matches would hide an additional failed/cancelled job.
+  requireCheck(Array.isArray(jobs?.jobs) && jobs.total_count === jobs.jobs.length && required.every(name => {
+    const matches = jobs.jobs.filter(job => job?.name === name);
+    return matches.length === 1 && matches[0].run_attempt === run.run_attempt &&
+      matches[0].status === 'completed' && matches[0].conclusion === 'success';
+  }), 'REQUIRED_RELEASE_JOB_NOT_PASSED');
   const label = artifact + '-attempt-' + run.run_attempt;
   const matches = artifacts?.artifacts?.filter(item => item.name === label);
   requireCheck(Array.isArray(artifacts?.artifacts) && artifacts.total_count === artifacts.artifacts.length && matches?.length === 1 &&
@@ -288,16 +305,23 @@ export function verifyE2eReceipt(lock, pair, e2eBytes, run, backendReceipt) {
     sha64.test(pair.servedIndexSha256) && sha64.test(pair.servedAppSha256), 'E2E_RUNTIME_RECEIPT_MISMATCH');
 }
 
-function fetchEvidence(lock, env) {
+export function fetchEvidence(lock, env, {report = () => {}} = {}) {
   const token = env.WEB_TOKEN;
   const root = mkdtempSync(resolve(env.RUNNER_TEMP, 'locked-candidate-evidence-'));
   try {
     const runs = {};
+    const failures = [];
+    const record = (kind, error) => {
+      const code = safeEvidenceError(error);
+      failures.push(kind);
+      report({kind, status:'BLOCKED', code});
+    };
     for (const [kind, workflow] of Object.entries(evidenceWorkflows)) {
+      try {
       const given = env[kind.toUpperCase() + '_RUN_ID'];
       const id = given || findEvidenceRun(lock, evidenceGithubJson(kind.toUpperCase() + '_DISCOVERY', 'repos/' + web + '/actions/workflows/' + workflow.path +
         '/runs?branch=main&event=workflow_dispatch&per_page=30', token).workflow_runs, sha => {
-        const file = evidenceGithubJson(kind.toUpperCase() + '_SOURCE_LOCK', 'repos/' + web + '/contents/release-lock.json?ref=' + sha, token);
+        const file = evidenceGithubJson(kind.toUpperCase() + '_LOCK', 'repos/' + web + '/contents/release-lock.json?ref=' + sha, token);
         requireCheck(file.encoding === 'base64' && typeof file.content === 'string', 'EVIDENCE_SOURCE_LOCK_UNAVAILABLE');
         return JSON.parse(Buffer.from(file.content, 'base64').toString('utf8'));
       });
@@ -308,15 +332,15 @@ function fetchEvidence(lock, env) {
       const jobs = evidenceGithubJson(kind.toUpperCase() + '_JOBS', base + '/attempts/' + run.run_attempt + '/jobs?per_page=100', token);
       const artifacts = evidenceGithubJson(kind.toUpperCase() + '_ARTIFACTS', base + '/artifacts?per_page=100', token);
       const artifactName = verifyEvidenceRun(kind, run, jobs, artifacts, id);
-      retryEvidenceRead(kind.toUpperCase() + '_DOWNLOAD', () => {
-        // Never reuse a partially extracted archive after a transport failure.
-        rmSync(resolve(root, kind), {recursive: true, force: true});
-        return gh(['run', 'download', id, '--repo', web, '--name', artifactName, '--dir', resolve(root, kind)], token, {captureStderr: true});
+      evidenceRead(kind.toUpperCase() + '_DOWNLOAD', {
+        execute: () => gh(['run', 'download', id, '--repo', web, '--name', artifactName, '--dir', resolve(root, kind)], token, {captureStderr:true}),
+        reset: () => rmSync(resolve(root, kind), {recursive:true, force:true})
       });
       const current = evidenceGithubJson(kind.toUpperCase() + '_READBACK', base, token);
       requireCheck(current.run_attempt === run.run_attempt && current.status === 'completed' &&
         current.conclusion === 'success', 'RELEASE_PROOF_RUN_CHANGED:' + kind);
       runs[kind] = run;
+      } catch (error) { record(kind, error); }
     }
     const bytes = (kind, name) => {
       const files = readdirSync(resolve(root, kind), {withFileTypes: true});
@@ -324,15 +348,42 @@ function fetchEvidence(lock, env) {
       return readFileSync(resolve(root, kind, name));
     };
     const read = (kind, name) => JSON.parse(bytes(kind, name));
-    const regression = bytes('frontend', 'task12-robot-matrix.json');
-    const security = bytes('backend', 'schema-transition-rehearsal.json');
-    const backendReceipt = read('backend', 'run-receipt.json');
-    const pair = read('e2e', 'release-gate-pair.json');
-    const e2e = bytes('e2e', 'private-authenticated-e2e.json');
-    verifyRegressionReceipt(lock, 'frontend', read('frontend', 'run-receipt.json'), runs.frontend, regression);
-    verifyRegressionReceipt(lock, 'backend', backendReceipt, runs.backend, security);
-    verifyE2eReceipt(lock, pair, e2e, runs.e2e, backendReceipt);
-    verifyCandidateEvidence(lock, {pair, regression: JSON.parse(regression), security: JSON.parse(security), e2e: JSON.parse(e2e)});
+    let regression, security, backendReceipt, pair, e2e;
+    const check = (kind, verify) => {
+      if (!runs[kind]) return;
+      try {
+        verify();
+        report({kind, status:'VERIFIED_INDEPENDENT', runId:String(runs[kind].id)});
+      } catch (error) { record(kind, error); }
+    };
+    check('frontend', () => {
+      regression = bytes('frontend', 'task12-robot-matrix.json');
+      verifyRegressionReceipt(lock, 'frontend', read('frontend', 'run-receipt.json'), runs.frontend, regression);
+      verifyFrontendReport(lock, JSON.parse(regression));
+    });
+    check('backend', () => {
+      security = bytes('backend', 'schema-transition-rehearsal.json');
+      backendReceipt = read('backend', 'run-receipt.json');
+      verifyRegressionReceipt(lock, 'backend', backendReceipt, runs.backend, security);
+      verifyBackendReport(JSON.parse(security));
+    });
+    check('e2e', () => {
+      pair = read('e2e', 'release-gate-pair.json');
+      e2e = bytes('e2e', 'private-authenticated-e2e.json');
+      verifyRunReceipt(lock, 'e2e', pair, runs.e2e);
+      verifyRuntimeReport(lock, pair, JSON.parse(e2e));
+      // Full E2E receipt verification needs the independently verified Backend receipt.
+      if (backendReceipt && !failures.includes('backend')) verifyE2eReceipt(lock, pair, e2e, runs.e2e, backendReceipt);
+    });
+    if (failures.length) throw Error('RELEASE_EVIDENCE_BLOCKED:' + [...new Set(failures)].map(k=>k.toUpperCase()).join(':'));
+    try {
+      verifyE2eReceipt(lock, pair, e2e, runs.e2e, backendReceipt);
+      verifyCandidateEvidence(lock, {pair, regression: JSON.parse(regression), security: JSON.parse(security), e2e: JSON.parse(e2e)});
+    } catch (error) {
+      report({kind:'pair',status:'BLOCKED',code:safeEvidenceError(error)});
+      throw error;
+    }
+    report({kind:'pair',status:'PASS'});
     return Object.fromEntries(Object.entries(runs).map(([kind, run]) => [kind, {
       runId: String(run.id), attempt: String(run.run_attempt), workflowSha: run.head_sha
     }]));
@@ -356,6 +407,27 @@ export function verifyBackup(run, jobs, proof, {id, parent}) {
     restore.storageBytesRestored === true && restore.isolationVerified === true &&
     restore.sourceCredentialsForwarded === false && restore.ciphertextDecryptionVerified === true &&
     restore.verificationRecipientDestroyed === true, 'BACKUP_OR_RESTORE_PROOF_INVALID');
+}
+
+// Never infer capture absence from a truncated GitHub inventory.
+export function readCompleteBackupInventory(readPage) {
+  const perPage = 100, maxPages = 5, seen = new Set(), runs = [];
+  let expected;
+  for (let page = 1; page <= maxPages; page++) {
+    const result = readPage(page, perPage);
+    const total = result?.total_count, entries = result?.workflow_runs;
+    requireCheck(Number.isSafeInteger(total) && total >= 0 && total <= perPage * maxPages &&
+      (expected === undefined || total === expected) && Array.isArray(entries), 'BACKUP_RUN_INVENTORY_INCOMPLETE');
+    expected = total;
+    requireCheck(entries.length === Math.min(perPage, expected - runs.length), 'BACKUP_RUN_INVENTORY_INCOMPLETE');
+    for (const run of entries) {
+      requireCheck(Number.isSafeInteger(run?.id) && run.id > 0 && !seen.has(run.id), 'BACKUP_RUN_INVENTORY_INCOMPLETE');
+      seen.add(run.id);
+      runs.push(run);
+    }
+    if (runs.length === expected) return runs;
+  }
+  throw Error('BACKUP_RUN_INVENTORY_INCOMPLETE');
 }
 
 export function currentBackupRun(runs, parent, workflowSha) {
@@ -489,8 +561,10 @@ async function dispatchBackup(env) {
     {id, parent, workflowSha: trustedWorkflowSha}
   );
   const getJobs = run => backupGithubJson('JOB_INVENTORY', runPath + run.id + '/attempts/' + run.run_attempt + '/jobs?per_page=100', token);
-  const previous = currentBackupRun(backupGithubJson('RUN_INVENTORY', repository + '/actions/workflows/' + backupWorkflow +
-    '/runs?event=workflow_dispatch&branch=main&per_page=100', token)?.workflow_runs, parent, trustedWorkflowSha);
+  const inventory = readCompleteBackupInventory((page, perPage) => backupGithubJson('RUN_INVENTORY',
+    repository + '/actions/workflows/' + backupWorkflow +
+    '/runs?event=workflow_dispatch&branch=main&per_page=' + perPage + '&page=' + page, token));
+  const previous = currentBackupRun(inventory, parent, trustedWorkflowSha);
   const policy = backupRunnerPolicy(env.RELEASE_BACKUP_RUNNER);
   let runner = previous ? null : policy.initial;
   let id = previous?.id ?? launch(runner);
@@ -542,7 +616,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
       }
       case 'evidence':
         requireCheck(env.RELEASE_APPROVAL === approval(lock), 'OWNER_APPROVAL_FOR_EXACT_LOCK_REQUIRED');
-        console.log(JSON.stringify(fetchEvidence(lock, env)));
+        console.log(JSON.stringify(fetchEvidence(lock, env, {report: item => console.error('RELEASE_EVIDENCE_STATUS ' + JSON.stringify(item))})));
+        break;
+      case 'readiness':
+        console.log(JSON.stringify(fetchEvidence(lock, env, {report: item => console.error('RELEASE_EVIDENCE_STATUS ' + JSON.stringify(item))})));
         break;
       case 'backup': {
         const receipt = JSON.stringify(await dispatchBackup(env));
@@ -554,7 +631,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
         throw Error('INVALID_RELEASE_COMMAND');
     }
   } catch (error) {
-    console.error(String(error.message).match(/^[A-Z0-9_:.-]+$/) ? error.message : 'LOCKED_RELEASE_PREFLIGHT_FAILED');
+    console.error(safeEvidenceError(error));
     process.exitCode = 1;
   }
 }
+
+

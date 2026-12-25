@@ -36,8 +36,20 @@ const sh90StartupFixtures=Object.freeze({
  'tests/task1-create-form-browser.test.mjs':['f9279c4e7005da16ff2d5fdcca9fb87c7e4affb6','39d16be17684bd2225d3b0626a83e1382fb8be31']
 });
 const repairFor=sha=>sha===sh90StartupFrontend?{revision:sh90StartupRevision,files:sh90StartupFixtures}:sha===repairedFrontend?{revision:fixtureRevision,files:fixtures}:sha===ownerEditorFrontend?{revision:ownerEditorRevision,files:ownerEditorFixtures}:sha===fqR01Frontend?{revision:fqR01Revision,files:fqR01Fixtures}:null;
-export function expectedFixtureRepair(frontendSha){
- const repair=repairFor(frontendSha);return repair?{revision:repair.revision,files:Object.fromEntries(Object.entries(repair.files).map(([p,b])=>[p,b[1]]))}:null;
+// The task 2.5 complete suite also checks the historical Owner handoff.
+const task25Frontend='57fd98d54f3962551cfa94e00d4089b8187a9ce5';
+const task25HistoricalHandoff=Object.freeze({
+ revision:'d7038cb9114f5b9931defaaeba65a5dd0e1d8c8d',
+ files:Object.freeze({
+  'tests/p0-two-button-codex.test.mjs':['e8fa3dd7ede4bcacac7abc3f4dbbaafe5d9facd1','32b5f393e3ffa452aeb1bc40aeead1312a13a118']
+ })
+});
+function scopedRepair(frontendSha,scope){
+ if(scope==='complete-regression'&&frontendSha===task25Frontend)return task25HistoricalHandoff;
+ return repairFor(frontendSha);
+}
+export function expectedFixtureRepair(frontendSha,scope='regression'){
+ const repair=scopedRepair(frontendSha,scope);return repair?{revision:repair.revision,files:Object.fromEntries(Object.entries(repair.files).map(([p,b])=>[p,b[1]]))}:null;
 }
 export function verifyFixtureRepair(frontendSha,proof){
  const expected=expectedFixtureRepair(frontendSha);
@@ -46,11 +58,12 @@ export function verifyFixtureRepair(frontendSha,proof){
   Object.keys(proof.files||{}).sort().join(',')===Object.keys(expected.files).sort().join(',')&&
   Object.entries(expected.files).every(([p,sha])=>proof.files[p]===sha),'FIXTURE_REPAIR_RECEIPT_MISMATCH');
 }
-export function fixtureRepair(mode,candidate,frontendSha,trusted='.'){
+export function fixtureRepair(mode,candidate,frontendSha,trusted='.',scope='regression'){
  const git=(dir,...args)=>execFileSync('git',['-C',dir,...args],{encoding:'utf8'}).trim();
  check(['apply','verify'].includes(mode),'INVALID_FIXTURE_REPAIR_MODE');
  check(git(candidate,'rev-parse','HEAD')===frontendSha,'FIXTURE_REPAIR_SOURCE_MISMATCH');
- const expected=expectedFixtureRepair(frontendSha), repair=repairFor(frontendSha);
+ check(['regression','complete-regression'].includes(scope),'INVALID_FIXTURE_REPAIR_SCOPE');
+ const expected=expectedFixtureRepair(frontendSha,scope), repair=scopedRepair(frontendSha,scope);
  const changed=()=>git(candidate,'diff','--name-only','HEAD','--').split('\n').filter(Boolean).sort();
  if(!expected){check(changed().length===0,'REGRESSION_SOURCE_MODIFIED');return null;}
  if(mode==='apply'){
@@ -71,6 +84,6 @@ export function fixtureRepair(mode,candidate,frontendSha,trusted='.'){
  return expected;
 }
 if(process.argv[1]&&resolve(process.argv[1])===resolve(import.meta.filename)){
- const [mode,candidate,frontendSha,trusted]=process.argv.slice(2);
- console.log(JSON.stringify(fixtureRepair(mode,candidate,frontendSha,trusted)));
+ const [mode,candidate,frontendSha,trusted,scope]=process.argv.slice(2);
+ console.log(JSON.stringify(fixtureRepair(mode,candidate,frontendSha,trusted,scope)));
 }

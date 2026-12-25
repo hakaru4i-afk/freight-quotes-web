@@ -8,7 +8,6 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {readCurrentSite,readLock,sha40} from './locked-release.mjs';
 import {isP0,reviewP0Source} from './p0-carrier-promotion.mjs';
-import {isFqNarrow,reviewFqNarrowSource} from './fq-r01-narrow-promotion.mjs';
 import {requireReviewedBuilderInput,manifestIdentity} from './a04-release-contract.mjs';
 import {readFiles,captureRoot} from './locked-pages-assets.mjs';
 import {reviewStagingHistoryDelta} from './a04-archive-proof.mjs';
@@ -108,6 +107,13 @@ export function tree(source,sha){
   return files;
 }
 
+// Obsolete experimental pairs cannot be re-admitted by a generic promotion proof.
+const retiredFrontend=new Set(['1ea6e81aa2557fe165af13d353891d4c124fdcdf','7216364ccf34c9e79f6e1d0ad4cb02bcd52d08eb']);
+const retiredBackend=new Set(['fcde6f8915a788dc0548bcd013c6d0b120ec5b62','7be5b14eb4f64869f5a754d8428b066a16fa51d0','b19d1d0a358ddc0ff5b2ab7f672830c863c2555c']);
+export function rejectRetiredPromotion(lock){
+  assert.ok(!retiredFrontend.has(lock.frontendSha)&&!retiredBackend.has(lock.backendSha),'RETIRED_PROMOTION_CANDIDATE');
+}
+
 // A narrow, version-independent proof of equivalent edits in independently
 // reviewed root and staging sources. It never approves a pair or masks other
 // findings; a different transformation remains blocked.
@@ -199,7 +205,9 @@ export function reviewEquivalentPromotion(before,after,readBlob,report){
 if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
   try{
     const source=process.argv[2];assert.ok(source,'CANDIDATE_CHECKOUT_REQUIRED');
-    const lock=readLock(),manifest=await readCurrentSite();
+    const lock=readLock();
+    rejectRetiredPromotion(lock);
+    const manifest=await readCurrentSite();
     assert.match(manifest.frontendSourceCommit,sha40,'LIVE_FRONTEND_SOURCE_REQUIRED');
     assert.equal(git(source,['rev-parse','HEAD']).trim(),lock.frontendSha,'CANDIDATE_SHA_MISMATCH');
     const before=tree(source,manifest.frontendSourceCommit),after=tree(source,lock.frontendSha);
@@ -207,8 +215,8 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
     const readBlob=id=>execFileSync('git',['-C',source,'cat-file','blob',id],{maxBuffer:32*1024*1024});
     const ordinary=auditPromotion(before,after,{readBlob});
     const rootOnlyFailures=auditRootOnlyChanges(before,after);
-    let reviewed=isP0(lock)?reviewP0Source(source,lock,manifest,ordinary):isFqNarrow(lock)?reviewFqNarrowSource(source,lock,manifest,ordinary):isA04ProcessCarry(lock)?reviewA04ProcessSource(before,after,readBlob,ordinary,lock,manifest):ordinary;
-    if(!isP0(lock)&&!isFqNarrow(lock)&&!isA04ProcessCarry(lock)){
+    let reviewed=isP0(lock)?reviewP0Source(source,lock,manifest,ordinary):isA04ProcessCarry(lock)?reviewA04ProcessSource(before,after,readBlob,ordinary,lock,manifest):ordinary;
+    if(!isP0(lock)&&!isA04ProcessCarry(lock)){
       const files=readFiles(source);
       if(needsReviewedProcessCarry(files,manifest)){
         const snapshot=await captureRoot();

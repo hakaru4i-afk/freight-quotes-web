@@ -54,6 +54,7 @@ jobs:
           git show "$GITHUB_SHA:scripts/qa20-served-browser.patch" | git apply --check --whitespace=error
   qa:
     if: >-
+      startsWith(vars.FREIGHT_QA_BROKER_WINDOW, 'task25-') == false &&
       (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')) &&
       github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     environment: isolated-qa

@@ -143,10 +143,10 @@ function setupPage(){
  if(heading&&heading.textContent!==chatTitle())heading.textContent=chatTitle();
  const current=location.hash==="#chats";
  cabinet.classList.toggle("lw-ved-chat-active",current);
- if(current&&(!pageListLoaded||Date.now()-pageListLoaded>60000)&&!pageBusy)loadPageChats(page);
+ if(current&&!pageListLoaded&&!pageBusy)loadPageChats(page);
 }
 async function loadPageChats(page,prefer=""){
- if(pageBusy)return;pageBusy=true;
+ if(pageBusy)return;pageBusy=true;pageListLoaded=Date.now();
  const list=page.querySelector("[data-vc-orders]");if(list)list.textContent="Проверяем доступные перевозки…";
  try{
   const result=await api("/api/chats");
@@ -238,7 +238,5 @@ new MutationObserver(schedule).observe(document.getElementById("root")||document
 new MutationObserver(schedule).observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
 document.addEventListener("DOMContentLoaded",schedule);
 window.addEventListener("hashchange",()=>{pageListLoaded=0;schedule();});
-document.addEventListener("visibilitychange",()=>{if(!document.hidden&&active?.isConnected)refresh(active);});
-setInterval(()=>{if(!document.hidden&&active?.isConnected)refresh(active);},20000);
 schedule();
 })();

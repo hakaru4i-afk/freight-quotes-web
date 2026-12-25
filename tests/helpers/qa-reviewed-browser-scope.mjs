@@ -13,7 +13,7 @@ export function businessReadScope(report,identity){
  assert.equal(new Set([...orders,tender.order]).size,4,'QA_CONCURRENT_FIXTURE_COLLISION');
  return {modeOrders:orders,tenderOrder:tender.order};
 }
-export function reviewedGroupOperation(group,{method,path,body,modeOrders=[]}){
+export function reviewedGroupOperation(group,{method,path,body,modeOrders=[],dedicated=false}){
  assert.ok(['CABINET_READ','MODE_MATRIX','TENDER_PDF'].includes(group),'UNKNOWN_REVIEWED_BROWSER_GROUP');
  if(['GET','HEAD'].includes(method))return 'read';
  if(method==='POST'&&path==='/api/site-events')return 'suppress';
@@ -23,6 +23,11 @@ export function reviewedGroupOperation(group,{method,path,body,modeOrders=[]}){
   // tender group cannot write to it. Do not send an arbitrary API operation.
   if(body?.action==='geocode_points'&&Array.isArray(body.addresses)&&body.addresses.length>0)return 'cache';
  }
+ // The read-only tender browser does not need the map's automatic geocode.
+ // Abort this exact background shape before transport; never respond with mock data.
+ if(group==='TENDER_PDF'&&method==='POST'&&path==='/api/task2'&&
+    body?.action==='geocode_route'&&Object.keys(body).sort().join(',')==='action,order'&&
+    typeof body.order==='string'&&(dedicated?/^QA(?:-|_ONLY_)[A-Z0-9_-]{1,120}$/.test(body.order):body.order.length<=128&&body.order.trim().length>0))return 'suppress';
  if(group==='MODE_MATRIX'&&method==='POST'&&path==='/api/task2'&&body?.action==='geocode_route'&&modeOrders.includes(body.order))return 'scoped-geocode';
  return 'deny';
 }

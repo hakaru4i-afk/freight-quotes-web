@@ -1,12 +1,18 @@
+import {awaitClosedIntake} from './helpers/qa-await-intake.mjs';
+import {qaQuoteValidity} from './helpers/qa-quote-validity.mjs';
+import {task25,task25DeploymentFromReceipt} from '../scripts/release/locked-qa-task25.mjs';
 import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
+import {exactLogisticCompletion,fetchLogisticCompletion,RECOVERY_BACKEND,RECOVERY_FRONTEND} from './helpers/qa-logistic-completion-transport.mjs';
 import {routeLifetime} from './helpers/route-lifetime.mjs';
+import {qaApiOrigin, ownerCreateFixture, continuedOwnerCreate, publishSharedBrowserReport} from './helpers/qa-owner-create-fixture.mjs';
+import {businessProof, priorOwnerCreate} from './helpers/task25-continuation.mjs';
 import{map50Scenario}from'./map50-real-scenario.mjs';
 import{addressedLogisticScenario}from'./addressed-logistic-real-scenario.mjs';
 import {runActors,cabinetParallelism,verifyPrivateDenials} from './helpers/qa-parallel-actors.mjs';
 import {businessReadScope,reviewedGroupOperation} from './helpers/qa-reviewed-browser-scope.mjs';
 import {cabinetMatrix} from "./alignment-cabinet-matrix.mjs";
 import {alignmentScenarios} from "./alignment-real-scenarios.mjs";
-import {fixtureOrder,requireBusinessFixture,tenderCheck,browserRuntimeReceipt,isolatedHealthRequest,verifyBrowserHealth} from './helpers/isolated-qa-acceptance.mjs';
+import {fixtureOrder,requireBusinessFixture,tenderCheck,browserRuntimeReceipt,isolatedHealthRequest,verifyBrowserHealth,task25BrowserHealthView,task25BrowserPairView} from './helpers/isolated-qa-acceptance.mjs';
 /** Real local candidate UI + real isolated Edge API. No mocked server responses.
  * Node transports HTTPS with the environment CA and proxy; Chromium loads local
  * candidate assets. No TLS checks are disabled and no machine trust is changed.
@@ -18,6 +24,7 @@ import {resolve,extname} from 'node:path';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
+assert.notEqual(process.env.QA_FQ_R01_BROWSER,'true','RETIRED_QA_DIAGNOSTIC_MODE');
 async function revealForm(form){await form.waitFor({state:'attached',timeout:60000});const summary=form.locator('xpath=ancestor::details[1]/summary');if(await summary.count()&&await form.isHidden())await summary.click();}
 const evidenceDir=process.env.QA_BROWSER_EVIDENCE_DIR||'reports/isolated-rc';
 const map50=process.env.QA_MAP50==='true';
@@ -41,10 +48,16 @@ const metadata=qaRun==='carrier124nov18'
 // An isolated backend candidate can be verified before changing published metadata.
 const proofFile=process.env.QA_BROWSER_BACKEND_PROOF_FILE;
 const runtime=proofFile?JSON.parse(await readFile(proofFile,'utf8')):undefined;
+const dedicated=process.env.QA_TASK25_ROUTE==='true';
+const apiDeploymentId=dedicated?task25DeploymentFromReceipt(runtime):undefined;
+if(dedicated){
+ assert.equal(qaRun,task25.gatewayRun,'TASK25_BROWSER_GATEWAY_ALIAS_REQUIRED');
+}
+const actualFunction=dedicated?task25.api:qaFunction;
 if(runtime){
  const proof=runtime;
  if(lockedCandidate)assert.equal(proof.frontendSha,gitSha);
- assert.equal(proof.function,qaFunction);assert.ok(Number.isInteger(proof.version)&&proof.version>0);assert.match(proof.bundle,/^[a-f0-9]{64}$/);assert.match(proof.sourceCommit,/^[a-f0-9]{40}$/);
+ assert.equal(proof.function,actualFunction);assert.ok(Number.isInteger(proof.version)&&proof.version>0);assert.match(proof.bundle,/^[a-f0-9]{64}$/);assert.match(proof.sourceCommit,/^[a-f0-9]{40}$/);
  Object.assign(metadata,{isolatedQaVersion:proof.version,isolatedQaBundleSha256:proof.bundle,isolatedQaSourceCommit:proof.sourceCommit});
 }
 if(lockedCandidate&&process.env.QA_BROWSER_PUBLISHED==='true'){
@@ -55,18 +68,22 @@ if(lockedCandidate&&process.env.QA_BROWSER_PUBLISHED==='true'){
 assert.equal(metadata.isolatedQaFunction,qaFunction);
 assert.ok(Number.isInteger(metadata.isolatedQaVersion)&&metadata.isolatedQaVersion>0);
 assert.match(metadata.isolatedQaBundleSha256,/^[a-f0-9]{64}$/);
-const phase=process.env.QA_BROWSER_SMOKE==='true'?'cabinet-smoke':process.env.QA_BROWSER_FAST_RELEASE==='true'?'fast-release-probe':process.env.QA_BROWSER_MATRIX_RETRY==='true'?'matrix-retry':process.env.QA_BROWSER_MODE_MATRIX==='true'?'mode-matrix':process.env.QA_NOV14_PHASE?'nov14-'+process.env.QA_NOV14_PHASE:process.env.QA_MAP_GEOCODES==='true'?'map50':process.env.QA_BROWSER_LOGISTIC_SECURITY==='true'?'logistic-security':process.env.QA_BROWSER_ALIGNMENT==='true'?'alignment':process.env.QA_BROWSER_CREATE==='true'?'create':process.env.QA_BROWSER_SELECT==='true'?'select':process.env.QA_BROWSER_ACCEPT==='true'?'accept':process.env.QA_BROWSER_TRACK==='true'?'tracking':process.env.QA_BROWSER_LOGISTIC_DOCUMENT==='true'?'logistic-document':process.env.QA_BROWSER_VED_VERIFY==='true'?'ved-verify':process.env.QA_BROWSER_VED_WORK==='true'?'ved-work':process.env.QA_BROWSER_EXECUTION==='true'?'execution':process.env.QA_BROWSER_BID==='true'?'bid-'+(['csv','xlsx'].includes(process.env.QA_BROWSER_IMPORT)?process.env.QA_BROWSER_IMPORT:'manual'):'cabinet-read';
+const phase=process.env.QA_BROWSER_SMOKE==='true'?'cabinet-smoke':process.env.QA_BROWSER_MATRIX_RETRY==='true'?'matrix-retry':process.env.QA_BROWSER_MODE_MATRIX==='true'?'mode-matrix':process.env.QA_NOV14_PHASE?'nov14-'+process.env.QA_NOV14_PHASE:process.env.QA_MAP_GEOCODES==='true'?'map50':process.env.QA_BROWSER_LOGISTIC_SECURITY==='true'?'logistic-security':process.env.QA_BROWSER_ALIGNMENT==='true'?'alignment':process.env.QA_BROWSER_CREATE==='true'?'create':process.env.QA_BROWSER_SELECT==='true'?'select':process.env.QA_BROWSER_ACCEPT==='true'?'accept':process.env.QA_BROWSER_TRACK==='true'?'tracking':process.env.QA_BROWSER_LOGISTIC_DOCUMENT==='true'?'logistic-document':process.env.QA_BROWSER_VED_VERIFY==='true'?'ved-verify':process.env.QA_BROWSER_VED_WORK==='true'?'ved-work':process.env.QA_BROWSER_EXECUTION==='true'?'execution':process.env.QA_BROWSER_BID==='true'?'bid-'+(['csv','xlsx'].includes(process.env.QA_BROWSER_IMPORT)?process.env.QA_BROWSER_IMPORT:'manual'):'cabinet-read';
 const root=frozenSource,base='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/'+qaFunction;
 // Direct readback/replay must use the same isolated region as the published browser transport.
 // Do not retry mutations or accept non-200 responses: replay idempotency is an actual assertion.
 const directQaUrl=path=>{assert.ok(path.startsWith('/api/'));const url=new URL(base+path);url.searchParams.set('forceFunctionRegion','eu-central-1');return url.href;};
-const directQaFetch=(path,options={})=>fetchWithRetry(directQaUrl(path),{...options,redirect:'error'});
+const directQaFetch=(path,{headers,...options}={})=>{
+ const requestHeaders=new Headers(headers);
+ requestHeaders.set('Origin',qaApiOrigin);
+ return fetchWithRetry(directQaUrl(path),{...options,headers:requestHeaders,redirect:'error'});
+};
 const sessions=JSON.parse(await readFile(process.env.QA_SESSIONS_FILE||'/tmp/freight-rc20261110-private/sessions.json','utf8'));
 const mime={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg'};
 const server=createServer(async(req,res)=>{const path=new URL(req.url,'http://localhost').pathname;const file=resolve(root,'.'+(path==='/test/'?'/test/index.html':path));if(!file.startsWith(root+'/test/')){res.writeHead(403).end();return;}try{res.writeHead(200,{'Content-Type':mime[extname(file)]||'application/octet-stream'});res.end(await readFile(file));}catch{res.writeHead(404).end();}});
 await new Promise(done=>server.listen(0,'127.0.0.1',done));const published=process.env.QA_BROWSER_PUBLISHED==='true';
-const origin=published?'https://hakaru4i-afk.github.io':'http://127.0.0.1:'+server.address().port;
-const browser=await chromium.launch({headless:true,args:map50?['--use-angle=swiftshader','--enable-unsafe-swiftshader']:[]});const report={frontendSha:gitSha,runId:process.env.GITHUB_RUN_ID,runAttempt:process.env.GITHUB_RUN_ATTEMPT,backendFunction:qaFunction,backendVersion:metadata.isolatedQaVersion,backendBundle:metadata.isolatedQaBundleSha256,backendSourceCommit:metadata.isolatedQaSourceCommit||metadata.backendSourceCommit,startedAt:new Date().toISOString(),sourceSite:published?'https://hakaru4i-afk.github.io/freight-quotes-web/test/':origin,servedAssetHashes:{},sourceAssets:{},environment:'isolated-qa-'+qaRun,transport:'TLS_VERIFIED_REAL_HTTP',sourceTreeDirty,immutableSource:true,mocks:false,roles:[],calls:[]};
+const origin=dedicated?new URL(task25.browserSite).origin:published?'https://hakaru4i-afk.github.io':'http://127.0.0.1:'+server.address().port;
+const browser=await chromium.launch({headless:true,args:map50?['--use-angle=swiftshader','--enable-unsafe-swiftshader']:[]});const report={frontendSha:gitSha,runId:process.env.GITHUB_RUN_ID,runAttempt:process.env.GITHUB_RUN_ATTEMPT,backendFunction:actualFunction,backendVersion:metadata.isolatedQaVersion,backendBundle:metadata.isolatedQaBundleSha256,backendSourceCommit:metadata.isolatedQaSourceCommit||metadata.backendSourceCommit,startedAt:new Date().toISOString(),apiDeploymentId,sourceSite:dedicated?task25.browserSite:published?'https://hakaru4i-afk.github.io/freight-quotes-web/test/':origin,frontendTransport:dedicated?'RUNNER_FROZEN_GIT':'PUBLISHED_PAGES',servedAssetHashes:{},sourceAssets:{},environment:'isolated-qa-'+qaRun,transport:'TLS_VERIFIED_REAL_HTTP',sourceTreeDirty,immutableSource:true,mocks:false,roles:[],calls:[]};
 await mkdir(evidenceDir,{recursive:true});
 const html=await readFile(resolve(root,'test/index.html'),'utf8');
 for(const name of new Set([...html.matchAll(/(?:src|href)="\.\/([^"?]+)(?:\?[^"]*)?"/g)].map(m=>m[1]))){report.sourceAssets[name]=createHash('sha256').update(await readFile(resolve(root,'test',name))).digest('hex');}
@@ -98,7 +115,8 @@ if(reviewedGroup){
   assert.deepEqual(actors,reviewedGroup==='MODE_MATRIX'?['carrierA']:['owner']);
   assert.equal(phase,reviewedGroup==='MODE_MATRIX'?'mode-matrix':'cabinet-read');
   if(reviewedGroup==='TENDER_PDF')assert.equal(process.env.QA_BROWSER_TENDER,'true');
-  const scope=businessReadScope(JSON.parse(await readFile(evidenceDir+'/business-api-real.json','utf8')),{runId:report.runId,runAttempt:report.runAttempt,runtime});
+  const source=businessProof(evidenceDir,{runId:report.runId,runAttempt:report.runAttempt,runtime});
+   const scope=businessReadScope(source.report,source.identity);
   modeOrders=scope.modeOrders;
   report.reviewedFixtureOrders=reviewedGroup==='MODE_MATRIX'?modeOrders:[scope.tenderOrder];
  }
@@ -119,6 +137,7 @@ try{await runActors(actors,async actor=>{
  const context=await browser.newContext({viewport:{width:1440,height:900}});const errors=[];
  rec.contextOpenedMs=performance.now();
  await context.addInitScript(({token})=>{if(window.top===window&&/^https?:$/.test(location.protocol))localStorage.setItem('freight-staging-ibclzdkxiozbzmniiygv-session-persistent-v1',token);},{token:sessions[actor]});
+ let logisticCompletion=null;
  const realTransport=async route=>{
   const req=route.request(),url=new URL(req.url());
   if(url.hostname==='ooclsrndeygojtofuyte.supabase.co')throw Error('PRODUCTION_REQUEST_BLOCKED');
@@ -132,12 +151,18 @@ try{await runActors(actors,async actor=>{
    if(reviewedGroup){
     let body;
     if(req.method()==='POST'){try{body=req.postDataJSON();}catch{}}
-    operation=reviewedGroupOperation(reviewedGroup,{method:req.method(),path,body,modeOrders});
+    operation=reviewedGroupOperation(reviewedGroup,{method:req.method(),path,body,modeOrders,dedicated});
     if(operation==='suppress'){report.suppressedWrites++;await route.abort('blockedbyclient');return;}
-    if(operation==='deny')throw Error('QA_UNREVIEWED_GROUP_MUTATION:'+reviewedGroup+':'+req.method()+':'+path);
+    if(operation==='deny'){
+     if(reviewedGroup==='TENDER_PDF'&&req.method()==='POST'&&path==='/api/task2'){
+      const action=['geocode_route','geocode_retry'].find(value=>value===body?.action)||'other';
+      console.log('QA_TENDER_BLOCKED_TASK2_ACTION',action);
+     }
+     throw Error('QA_UNREVIEWED_GROUP_MUTATION:'+reviewedGroup+':'+req.method()+':'+path);
+    }
    }
-   const start=Date.now(),headers={...req.headers(),origin:'https://hakaru4i-afk.github.io'};delete headers.host;delete headers['content-length'];
-   let r;try{r=await fetchWithRetry(base+path+url.search,{method:req.method(),headers,body:['GET','HEAD'].includes(req.method())?undefined:req.postDataBuffer()});}catch(error){report.calls.push({actor,path,method:req.method(),status:null,durationMs:Date.now()-start,error:'REAL_HTTP_TRANSPORT_FAILED'});await route.abort('timedout');return;}
+   const start=Date.now(),headers={...req.headers(),origin:qaApiOrigin};delete headers.host;delete headers['content-length'];
+   let r;try{const target=base+path+url.search,opts={method:req.method(),headers,body:['GET','HEAD'].includes(req.method())?undefined:req.postDataBuffer()};if(exactLogisticCompletion(target,opts,logisticCompletion)){assert.ok(!logisticCompletion.used,'QA_LOGISTIC_DUPLICATE_UI_COMMAND');logisticCompletion.used=true;r=await fetchLogisticCompletion(target,opts,logisticCompletion,{onRecovery:entry=>{(report.logisticTransportRecovery??=[]).push(entry);console.log('QA_LOGISTIC_TRANSPORT_RECOVERY',JSON.stringify(entry));}});}else r=await fetchWithRetry(target,opts);}catch(error){report.calls.push({actor,path,method:req.method(),status:null,durationMs:Date.now()-start,error:'REAL_HTTP_TRANSPORT_FAILED'});await route.abort('timedout');return;}
    const body=Buffer.from(await r.arrayBuffer());const chatOperation=path==='/api/chats'&&req.method()==='POST'&&req.headers()['content-type']?.includes('multipart/form-data')?'send':undefined;report.calls.push({actor,path,method:req.method(),status:r.status,requestId:r.headers.get('x-freight-request-id'),durationMs:Date.now()-start,requestedRegion:url.searchParams.get('forceFunctionRegion'),actualRegion:r.headers.get('x-sb-edge-region'),...(chatOperation?{chatOperation}:{}),...(operation?{reviewedOperation:operation}:{})});
    const out=Object.fromEntries(r.headers);delete out['content-encoding'];delete out['content-length'];out['access-control-allow-origin']=origin;out['access-control-allow-credentials']='true';
    await route.fulfill({status:r.status,headers:out,body});return;
@@ -146,14 +171,26 @@ try{await runActors(actors,async actor=>{
    const r=await fetchWithRetry(url.href,{redirect:'error',cache:'no-store'});const bytes=Buffer.from(await r.arrayBuffer());
    const name=decodeURIComponent(url.pathname.slice('/freight-quotes-web/test/'.length))||'index.html';
    if(r.ok){const local=resolve(root,'test',name);assert.ok(local.startsWith(root+'/test/'));if(lockedCandidate||/\.(?:html|js|mjs|css|svg|ttf|png)$/.test(name)||name==='build-info.json')assert.deepEqual(bytes,await readFile(local),'Published asset differs: '+name);report.servedAssetHashes[name]=createHash('sha256').update(bytes).digest('hex');}
-   const headers=Object.fromEntries(r.headers);delete headers['content-encoding'];delete headers['content-length'];await route.fulfill({status:r.status,headers,body:bytes});return;
+   const headers=Object.fromEntries(r.headers);delete headers['content-encoding'];delete headers['content-length'];
+   // Hash and compare the raw receipt above; only the frozen browser gets an alias view.
+   let body=bytes;
+   if(dedicated&&r.ok&&name==='active-runtime-pair.json'){
+    body=Buffer.from(JSON.stringify(task25BrowserPairView(JSON.parse(bytes.toString('utf8')),runtime)));
+    headers['x-freight-qa-presentation']='gateway-alias';
+   }
+   await route.fulfill({status:r.status,headers,body});return;
   }
   if(isolatedHealthRequest(url.href,req.method(),qaFunction)){
    // Read the actual isolated public health endpoint, without browser credentials.
    const r=await fetchWithRetry(url.href,{redirect:'error',cache:'no-store'});
    assert.equal(r.status,200,'ISOLATED_BROWSER_HEALTH_HTTP');
-   const body=Buffer.from(await r.arrayBuffer());verifyBrowserHealth(JSON.parse(body.toString('utf8')),runtime);
+   const raw=Buffer.from(await r.arrayBuffer()),health=JSON.parse(raw.toString('utf8'));
    const headers=Object.fromEntries(r.headers);delete headers['content-encoding'];delete headers['content-length'];headers['access-control-allow-origin']=origin;
+   let body=raw;
+   if(dedicated){
+    body=Buffer.from(JSON.stringify(task25BrowserHealthView(health,runtime)));
+    headers['x-freight-qa-presentation']='gateway-alias';
+   }else verifyBrowserHealth(health,runtime);
    await route.fulfill({status:r.status,headers,body});return;
   }
   if(map50&&url.hostname==='router.project-osrm.org'&&url.pathname.startsWith('/route/v1/driving/')&&req.method()==='GET'){
@@ -169,35 +206,6 @@ try{await runActors(actors,async actor=>{
   await page.getByText(/^(Выйти|Sign out|退出)$/).first().waitFor({timeout:60000});
   rec.dom=await page.evaluate(()=>[...document.querySelectorAll('main,section,[class*=workspace],[class*=cabinet]')].slice(0,35).map(x=>({tag:x.tagName,cls:x.className,section:x.getAttribute('data-section'),role:x.getAttribute('data-cabinet-role')})));
   await writeFile(evidenceDir+'/'+actor+'-dom.json',JSON.stringify(rec.dom,null,2));
-  if(process.env.QA_FQ_R01_BROWSER==='true'){
-   assert.ok(['owner','carrierB'].includes(actor));assert.equal(published,true);
-   const fixture=JSON.parse(await readFile('reports/isolated-rc/fq-r01-acceptance.json','utf8'));
-   assert.equal(fixture.result,'PASS');assert.equal(fixture.runId,process.env.GITHUB_RUN_ID);assert.equal(fixture.runAttempt,process.env.GITHUB_RUN_ATTEMPT);
-   assert.equal(fixture.frontendSha,gitSha);assert.equal(fixture.runtime.backendSha,runtime.backendSha);
-   const order=fixture.order;assert.match(order,/^QA-CI-\d+-FQ-R01-[A-F0-9]{8}$/);
-   await page.locator('.cabinet-sidebar nav a[href="#approved-shipments"]').first().evaluate(el=>el.click());
-   await page.locator('#t2-select').selectOption(order,{timeout:60000});
-   await page.waitForFunction(()=>document.querySelector('#task2-root')?.getAttribute('aria-busy')==='false');
-   await page.getByText('Ставка победителя',{exact:true}).waitFor({state:'visible',timeout:60000});
-   const history=page.locator('[data-t2-assignment-history]');
-   if(actor==='owner'){
-    // Historical panel is read-only and contains the previous assignment.
-    if(!await history.count()){
-     const tab=page.locator('[data-t2-tab="history"]');
-     await tab.click({timeout:30000});
-    }
-    await history.waitFor({state:'visible',timeout:60000});
-    const previous=history.locator('details').filter({hasText:'rc20261110-carriera'}).first();
-    await previous.locator('summary').click();
-    assert.ok(await previous.getByText('Контрольные точки',{exact:true}).isVisible());
-    assert.ok(await previous.getByText(/Brest/).first().isVisible());
-    assert.equal(await previous.locator('button,input,select,textarea,[data-t2-action]').count(),0);
-   }else{
-    assert.equal(await history.count(),0);
-    assert.equal(await page.locator('#task2-root').getByText('rc20261110-carriera',{exact:false}).count(),0);
-   }
-   rec.fqR01={order,role:actor,historyVisible:actor==='owner',readOnly:true,actualPublishedUi:true};
-  }
   if(process.env.QA_BROWSER_LOGISTIC_SECURITY==='true'&&actor==='logistic')await addressedLogisticScenario({page,rec,base,sessions});
   if(process.env.QA_OWNER_REGISTERS==='true')await (await import('./nov14-owner-registers-real.mjs')).ownerRegistersScenario({page,actor,base,sessions,rec,report,evidenceDir});
   if(process.env.QA_NOV14_PHASE)await (await import('./nov14-real-scenario.mjs')).nov14Scenario({page,actor,base,sessions,rec,report,evidenceDir});
@@ -242,6 +250,7 @@ try{await runActors(actors,async actor=>{
     rec.publication.registrationNumber=stored.registration_no;rec.publication.registrationReadbackRequestId=readback.headers.get('x-freight-request-id');rec.publication.bitrixNumbers=2;
   }
   if(process.env.QA_BROWSER_BID==='true'&&['carrierA','carrierB'].includes(actor)){
+   const quoteValidity=qaQuoteValidity();
    const previous=JSON.parse(await readFile(evidenceDir+'/browser-results-owner.json','utf8'));const order=previous.roles[0].createdOrder;rec.bidOrder=order;
    await page.locator('.cabinet-sidebar nav a[href="#carrier-orders"]').first().evaluate(el=>el.click());
    const card=page.locator('article.carrier-request').filter({hasText:order}).first();await card.waitFor({state:'visible',timeout:60000});
@@ -254,7 +263,7 @@ try{await runActors(actors,async actor=>{
    await v.locator('select[name$=".mode"]').selectOption({label:process.env.QA_NOV14_RAIL==='true'?'ЖД':'Авто'});await v.locator('input[name$=".pickup"]').fill(map50?'2026-11-02':'2026-12-05');await v.locator('input[name$=".days"]').fill(process.env.QA_NOV14_RAIL==='true'?'65':'21');
    await v.locator('input[name$=".incotermPlace"]').fill(process.env.QA_NOV14_RAIL==='true'?'Китай, Пекин, станция Beijing Railway Station':map50?'Китай, Шэньчжэнь, порт Yantian':'Brest warehouse');
    if(map50)await v.locator('textarea[name$=".waypoints"]').fill(process.env.QA_NOV14_RAIL==='true'?'Россия, Забайкальск, станция Забайкальск':(actor==='carrierA'?'Китай, Шанхай':'Китай, Нинбо')+'\nБеларусь, Брест');await v.locator('select[name$=".insurance"]').selectOption({label:'Включено'});
-   await v.locator('input[name$=".validUntil"]').fill('2026-12-20');await v.locator('textarea[name$=".includes"]').fill('Transport and documents');await v.locator('textarea[name$=".extras"]').fill('No extras');
+   await v.locator('input[name$=".validUntil"]').fill(quoteValidity.iso);await v.locator('textarea[name$=".includes"]').fill('Transport and documents');await v.locator('textarea[name$=".extras"]').fill('No extras');
    if(process.env.QA_BROWSER_IMPORT==='xlsx'){
     const downloaded=page.waitForEvent('download');
     await form.getByRole('button',{name:'Скачать Excel-шаблон',exact:true}).click();
@@ -284,12 +293,12 @@ try{await runActors(actors,async actor=>{
     // Each imported row replaces one whole variant; supply all already filled fields,
     // rather than expecting the three-column fixture to retain omitted values.
     const filled=await v.locator('input[name],select[name],textarea[name]').evaluateAll(xs=>xs.filter(x=>!x.disabled&&!x.readOnly&&!['file','hidden','checkbox','radio','button'].includes(x.type)&&x.value.trim()!=='').map(x=>[x.name,x.value]));
-    const cells=new Map(filled);cells.set(names[0],'1550');cells.set(names[1],'20.12.2026');cells.set(names[2],'ВКЛЮЧЕНО');
+    const cells=new Map(filled);cells.set(names[0],'1550');cells.set(names[1],quoteValidity.csv);cells.set(names[2],'ВКЛЮЧЕНО');
     const csvCell=x=>'"'+String(x).replaceAll('"','""')+'"';
     const bytes=Buffer.from('\uFEFF'+[...cells.keys()].map(csvCell).join(';')+'\r\n'+[...cells.values()].map(csvCell).join(';')+'\r\n');
     await upload.setInputFiles({name:'qa-valid.csv',mimeType:'text/csv',buffer:bytes});
     await page.waitForFunction(()=>document.querySelector('input[aria-label="Общая ставка за партию"]').value==='1550');
-    assert.equal(await v.locator('input[name$=".validUntil"]').inputValue(),'2026-12-20');
+    assert.equal(await v.locator('input[name$=".validUntil"]').inputValue(),quoteValidity.iso);
     assert.equal(report.calls.filter(c=>c.path==='/api/quote'&&c.method==='POST').length,before);
     assert.ok(dialogs.some(d=>d.type==='confirm'));
     rec.csvImport={status:'PASS',utf8Bom:true,invalidDateRejectedAtomically:true,previewConfirmed:true,importDidNotSubmit:true,sha256:createHash('sha256').update(bytes).digest('hex')};
@@ -310,8 +319,13 @@ try{await runActors(actors,async actor=>{
    assert.equal((await api('ved','/api/task2',{order,action:'complete_task',taskId:task.id})).status,403,'Sender cannot impersonate the addressed recipient');if(process.env.QA_BROWSER_LOGISTIC_COMPLETE_ONLY!=='true')assert.equal((await api('logistic','/api/task2',{order,action:'complete_task',taskId:task.id})).status,409,'Document handoff cannot finish without a file');
    await page.locator('.cabinet-sidebar nav a[href="#approved-shipments"]').first().evaluate(el=>el.click());await page.locator('#t2-select').selectOption(order,{timeout:60000});const form=page.locator('[data-t2-form="upload"]');await revealForm(form);await form.waitFor({state:'visible',timeout:60000});const bytes=Buffer.from('Synthetic requested packing list '+order+'\n');let doc;if(process.env.QA_BROWSER_LOGISTIC_COMPLETE_ONLY==='true'){doc=task.payload?.files?.[0];assert.ok(doc);}else{await form.locator('select[name="taskId"]').selectOption(task.id);await form.locator('input[name="files"]').setInputFiles({name:'qa-requested-packing.txt',mimeType:'text/plain',buffer:bytes});
    const uploaded=page.waitForResponse(r=>r.url().includes('/api/task2')&&r.request().method()==='POST'&&(r.request().headers()['content-type']||'').includes('multipart/form-data'),{timeout:60000});await form.locator('button[type="submit"]').click();const upload=await uploaded;assert.equal(upload.status(),200);doc=(await upload.json()).id;assert.ok(doc);}
-   page.once('dialog',d=>d.accept());const completed=page.waitForResponse(r=>r.url().includes('/api/task2')&&r.request().method()==='POST'&&(r.request().headers()['content-type']||'').includes('application/json')&&r.request().postDataJSON()?.action==='complete_task',{timeout:60000});await revealForm(page.locator('[data-t2-task-complete="'+task.id+'"]'));await page.locator('[data-t2-task-complete="'+task.id+'"]').click();assert.equal((await completed).status(),200);
-   const checked=await api('ved','/api/task2?order='+encodeURIComponent(order));assert.equal(checked.status,200);assert.equal(checked.data.tasks.find(t=>t.id===task.id).status,'completed');assert.equal(checked.data.state.pto_checked_at,null,'Addressed document handoff must not complete the separate PTO review');
+   // Restrict recovery to the attested ordinary exact pair and the newly uploaded file;
+   // dedicated/other actors and other POSTs retain their original transport.
+   if(!dedicated&&lockedCandidate&&published&&runtime?.sourceCommit===RECOVERY_BACKEND&&runtime?.frontendSha===RECOVERY_FRONTEND&&qaRun==='rc20261110'&&process.env.QA_BROWSER_LOGISTIC_COMPLETE_ONLY!=='true'){
+    logisticCompletion={backend:runtime.sourceCommit,frontend:runtime.frontendSha,actor:qaRun+'-logistic',token:sessions.logistic,order,taskId:task.id,fileId:doc,awardId:snapshot.data.shipment.award_id,sourceId:snapshot.data.shipment.source_id};
+   }
+   page.once('dialog',d=>d.accept());const completed=page.waitForResponse(r=>r.url().includes('/api/task2')&&r.request().method()==='POST'&&(r.request().headers()['content-type']||'').includes('application/json')&&r.request().postDataJSON()?.action==='complete_task',{timeout:60000});await revealForm(page.locator('[data-t2-task-complete="'+task.id+'"]'));await page.locator('[data-t2-task-complete="'+task.id+'"]').click();assert.equal((await completed).status(),200);if(logisticCompletion)assert.equal(logisticCompletion.used,true,'QA_LOGISTIC_TRANSPORT_SCOPE_NOT_EXERCISED');
+   const checked=await api('ved','/api/task2?order='+encodeURIComponent(order));assert.equal(checked.status,200);assert.equal(checked.data.tasks.find(t=>t.id===task.id).status,'completed');assert.equal(checked.data.state.pto_checked_at,null,'Addressed document handoff must not complete the separate PTO review');if(report.logisticTransportRecovery?.length){const events=checked.data.events.filter(e=>e.action==='complete_task'&&e.detail?.task===task.id);assert.equal(events.length,1,'QA_LOGISTIC_RECOVERY_DUPLICATE_OR_MISSING_EVENT');assert.equal(events[0].actor,qaRun+'-logistic');assert.equal(events[0].role,'logistic');}
    const feed=await api('logistic','/api/pending-tasks');assert.ok(!feed.data.items.some(t=>t.id===task.id));const file=await fetchWithRetry(base+'/api/task2?order='+encodeURIComponent(order)+'&download='+doc+'&forceFunctionRegion=eu-central-1',{headers:{Origin:'https://hakaru4i-afk.github.io',Authorization:'Bearer '+sessions.ved}});assert.equal(file.status,200);report.calls.push({actor:'ved',path:'/api/task2',method:'GET',status:file.status,requestId:file.headers.get('x-freight-request-id'),download:true});assert.deepEqual(Buffer.from(await file.arrayBuffer()),bytes);rec.documentHandoff={http:200,taskId:task.id,fileId:doc,sha256:createHash('sha256').update(bytes).digest('hex'),completed:true,wrongActorDenied:true,missingFileDenied:process.env.QA_BROWSER_LOGISTIC_COMPLETE_ONLY!=='true',recipientFeedCleared:true,ptoReviewUnchanged:true};
   }
   if(process.env.QA_BROWSER_VED_VERIFY==='true'&&actor==='ved'){
@@ -348,9 +362,25 @@ try{await runActors(actors,async actor=>{
    const api=async(path,body,id=actor)=>{const r=await fetchWithRetry(base+path+(path.includes('?')?'&':'?')+'forceFunctionRegion=eu-central-1',{method:body?'POST':'GET',headers:{Origin:'https://hakaru4i-afk.github.io',Authorization:'Bearer '+sessions[id],...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});return{status:r.status,data:await r.json()};};
    const details=()=>api('/api/task2?order='+encodeURIComponent(order));const initial=await details();assert.equal(initial.status,200);assert.equal(initial.data.plans.filter(x=>!x.is_baseline).length,0,'Fresh journey fixture required');const baseline=initial.data.state.original_departure;
    await page.locator('.cabinet-sidebar nav a[href="#approved-shipments"]').first().evaluate(el=>el.click());await page.locator('#t2-select').selectOption(order,{timeout:60000});
-   const submit=async(form,field)=>{const saved=page.waitForResponse(r=>r.url().includes('/api/task2')&&r.request().method()==='POST'&&(r.request().headers()['content-type']||'').includes('application/json')&&Object.hasOwn(r.request().postDataJSON()?.fields||{},field),{timeout:60000});await form.getByRole('button',{name:'Сохранить',exact:true}).click();assert.equal((await saved).status(),200);await page.waitForFunction(()=>document.querySelector('#task2-root')?.getAttribute('aria-busy')==='false');};
+   const submit=async(form,field,planDraft)=>{
+    const saved=page.waitForResponse(r=>r.url().includes('/api/task2')&&r.request().method()==='POST'&&(r.request().headers()['content-type']||'').includes('application/json')&&Object.hasOwn(r.request().postDataJSON()?.fields||{},field),{timeout:60000});
+    // A background map update can replace the form between Playwright calls.
+    // Enter the full draft and submit the same form in one browser event turn.
+    const action=planDraft?form.evaluate((node,{date,reason})=>{
+     const dateInput=node.elements.namedItem('new_plan_date'),reasonInput=node.elements.namedItem('new_plan_reason');
+     const button=node.querySelector('button[type="submit"]');
+     if(!node.isConnected||!dateInput||!reasonInput||!button||button.disabled)throw Error('QA_TRACK_PLAN_FORM_NOT_READY');
+     dateInput.value=date;
+     reasonInput.value=reason;
+     if(!node.checkValidity())throw Error('QA_TRACK_PLAN_FORM_INVALID');
+     button.click();
+    },planDraft):form.getByRole('button',{name:'Сохранить',exact:true}).click();
+    const [response]=await Promise.all([saved,action]);
+    assert.equal(response.status(),200);
+    await page.waitForFunction(()=>document.querySelector('#task2-root')?.getAttribute('aria-busy')==='false');
+   };
    for(let index=0;index<3;index++){
-    const form=page.locator('[data-t2-form="plan"]');await revealForm(form);await form.waitFor({state:'visible'});await form.locator('[name="new_plan_date"]').fill('2026-12-'+String(6+index).padStart(2,'0')+'T12:00');await form.locator('[name="new_plan_reason"]').fill('Synthetic browser reschedule reason '+(index+1));await submit(form,'new_plan_date');await page.locator('#t2-alert').filter({hasText:'Перенос № '+(index+1)+' сохранён'}).waitFor();rec.tracking.uiPlanSaves++;
+    const form=page.locator('[data-t2-form="plan"]');await revealForm(form);await form.waitFor({state:'visible'});await submit(form,'new_plan_date',{date:'2026-12-'+String(6+index).padStart(2,'0')+'T12:00',reason:'Synthetic browser reschedule reason '+(index+1)});await page.locator('#t2-alert').filter({hasText:'Перенос № '+(index+1)+' сохранён'}).waitFor();rec.tracking.uiPlanSaves++;
    }
    const competing=[{action:'save',order,fields:{new_plan_date:'2026-12-09T12:00',new_plan_reason:'Synthetic fourth reschedule race A'}},{action:'save',order,fields:{new_plan_date:'2026-12-10T12:00',new_plan_reason:'Synthetic fourth reschedule race B'}}];
    const race=await Promise.all(competing.map(body=>api('/api/task2',body)));assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);rec.tracking.concurrentFourthStatuses=race.map(r=>r.status);const accepted=competing[race.findIndex(r=>r.status===200)];
@@ -386,17 +416,15 @@ try{await runActors(actors,async actor=>{
    rec.acceptance={http:200,winner:actor,loserDenied:true,vedDeniedBefore:true,vedAvailableAfter:true,state:'in_progress'};
   }
   if(process.env.QA_BROWSER_SELECT==='true'&&actor==='owner'){
-   const previous=JSON.parse(await readFile(evidenceDir+'/browser-results-owner.json','utf8'));const order=previous.roles[0].createdOrder;assert.ok(order);rec.createdOrder=order;
-   const sourceRound=previous.roles[0].publication.round;
-   const until=Date.now()+7*60000;
-   for(;;){
-    const status=await directQaFetch('/api/requests?order='+encodeURIComponent(order),{headers:{Origin:origin,Authorization:'Bearer '+sessions.owner}});
-    assert.equal(status.status,200);const payload=await status.json();
-    assert.equal(payload.request.round_id,sourceRound);assert.equal(payload.request.lifecycle_state,'active');
-    if(payload.closed===true)break;
-    assert.ok(Date.now()<until&&Date.parse(payload.request.deadline+'+03:00')<=until,'Synthetic intake deadline did not close in the expected window');
-    await page.waitForTimeout(3000);
-   }
+   const previous=priorOwnerCreate(evidenceDir);
+   // The archived input was verified against its original deployment at preflight.
+   const {order,round:sourceRound}=previous?continuedOwnerCreate(previous):
+    ownerCreateFixture(JSON.parse(await readFile(evidenceDir+'/browser-results-owner-create.json','utf8')),report);
+   rec.createdOrder=order;
+   await awaitClosedIntake({round:sourceRound,limitMs:7*60000,read:async()=>{
+    const status=await directQaFetch('/api/requests?order='+encodeURIComponent(order),{headers:{Authorization:'Bearer '+sessions.owner}});
+    assert.equal(status.status,200);return status.json();
+   }});
    await page.reload({waitUntil:'domcontentloaded'});
    await page.locator('.cabinet-sidebar nav a[href="#answers"]').first().evaluate(el=>el.click());
    const answers=page.locator('.cabinet-panel[data-section="answers"]');await answers.waitFor({state:'visible'});
@@ -414,7 +442,7 @@ try{await runActors(actors,async actor=>{
    const preliminaryDialog=page.getByRole('dialog',{name:'Предварительный выбор'});await preliminaryDialog.locator('textarea').fill('Synthetic QA comparison: confirmed route, price and delivery terms.');
    const preliminarySaved=page.waitForResponse(r=>r.url().includes('/api/offer-selection')&&r.request().method()==='POST',{timeout:60000});await preliminaryDialog.getByRole('button',{name:'Предварительный выбор',exact:true}).click();
    const preliminary=await preliminarySaved;assert.equal(preliminary.status(),200);const preCommand=preliminary.request().postDataJSON(),preResult=await preliminary.json();assert.equal(preCommand.action,'preliminary');assert.equal(preResult.preliminary,true);assert.ok(preResult.preliminaryId);
-   const preRead=await directQaFetch('/api/offer-analysis',{headers:{Origin:origin,Authorization:'Bearer '+sessions.owner}});assert.equal(preRead.status,200);const preData=await preRead.json();
+   const preRead=await directQaFetch('/api/offer-analysis',{headers:{Authorization:'Bearer '+sessions.owner}});assert.equal(preRead.status,200);const preData=await preRead.json();
    assert.equal(preData.selections.filter(x=>x.round_id===sourceRound).length,0,'Preselection must not assign execution');
    const storedPre=preData.preselections.find(x=>x.round_id===sourceRound);assert.equal(storedPre.id,preResult.preliminaryId);assert.equal(storedPre.bidId,preCommand.bidId);
    await rows.getByRole('button',{name:'Подтвердить без тендера',exact:true}).click({timeout:60000});
@@ -435,9 +463,9 @@ try{await runActors(actors,async actor=>{
    rec.manualReview={status:'PASS',order,taskId:result.taskId,realBrowserSubmission:true};
   }
   if(process.env.QA_BROWSER_TENDER==='true'&&actor==='owner'){
-   const business=JSON.parse(await readFile(evidenceDir+'/business-api-real.json','utf8'));
-   const fixture=requireBusinessFixture(business,tenderCheck,{runId:report.runId,runAttempt:report.runAttempt,runtime});
-   fixtureOrder(fixture.order,report.runId,'TENDER');
+   const source=businessProof(evidenceDir,{runId:report.runId,runAttempt:report.runAttempt,runtime});
+   const fixture=requireBusinessFixture(source.report,tenderCheck,source.identity);
+   fixtureOrder(fixture.order,source.identity.runId,'TENDER');
    assert.match(fixture.id,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
    assert.equal(fixture.winningAmount,1480);
    await page.locator('.cabinet-sidebar nav a[href="#tender-hub"]').first().evaluate(el=>el.click());
@@ -479,7 +507,6 @@ try{await runActors(actors,async actor=>{
     assert.equal(await page.getByText('Foreign QA task must stay hidden',{exact:true}).count(),0);
    }
   }
-  if(process.env.QA_BROWSER_FAST_RELEASE==='true')await(await import('./owner-fast-release-real-probe.mjs')).ownerFastReleaseProbe({page,actor,base,sessions,rec,runtime});
   if(process.env.QA_BROWSER_ALIGNMENT==='true')await alignmentScenarios({page,actor,base,sessions,rec,report,createPublicPage});
   if(process.env.QA_BROWSER_MODE_MATRIX==='true')await(await import('./transport-mode-real-scenarios.mjs')).transportModeScenarios({page,actor,base,sessions,rec,report,runtime,evidenceDir});
   if(process.env.QA_BROWSER_MATRIX==='true')await cabinetMatrix({page,actor,rec});
@@ -495,7 +522,7 @@ try{await runActors(actors,async actor=>{
    rec.errorStack=String(e.stack||'').slice(0,5000);for(const token of Object.values(sessions))rec.errorStack=rec.errorStack.replaceAll(token,'[REDACTED_SESSION]');rec.status='FAIL';rec.pageErrors=errors;rec.consoleErrors=consoleErrors.slice(0,20);rec.error=e.message.slice(0,600);console.log('REAL_BROWSER_FAIL',actor,rec.error);if(rec.cabinetMatrixFailures)console.log('QA_MATRIX_FAILURES',JSON.stringify(rec.cabinetMatrixFailures.map(f=>({lang:f.lang,screen:f.screen,width:f.width,error:f.error?.slice(0,120),violations:f.violations?.map(v=>({id:v.id,impact:v.impact,targets:v.nodes?.map(n=>n.target)}))}))));console.log('QA_FAILURE_CONTEXT',JSON.stringify({phase,pageErrors:errors,apiCalls:report.calls.filter(c=>c.actor===actor).slice(-12).map(({path,method,status,error})=>({path,method,status,error}))}));process.exitCode=1;}
  try{await closeContext(context);rec.contextClosedMs=performance.now();if(rec.status==='SCENARIO_PASS'){assert.equal(report.calls.filter(c=>c.actor===actor&&c.error).length,0,'Late real API transport failure');rec.status='PASS';console.log('REAL_BROWSER_PASS',actor);}}
  catch(error){rec.status='FAIL';rec.error=String(error.message).slice(0,600);console.log('REAL_BROWSER_TRANSPORT_DRAIN_FAIL',actor,rec.error);process.exitCode=1;}
-},{concurrency:actorConcurrency});}finally{for(const context of [...openContexts.keys()]){try{await closeContext(context);}catch(error){console.error('REAL_BROWSER_TRANSPORT_DRAIN_FAIL',String(error.message).slice(0,600));process.exitCode=1;}}await browser.close();await new Promise(done=>server.close(done));await rm(frozenSource,{recursive:true,force:true});report.completedAt=new Date().toISOString();report.roles.sort((a,b)=>actors.indexOf(a.actor)-actors.indexOf(b.actor));const actorName=(process.env.QA_BROWSER_ACTORS||'all').replaceAll(',','-');report.scenario=phase;report.actorConcurrency=actorConcurrency;const bytes=JSON.stringify(report,null,2);if(phase!=='matrix-retry'&&phase!=='cabinet-smoke'&&(actorName!=='owner'||['create','select'].includes(phase)))await writeFile(evidenceDir+'/browser-results-'+actorName+'.json',bytes);await writeFile(evidenceDir+'/browser-results-'+actorName+'-'+phase+'.json',bytes);}
+},{concurrency:actorConcurrency});}finally{for(const context of [...openContexts.keys()]){try{await closeContext(context);}catch(error){console.error('REAL_BROWSER_TRANSPORT_DRAIN_FAIL',String(error.message).slice(0,600));process.exitCode=1;}}await browser.close();await new Promise(done=>server.close(done));await rm(frozenSource,{recursive:true,force:true});report.completedAt=new Date().toISOString();report.roles.sort((a,b)=>actors.indexOf(a.actor)-actors.indexOf(b.actor));const actorName=(process.env.QA_BROWSER_ACTORS||'all').replaceAll(',','-');report.scenario=phase;report.actorConcurrency=actorConcurrency;const bytes=JSON.stringify(report,null,2);await writeFile(evidenceDir+'/browser-results-'+actorName+'-'+phase+'.json',bytes);if(publishSharedBrowserReport(actorName,report))await writeFile(evidenceDir+'/browser-results-'+actorName+'.json',bytes);}
 
 if(process.env.QA_BROWSER_PRIVATE_DENIALS==='true'&&!process.exitCode){
  const proof=verifyPrivateDenials(report,{runId:process.env.GITHUB_RUN_ID,attempt:process.env.GITHUB_RUN_ATTEMPT,runtime});

@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import test from 'node:test';
 import {isolateQaTransactions, qaInputSha256, verifyQaPackageProof} from '../scripts/release/locked-qa-package.mjs';
 import {stagingArtifact, verifyExpectedDeployment, verifyStagingProof, verifyStagingRun} from '../scripts/release/locked-qa-provenance.mjs';
-import {attestQaApi, verifyDownloadedHashes} from '../scripts/release/locked-qa-runtime.mjs';
+import {preflightQaSchema, attestQaApi, verifyDownloadedHashes} from '../scripts/release/locked-qa-runtime.mjs';
 import {digest, qaFunction, qaProject, qaRun, web} from '../scripts/release/locked-release.mjs';
 
 const lock = {frontendSha: 'a'.repeat(40), backendSha: 'b'.repeat(40)};
@@ -175,12 +175,12 @@ test('locked staging and portable evidence use independent hosted Linux runners 
 
 test('mobile staging dispatch requires an explicit selection and defaults to no deployment',()=>{
  const workflow=readFileSync(new URL('../.github/workflows/locked-qa-staging.yml',import.meta.url),'utf8');
- assert.match(workflow,/options: \['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION'\]/);
+ assert.match(workflow,/options: \['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION', 'RECOVER STAGING', 'PREPARE ISOLATED 2\.5', 'RECONCILE QA CHECKPOINT', 'PROBE QA LOCK SESSION', 'PROBE OWNER INIT LOCK'\]/);
  assert.match(workflow,/default: 'CANCEL'/);
  assert.match(workflow,/inputs\.confirmation == 'STAGING ONLY'/);
  assert.doesNotMatch(workflow,/inputs\.confirmation == 'CANCEL'/);
- const selection=workflow.match(/^  prepare-selection:\n([\s\S]*?)(?=^  prepare:)/m)?.[1]||'';
- const staging=workflow.match(/^  prepare:\n([\s\S]*?)(?=^  deploy:)/m)?.[1]||'';
+ const selection=workflow.match(/^  prepare-selection:\n([\s\S]*?)(?=^  checkpoint-lease:)/m)?.[1]||'';
+ const staging=workflow.match(/^  prepare:\n([\s\S]*?)(?=^  checkpoint-before-pages:)/m)?.[1]||'';
  const deployment=workflow.match(/^  deploy:\n([\s\S]*?)(?=^  verify:)/m)?.[1]||'';
  assert.match(selection,/github\.ref == 'refs\/heads\/main'/);
  assert.match(selection,/github\.actor == 'hakaru4i-afk'/);
@@ -190,8 +190,35 @@ test('mobile staging dispatch requires an explicit selection and defaults to no 
  assert.doesNotMatch(selection,/contents: write|pages: write|id-token: write|deploy-pages|SUPABASE_ACCESS_TOKEN/);
  assert.match(staging,/inputs\.confirmation == 'STAGING ONLY'/);
  assert.match(staging,/SELECTION_INPUTS_REQUIRE_PREPARE_SELECTION/);
- assert.match(deployment,/needs: prepare/);
+ const dispatchGate=staging.match(/^\s+if: ([^\n]+)/m)?.[1]||'';
+ for(const required of ["github.event_name == 'workflow_dispatch'", "github.repository == 'hakaru4i-afk/freight-quotes-web'", "github.ref == 'refs/heads/main'", "github.actor == 'hakaru4i-afk'", "github.triggering_actor == 'hakaru4i-afk'", "(inputs.confirmation == 'STAGING ONLY' && vars.FREIGHT_QA_BROKER_WINDOW == '')", "(inputs.confirmation == 'RECONCILE QA CHECKPOINT' && github.actor_id == '349383214' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-shared-recovery')"]){
+  assert.ok(dispatchGate.includes(required), required);
+ }
+ assert.match(deployment,/^    needs: \[prepare, checkpoint-before-pages\]$/m);
+ assert.match(deployment,/!cancelled\(\)/);
+ assert.match(deployment,/inputs\.confirmation == 'STAGING ONLY' && needs\.checkpoint-before-pages\.result == 'skipped'/);
+ assert.match(deployment,/inputs\.confirmation == 'RECONCILE QA CHECKPOINT' && needs\.checkpoint-before-pages\.result == 'success' && needs\.checkpoint-before-pages\.outputs\.lease_artifact != ''/);
  assert.match(deployment,/needs\.prepare\.result == 'success'/);
+ const lockProbe=workflow.match(/^  qa-lock-session-probe:\n([\s\S]*?)(?=^  task25-route:)/m)?.[1]||'';
+ for (const required of ["github.event_name == 'workflow_dispatch'", "github.ref == 'refs/heads/main'", "github.actor_id == '349383214'", "inputs.confirmation == 'PROBE QA LOCK SESSION'", "environment: isolated-qa", "permissions: {}", "PGSSLMODE: verify-full", "ON_ERROR_STOP=1", "objsubid = 2", "QA_LOCK_SESSION_PROBE_PASS"]) assert.ok(lockProbe.includes(required), required);
+ assert.match(workflow,/^          PGHOST: &fq_staging_pooler aws-1-eu-central-1\.pooler\.supabase\.com$/m);
+ assert.match(lockProbe,/^          PGHOST: \*fq_staging_pooler$/m);
+ assert.match(workflow,/^          PGPORT: &fq_staging_pooler_port '5432'$/m);
+ assert.match(lockProbe,/^          PGPORT: \*fq_staging_pooler_port$/m);
+ assert.match(lockProbe,/FQ_STAGING_CA_PEM: \*fq_staging_ca/);
+ assert.match(lockProbe,/sha256sum --check --status[\s\S]*export PGSSLROOTCERT/);
+ assert.match(workflow,/-verify_hostname "\$PGHOST" -verify_return_error -CAfile "\$ca_file"/);
+ assert.match(lockProbe,/^          PGUSER: fq_staging_qa_lock\.ibclzdkxiozbzmniiygv$/m);
+ assert.match(lockProbe,/current_user = 'fq_staging_qa_lock'/);
+ assert.doesNotMatch(lockProbe,/deploy-pages|SUPABASE_ACCESS_TOKEN|pages: write|id-token: write|freight:backup:maintenance/);
+ const task25=workflow.match(/^  task25-route:\n([\s\S]*)/m)?.[1]||'';
+ assert.match(task25,/if: [^\n]*github\.event_name == 'workflow_dispatch'/);
+ assert.match(task25,/if: [^\n]*github\.ref == 'refs\/heads\/main'/);
+ assert.match(task25,/if: [^\n]*github\.actor == 'hakaru4i-afk'/);
+ assert.match(task25,/if: [^\n]*github\.triggering_actor == 'hakaru4i-afk'/);
+ assert.match(task25,/if: [^\n]*inputs\.confirmation == 'PREPARE ISOLATED 2\.5'/);
+ assert.match(task25,/environment: isolated-qa/);
+ assert.doesNotMatch(task25,/deploy-pages|pages: write/);
 });
 
 test('SH78 isolated package sets restricted role before all three transaction search paths',()=>{
@@ -282,4 +309,61 @@ test('legacy candidate cannot enter protected QA with FQ-R01 schema, absent read
  await assert.rejects(attestQaApi(lock,required,'synthetic',undefined,read(false)),/QA_LEGACY_SCHEMA_RUNTIME_NOT_READY/);
  await assert.rejects(attestQaApi(lock,required,'synthetic',undefined,read(undefined)),/QA_LEGACY_SCHEMA_RUNTIME_NOT_READY/);
  assert.deepEqual(await attestQaApi(lock,required,'synthetic',undefined,read(true)),deployment);
+});
+
+test('staging preflight stops incompatible legacy schema before any deployment; missing proof uses read-only catalog only',async t=>{
+ const work=mkdtempSync(join(tmpdir(),'qa-schema-preflight-'));t.after(()=>rmSync(work,{recursive:true,force:true}));
+ const meta={slug:qaFunction,status:'ACTIVE',verify_jwt:false,id:deployment.id,version:deployment.version,ezbr_sha256:deployment.bundle};
+ const health={ok:true,projectRef:qaProject,environment:'staging',qaRun,backendSha:lock.backendSha,deploymentId:[qaProject,deployment.id,deployment.version].join('_')};
+ const read=(extra,wrong=false)=>async url=>Response.json(new URL(url).pathname.endsWith('/health')?{...health,...extra,...(wrong?{projectRef:'production'}:{})}:meta);
+ const noPost=async()=>assert.fail('no query/deploy permitted when runtime proof is present');
+ await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({legacyQaSchemaReady:false}),post:noPost}),/QA_SCHEMA_PREFLIGHT_NOT_READY:legacyQaSchemaReady/);
+ await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({legacyQaSchemaReady:true},true),post:noPost}),/QA_SCHEMA_PREFLIGHT_RUNTIME_IDENTITY_INVALID/);
+ assert.deepEqual(await preflightQaSchema(work,'synthetic',{read:read({legacyQaSchemaReady:true}),post:noPost}),{mode:'legacy',rfq:false,productionAuthorized:false});
+ const row={keys_ready:true,legacy_columns:true,container_ready:true,no_fq_r01_indexes:true,legacy_guard:true,legacy_booking_guard:true,legacy_booking_index:true,private_ready:true};
+ const post=async(url,opts)=>{
+   assert.equal(url,'https://api.supabase.com/v1/projects/'+qaProject+'/database/query/read-only');
+   assert.equal(opts.method,'POST');
+   const {query}=JSON.parse(opts.body);assert.match(query,/^SELECT/);assert.match(query,/freight_qa_rc20261110/);assert.doesNotMatch(query,/freight\./);
+   return Response.json([row]);
+ };
+ assert.deepEqual(await preflightQaSchema(work,'synthetic',{read:read({}),post}),{mode:'legacy',rfq:false,productionAuthorized:false});
+ await assert.rejects(preflightQaSchema(work,'synthetic',{
+   read:read({qaDataSchema:'freight_qa_task25dec10',legacyQaSchemaReady:false}),post:noPost
+ }),/QA_SCHEMA_PREFLIGHT_TARGET_MISMATCH/);
+ await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({}),post:async()=>new Response('',{status:403})}),/QA_SCHEMA_PREFLIGHT_READ_ONLY_HTTP_403/);
+ await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({}),post:async()=>Response.json([{...row,keys_ready:false}])}),/QA_SCHEMA_PREFLIGHT_NOT_READY/);
+ const exactPair={frontendSha:'57fd98d54f3962551cfa94e00d4089b8187a9ce5',backendSha:'b6832573a74429cf3db7e40a269744cebf2e05dd'};
+ assert.deepEqual(await preflightQaSchema(work,'synthetic',{
+   lock:exactPair,read:read({}),post
+ }),{mode:'legacy',rfq:false,productionAuthorized:false});
+ await assert.rejects(preflightQaSchema(work,'synthetic',{
+   lock:exactPair,read:read({qaDataSchema:'freight_qa_task25dec10',qaStorageBucket:'freight-documents-qa-task25dec10',legacyQaSchemaReady:true}),post:noPost
+ }),/QA_SCHEMA_PREFLIGHT_TARGET_MISMATCH/);
+ const dir=join(work,'src','transport-application');mkdirSync(dir,{recursive:true});
+ writeFileSync(join(dir,'task2-snapshot-read.mjs'),'assignmentArchive');mkdirSync(join(work,'staging','fq-r01'),{recursive:true});writeFileSync(join(work,'staging','fq-r01','migration.sql'),'fixture');
+ await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({fqR01SchemaReady:false}),post:noPost}),/QA_SCHEMA_PREFLIGHT_NOT_READY:fqR01SchemaReady/);
+ assert.deepEqual(await preflightQaSchema(work,'synthetic',{read:read({fqR01SchemaReady:true}),post:noPost}),{mode:'fqR01',rfq:false,productionAuthorized:false});
+ writeFileSync(join(dir,'supplier-rfq.mjs'),'fixture');
+ await assert.rejects(preflightQaSchema(work,'synthetic',{read:read({fqR01SchemaReady:true,rfqSchemaReady:false}),post:noPost}),/QA_SCHEMA_PREFLIGHT_NOT_READY:rfqSchemaReady/);
+ assert.deepEqual(await preflightQaSchema(work,'synthetic',{read:read({fqR01SchemaReady:true,rfqSchemaReady:true}),post:noPost}),{mode:'fqR01',rfq:true,productionAuthorized:false});
+});
+
+test('protected staging preflight runs before assembly, API deployment and Pages publication',()=>{
+ const wf=readFileSync(new URL('../.github/workflows/locked-qa-staging.yml',import.meta.url),'utf8');
+ const pre=wf.indexOf('node scripts/release/locked-staging.mjs preflight candidate-backend');
+ const assemble=wf.indexOf('node scripts/release/locked-staging.mjs package candidate-web');
+ const deploy=wf.indexOf('node scripts/release/locked-staging.mjs prepare-api candidate-backend');
+ assert.ok(pre>=0&&pre<assemble&&assemble<deploy);
+ assert.match(wf.slice(pre,assemble),/Assemble staging assets/);
+});
+
+test('one-shot Owner init lock proof is isolated, protected and checks distinct PIDs',()=>{
+ const workflow=readFileSync('.github/workflows/locked-qa-staging.yml','utf8');
+ const probe=workflow.slice(workflow.indexOf('  qa-owner-init-lock-probe:'));
+ for(const required of ["inputs.confirmation == 'PROBE OWNER INIT LOCK'","github.ref_protected","github.run_attempt == 1","vars.FREIGHT_QA_BROKER_WINDOW == ''","permissions: {}","environment: isolated-qa","PGUSER: fq_staging_qa_lock.ibclzdkxiozbzmniiygv","PGSSLMODE: verify-full","secrets.FQ_STAGING_QA_LOCK_PASSWORD","lock_probe('holder')","lock_probe('challenger')","55P03","$observed\" != \"$challenger","OWNER_INIT_ADMIN_CONFLICT_PASS"]) assert.ok(probe.includes(required),required);
+ assert.doesNotMatch(probe,/SUPABASE_ACCESS_TOKEN|deploy-pages|pages: write/);
+ const sql=readFileSync('scripts/release/locked-qa-owner-lock-probe.sql','utf8');
+ for(const required of ["SESSION_USER".toLowerCase()+" <> 'fq_staging_qa_lock'","SECURITY DEFINER SET search_path=pg_catalog","LOCK TABLE freight_qa_rc20261110.settings IN SHARE ROW EXCLUSIVE MODE NOWAIT","LOCK TABLE freight_qa_rc20261110.settings IN ROW EXCLUSIVE MODE NOWAIT","EXCEPTION WHEN lock_not_available","REVOKE ALL ON FUNCTION","GRANT EXECUTE ON FUNCTION"]) assert.ok(sql.includes(required),required);
+ assert.doesNotMatch(sql,/GRANT\s+(INSERT|UPDATE|DELETE|ALL)|EXECUTE\s+format\(|INSERT INTO|DELETE FROM|UPDATE freight_/i);
 });

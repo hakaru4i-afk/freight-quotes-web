@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {assertTask25Health,task25,task25DeploymentFromReceipt} from '../../scripts/release/locked-qa-task25.mjs';
 import {createStagingPair, stagingIdentityAssets, stagingPairBytes} from '../../scripts/release/locked-qa-runtime.mjs';
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -194,13 +195,31 @@ export function isolatedHealthRequest(url, method, qaFunction) {
     u.origin==='https://ibclzdkxiozbzmniiygv.supabase.co' &&
     !u.username && !u.password && u.pathname==='/functions/v1/'+qaFunction+'/health';
 }
-export function verifyBrowserHealth(health,runtime) {
+export function verifyBrowserHealth(health,runtime,{dedicated=false}={}) {
+  if(dedicated) {
+    assertTask25Health(health,task25DeploymentFromReceipt(runtime));
+    return;
+  }
+  assert.ok(runtime?.function!==task25.api&&runtime?.activeRuntimePair?.apiFunction!==task25.api&&
+    runtime?.frontendTransport!=='RUNNER_FROZEN_GIT','BROWSER_HEALTH_DEDICATED_MODE_REQUIRED');
   assert.equal(health?.ok,true,'BROWSER_HEALTH_NOT_OK');
   if(runtime?.activeRuntimePair){
     const pair=runtime.activeRuntimePair;
     assert.deepEqual([health.environment,health.projectRef,health.qaRun,health.backendSha,health.deploymentId],
       ['staging',pair.apiProject,'rc20261110',pair.backendSha,pair.apiDeploymentId],'BROWSER_HEALTH_RUNTIME_MISMATCH');
   }
+}
+
+// These projections are confined to Playwright responses for the exact frozen
+// UI, which knows the gateway alias only. Never use them as runtime evidence.
+export function task25BrowserHealthView(health,runtime) {
+  verifyBrowserHealth(health,runtime,{dedicated:true});
+  return {...health,qaRun:task25.gatewayRun,qaRuntimeRun:health.qaRun};
+}
+export function task25BrowserPairView(pair,runtime) {
+  task25DeploymentFromReceipt(runtime);
+  assert.deepEqual(pair,runtime.activeRuntimePair,'BROWSER_RUNTIME_RECEIPT_MISMATCH');
+  return {...pair,apiFunction:'freight-api-qa-'+task25.gatewayRun,runtimeApiFunction:pair.apiFunction};
 }
 
  // An acknowledged read is also POST /api/chats, but the server intentionally

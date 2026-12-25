@@ -8,10 +8,17 @@ on:
       - tests/lw-permanent-delete-staging.test.mjs
       - .github/workflows/lw-permanent-delete-staging.yml
   workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Live Staging diagnostics only after checking free quota'
+        type: choice
+        required: true
+        options: ['CANCEL', 'STAGING API CHECK']
+        default: 'CANCEL'
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  group: ${{ github.event_name == 'workflow_dispatch' && inputs.confirmation == 'STAGING API CHECK' && 'owner-portal-production-release' || format('{0}-{1}-{2}', github.workflow, github.event_name, github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   permanent-delete-staging:
@@ -24,7 +31,8 @@ jobs:
           node-version: '22'
       - name: Check deletion UI, no trash and cache version
         run: node --test tests/lw-permanent-delete-staging.test.mjs
-      - name: Check staging API denies anonymous permanent deletion
+      - name: Check staging API denies anonymous permanent deletion (explicit live window)
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'STAGING API CHECK'
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';

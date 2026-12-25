@@ -1,4 +1,4 @@
-import {protectedQaEvent} from './protected-qa-event.mjs';
+import {protectedQaMutationTarget} from './task25-mutation-target.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 
@@ -6,11 +6,7 @@ import {randomUUID} from 'node:crypto';
 export async function prepareTenderCarrier({actor,login,runtime,env,call}){
  assert.ok(['carrierA','carrierB'].includes(actor),'INVALID_QA_CARRIER');
  assert.equal(login,'rc20261110-'+actor.toLowerCase(),'INVALID_QA_CARRIER_LOGIN');
- assert.equal(env.GITHUB_ACTIONS,'true');
- assert.equal(env.GITHUB_REPOSITORY,'hakaru4i-afk/freight-quotes-web');
- assert.ok(protectedQaEvent(env),'PROTECTED_QA_WORKFLOW_REQUIRED');
- assert.equal(env.GITHUB_WORKFLOW_REF,'hakaru4i-afk/freight-quotes-web/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main');
- assert.equal(runtime?.function,'freight-api-qa-rc20261110');
+ protectedQaMutationTarget(runtime,env);
  const path='/api/service-level?login='+encodeURIComponent(login);
  const read=async()=>{const r=await call('owner',path);assert.equal(r.status,200);assert.equal(r.data.policy.login,login);return r.data;};
  const before=await read();

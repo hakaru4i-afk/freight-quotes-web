@@ -3,6 +3,8 @@
 // An unreviewed API, shared runtime asset, workflow or unknown file requires new QA.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {parseRaw,qaGroupDependencies} from './qa-impact-plan.mjs';
 const sha=/^[a-f0-9]{40}$/;
 const sha64=/^[a-f0-9]{64}$/;
@@ -126,6 +128,64 @@ function reviewedInventoryRepair({sourceWorkflowSha,targetWorkflowSha,sourceLock
   blob(targetWorkflowSha,'scripts/release/qa-select-retry.mjs')==='8e3c213d4cd254d3d13ba12e4a0923e43fe86a72'&&
   blob(sourceWorkflowSha,'scripts/release/qa-reuse-policy.mjs')==='9b065687d658c9398b45ab6e5af39c77f10b8c64';
 }
+// Exact calendar-fixture transition, not a generic permission for changed tests.
+// Only the quote-validity data and its regression checks changed. The actual
+// transformed fixture producers, their consumers and same-run audit must rerun.
+// Both locked application commits and executable staging tree remain unchanged.
+// The target policy itself runs from protected main; every other changed blob is pinned.
+const quoteCalendarSource='32c2031da3ccdb913d59edb20aaf8e195090db3a';
+const quoteCalendarLock=Object.freeze({frontendSha:'57fd98d54f3962551cfa94e00d4089b8187a9ce5',backendSha:'27bad52b90d6da2c1ccda94db2416bbb84588501'});
+const quoteCalendarBlobs=Object.freeze({
+ '.github/workflows/pr-quick-checks.yml':['d556af5b0c2afd15ec4a7745974b45f2c2416671','70189ffc427f7f5f08831bd0fe102094039ca072'],
+ 'tests/task12-isolated-browser.e2e.mjs':['09d09deeef22c0c3405184e33a4d3bc11f1c8408','f23e7c01fc89b82ecc71b39c480ed79125917915'],
+ 'tests/task12-published-qa20.e2e.mjs':['3d7aa63c8860bb4bf7656faa88c72c58524c493e','409dc0ec40b78621868cd71a1cabd338d9e138ad'],
+ 'tests/helpers/qa-quote-validity.mjs':[null,'c43495cd770fbb3953619da313ddf6593f0e9d78'],
+ 'tests/qa-quote-validity.test.mjs':[null,'420a3649fbff4f3f207210d334777043f6b07f73'],
+ 'scripts/release/qa-reuse-policy.mjs':['3481a049992b573215cbee0f763a02ed21d6c498',null],
+ 'tests/qa-impact-plan.test.mjs':['e8ebb79014e727aa1754a3a526d40bd660a77183','ad1de4bc14e9bfe473af5a0c15a07d913ce1e813']
+});
+function exactQuoteCalendarRepair({sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock,workflowChanges,frontendChanges},git){
+ if(sourceWorkflowSha!==quoteCalendarSource||frontendChanges.length||[sourceLock,targetLock].some(lock=>lock.frontendSha!==quoteCalendarLock.frontendSha||lock.backendSha!==quoteCalendarLock.backendSha))return false;
+ const paths=Object.keys(quoteCalendarBlobs);
+ if(workflowChanges.length!==paths.length||new Set(workflowChanges.map(x=>x.path)).size!==paths.length||!workflowChanges.every(x=>Object.hasOwn(quoteCalendarBlobs,x.path)))return false;
+ const blob=(commit,path)=>git('rev-parse',commit+':'+path).trim();
+ return workflowChanges.every(entry=>{
+  const [before,after]=quoteCalendarBlobs[entry.path];
+  if(entry.newMode!=='100644'||entry.status!==(before?'M':'A')||entry.oldMode!==(before?'100644':'000000'))return false;
+  return (!before||blob(sourceWorkflowSha,entry.path)===before)&&(!after||blob(targetWorkflowSha,entry.path)===after);
+ });
+}
+// The independently reviewed ERR-111 change is test-only and bound to the
+// exact full-retry source #159. No change to executable Staging assets,
+// release proof requirements, runtime identity, receipt freshness or graph.
+// Every changed blob is pinned; the executing policy verifies its own blob.
+const logisticRepairSource='1bc2ef07893cad8be7d1b9413f9d3a062c466f30';
+// Self digest over the exact policy with this one literal zeroed; fail closed
+// on any unknown future edit, including an edit to the executing policy itself.
+const logisticPolicyDigest='0bae72e79d154c362be5821075ef6cca605015b7512e966ab4f9933c0abe9318';
+const logisticRepairLock=Object.freeze({frontendSha:'57fd98d54f3962551cfa94e00d4089b8187a9ce5',backendSha:'c013b4110fcb73cf3b351763e53ced872722018f'});
+function exactLogisticTransportRepair({sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock,workflowChanges,frontendChanges},git){
+ if(sourceWorkflowSha!==logisticRepairSource||frontendChanges.length||[sourceLock,targetLock].some(lock=>lock.frontendSha!==logisticRepairLock.frontendSha||lock.backendSha!==logisticRepairLock.backendSha))return false;
+ git('merge-base','--is-ancestor',sourceWorkflowSha,targetWorkflowSha);
+ const policyBytes=readFileSync(new URL(import.meta.url));
+ const policySource=policyBytes.toString('utf8');
+ if(policySource.split(logisticPolicyDigest).length!==2||createHash('sha256').update(policySource.replace(logisticPolicyDigest,'0'.repeat(64))).digest('hex')!==logisticPolicyDigest)return false;
+ const policyBlob=createHash('sha1').update('blob '+policyBytes.length+'\0').update(policyBytes).digest('hex');
+ const blobs={
+  'tests/task12-isolated-browser.e2e.mjs':['81fa1adb470b0d850d5ba8a369196d9c739197e3','8ac648538f15ad58c42b56120dc9fa06fc16f782'],
+  'tests/helpers/qa-logistic-completion-transport.mjs':[null,'f90b199662d59c6cc3b6434f929b1c38a4a25218'],
+  'tests/fetch-with-retry.test.mjs':['14b73f705488691260d3a40b80408123c2c38056','b53ecf8e248c9b24bf3ccd58d6636f2772055606'],
+  'scripts/release/qa-select-retry.mjs':['9724ff4e98929a33d232627a401acaf1baf0651f','5b34c5e6d18c1b1126782c3e2889cd9546f4b39e'],
+  'scripts/release/qa-reuse-policy.mjs':['c652fe9c8bd426f96caa5bb77c0a5efb18caf5a4',policyBlob],
+  'tests/qa-impact-plan.test.mjs':['ad1de4bc14e9bfe473af5a0c15a07d913ce1e813','2a795481e500e1377b2b885f4f947174f6d4905b']
+ };
+ if(workflowChanges.length!==Object.keys(blobs).length||new Set(workflowChanges.map(x=>x.path)).size!==workflowChanges.length||!workflowChanges.every(x=>Object.hasOwn(blobs,x.path)))return false;
+ const blob=(commit,path)=>git('rev-parse',commit+':'+path).trim();
+ return workflowChanges.every(entry=>{
+  const [before,after]=blobs[entry.path];
+  return entry.newMode==='100644'&&entry.status===(before?'M':'A')&&entry.oldMode===(before?'100644':'000000')&&(!before||blob(sourceWorkflowSha,entry.path)===before)&&blob(targetWorkflowSha,entry.path)===after;
+ });
+}
 export function verifyReuseGit({sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock},git=gitDefault){
  validateLock(sourceLock);validateLock(targetLock);
  assert.ok(sha.test(sourceWorkflowSha)&&sha.test(targetWorkflowSha)&&sourceWorkflowSha!==targetWorkflowSha,'REUSE_WORKFLOW_IDENTITY_INVALID');
@@ -138,7 +198,11 @@ export function verifyReuseGit({sourceWorkflowSha,targetWorkflowSha,sourceLock,t
  const frontendChanges=diff(git,sourceLock.frontendSha,targetLock.frontendSha);
  const invalidated=new Set(review?.invalidated??[]);
  const inventoryRepair=!review&&reviewedInventoryRepair({sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock,workflowChanges,frontendChanges},git);
- for(const entry of review?[]:[...workflowChanges,...frontendChanges]){
+ const quoteCalendarRepair=!review&&exactQuoteCalendarRepair({sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock,workflowChanges,frontendChanges},git);
+ if(quoteCalendarRepair)for(const name of ['BID_CSV','BID_XLSX','MAP50','NOV14'])invalidated.add(name);
+ const logisticTransportRepair=!review&&exactLogisticTransportRepair({sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock,workflowChanges,frontendChanges},git);
+ if(logisticTransportRepair)invalidated.add('LOGISTIC_DOCUMENT');
+ for(const entry of review||quoteCalendarRepair||logisticTransportRepair?[]:[...workflowChanges,...frontendChanges]){
   assert.ok(entry.status==='M'&&entry.oldMode==='100644'&&entry.newMode==='100644','REUSE_UNREVIEWED_CHANGE:'+entry.path);
   // One reviewed test-only transition from the failed full FQ-R01 run.
   // Never authorize a different baseline, changed lock, runtime or workflow.
@@ -217,3 +281,4 @@ export function verifyReuseRelease({proof,sourceWorkflowSha,targetWorkflowSha,lo
  for(const name of expected.invalidated)assert.equal(groupSources[name],'retry','REUSE_CHANGED_GROUP_CARRIED:'+name);
  return true;
 }
+

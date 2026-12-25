@@ -4,6 +4,24 @@ import assert from 'node:assert/strict';import {createHash} from 'node:crypto';i
 const digest=b=>createHash('sha256').update(b).digest('hex');
 export async function alignmentScenarios({page,actor,base,sessions,rec,report,createPublicPage}){
  const api=async(path,{method='GET',body,as=actor}={})=>{const start=performance.now();let phase='headers',status=null;try{const r=await fetchComplete(base+path+(path.includes('?')?'&':'?')+'forceFunctionRegion=eu-central-1',{method,headers:{Origin:'https://hakaru4i-afk.github.io',...(as?{Authorization:'Bearer '+sessions[as]}:{}),...(body&&!(body instanceof FormData)?{'Content-Type':'application/json'}:{})},body:body instanceof FormData?body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(45000)},r=>{phase='body';status=r.status;});report.calls.push({actor:as||'anonymous',path,method,status:r.status,durationMs:Math.round(performance.now()-start)});return r;}catch(e){report.calls.push({actor:as||'anonymous',path,method,status,durationMs:Math.round(performance.now()-start),transportPhase:phase,transportError:e.name});throw e;}};
+ const classificationProof=process.env.QA_TASK25_ROUTE==='true'&&process.env.TASK25_RETRY_FROM==='49020144603';
+ if(classificationProof){
+  // The earlier matrix saw Owner GETs before APPLY. Recheck the affected path
+  // inside the existing groups, not by repeating all eleven cabinets.
+  const path='/api/owner-register-execution?register=remarks';
+  const response=await api(path);
+  const result=await response.json();
+  if(actor==='owner'){
+   assert.equal(response.status,200);assert.equal(result.ok,true);
+   const {cabinetMatrix,withCabinetViewRestored}=await import('./alignment-cabinet-matrix.mjs');
+   const matrix={};
+    await withCabinetViewRestored(page,()=>cabinetMatrix({page,actor,rec:matrix,classificationOnly:true}));
+   rec.classificationReadback={ownerGet:200,matrix:matrix.cabinetMatrix};
+  }else{
+   assert.equal(response.status,403);assert.equal(result.error,'OWNER_ONLY');
+   rec.classificationReadback={denied:403};
+  }
+ }
  const privateState=(process.env.QA_SCENARIO_STATE_DIR||'/tmp/freight-rc20261110-private')+'/sh50-state.json';
  if(actor!=='owner'){
   for(const path of ['/api/engineering-registers?name=updates','/api/partner-inquiries','/api/process-models']){const r=await api(path);assert.equal(r.status,403);assert.ok((await r.text()).length<250);}

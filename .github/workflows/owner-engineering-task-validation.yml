@@ -11,7 +11,7 @@ jobs:
   task-e2e:
     if: >-
       (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')) &&
-      (github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'owner-task/') || github.head_ref == 'fix/owner-portal-one-click-release-20261122' || github.head_ref == 'fast-release-339-owner-readback'))
+      (github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'owner-task/') || github.head_ref == 'fix/owner-portal-one-click-release-20261122'))
     name: task-e2e
     runs-on: ubuntu-24.04
     timeout-minutes: 25

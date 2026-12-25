@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   real-carrier124-full:
-    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    if: startsWith(vars.FREIGHT_QA_BROKER_WINDOW, 'task25-') == false && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     environment: isolated-qa
     runs-on: [self-hosted, Linux, freight-mac-ci-vm]
     timeout-minutes: 55

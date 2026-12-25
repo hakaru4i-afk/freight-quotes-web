@@ -1,11 +1,15 @@
-import {readFileSync, writeFileSync} from 'node:fs';
+import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
-import {checkoutSha, readJson, runReceipt} from './locked-evidence-run.mjs';
-import {qaInputSha256, verifyQaPackageProof} from './locked-qa-package.mjs';
-import {requiresRfqSchema} from './locked-rfq-schema.mjs';
-import {requiresFqR01Schema} from './locked-qa-fq-r01-schema.mjs';
+import {checkoutSha, readJson, runReceipt, weeklyDiagnosticIdentity} from './locked-evidence-run.mjs';
+import {buildQaApi,qaInputSha256, verifyQaPackageProof} from './locked-qa-package.mjs';
+import {requiresRfqSchema, rfqCatalog, rfqState} from './locked-rfq-schema.mjs';
+import {requiresFqR01Schema, fqR01Catalog} from './locked-qa-fq-r01-schema.mjs';
+import {matchesTask25Pair,task25} from './locked-qa-task25.mjs';
+import {task25FullRequested} from './locked-qa-task25-mode.mjs';
+import {legacyQaSchemaQuery} from './locked-qa-legacy-schema.mjs';
 import {findStagingProof, verifyExpectedDeployment} from './locked-qa-provenance.mjs';
-import {verifyServedScoring} from './locked-offer-scoring.mjs';
+import {verifyScoringPair,verifyServedScoring} from './locked-offer-scoring.mjs';
 import {digest, qaFunction, qaProject, qaRun, readLock, requireCheck, sha64, stagingUrl} from './locked-release.mjs';
 
 // Only idempotent readback requests may retry a transient upstream transport failure.
@@ -79,6 +83,61 @@ export async function verifyServedAssets(frontend, read = request) {
   return Object.fromEntries(entries);
 }
 
+// Candidate-dependent, read-only preflight before any API build or deployment.
+const preflightFields = {
+ legacy: ['keys_ready','legacy_columns','container_ready','no_fq_r01_indexes','legacy_guard','legacy_booking_guard','legacy_booking_index','private_ready'],
+ fqR01: ['keys_ready','columns_ready','indexes_ready','old_key_absent','guard_ready','private_ready','booking_ready']
+};
+export async function preflightQaSchema(source, token, {read=request, post=fetch, lock}={}) {
+ requireCheck(token,'QA_PROVIDER_READBACK_CREDENTIAL_REQUIRED');
+ const fq=requiresFqR01Schema(source), rfq=requiresRfqSchema(source);
+ const schema='freight_qa_'+qaRun, role=schema+'_runner';
+ const mode=fq?'fqR01':'legacy', flag=fq?'fqR01SchemaReady':'legacyQaSchemaReady';
+ const management='https://api.supabase.com/v1/projects/'+qaProject;
+ const headers={Authorization:'Bearer '+token};
+ const url=management+'/functions/'+qaFunction;
+ const metadata=await (await read(url,headers)).json();
+ requireCheck(metadata.slug===qaFunction&&metadata.status==='ACTIVE'&&metadata.verify_jwt===false&&
+   /^[a-f0-9-]{36}$/.test(metadata.id)&&Number.isSafeInteger(metadata.version)&&metadata.version>0&&sha64.test(metadata.ezbr_sha256),
+   'QA_SCHEMA_PREFLIGHT_PROVIDER_IDENTITY_INVALID');
+ const health=await (await read('https://'+qaProject+'.supabase.co/functions/v1/'+qaFunction+'/health')).json();
+ requireCheck(health.ok===true&&health.projectRef===qaProject&&health.environment==='staging'&&health.qaRun===qaRun&&
+   /^[a-f0-9]{40}$/.test(health.backendSha)&&health.deploymentId===[qaProject,metadata.id,metadata.version].join('_'),
+   'QA_SCHEMA_PREFLIGHT_RUNTIME_IDENTITY_INVALID');
+ requireCheck(health.qaDataSchema===undefined||health.qaDataSchema===schema,'QA_SCHEMA_PREFLIGHT_TARGET_MISMATCH');
+ // Existing fixed runtime probe is restricted-role, read-only. A negative result must not be overridden.
+ // If the prior candidate has no applicable probe, use only the fixed catalog SELECT on the
+ // provider's read-only endpoint; missing permission blocks rather than expanding credentials.
+ const catalog=async query=>{
+   const response=await post(management+'/database/query/read-only',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({query}),redirect:'error',signal:AbortSignal.timeout(30000)});
+   requireCheck(response.ok,'QA_SCHEMA_PREFLIGHT_READ_ONLY_HTTP_'+response.status);
+   const rows=await response.json();
+   requireCheck(Array.isArray(rows)&&rows.length===1,'QA_SCHEMA_PREFLIGHT_CATALOG_INVALID');
+   return rows;
+ };
+ const legacy=legacyQaSchemaQuery.replaceAll('current_user::regrole',"to_regrole('"+role+"')").replace("current_user='"+role+"'","to_regrole('"+role+"') IS NOT NULL");
+ const check=async (key,query,fields)=>{
+   const sameSchema=health.qaDataSchema===schema||health.qaDataSchema===undefined;
+   if(sameSchema&&Object.hasOwn(health,key))requireCheck(health[key]===true,'QA_SCHEMA_PREFLIGHT_NOT_READY:'+key);
+   else {
+     const rows=await catalog(query);
+     requireCheck(fields.every(k=>rows[0][k]===true),'QA_SCHEMA_PREFLIGHT_NOT_READY:'+key);
+   }
+ };
+ await check(flag,fq?fqR01Catalog():legacy,preflightFields[mode]);
+ if(rfq){
+   if(Object.hasOwn(health,'rfqSchemaReady'))requireCheck(health.rfqSchemaReady===true,'QA_SCHEMA_PREFLIGHT_NOT_READY:rfqSchemaReady');
+   else {
+     requireCheck(rfqState(await catalog(rfqCatalog('staging')))==='ready','QA_SCHEMA_PREFLIGHT_NOT_READY:rfqSchemaReady');
+     const rows=await catalog("SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_class WHERE oid=pg_catalog.to_regclass('"+schema+".supplier_rfq_requests') AND relowner=pg_catalog.to_regrole('"+role+"') AND NOT relforcerowsecurity) AS owner_ready");
+     requireCheck(rows[0].owner_ready===true,'QA_SCHEMA_PREFLIGHT_RFQ_OWNER_INVALID');
+   }
+ }
+ const confirm=await (await read(url,headers)).json();
+ requireCheck(confirm.id===metadata.id&&confirm.version===metadata.version&&confirm.ezbr_sha256===metadata.ezbr_sha256,'QA_SCHEMA_PREFLIGHT_PROVIDER_CHANGED');
+ return {mode,rfq,productionAuthorized:false};
+}
+
 export async function attestQaApi(lock, proof, token, expectedDeployment, read = request) {
   requireCheck(token, 'QA_PROVIDER_READBACK_CREDENTIAL_REQUIRED');
   const management = 'https://api.supabase.com/v1/projects/' + qaProject + '/functions/' + qaFunction;
@@ -97,6 +156,8 @@ export async function attestQaApi(lock, proof, token, expectedDeployment, read =
   requireCheck(health.ok === true && health.projectRef === qaProject && health.environment === 'staging' &&
     health.qaRun === qaRun && health.backendSha === lock.backendSha &&
     health.deploymentId === [qaProject, metadata.id, metadata.version].join('_'), 'SERVED_QA_API_RUNTIME_MISMATCH');
+  requireCheck(health.qaDataSchema==='freight_qa_'+qaRun||health.qaDataSchema===undefined,
+    'SERVED_QA_DATA_SCHEMA_MISMATCH');
   if(proof.rfqSchemaRequired===true)requireCheck(health.rfqSchemaReady===true,'RFQ_QA_SCHEMA_RUNTIME_NOT_READY');
    if(proof.fqR01SchemaRequired===true)requireCheck(health.fqR01SchemaReady===true,'FQ_R01_QA_SCHEMA_RUNTIME_NOT_READY');
    if(proof.fqR01SchemaRequired===false)requireCheck(health.legacyQaSchemaReady===true,'QA_LEGACY_SCHEMA_RUNTIME_NOT_READY');
@@ -121,7 +182,7 @@ export function createStagingPair(lock,deployment,assets) {
   requireCheck(build.environment==='staging'&&manifest.environment==='staging'&&site.environment==='staging'&&
     /^SH-\d{2}\.\d{2}\.\d{2} v$/.test(version)&&manifest.primaryBusinessVersion===version&&site.release?.version===version&&release.version===version&&
     /^[a-f0-9]{20}$/.test(assetBuild)&&build.version===assetBuild&&site.version===assetBuild,'STAGING_VERSION_METADATA_MISMATCH');
-  requireCheck(deployment.project===qaProject&&deployment.function===qaFunction&&/^[a-f0-9-]{36}$/.test(deployment.id)&&
+  requireCheck(deployment.project===qaProject&&deployment.function===(matchesTask25Pair(lock)&&deployment.function===task25.api?task25.api:qaFunction)&&/^[a-f0-9-]{36}$/.test(deployment.id)&&
     Number.isSafeInteger(deployment.version)&&deployment.version>0&&sha64.test(deployment.bundle),'STAGING_PAIR_DEPLOYMENT_INVALID');
   requireCheck(assets['staging-transport-20261111.js'].toString('utf8').includes('LOCKED_STAGING_ISOLATION_V1'),'STAGING_TRANSPORT_NOT_ISOLATED');
   return {schemaVersion:1,environment:'staging',productionAuthorized:false,frontendSha:lock.frontendSha,backendSha:lock.backendSha,
@@ -157,10 +218,52 @@ export async function attestRuntime(lock, frontend, proof, token, expectedDeploy
     stagingUrl, servedHashes, observedAt: new Date().toISOString()};
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {
+async function attestDedicated(mode,frontend,backend,packagePath,receiptPath,lock){
+  const {attestTask25Route}=await import('./locked-qa-task25-route.mjs');
+  const {buildTask25QaApi,qaTask25InputSha256}=await import('./locked-qa-task25-package.mjs');
+  const {prepareTask25Broker}=await import('./locked-qa-task25-broker-deploy.mjs');
+  checkoutSha(frontend,lock.frontendSha,{cleanPath:'test'});
+  verifyScoringPair(frontend,backend,lock);
+  const input=qaTask25InputSha256(backend,lock);
+  let expected,expectedBroker,proof;
+  if(mode==='select-and-attest'){
+    const {verifyTask25SecurityFixtures}=await import('./locked-qa-task25-fixtures.mjs');
+    await verifyTask25SecurityFixtures(lock,process.env.FQ_TASK25_DB_READ_TOKEN);
+    const tmp=mkdtempSync(join(tmpdir(),'task25-api-attestation-'));
+    try{proof=buildTask25QaApi(backend,join(tmp,'api'),lock);}
+    finally{rmSync(tmp,{recursive:true,force:true});}
+  }else{
+    requireCheck(mode==='attest','UNKNOWN_LOCKED_QA_COMMAND');
+    const prior=readJson(packagePath);
+    proof=prior.package;
+    expected=prior.deployment;
+    expectedBroker=prior.broker;
+  }
+  verifyQaPackageProof(proof,lock,input,false,false);
+  const route=await attestTask25Route(lock,proof,process.env.SUPABASE_ACCESS_TOKEN);
+  const broker=await (await prepareTask25Broker(lock,process.env.SUPABASE_ACCESS_TOKEN))(route,{attestOnly:true});
+  const deployment={project:route.project,function:route.function,id:route.id,version:route.version,bundle:route.bundle};
+  if(expected)requireCheck(JSON.stringify(deployment)===JSON.stringify(expected),'TASK25_DEPLOYMENT_CHANGED_DURING_RUN');
+  if(mode==='attest')requireCheck(JSON.stringify(broker)===JSON.stringify(expectedBroker),'TASK25_BROKER_CHANGED_DURING_RUN');
+  else writeFileSync(packagePath,JSON.stringify({package:proof,deployment,broker})+'\n',{flag:'wx',mode:0o600});
+  const activeRuntimePair=createStagingPair(lock,deployment,stagingIdentityAssets(frontend));
+  const servedHashes=Object.fromEntries(['index.html','app.js','style.css'].map(name=>[name,activeRuntimePair.assets[name]]));
+  const runtime={...lock,function:route.function,version:route.version,bundle:route.bundle,deployment,broker,activeRuntimePair,
+    sourceCommit:lock.backendSha,qaEntrySha256:proof.entrySha256,qaInputSha256:proof.qaInputSha256,
+    qaDataSchema:task25.schema,qaStorageBucket:task25.bucket,frontendTransport:'RUNNER_FROZEN_GIT',
+    stagingUrl:task25.browserSite,servedHashes,observedAt:new Date().toISOString()};
+  writeFileSync(receiptPath,JSON.stringify(runtime)+'\n',{flag:'wx',mode:0o600});
+}
+
+async function main() {
   const [mode, frontend, backend, packagePath, receiptPath] = process.argv.slice(2);
   const lock = readLock();
-  runReceipt(lock, 'e2e');
+  if (process.env.GITHUB_EVENT_NAME==='schedule') weeklyDiagnosticIdentity(lock);
+  else runReceipt(lock, 'e2e');
+  if(task25FullRequested(lock)){
+    await attestDedicated(mode,frontend,backend,packagePath,receiptPath,lock);
+    return;
+  }
   const input = qaInputSha256(backend, lock);
   checkoutSha(frontend, lock.frontendSha, {cleanPath: 'test'});
   console.log('OFFER_SCORING_SERVED_PAIR_PASS',await verifyServedScoring(frontend,backend,lock));
@@ -175,4 +278,9 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename
   const proof = verifyQaPackageProof(staging.package, lock, input, requiresRfqSchema(backend), requiresFqR01Schema(backend));
   const runtime = await attestRuntime(lock, frontend, proof, process.env.SUPABASE_ACCESS_TOKEN, staging.deployment);
   writeFileSync(receiptPath, JSON.stringify(runtime) + '\n', {flag: 'wx', mode: 0o600});
+}
+
+// Start the CLI without top-level await: the dedicated route imports this module's hash verifier.
+if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {
+  main().catch(error => { console.error(error); process.exitCode = 1; });
 }

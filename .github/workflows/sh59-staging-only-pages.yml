@@ -169,6 +169,7 @@ jobs:
   deploy:
     needs: prepare
     if: >-
+      startsWith(vars.FREIGHT_QA_BROKER_WINDOW, 'task25-') == false &&
       (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')) &&
       (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
     runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]

@@ -1,6 +1,6 @@
 import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
 // Real API-created sea/air/multimodal shipments, shown by actual portal components.
-import assert from'node:assert/strict';import{readFile,writeFile}from'node:fs/promises';import{createHash}from'node:crypto';
+import assert from'node:assert/strict';import{readFile,writeFile,rename,rm}from'node:fs/promises';import{createHash,randomUUID}from'node:crypto';
 import {fixtureOrder,modeCheck,requireBusinessFixture} from './helpers/isolated-qa-acceptance.mjs';
 export async function transportModeScenarios({page,actor,base,sessions,rec,report,runtime,evidenceDir}){
  assert.equal(actor,'carrierA');assert.ok(base.endsWith('/freight-api-qa-rc20261110'));
@@ -21,15 +21,28 @@ export async function transportModeScenarios({page,actor,base,sessions,rec,repor
 
 // Capture only the actual Chromium surface region, not Playwright's full-page
 // preparation path. Keep a bounded deadline and require the complete PNG.
-export async function captureMapRegion(page,clip,file){
- const cdp=await page.context().newCDPSession(page);
- let timer;
+async function cdpLifecycle(operation,timeout,code,onLate){
+ let timer,expired=false;
  try{
-  const png=await Promise.race([
+  return await Promise.race([Promise.resolve().then(operation).then(value=>{
+    if(expired&&onLate)void Promise.resolve().then(()=>onLate(value)).catch(()=>{});
+    return value;
+   }),
+   new Promise((_,reject)=>{timer=setTimeout(()=>{expired=true;reject(Error(code));},timeout);})]);
+ }finally{clearTimeout(timer);}
+}
+export async function captureMapRegion(page,clip,file,{lifecycleTimeoutMs=5000}={}){
+ const cdp=await cdpLifecycle(()=>page.context().newCDPSession(page),lifecycleTimeoutMs,'QA_MAP_CAPTURE_CDP_ATTACH_TIMEOUT',late=>late.detach());
+ let bytes,captureFailed=false;
+ let timer,stage='layout_metrics',captureExpired=false;
+ try{
+  bytes=await Promise.race([
    (async()=>{
     const {cssVisualViewport:v}=await cdp.send('Page.getLayoutMetrics');
+    if(captureExpired)throw Error('QA_MAP_CAPTURE_CDP_EXPIRED');
     assert.ok(v&&v.scale===1,'QA_MAP_CAPTURE_UNEXPECTED_VIEWPORT_SCALE');
     const inside=clip.x>=v.pageX&&clip.y>=v.pageY&&clip.x+clip.width<=v.pageX+v.clientWidth&&clip.y+clip.height<=v.pageY+v.clientHeight;
+    stage='surface_capture';
     const {data}=await cdp.send('Page.captureScreenshot',{format:'png',clip:{...clip,scale:1},fromSurface:true,captureBeyondViewport:!inside,optimizeForSpeed:true});
     const bytes=Buffer.from(data,'base64');
     assert.ok(bytes.length>24&&bytes.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'))&&bytes.toString('ascii',12,16)==='IHDR','QA_MAP_CAPTURE_INVALID_PNG');
@@ -37,13 +50,17 @@ export async function captureMapRegion(page,clip,file){
     assert.equal(bytes.readUInt32BE(20),clip.height,'QA_MAP_CAPTURE_HEIGHT_MISMATCH');
     return bytes;
    })(),
-   new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('QA_MAP_CAPTURE_CDP_TIMEOUT_20000MS')),20000);})
+   new Promise((_,reject)=>{timer=setTimeout(()=>{captureExpired=true;reject(Object.assign(Error('QA_MAP_CAPTURE_CDP_TIMEOUT_20000MS'),{captureStage:stage}));},20000);})
   ]);
-  await writeFile(file,png);
+ }catch(error){
+  captureFailed=true;
+  throw error;
  }finally{
   clearTimeout(timer);
-  await cdp.detach();
+  try{await cdpLifecycle(()=>cdp.detach(),lifecycleTimeoutMs,'QA_MAP_CAPTURE_CDP_DETACH_TIMEOUT');}
+  catch(error){if(!captureFailed)throw error;}
  }
+ await writeFile(file,bytes);
 }
 
 export async function stableMapScreenshot({page,map,fixture,mode,width,expectedMode,file,points}){
@@ -76,27 +93,31 @@ export async function stableMapScreenshot({page,map,fixture,mode,width,expectedM
   if(x<0||y<0||right>document.documentElement.scrollWidth+1||bottom>document.documentElement.scrollHeight+1)throw Error('QA_MAP_CAPTURE_OUTSIDE_DOCUMENT');
   return {x,y,width:right-x,height:bottom-y};
  },{mode,scroll});
+ await rm(file,{force:true});
  for(let attempt=1;attempt<=3;attempt++){
   await verify();
+  const attemptFile=file+'.'+randomUUID()+'.tmp';
   try{
    const clip=await geometry(true);
    const captureStarted=Date.now();
    console.log('QA_MAP_CAPTURE_START',JSON.stringify({tag:fixture.tag,mode,width,clip,attempt}));
    try{
-    await captureMapRegion(page,clip,file);
+    await captureMapRegion(page,clip,attemptFile);
    }catch(error){
-    console.log('QA_MAP_CAPTURE_FAILURE',JSON.stringify({tag:fixture.tag,mode,width,clip,elapsedMs:Date.now()-captureStarted,error:error.name}));
+    console.log('QA_MAP_CAPTURE_FAILURE',JSON.stringify({tag:fixture.tag,mode,width,clip,elapsedMs:Date.now()-captureStarted,error:error.name,stage:error.captureStage??null}));
     throw error;
    }
    console.log('QA_MAP_CAPTURE_DONE',JSON.stringify({tag:fixture.tag,mode,width,elapsedMs:Date.now()-captureStarted}));
    await verify();
    const after=await geometry();
-   if(Object.keys(clip).every(k=>Math.abs(clip[k]-after[k])<=2))return;
+   if(Object.keys(clip).every(k=>Math.abs(clip[k]-after[k])<=2)){await rename(attemptFile,file);return;}
    if(attempt===3)throw Error('QA_MAP_CAPTURE_GEOMETRY_CHANGED');
    console.log('QA_MAP_CAPTURE_GEOMETRY_RETRY',fixture.tag,mode,width,attempt);
   }catch(error){
    if(attempt===3||!String(error.message).includes('Element is not attached to the DOM'))throw error;
    console.log('QA_MAP_SCREENSHOT_REATTACH',fixture.tag,mode,width,attempt);
+  }finally{
+   await rm(attemptFile,{force:true}).catch(()=>{});
   }
  }
 }

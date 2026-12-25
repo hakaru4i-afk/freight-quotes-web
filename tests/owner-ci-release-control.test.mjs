@@ -159,18 +159,15 @@ test('owner polling reads fresh release status, drops stale responses and never 
  const bad=ctx.refresh();pending[3].resolve({ok:false,status:503,json:async()=>({ok:false,error:'unavailable'})});
  await bad;assert.equal(ctx.releaseRun.status,'unknown');assert.equal(ctx.releaseRun.progress,undefined);
 });
-test('visible Owner cabinet polls every 30 seconds, but not during editing, hidden tab or active handoff',()=>{
- const timer=stage.split('\n').find(s=>s.startsWith('setInterval(')&&s.includes('refreshReleaseProgress'));
- assert.ok(timer);let callback,period,reads=0;
- const ctx={document:{visibilityState:'visible',activeElement:null},data:{owner:true},handoffBusy:false,busy:false,
- setInterval:(fn,ms)=>{callback=fn;period=ms;},fetchExecutions:async()=>{reads++;},refreshReleaseReadiness:()=>{reads++;},refreshReleaseProgress:()=>{reads++;},render:()=>{}};
- runInNewContext(timer,ctx);assert.equal(period,30000);callback();assert.equal(reads,3);
- for(const [key,val] of [['busy',true],['handoffBusy',true]]){ctx[key]=val;callback();ctx[key]=false;}
- ctx.document.visibilityState='hidden';callback();ctx.document.visibilityState='visible';ctx.data.owner=false;callback();ctx.data.owner=true;
- ctx.document.activeElement={closest:()=>true};callback();assert.equal(reads,3);
+test('Owner cabinet never polls; explicit selection still reads readiness and progress',()=>{
+ assert.doesNotMatch(stage,/\bsetInterval\(/);
+ assert.doesNotMatch(stage,/addEventListener\(["'](?:focus|visibilitychange|online)["']/);
+ const selection=stage.slice(stage.indexOf('if(id){selected=id;render();'),stage.indexOf('if(id){selected=id;render();')+420);
+ assert.ok(selection.startsWith('if(id){selected=id;render();'));
+ assert.match(selection,/void refreshReleaseReadiness\(\);void refreshReleaseProgress\(\)/);
 });
 test('progress counts reject incomplete totals instead of falsely displaying 100 percent',()=>{
- const source=stage.slice(stage.indexOf('function verifiedCountsMarkup'),stage.indexOf('function fastReleaseQueueOrder'));
+ const source=stage.slice(stage.indexOf('function verifiedCountsMarkup'),stage.indexOf('function taskPriorityQueueOrder'));
  const ctx={esc:x=>String(x)};
  runInNewContext(source+'globalThis.markup=verifiedCountsMarkup;',ctx);
  const base={pass:5,fail:1,skip:2,blocked:1,running:2,pending:1,cancelled:0,total:12};
@@ -239,4 +236,37 @@ test('normal Owner QA uses the existing protected route without the abandoned lo
  assert.ok(real.includes("github.actor == 'hakaru4i-afk'"));
  assert.ok(real.includes("github.triggering_actor == 'hakaru4i-afk'"));
  assert.match(workflow,/group: owner-portal-production-release/);
+});
+
+test('candidate owner uses the standard classification contract, with no second write on failure',async()=>{
+ const labels=stage.slice(stage.indexOf('const classificationLabels='),stage.indexOf('function visibleFeedbackItems'));
+ const handoff=stage.slice(stage.indexOf('async function runGithubHandoff'),stage.indexOf('function developmentChatPrompt'));
+ const item={id:'task-id',release_date:'2026-12-30'};
+ for(const byLang of ['ru','en','zh']){
+  const calls=[];
+  let reject=false;
+  const entry={register:'developments',recordId:'item-1',taskClassification:{category:'D',priority:'P0'},taskClassificationRecommendation:{category:'C'}};
+  const context={byLang,busy:false,handoffBusy:false,error:'',message:'',data:{owner:true},executionByFeedback:new Map([[item.id,entry]]),render:()=>{},
+   fetchExecutions:async()=>{},load:async()=>{},t:()=>({error:'Error'}),esc:String,ownerHandoffError:String,
+   fetch:async(path,options)=>{assert.equal(path,'/api/owner-register-execution');calls.push(JSON.parse(options.body));return {ok:!reject,json:async()=>reject?{error:'Unknown action'}:{ok:true}};}
+  };
+  runInNewContext(labels+handoff+'globalThis.save=saveTaskClassification;globalThis.start=runGithubHandoff;globalThis.fields=taskClassificationFields;globalThis.summary=taskClassificationSummary;',context);
+  assert.match(context.fields(entry),/value="D" selected/);
+  assert.match(context.fields(entry),/value="P0" selected/);
+  assert.match(context.summary(entry),/P0 —/);
+  assert.doesNotMatch(context.summary(entry),/5–10|10–15|15–30|30–45|45–60/);
+  const classification={category:'G',priority:'P4'};
+  const common={register:'developments',recordId:'item-1'};
+  await context.save(item,classification);
+  await context.start(item,'2026-12-30',classification);
+  assert.deepEqual(calls,[
+   {action:'configure_task_classification',...common,taskClassification:classification},
+   {action:'start',...common,deadline:'2026-12-30',taskClassification:classification},
+   {action:'dispatch',...common}
+  ]);
+  calls.length=0; reject=true;
+  await context.start(item,'2026-12-30',classification);
+  assert.deepEqual(calls,[{action:'start',...common,deadline:'2026-12-30',taskClassification:classification}]);
+  assert.match(context.error,/Unknown action/);
+ }
 });

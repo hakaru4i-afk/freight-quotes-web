@@ -327,13 +327,13 @@ test('independent recovery probes bind original order and round and current runt
  assert.throws(()=>verifyReviewedProbes({...input,security:{...security,runtime:{...retry.runtime,version:49}}}));
 });
 
-test('protected QA inventory accepts unique real job and only declared skipped auxiliary modes',()=>{
+test('protected QA inventory accepts unique real job and only the skipped maintenance job',()=>{
  const real={name:'real-qa',status:'completed',conclusion:'failure'};
- const aux=['maintenance-rehearsal','fast-release-prepare','fast-release-frontend','fast-release-backend','fast-release-infrastructure-result'].map(name=>({name,status:'completed',conclusion:'skipped'}));
- const maintenance=aux[0];
- for(const jobs of [[real],[maintenance,real],[...aux,real]])assert.equal(selectRealQaJob({total_count:jobs.length,jobs}),real);
- for(const jobs of [[real,real],[maintenance],[real,{...maintenance,conclusion:'success'}],[real,{...maintenance,name:'unknown'}],[real,maintenance,maintenance],[real,...aux,aux[1]],[real,...aux.slice(0,4),{...aux[4],conclusion:'failure'}],[real,{...aux[1],status:'in_progress'}]])assert.throws(()=>selectRealQaJob({total_count:jobs.length,jobs}));
- assert.throws(()=>selectRealQaJob({total_count:7,jobs:[real,...aux]}),/INVENTORY_INCOMPLETE/);
+ const maintenance={name:'maintenance-rehearsal',status:'completed',conclusion:'skipped'};
+ for(const jobs of [[real],[maintenance,real]])assert.equal(selectRealQaJob({total_count:jobs.length,jobs}),real);
+ const retired=['fast-release-prepare','fast-release-frontend','fast-release-backend','fast-release-infrastructure-result'].map(name=>({...maintenance,name}));
+ for(const jobs of [[real,real],[maintenance],[real,{...maintenance,conclusion:'success'}],[real,{...maintenance,name:'unknown'}],[real,maintenance,maintenance],[real,{...maintenance,status:'in_progress'}],...retired.map(job=>[real,job]),[real,...retired]])assert.throws(()=>selectRealQaJob({total_count:jobs.length,jobs}));
+ assert.throws(()=>selectRealQaJob({total_count:3,jobs:[real,maintenance]}),/INVENTORY_INCOMPLETE/);
 });
 test('reviewed inventory correction preserves only identical application and exact selector blobs',()=>{
  const lock={frontendSha:a,backendSha:b};
@@ -440,4 +440,127 @@ test('Owner continuation is bound to the exact prior run and attempt and cannot 
  const second=parseOwnerQaRequest(id+':'+c+':CUMULATIVE:12345:2',c);
  assert.equal(requireOwnerContinuation(second,prior,{action:'CUMULATIVE',retryId:'12345'}).action,'CUMULATIVE');
  assert.deepEqual(parseOwnerQaRequest(id+':'+c,c),{requestId:id,workflowSha:c});
+});
+
+import {createHash} from 'node:crypto';
+
+test('quote calendar repair carries only unaffected real groups for exact immutable transition',()=>{
+ const source='32c2031da3ccdb913d59edb20aaf8e195090db3a',target='f'.repeat(40);
+ const lock={frontendSha:'57fd98d54f3962551cfa94e00d4089b8187a9ce5',backendSha:'27bad52b90d6da2c1ccda94db2416bbb84588501'};
+ const paths={
+  '.github/workflows/pr-quick-checks.yml':['d556af5b0c2afd15ec4a7745974b45f2c2416671','70189ffc427f7f5f08831bd0fe102094039ca072'],
+  'tests/task12-isolated-browser.e2e.mjs':['09d09deeef22c0c3405184e33a4d3bc11f1c8408','f23e7c01fc89b82ecc71b39c480ed79125917915'],
+  'tests/task12-published-qa20.e2e.mjs':['3d7aa63c8860bb4bf7656faa88c72c58524c493e','409dc0ec40b78621868cd71a1cabd338d9e138ad'],
+  'tests/helpers/qa-quote-validity.mjs':[null,'c43495cd770fbb3953619da313ddf6593f0e9d78'],
+  'tests/qa-quote-validity.test.mjs':[null,'420a3649fbff4f3f207210d334777043f6b07f73'],
+  'scripts/release/qa-reuse-policy.mjs':['3481a049992b573215cbee0f763a02ed21d6c498',null],
+  'tests/qa-impact-plan.test.mjs':['e8ebb79014e727aa1754a3a526d40bd660a77183',null]
+ };
+ const row=(p,add=false)=>':'+(add?'000000 100644 0000000 2222222 A':'100644 100644 1111111 2222222 M')+'\0'+p+'\0';
+ const input={sourceWorkflowSha:source,targetWorkflowSha:target,sourceLock:lock,targetLock:lock};
+ const raw=Object.entries(paths).map(([p,v])=>row(p,v[0]===null)).join('');
+ const git=(...args)=>{
+  if(args[0]==='merge-base')return '';
+  if(args[0]==='show')return JSON.stringify(lock);
+  if(args[0]==='diff')return args.includes(source)?raw:'';
+  if(args[0]==='rev-parse'){
+   const [ref,path]=args[1].split(':');
+   if(path==='test')return 'e'.repeat(40);
+   // The historical calendar transition is pinned to its historical test blob, not this later regression file.
+   if(path==='tests/qa-impact-plan.test.mjs'&&ref===target)return 'ad1de4bc14e9bfe473af5a0c15a07d913ce1e813';
+   return paths[path]?.[ref===source?0:1]||'d'.repeat(40);
+  }
+  throw Error('unexpected git');
+ };
+ const proof=verifyReuseGit(input,git);
+ assert.deepEqual(proof.invalidated,['BID_CSV','BID_XLSX','MAP50','NOV14']);
+ const plan=planGroupRetry(all(),{...verified,invalidatedGroups:proof.invalidated});
+ for(const n of ['NOV14','API_PERFORMANCE','REQUEST_CREATE','BID_CSV','BID_XLSX','SELECTION','CARRIER_ACCEPT','CARRIER_TRACK','VED_WORK','LOGISTIC_DOCUMENT','VED_VERIFY','LOGISTIC_SECURITY','MAP50','BUSINESS_API','MODE_MATRIX','TENDER_PDF','SITE_AUDIT'])assert.ok(plan.retry.includes(n),n);
+ for(const n of ['CABINET_READ','SECURITY','OWNER_ALIGNMENT','PRIVATE_DENIALS','CABINET_MATRIX','PREVIOUS_UI_COMPATIBILITY'])assert.ok(plan.carry.includes(n),n);
+ assert.equal(plan.releaseAuthorized,false);
+ for(const [path,blobs] of Object.entries(paths)){
+  if(blobs[0])assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='rev-parse'&&args[1]===source+':'+path?'0'.repeat(40):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+  if(blobs[1]||path==='tests/qa-impact-plan.test.mjs')assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='rev-parse'&&args[1]===target+':'+path?'0'.repeat(40):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ }
+ for(const p of ['test/app.js','.github/workflows/isolated-qa-oidc-browser.yml','scripts/release/locked-dynamic-cumulative.mjs'])assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='diff'&&args.includes(source)?raw+row(p):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ assert.throws(()=>verifyReuseGit({...input,sourceWorkflowSha:'1'.repeat(40)},(...args)=>args[0]==='diff'&&args.includes('1'.repeat(40))?raw:git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='diff'&&!args.includes(source)?row('test/app.js'):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='diff'&&args.includes(source)?raw.replace(row('tests/helpers/qa-quote-validity.mjs',true),''):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+});
+
+test('exact addressed logistic transport repair invalidates the dependent chain and rejects unrelated edits',async()=>{
+ const source='1bc2ef07893cad8be7d1b9413f9d3a062c466f30',target='f'.repeat(40);
+ const lock={frontendSha:'57fd98d54f3962551cfa94e00d4089b8187a9ce5',backendSha:'c013b4110fcb73cf3b351763e53ced872722018f'};
+ const gitBlob=path=>{const bytes=readFileSync(path);return createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');};
+ const paths={
+  'tests/task12-isolated-browser.e2e.mjs':['81fa1adb470b0d850d5ba8a369196d9c739197e3','8ac648538f15ad58c42b56120dc9fa06fc16f782'],
+  'tests/helpers/qa-logistic-completion-transport.mjs':[null,'f90b199662d59c6cc3b6434f929b1c38a4a25218'],
+  'tests/fetch-with-retry.test.mjs':['14b73f705488691260d3a40b80408123c2c38056','b53ecf8e248c9b24bf3ccd58d6636f2772055606'],
+  'scripts/release/qa-select-retry.mjs':['9724ff4e98929a33d232627a401acaf1baf0651f','5b34c5e6d18c1b1126782c3e2889cd9546f4b39e'],
+  'scripts/release/qa-reuse-policy.mjs':['c652fe9c8bd426f96caa5bb77c0a5efb18caf5a4',gitBlob('scripts/release/qa-reuse-policy.mjs')],
+  'tests/qa-impact-plan.test.mjs':['ad1de4bc14e9bfe473af5a0c15a07d913ce1e813',gitBlob('tests/qa-impact-plan.test.mjs')]
+ };
+ const row=(p,add=false)=>':'+(add?'000000 100644 0000000 2222222 A':'100644 100644 1111111 2222222 M')+'\0'+p+'\0';
+ const input={sourceWorkflowSha:source,targetWorkflowSha:target,sourceLock:lock,targetLock:lock};
+ const raw=Object.entries(paths).map(([p,v])=>row(p,v[0]===null)).join('');
+ const git=(...args)=>{
+  if(args[0]==='merge-base')return '';
+  if(args[0]==='show')return JSON.stringify(lock);
+  if(args[0]==='diff')return args.includes(source)?raw:'';
+  if(args[0]==='rev-parse'){
+   const [ref,path]=args[1].split(':');if(path==='test')return 'e'.repeat(40);
+   return paths[path]?.[ref===source?0:1]||'d'.repeat(40);
+  }throw Error('unexpected git');
+ };
+ const proof=verifyReuseGit(input,git);
+ assert.deepEqual(proof.invalidated,['LOGISTIC_DOCUMENT']);
+ const outcomes={...all(),MAP50:'failure',BUSINESS_API:'failure',MODE_MATRIX:'skipped',TENDER_PDF:'skipped',SITE_AUDIT:'skipped'};
+ const plan=planGroupRetry(outcomes,{...verified,invalidatedGroups:proof.invalidated});
+ assert.deepEqual(plan.retry,['CARRIER_PREFLIGHT','REQUEST_CREATE','BID_CSV','BID_XLSX','SELECTION','CARRIER_ACCEPT','CARRIER_TRACK','VED_WORK','LOGISTIC_DOCUMENT','VED_VERIFY','LOGISTIC_SECURITY','MAP50','BUSINESS_API','MODE_MATRIX','TENDER_PDF','SITE_AUDIT']);
+ assert.deepEqual(plan.carry,['CABINET_READ','NOV14','API_PERFORMANCE','SECURITY','OWNER_ALIGNMENT','PRIVATE_DENIALS','CABINET_MATRIX','PREVIOUS_UI_COMPATIBILITY']);
+ assert.equal(plan.releaseAuthorized,false);
+ for(const [path,blobs] of Object.entries(paths)){
+  if(blobs[0])assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='rev-parse'&&args[1]===source+':'+path?'0'.repeat(40):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+  assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='rev-parse'&&args[1]===target+':'+path?'0'.repeat(40):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ }
+ for(const p of ['test/app.js','.github/workflows/isolated-qa-oidc-browser.yml','scripts/release/locked-dynamic-cumulative.mjs','tests/other.mjs'])assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='diff'&&args.includes(source)?raw+row(p):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='diff'&&!args.includes(source)?row('test/app.js'):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='diff'&&args.includes(source)?raw.replace(row('tests/helpers/qa-logistic-completion-transport.mjs',true),''):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='diff'&&args.includes(source)?raw.replace(row('tests/helpers/qa-logistic-completion-transport.mjs',true),row('tests/helpers/qa-logistic-completion-transport.mjs')):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ assert.throws(()=>verifyReuseGit({...input,sourceWorkflowSha:'1'.repeat(40)},(...args)=>args[0]==='diff'&&args.includes('1'.repeat(40))?raw:git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ // An unreviewed edit to the executing policy must fail even if Git reports
+ // the digest of that edited policy as the target blob.
+ const {mkdtempSync,writeFileSync,copyFileSync,rmSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os');const {join}=await import('node:path');
+ const {pathToFileURL}=await import('node:url');
+ const tmp=mkdtempSync(join(tmpdir(),'qa-logistic-policy-'));
+ try{
+  const path=join(tmp,'qa-reuse-policy.mjs');
+  writeFileSync(path,readFileSync('scripts/release/qa-reuse-policy.mjs','utf8')+'\n// unreviewed change\n');
+  copyFileSync('scripts/release/qa-impact-plan.mjs',join(tmp,'qa-impact-plan.mjs'));
+  copyFileSync('scripts/release/qa-dependency-planner.mjs',join(tmp,'qa-dependency-planner.mjs'));
+  const mutated=await import(pathToFileURL(path).href);
+  assert.throws(()=>mutated.verifyReuseGit(input,(...args)=>args[0]==='rev-parse'&&args[1]===target+':scripts/release/qa-reuse-policy.mjs'?gitBlob(path):git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ }finally{rmSync(tmp,{recursive:true,force:true});}
+});
+
+test('reviewed #159 cross-revision source requires every exact skipped diagnostic job and original attempt',()=>{
+ const source='1bc2ef07893cad8be7d1b9413f9d3a062c466f30',target='f'.repeat(40);
+ const repo={full_name:'hakaru4i-afk/freight-quotes-web'},owner={login:'hakaru4i-afk'};
+ const run={id:51390245842,run_attempt:1,head_sha:source,repository:repo,head_repository:repo,head_branch:'main',event:'workflow_dispatch',path:'.github/workflows/isolated-qa-oidc-browser.yml',actor:owner,triggering_actor:owner,status:'completed',conclusion:'failure'};
+ const job=(name,conclusion)=>({name,conclusion,status:'completed',run_id:run.id,run_attempt:1,head_sha:source});
+ const real=job('real-qa','failure'),jobs=[real,...['task25-probe','broker-probe','task25-readback-diagnostic','maintenance-rehearsal'].map(n=>job(n,'skipped'))];
+ const inventory=jobs=>({total_count:jobs.length,jobs});
+ assert.equal(selectRealQaJob(inventory(jobs),{run,workflowSha:target}),real);
+ for(const altered of [
+  {...run,id:1},{...run,run_attempt:2},{...run,head_sha:'a'.repeat(40)},{...run,head_branch:'other'},
+  {...run,actor:{login:'other'}},{...run,triggering_actor:{login:'other'}},{...run,conclusion:'cancelled'}
+ ])assert.throws(()=>selectRealQaJob(inventory(jobs),{run:altered,workflowSha:target}));
+ for(const altered of [
+  jobs.slice(0,-1),[...jobs,jobs[1]],[...jobs,job('unknown','skipped')],[...jobs,job('fast-release-prepare','skipped')],
+  jobs.map((j,i)=>i===1?{...j,conclusion:'success'}:j),jobs.map((j,i)=>i===1?{...j,status:'in_progress'}:j),
+  jobs.map((j,i)=>i===1?{...j,head_sha:target}:j),jobs.map((j,i)=>i===1?{...j,run_attempt:2}:j),jobs.map((j,i)=>i===1?{...j,run_id:1}:j)
+ ])assert.throws(()=>selectRealQaJob(inventory(altered),{run,workflowSha:target}));
+ // A same-revision source also uses its own SHA, not any other job head.
+ assert.equal(selectRealQaJob(inventory(jobs),{run,workflowSha:source}),real);
 });

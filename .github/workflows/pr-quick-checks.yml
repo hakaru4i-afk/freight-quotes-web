@@ -2,11 +2,9 @@
 name: PR quick checks
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - '**'
-      - '!test/process-history/**'
-      - '!test/processes/**'
+    # Keep the final status visible for every PR; do not silently exempt paths.
+    # Existing job-level reviewed impact still selects affected browser fixtures.
+    types: [opened, synchronize, reopened, ready_for_review, edited]
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,7 +26,7 @@ jobs:
           package-manager-cache: false
           node-version: '24'
       - name: Validate dependency graph, resource scheduling and strict outcomes
-        run: node --test tests/qa-dependency-planner.test.mjs tests/qa-orchestration-rehearsal.test.mjs tests/qa-candidate-lane-target.test.mjs
+        run: node --test tests/qa-dependency-planner.test.mjs tests/qa-orchestration-rehearsal.test.mjs tests/weekly-qa-diagnostic.test.mjs
 
   fast-parallel:
     needs: qa-orchestrator-preflight
@@ -150,13 +148,13 @@ jobs:
         run: node --test tests/role-report-charts.test.mjs
       - name: QA workflow and retry regressions
         if: matrix.group == 'release'
-        run: node --test tests/qa-independent-results.test.mjs tests/fetch-with-retry.test.mjs tests/qa-carrier-fixture.test.mjs
+        run: node --test tests/qa-independent-results.test.mjs tests/fetch-with-retry.test.mjs tests/qa-carrier-fixture.test.mjs tests/qa-broker-probe.test.mjs tests/qa-quote-validity.test.mjs tests/qa-budget-intake.test.mjs
       - name: Verify the exact-pair QA impact planner and fail-closed receipts
         if: matrix.group == 'release'
         run: node --test tests/qa-impact-plan.test.mjs tests/retry-cabinet-matrix.test.mjs tests/compose-release-tree.test.mjs
       - name: Validate release and evidence contracts before acceptance
         if: matrix.group == 'release' && (steps.scope.outputs.scope == 'full')
-        run: node --test --test-concurrency=2 tests/locked-release.test.mjs tests/locked-staging.test.mjs tests/isolated-qa-acceptance.test.mjs tests/locked-qa-package.test.mjs tests/production-promotion-audit.test.mjs tests/sh87-root-cabinets.test.mjs
+        run: node --test --test-concurrency=2 tests/locked-release.test.mjs tests/locked-staging.test.mjs tests/isolated-qa-acceptance.test.mjs tests/locked-qa-package.test.mjs tests/locked-qa-task25-route.test.mjs tests/locked-qa-task25-fixtures.test.mjs tests/task25-security-rehearsal.test.mjs tests/task25-full-package.test.mjs tests/locked-qa-task25.test.mjs tests/task25-qa-transport.test.mjs tests/task25-exclusive-window.test.mjs tests/qa-task25-live-probe.test.mjs tests/qa-task25-readback-diagnostic.test.mjs tests/qa-owner-create-fixture.test.mjs tests/qa-task25-continuation.test.mjs tests/production-promotion-audit.test.mjs tests/sh87-root-cabinets.test.mjs
       - name: Verify monotonic production release notifications
         if: matrix.group == 'release'
         run: node --test tests/release-banner-monotonic.test.mjs
@@ -182,6 +180,9 @@ jobs:
             tests/owner-process-control-ui.test.mjs \
             tests/owner-offer-status-clarity-sh70.test.mjs \
             tests/owner-offer-scoring-r3.test.mjs
+      - name: Verify manual refresh and compact in-flight reads without network
+        if: matrix.group == 'regression'
+        run: node --test --test-concurrency=2 tests/manual-refresh-policy.test.mjs tests/manual-refresh-current-main.test.mjs tests/coalesced-read-policy.test.mjs tests/transport-list-compact-client.test.mjs
       - name: Verify P0 startup recovery and access denial
         if: matrix.group == 'regression'
         run: node --test tests/p0-443-startup-fix.test.mjs
@@ -213,17 +214,36 @@ jobs:
 
   fast:
     name: Syntax and fast Node tests
-    needs: fast-parallel
-    if: >-
-      always() && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'))
+    needs: [qa-orchestrator-preflight, fast-parallel, browser-fixture-regression]
+    # No checkout or PR-controlled executable in the final aggregation job.
+    # Untrusted PRs must not turn skipped prerequisites into a green status.
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Require all independent quick-check groups to pass
+        shell: bash
         env:
+          EVENT_NAME: ${{ github.event_name }}
+          TRUSTED_PR: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' }}
+          PREFLIGHT_RESULT: ${{ needs.qa-orchestrator-preflight.result }}
           MATRIX_RESULT: ${{ needs.fast-parallel.result }}
+          BROWSER_RESULT: ${{ needs.browser-fixture-regression.result }}
         run: |
+          set -euo pipefail
+          test "$PREFLIGHT_RESULT" = success
           test "$MATRIX_RESULT" = success
+          case "$EVENT_NAME" in
+            pull_request)
+              test "$TRUSTED_PR" = true
+              test "$BROWSER_RESULT" = success
+              ;;
+            workflow_dispatch)
+              # The browser fixture job is intentionally PR-only.
+              test "$BROWSER_RESULT" = skipped
+              ;;
+            *) exit 1 ;;
+          esac
 
   browser-fixture-regression:
     needs: qa-orchestrator-preflight
@@ -264,7 +284,7 @@ jobs:
           else
             echo "owner_transport=false" >> "$GITHUB_OUTPUT"
           fi
-          if grep -Eq '^test/process-editor-20261111\.mjs$|^tests/process-editor-loading\.test\.mjs$|^tests/owner-registers-browser\.test\.mjs$' /tmp/fixture-diff.txt; then
+          if grep -Eq '^(test/)?owner-registers-20261111\.js$|^test/process-editor-20261111\.mjs$|^tests/process-editor-loading\.test\.mjs$|^tests/owner-registers-browser\.test\.mjs$' /tmp/fixture-diff.txt; then
             echo "process_editor=true" >> "$GITHUB_OUTPUT"
           else
             echo "process_editor=false" >> "$GITHUB_OUTPUT"
@@ -297,12 +317,12 @@ jobs:
           trap 'git -C "$trusted" worktree remove --force "$candidate" 2>/dev/null || true; rm -rf "$dir"' EXIT
           git worktree add --detach "$candidate" "$frontend"
           ln -s "$trusted/node_modules" "$candidate/node_modules"
-          node scripts/release/locked-browser-fixtures.mjs apply "$candidate" "$frontend" "$trusted" > "$dir/proof.json"
+          node scripts/release/locked-browser-fixtures.mjs apply "$candidate" "$frontend" "$trusted" complete-regression > "$dir/proof.json"
           mapfile -t files < <(node -e 'const p=require(process.argv[1]); if(!p || !Object.keys(p.files).length) process.exit(1); for(const f of Object.keys(p.files)) console.log(f)' "$dir/proof.json")
           test "${#files[@]}" -gt 0
           for path in "${files[@]}"; do [[ "$path" =~ ^tests/[A-Za-z0-9._-]+\.test\.mjs$ ]]; done
           (cd "$candidate"; mkdir -p reports; node --test --test-concurrency=2 "${files[@]}")
-          node scripts/release/locked-browser-fixtures.mjs verify "$candidate" "$frontend" "$trusted"
+          node scripts/release/locked-browser-fixtures.mjs verify "$candidate" "$frontend" "$trusted" complete-regression
       - name: Run three affected browser files with unchanged assertions
         if: steps.changed.outputs.run == 'true'
         run: |
@@ -324,3 +344,4 @@ jobs:
       - name: Consolidated legacy candidate staff and shared chat browser fixtures
         if: github.head_ref == 'integration/issue94-legacy' && (steps.changed.outputs.run == 'true' || steps.changed.outputs.transport == 'true')
         run: node --test --test-concurrency=2 tests/owner-team-users-browser.test.mjs tests/emergency-chat-preservation-browser.test.mjs tests/chat-unread-contrast.test.mjs
+

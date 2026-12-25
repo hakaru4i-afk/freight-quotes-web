@@ -1,8 +1,9 @@
+import {task25,task25DeploymentFromReceipt} from './locked-qa-task25.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
-import {readJson, runReceipt} from './locked-evidence-run.mjs';
+import {readJson, runReceipt, weeklyDiagnosticIdentity} from './locked-evidence-run.mjs';
 import {matrixRetryActors} from './retry-cabinet-matrix.mjs';
 import {
   digest,
@@ -48,8 +49,10 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
   assert.equal(runtime.frontendSha, lock.frontendSha);
   assert.equal(runtime.backendSha, lock.backendSha);
   assert.equal(runtime.sourceCommit, lock.backendSha);
-  assert.equal(runtime.function, qaFunction);
-  assert.equal(runtime.stagingUrl, stagingUrl);
+  const dedicated=runtime.function===task25.api||runtime.frontendTransport==='RUNNER_FROZEN_GIT';
+  if(dedicated)task25DeploymentFromReceipt(runtime);
+  assert.equal(runtime.function, dedicated?task25.api:qaFunction);
+  assert.equal(runtime.stagingUrl, dedicated?task25.browserSite:stagingUrl);
   assert.match(runtime.bundle, sha64);
   assert.match(runtime.qaEntrySha256, sha64);
   if (Object.hasOwn(runtime, 'qaInputSha256')) assert.match(runtime.qaInputSha256, sha64);
@@ -60,22 +63,43 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
   const hash = sha64;
   const seen = new Map();
   let refs = [];
-  const sourceRuntime=file=>cumulative?.reuse?cumulative.sourceFor(file).runtime:runtime;
+  const mixed=cumulative?.dedicatedMixed===true;
+  if(mixed)assert.ok(dedicated&&cumulative.reuse===true,'MIXED_RECEIPTS_REQUIRE_DEDICATED_QA');
+  const sourceRuntime=file=>{
+    if(mixed){take(file);return seen.get(file).boundRuntime;}
+    return cumulative?.reuse?cumulative.sourceFor(file).runtime:runtime;
+  };
   const sourceFrontend=file=>sourceRuntime(file).frontendSha;
   function take(file) {
     if (!seen.has(file)) {
-      const source = cumulative?.sourceFor(file);
+      const binding=mixed?cumulative.bind(file):null;
+      if(mixed)assert.ok(binding&&['original','current'].includes(binding.origin),'MIXED_RECEIPT_UNBOUND:'+file);
+      const source=mixed?(binding.origin==='original'?binding.source:null):cumulative?.sourceFor(file);
+      if(mixed&&binding.origin==='original'){
+        assert.ok(source?.reports&&source.runtime&&source.runId!==run.runId&&source.attempt&&source.workflowSha,
+          'MIXED_ORIGINAL_IDENTITY_MISSING:'+file);
+        assert.ok(Number.isFinite(source.startedAt)&&Number.isFinite(source.endedAt)&&source.startedAt<=source.endedAt,
+          'MIXED_ORIGINAL_WINDOW_INVALID:'+file);
+      }
       const bytes = readFileSync(join(source?.reports ?? reports, file));
+      if(mixed){
+        assert.match(binding.sha256,sha64,'MIXED_RECEIPT_DIGEST_MISSING:'+file);
+        assert.equal(digest(bytes),binding.sha256,'MIXED_RECEIPT_DIGEST_CHANGED:'+file);
+      }
       const evidence = JSON.parse(bytes);
+      const boundRuntime=source?.runtime??runtime;
+      if(mixed&&(Object.hasOwn(evidence,'runtime')||/(?:business-api-real|security-gate-real|previous-production-ui-compatibility)\.json$/.test(file))){
+        assert.deepEqual(evidence.runtime,boundRuntime,'MIXED_RECEIPT_RUNTIME_MISMATCH:'+file);
+      }
       assert.equal(evidence.runId, source?.runId ?? run.runId, 'WRONG_RECEIPT_RUN:' + file);
       assert.equal(evidence.runAttempt, source?.attempt ?? run.attempt, 'WRONG_RECEIPT_ATTEMPT:' + file);
       requireFreshTime(evidence.startedAt, source?.startedAt ?? startedAt, source?.endedAt ?? now);
       requireFreshTime(evidence.completedAt ?? evidence.finishedAt, Date.parse(evidence.startedAt), source?.endedAt ?? now);
       if (source && (evidence.runtime || /(?:business-api-real|security-gate-real|previous-production-ui-compatibility)\.json$/.test(file))) assert.deepEqual(evidence.runtime, source.runtime, 'CUMULATIVE_RECEIPT_RUNTIME_MISMATCH:' + file);
-      seen.set(file, {file, sha256: digest(bytes), evidence, ...(source ? {sourceRunId:source.runId,sourceAttempt:source.attempt,sourceWorkflowSha:source.workflowSha} : {})});
+      seen.set(file, {file, sha256: digest(bytes), evidence, boundRuntime, ...(source ? {sourceRunId:source.runId,sourceAttempt:source.attempt,sourceWorkflowSha:source.workflowSha} : {})});
     }
     const entry = seen.get(file);
-    const {evidence, ...reference} = entry;
+    const {evidence, boundRuntime, ...reference} = entry;
     refs.push(reference);
     return entry.evidence;
   }
@@ -88,7 +112,8 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
     assert.equal(evidence.backendFunction, originalRuntime.function);
     assert.equal(evidence.backendVersion, originalRuntime.version);
     assert.equal(evidence.backendBundle, originalRuntime.bundle);
-    assert.equal(evidence.sourceSite, stagingUrl);
+    assert.equal(evidence.sourceSite, originalRuntime.stagingUrl);
+    if(dedicated)assert.equal(evidence.frontendTransport,'RUNNER_FROZEN_GIT');
     assert.equal(evidence.transport, 'TLS_VERIFIED_REAL_HTTP');
     assert.equal(evidence.mocks, false);
     assert.equal(evidence.immutableSource, true);
@@ -638,7 +663,9 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
   });
   assert.equal(scenarios.length, 37);
   assert.equal(new Set(scenarios.map((scenario) => scenario.id)).size, 37);
-  const e2e = {...run, environment: 'isolated-qa', authorized: true, criticalDefects: [], scenarios, ...(cumulative ? {cumulativeSources:cumulative.provenance,...(cumulative.groupSources?{cumulativeGroupSources:cumulative.groupSources}:{}),...(cumulative.reuse?{cumulativeReuse:cumulative.reuse}:{})} : {})};
+  const mixedReceiptRefs=mixed?[...seen.values()].map(({evidence,boundRuntime,...reference})=>reference):null;
+  const e2e = {...run, environment: 'isolated-qa', authorized: true, criticalDefects: [], scenarios,
+    ...(mixed?{mixedReceiptRefs}:{}), ...(cumulative ? {cumulativeSources:cumulative.provenance,...(cumulative.groupSources?{cumulativeGroupSources:cumulative.groupSources}:{}),...(cumulative.reuse?{cumulativeReuse:cumulative.reuse}:{})} : {})};
   const report = JSON.stringify(e2e) + '\n';
   return {
     report,
@@ -648,7 +675,8 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
       generatedAt: new Date(now).toISOString(),
       servedFrontendSha: lock.frontendSha,
       servedApiVerified: true,
-      stagingUrl,
+      stagingUrl:runtime.stagingUrl,
+      ...(dedicated?{frontendTransport:runtime.frontendTransport,productionAuthorized:false}:{}),
       qaProject,
       apiFunction: runtime.function,
       apiVersion: runtime.version,
@@ -665,7 +693,8 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {
   const [before, after, reports, output] = process.argv.slice(2);
   const lock = readLock();
-  const run = runReceipt(lock, 'e2e');
+  const weekly=process.env.GITHUB_EVENT_NAME==='schedule';
+  const run=weekly?weeklyDiagnosticIdentity(lock):runReceipt(lock,'e2e');
   const runtime = readJson(before);
   assert.match(runtime.qaInputSha256, sha64, 'QA_INPUT_ATTESTATION_REQUIRED');
   const {report, pair} = compileE2e(
@@ -679,10 +708,19 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename
     candidateRequiresRoleReports(lock.frontendSha),
   );
   mkdirSync(output);
+  if (weekly) {
+    const verified=JSON.parse(report);
+    assert.equal(verified.scenarios.length,37);
+    const diagnostic={...run,scope:'WEEKLY_REGRESSION_DIAGNOSTIC',authorized:false,status:'PASS',
+      scenarioCount:37,scenarios:verified.scenarios.map(s=>({id:s.id,status:'PASS'}))};
+    writeFileSync(join(output,'weekly-diagnostic.json'),JSON.stringify(diagnostic)+'\n',{flag:'wx',mode:0o600});
+    console.log('WEEKLY_DIAGNOSTIC_37_OF_37_VERIFIED_NO_RELEASE');
+  } else {
   writeFileSync(join(output, 'private-authenticated-e2e.json'), report, {flag: 'wx', mode: 0o600});
   writeFileSync(join(output, 'release-gate-pair.json'), JSON.stringify(pair) + '\n', {
     flag: 'wx',
     mode: 0o600,
   });
   console.log('LOCKED_E2E_37_OF_37_VERIFIED');
+  }
 }

@@ -176,7 +176,7 @@ test('fixture policy preflight precedes Chromium and dependent checks cannot use
   assert.match(workflow,/id: tender_pdf\n\s+if: \(?env\.CUMULATIVE_MODE != 'true' && \(env\.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''[^\n]+steps\.business_api\.outcome == 'success'/);
   assert.match(workflow,/name: Diagnose only the previous failed performance measurement\n\s+if: env\.CUMULATIVE_MODE != 'true' && \(env\.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''/);
   assert.match(workflow,/name: Verify the same live runtime and compile 37 browser and API receipts\n\s+if: env\.CUMULATIVE_MODE != 'true' && \(env\.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''/);
-  assert.match(workflow,/name: Require every independent acceptance result before declaring success\n\s+id: qa_acceptance\n\s+if: env\.CUMULATIVE_MODE != 'true' && \(env\.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && \(always\(\) && env\.LOCKED_QA_DIR != ''\)/);
+  assert.match(workflow,/name: Require every independent acceptance result before declaring success\n\s+id: qa_acceptance\n\s+if: env\.TASK25_RETRY_FROM == '' && env\.CUMULATIVE_MODE != 'true' && \(env\.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && \(always\(\) && env\.LOCKED_QA_DIR != ''\)/);
 });
 
 
@@ -263,7 +263,7 @@ test('reviewed SECURITY recovery is event-specific and cannot correct unrelated 
 
 test('previous UI retries only the observed idempotent session resource limit',()=>{assert.equal(previousUiSessionRetryable('GET','/api/session',546),true);for(const [method,path,status] of [['POST','/api/session',546],['GET','/api/data',546],['GET','/api/session',409],['GET','/api/session',403],['GET','/api/session',500]])assert.equal(previousUiSessionRetryable(method,path,status),false);});
 
-test('certification receipts are collected in business finalization without weakening overall acceptance',()=>{const script=readFileSync('tests/task12-business-api.e2e.mjs','utf8');const final=script.lastIndexOf('}finally{\n // Certification');assert.ok(final>0);assert.ok(script.indexOf('await check(sessionPolicyCheck',final)>final);assert.ok(script.indexOf("report.result=!report.aborted&&report.checks.length===8",final)>final);const audit=readFileSync('tests/site-audit-real.e2e.mjs','utf8');assert.ok(audit.includes('CERTIFICATION_AUDIT_DEPENDENCY_FAILED'));assert.ok(audit.includes('requireCertificationAuditEvidence(business,run)'));});
+test('certification receipts are collected in business finalization without weakening overall acceptance',()=>{const script=readFileSync('tests/task12-business-api.e2e.mjs','utf8');const final=script.lastIndexOf('}finally{\n // Certification');assert.ok(final>0);assert.ok(script.indexOf('await check(sessionPolicyCheck',final)>final);assert.ok(script.indexOf("report.result=!report.aborted&&report.checks.length===8",final)>final);const audit=readFileSync('tests/site-audit-real.e2e.mjs','utf8');assert.ok(audit.includes('CERTIFICATION_AUDIT_DEPENDENCY_FAILED'));assert.ok(audit.includes('businessProof(evidenceDir,run)'));assert.ok(audit.includes('requireCertificationAuditEvidence(business,businessSource.identity)'));});
 
 test('dependent MODE_MATRIX and TENDER_PDF require a unique real PASS receipt',()=>{for(const id of [modeCheck,tenderCheck]){const passed={id,status:'PASS',evidence:{order:'QA'}};assert.equal(businessDependencyReady({checks:[passed]},id),true);for(const checks of [[],[{...passed,status:'FAIL'}],[{...passed,evidence:undefined}],[passed,passed]])assert.equal(businessDependencyReady({checks},id),false);}});
 
@@ -278,4 +278,33 @@ test('previous production compatibility uses separate read-only contexts, waits 
  assert.match(script,/PREVIOUS_UI_REAL_CONTEXT_OVERLAP_REQUIRED/);
  assert.match(script,/!\['GET','HEAD'\]\.includes\(req\.method\(\)\)/);
  assert.ok(script.indexOf('PREVIOUS_UI_REAL_CONTEXT_OVERLAP_REQUIRED')<script.indexOf("report.result='PASS'"));
+});
+
+test('dedicated health validates the exact receipt before providing a browser-only gateway alias', async () => {
+ const {task25}=await import('../scripts/release/locked-qa-task25.mjs');
+ const {task25BrowserHealthView,task25BrowserPairView}=await import('./helpers/isolated-qa-acceptance.mjs');
+ const id=task25.project+'_aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa_54';
+ const lock={frontendSha:task25.frontendSha,backendSha:task25.backendSha};
+ const pair={...lock,environment:'staging',productionAuthorized:false,apiProject:task25.project,
+  apiFunction:task25.api,apiVersion:54,apiDeploymentId:id};
+ const runtime={...lock,function:task25.api,stagingUrl:task25.browserSite,frontendTransport:'RUNNER_FROZEN_GIT',
+  qaDataSchema:task25.schema,qaStorageBucket:task25.bucket,activeRuntimePair:pair};
+ const health={ok:true,environment:'staging',projectRef:task25.project,qaRun:task25.runtimeRun,qaGatewayRun:task25.gatewayRun,
+  backendSha:task25.backendSha,qaDataSchema:task25.schema,qaStorageBucket:task25.bucket,legacyQaSchemaReady:true,deploymentId:id};
+ verifyBrowserHealth(health,runtime,{dedicated:true});
+ assert.throws(()=>verifyBrowserHealth(health,runtime),/BROWSER_HEALTH_DEDICATED_MODE_REQUIRED/);
+ for(const bad of [{qaRun:task25.gatewayRun},{qaGatewayRun:task25.runtimeRun},{qaDataSchema:'freight'},
+  {qaStorageBucket:'freight-documents'},{deploymentId:id.replace('_54','_55')},{backendSha:'0'.repeat(40)},
+  {legacyQaSchemaReady:false}]){
+  assert.throws(()=>task25BrowserHealthView({...health,...bad},runtime),/TASK25_QA_RUNTIME_IDENTITY_MISMATCH/);
+ }
+ const view=task25BrowserHealthView(health,runtime);
+ assert.deepEqual(view,{...health,qaRun:task25.gatewayRun,qaRuntimeRun:task25.runtimeRun});
+ assert.throws(()=>verifyBrowserHealth(view,runtime,{dedicated:true}),/TASK25_QA_RUNTIME_IDENTITY_MISMATCH/);
+ const pairView=task25BrowserPairView(pair,runtime);
+ assert.deepEqual(pairView,{...pair,apiFunction:'freight-api-qa-'+task25.gatewayRun,runtimeApiFunction:task25.api});
+ assert.throws(()=>task25BrowserPairView(pairView,runtime),/BROWSER_RUNTIME_RECEIPT_MISMATCH/);
+ assert.throws(()=>verifyBrowserHealth(health,{...runtime,activeRuntimePair:pairView},{dedicated:true}),/TASK25_QA_RECEIPT_MISMATCH/);
+ assert.equal(pair.apiFunction,task25.api);
+ assert.equal(health.qaRun,task25.runtimeRun);
 });

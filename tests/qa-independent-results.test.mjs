@@ -90,11 +90,23 @@ test('QA scenario conditions enforce exactly the existing dependency graph; inde
   assert.ok(step,id);
   const condition=step.match(/^        if: (.+)$/m)?.[1];
   assert.ok(condition,id);
-  const observed=[...condition.matchAll(/steps\.(\w+)\.outcome == 'success'/g)].map(m=>m[1]).sort();
+  const verifiedCarry="(env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success')";
+   let product=condition.replaceAll(' || '+verifiedCarry,'');
+   if(name==='SITE_AUDIT'){
+    const auditOnly="(env.TASK25_RETRY_FROM == '49160711296' && steps.select_retry.outcome == 'success' && steps.select_retry.outputs.audit_only == 'true')";
+    assert.ok(product.includes('('+auditOnly+' || ('),'SITE_AUDIT must require a verified audit-only continuation');
+    product=product.replace(auditOnly+' || ','');
+   }
+  const observed=[...product.matchAll(/steps\.(\w+)\.outcome == 'success'/g)].map(m=>m[1]).sort();
   assert.deepEqual(observed,deps.map(d=>d.toLowerCase()).sort(),id);
+  const knownCarried=['carrier_preflight','request_create','bid_csv','bid_xlsx','business_api','mode_matrix'];
+  for(const dep of deps.map(d=>d.toLowerCase()).filter(d=>d!=='security')){
+   const exemption="(steps."+dep+".outcome == 'success' || "+verifiedCarry+")";
+   assert.equal(condition.includes(exemption),knownCarried.includes(dep),id+':'+dep);
+  }
  }
  const audit=blocks.find(b=>b.includes('        id: site_audit\n'));
- assert.ok(audit.includes("(env.RETRY_SOURCE_RUN_ID != '' || steps.security.outcome == 'success')"));
+ assert.ok(audit.includes("(env.RETRY_SOURCE_RUN_ID != '' || env.TASK25_RETRY_FROM != '' || steps.security.outcome == 'success')"));
  assert.ok(workflow.includes('QA_FIXTURE_MISSING_WINNER'));
 });
 test('failed fixture prerequisite is reported as BLOCKED rather than a new independent failure',()=>{
@@ -131,8 +143,8 @@ test('cumulative acceptance is isolated from diagnostic modes, requires protecte
 test('weekly regression uses exact protected schedule, requires every scenario, never produces a release artifact',()=>{
  const weekly=blocks.find(b=>b.startsWith('name: Verify weekly schedule identity'));
  assert.ok(weekly?.includes("test \"$GITHUB_ACTOR_ID\" = '349383214'"));
- assert.ok(weekly.includes("test \"$SCHEDULE\" = '35 5 * * 1'"));
- assert.match(workflow,/cron: '35 5 \* \* 1'/);
+ assert.ok(weekly.includes("test \"$SCHEDULE\" = '0 6 1,15 * *'"));
+ assert.match(workflow,/cron: '0 6 1,15 \* \*'/);
  assert.match(workflow,/WEEKLY_REGRESSION: \$\{\{ github.event_name == 'schedule' \}\}/);
  for(const state of ['skipped','cancelled','failure','']){
   const result=run({...good,WEEKLY_REGRESSION:'true',QA_RESULT_CABINET_MATRIX:state});
@@ -168,25 +180,18 @@ test('cabinet-only executes exactly the matrix, preserves cleanup and cannot emi
  assert.ok(workflow.indexOf('name: Verify revocation and remove private runner files')<workflow.indexOf('name: Verify measured parallel cabinet execution'));
 });
 
-test('final Fast Release diagnostic isolates real Owner probe from every business group and release artifact',()=>{
- const guard="env.FAST_RELEASE_ONLY != 'true'";
- const probe=blocks.find(b=>b.includes('        id: fast_release_probe\n'));
- assert.ok(probe?.includes("if: env.FAST_RELEASE_ONLY == 'true'"));
- for(const b of blocks.filter(b=>b.includes('continue-on-error: true')))assert.ok(b.includes(guard),b.split('\n')[0]);
- for(const b of blocks.filter(b=>/name: (?:locked-release-evidence-attempt-|qa-retry-source-attempt-|weekly-regression-diagnostic-attempt-)|name: Require every independent acceptance result/.test(b)))assert.ok(b.includes(guard));
- assert.ok(probe.includes("QA_BROWSER_ACTORS: owner")&&probe.includes("QA_BROWSER_FAST_RELEASE: 'true'")&&probe.includes('owner-ci-release-control.test.mjs')&&probe.includes('owner-portal-release.test.mjs')&&probe.includes('qa-oidc-policy.test.mjs'));
- const conflict=blocks.find(b=>b.startsWith('name: Reject conflicting diagnostic modes'));
- assert.ok(conflict.includes("env.FAST_RELEASE_ONLY == 'true'")&&conflict.includes("env.CABINET_ONLY == 'true'"));
- const final=blocks.find(b=>b.startsWith('name: Confirm final Fast Release diagnostic'));
- assert.ok(final.includes("test \"$PROBE_OUTCOME\" = success")&&final.includes('FAST_RELEASE_TARGETED_DIAGNOSTIC_PASS_NO_PUBLICATION'));
- assert.ok(workflow.indexOf('name: Verify revocation and remove private runner files')<workflow.indexOf('name: Confirm final Fast Release diagnostic'));
+test('retired experimental diagnostic modes cannot run or bypass ordinary acceptance',()=>{
+ assert.doesNotMatch(workflow,/FAST_RELEASE_ONLY|fast_release_probe|fast-release-prepare|legacy_polling/);
+ assert.doesNotMatch(workflow,/^\s*- infrastructure$/m);
+ assert.ok(workflow.includes('  real-qa:\n')&&workflow.includes('QA_REQUEST_MIXED_DIAGNOSTIC_MODE'));
+ assert.ok(workflow.includes('name: Require every independent acceptance result'));
 });
 
 test('reviewed E2E pairs retain parallel execution on targeted retries only when both groups are selected',()=>{
  for(const [id,a,b] of [['read_only_groups','CABINET_READ','PREVIOUS_UI_COMPATIBILITY'],['business_read_groups','MODE_MATRIX','TENDER_PDF']]){
   const block=blocks.find(b=>b.includes('        id: '+id+'\n'));
   const condition=block.match(/^        if: (.+)$/m)[1];
-  const retryClause="(env.RETRY_SOURCE_RUN_ID == '' || (contains(fromJSON(steps.select_retry.outputs.groups || '[]'), '"+a+"') && contains(fromJSON(steps.select_retry.outputs.groups || '[]'), '"+b+"')))";
+  const retryClause="((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || (contains(fromJSON(steps.select_retry.outputs.groups || '[]'), '"+a+"') && contains(fromJSON(steps.select_retry.outputs.groups || '[]'), '"+b+"')))";
   assert.ok(condition.includes(retryClause),id);
   for(const name of [a,b]){
    const gate=blocks.find(b=>b.includes('        id: '+name.toLowerCase()+'\n'));
@@ -204,14 +209,36 @@ test('manual diagnostics use one exclusive choice and preserve ordinary and Owne
  const header=source.split('\npermissions:')[0];
  assert.match(header,/diagnostic_mode:\n[\s\S]*?type: choice[\s\S]*?default: none/);
  for(const legacy of ['cleanup_only','security_only','remaining_only','retry_failed_chain','fq_r01_only','maintenance_only','fast_release_only','fast_release_live_only','cabinet_only','production_root_only'])assert.ok(!header.includes('      '+legacy+':'));
- for(const mode of ['cleanup','security','remaining','legacy_retry','carrier_history','maintenance','infrastructure','legacy_polling','cabinets','published_root'])assert.ok(source.includes("inputs.diagnostic_mode == '"+mode+"'"));
+ for(const mode of ['cleanup','security','remaining','legacy_retry','maintenance','cabinets','published_root'])assert.ok(source.includes("inputs.diagnostic_mode == '"+mode+"'"));
  const protectedQa=source.slice(source.indexOf('  real-qa:\n'));
  assert.equal((protectedQa.match(/key==='diagnostic_mode'&&v==='none'/g)||[]).length,1);
  assert.ok(protectedQa.includes('QA_REQUEST_MIXED_DIAGNOSTIC_MODE'));
  assert.doesNotMatch(source,/^  local-owner-qa:/m);
- for(const mode of ['infrastructure','carrier_history','maintenance'])assert.ok(source.includes('k==="diagnostic_mode"&&v==="'+mode+'"'));
+ assert.ok(source.includes('k==="diagnostic_mode"&&v==="maintenance"'));
+ assert.doesNotMatch(source,/FQ_R01_ONLY|carrier_history|fq-r01-acceptance/);
  assert.ok(source.includes('UNKNOWN_QA_DIAGNOSTIC_MODE'));
- assert.deepEqual([...header.matchAll(/^      ([a-z0-9_]+):/gm)].map(x=>x[1]),['qa_request','diagnostic_mode','source_run_id','second_run_id']);
+ assert.deepEqual([...header.matchAll(/^      ([a-z0-9_]+):/gm)].map(x=>x[1]),['initialize_standard_owner','qa_request','diagnostic_mode','source_run_id','second_run_id','broker_proof']);
+ assert.match(header,/initialize_standard_owner:\n[^\n]*\n\s*type: boolean\n\s*default: false/);
+ assert.ok(protectedQa.includes("if: env.QA_STANDARD_OWNER_INIT == 'true'"));
+ assert.ok(protectedQa.indexOf('Validate exact one-time standard Owner initialization before credentials')<protectedQa.indexOf('Issue scoped synthetic QA credentials through GitHub OIDC'));
+ assert.ok(protectedQa.includes("if: env.QA_STANDARD_OWNER_INIT == 'true' && steps.qa_auth.outcome == 'success'"));
+ assert.match(header,/broker_proof:\n[\s\S]*?type: string\n\s*default: ''/);
+ const probeJob=source.slice(source.indexOf('  broker-probe:\n'),source.indexOf('  real-qa:\n'));
+ assert.match(probeJob,/github\.event_name == 'workflow_dispatch'/);
+ assert.match(probeJob,/inputs\.diagnostic_mode == 'broker_probe'/);
+ assert.match(probeJob,/github\.actor_id == '349383214'/);
+ const realCondition=protectedQa.match(/^    if: >-\n((?:^      .+\n)+)/m)?.[1]?.replace(/\s+/g,' ');
+ assert.ok(realCondition,'read the complete folded real-qa condition');
+ const [dedicated,ordinary]=realCondition.split("|| (vars.FREIGHT_QA_BROKER_WINDOW == ''");
+ assert.ok(ordinary?.includes("inputs.diagnostic_mode != 'broker_probe'"));
+ assert.ok(ordinary.includes("inputs.diagnostic_mode != 'task25_full'"));
+ assert.ok(ordinary.includes("inputs.broker_proof == ''"));
+ assert.ok(dedicated.includes("vars.FREIGHT_QA_BROKER_WINDOW == 'task25-full'"));
+ assert.doesNotMatch(dedicated,/event_name == 'schedule'/);
+ assert.match(probeJob,/vars\.FREIGHT_QA_BROKER_WINDOW != ''/);
+ assert.match(probeJob,/Persist cleanup intent before any live request/);
+ assert.ok(realCondition?.includes("vars.FREIGHT_QA_BROKER_WINDOW == ''"));
+ assert.match(source.slice(source.indexOf('  maintenance-rehearsal:\n')),/if: vars\.FREIGHT_QA_BROKER_WINDOW == '' && inputs\.initialize_standard_owner != true/);
 });
 
 
@@ -220,12 +247,70 @@ test('compact manual QA menu validates diagnostic mode and source IDs before cre
  const source=step?.match(/<<'JS'\n([\s\S]*?)\n          JS/)?.[1];
  assert.ok(source);
  const run=(mode,first='',second='')=>spawnSync(process.execPath,['--input-type=module','-e',source],{encoding:'utf8',env:{...process.env,DIAGNOSTIC_MODE:mode,SOURCE_RUN_ID:first,SECOND_RUN_ID:second}});
- for(const mode of ['','none','cleanup','security','remaining','legacy_retry','carrier_history','maintenance','infrastructure','legacy_polling','cabinets','published_root'])assert.equal(run(mode).status,0,mode);
+ for(const mode of ['','none','cleanup','security','remaining','legacy_retry','maintenance','cabinets','published_root'])assert.equal(run(mode).status,0,mode);
  for(const mode of ['retry','performance']){assert.equal(run(mode,'123').status,0);assert.notEqual(run(mode).status,0);assert.notEqual(run(mode,'123','456').status,0);}
  assert.equal(run('cumulative','123','456').status,0);
- for(const args of [['cumulative','123','123'],['cumulative','123',''],['none','123'],['none','','456'],['unknown'],['retry','abc']])assert.notEqual(run(...args).status,0,args.join(':'));
+ for(const args of [['cumulative','123','123'],['cumulative','123',''],['none','123'],['none','','456'],['unknown'],['infrastructure'],['legacy_polling'],['carrier_history'],['retry','abc']])assert.notEqual(run(...args).status,0,args.join(':'));
  assert.ok(workflow.includes("(inputs.diagnostic_mode == 'retry') && inputs.source_run_id"));
  assert.ok(workflow.includes("(inputs.diagnostic_mode == 'performance') && inputs.source_run_id"));
  assert.ok(workflow.includes("(inputs.diagnostic_mode == 'cumulative') && inputs.source_run_id"));
  assert.ok(workflow.includes("(inputs.diagnostic_mode == 'cumulative') && inputs.second_run_id"));
+});
+
+test('standard QA denies retired-smoke malformed login without issuing credentials',async()=>{
+ const {verifyMalformedQaLogin}=await import('./helpers/qa-malformed-login.mjs');
+ let calls=0;
+ const denial={status:400,setCookiePresent:false,data:{error:'Invalid login'}};
+ assert.deepEqual(await verifyMalformedQaLogin(async(route,body,token,options)=>{
+  calls++;
+  assert.equal(route,'/api/auth');
+  assert.equal(body.action,'login');
+  assert.deepEqual([body.login,body.password],['qa-invalid-format@example.invalid','synthetic-non-credential']);
+  assert.equal(token,undefined);
+  assert.deepEqual(options,{redirect:'error'});
+  return denial;
+ }),{result:'PASS',status:400,sessionCredentialIssued:false});
+ assert.equal(calls,1);
+ for(const edit of [
+  {status:200},{status:401},{setCookiePresent:true},{setCookiePresent:undefined},
+  {data:null},{data:[]},{data:{}},{data:{ok:true,error:'x'}},
+  {data:{error:'x',sessionToken:'not-a-real-credential'}},{data:{error:'x',sessionToken:null}}
+ ])await assert.rejects(verifyMalformedQaLogin(async()=>({...denial,...edit})),/QA_MALFORMED_LOGIN_NOT_DENIED/);
+ await assert.rejects(verifyMalformedQaLogin(async()=>{throw Error('mock transport error');}),/mock transport error/);
+});
+
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {integrationCommand} from '../scripts/release/run-locked-backend-integration.mjs';
+import {rejectRetiredPromotion} from '../scripts/release/production-promotion-audit.mjs';
+import {readLock} from '../scripts/release/locked-release.mjs';
+test('standard integration wrapper verifies exact checkout and calls unchanged test paths only',()=>{
+ const cwd=mkdtempSync(join(tmpdir(),'freight-locked-wrapper-'));
+ try{
+  const git=(...args)=>execFileSync('git',['-C',cwd,...args],{encoding:'utf8'}).trim();
+  git('init','-q');git('-c','user.name=Offline QA','-c','user.email=offline@example.invalid','commit','--allow-empty','-qm','synthetic');
+  const head=git('rev-parse','HEAD');
+  for(const name of ['final-settlement-integration.mjs','shipment-list-read-integration.mjs'])
+   assert.deepEqual(integrationCommand(cwd,name,head),{cwd,args:['tests/'+name]});
+  for(const name of ['unknown.mjs','../other.mjs','/tmp/other.mjs'])
+   assert.throws(()=>integrationCommand(cwd,name,head),/UNKNOWN_BACKEND_INTEGRATION_TEST/);
+  assert.throws(()=>integrationCommand(cwd,'final-settlement-integration.mjs','0'.repeat(40)),/LOCKED_BACKEND_SOURCE_MISMATCH/);
+ }finally{rmSync(cwd,{recursive:true,force:true});}
+});
+test('retired candidate SHAs cannot be promoted even when mixed with a current counterpart',()=>{
+ const current=readLock();assert.doesNotThrow(()=>rejectRetiredPromotion(current));
+ for(const frontendSha of ['1ea6e81aa2557fe165af13d353891d4c124fdcdf','7216364ccf34c9e79f6e1d0ad4cb02bcd52d08eb'])
+  assert.throws(()=>rejectRetiredPromotion({...current,frontendSha}),/RETIRED_PROMOTION_CANDIDATE/);
+ for(const backendSha of ['fcde6f8915a788dc0548bcd013c6d0b120ec5b62','7be5b14eb4f64869f5a754d8428b066a16fa51d0','b19d1d0a358ddc0ff5b2ab7f672830c863c2555c'])
+  assert.throws(()=>rejectRetiredPromotion({...current,backendSha}),/RETIRED_PROMOTION_CANDIDATE/);
+});
+test('retired dedicated API and browser flags fail closed before credential access',()=>{
+ const api=spawnSync(process.execPath,['tests/task12-business-api.e2e.mjs','--fq-r01-only'],{encoding:'utf8',env:{PATH:process.env.PATH}});
+ assert.notEqual(api.status,0); assert.match(api.stderr,/RETIRED_QA_DIAGNOSTIC_MODE/);
+ const browser=readFileSync('tests/task12-isolated-browser.e2e.mjs','utf8');
+ const gate=browser.indexOf("assert.notEqual(process.env.QA_FQ_R01_BROWSER,'true','RETIRED_QA_DIAGNOSTIC_MODE')");
+ assert.ok(gate>0&&gate<browser.indexOf('const evidenceDir=')&&gate<browser.indexOf('const proofFile='));
+ assert.doesNotMatch(browser,/rec\.fqR01|fq-r01-acceptance\.json/);
 });

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 const app = readFileSync(new URL('../test/app.js', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../test/index.html', import.meta.url), 'utf8');
 const info = JSON.parse(readFileSync(new URL('../test/build-info.json', import.meta.url), 'utf8'));
@@ -11,6 +12,9 @@ test('Issue49 production is not modified by staging build', () => {
   assert.ok(state.stagingVerification.ownerAcceptance === 'PENDING');
   assert.equal(state.stagingVerification.production, 'NOT UPDATED');
   assert.match(info.servedAppBlobSha, /^[a-f0-9]{40}$/);
+  const bytes=Buffer.from(app,'utf8');
+  assert.equal(info.servedAppBlobSha,createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex'));
+  assert.equal(info.task2.frontendCandidateComponents['app.js'].sha256,createHash('sha256').update(bytes).digest('hex'));
   assert.ok(html.includes('./app.js?v=' + info.servedAppBlobSha.slice(0,12)), 'staging HTML must refer to the exact declared bundle');
 });
 test('bounded session request and cleanup are present', () => {
@@ -31,13 +35,12 @@ test('bounded session request and cleanup are present', () => {
   assert.match(reader,/removeEventListener\("abort",cancel\)/);
   assert.match(reader,/path!=="\/api\/access"&&path!=="\/api\/session"/);
 });
-test('access polling is non-overlapping, preserves 403 and avoids rerendering unchanged role', () => {
+test('initial access read is non-overlapping, preserves 403 and never polls', () => {
   const idx=app.indexOf('function Dy({children:i})'),end=app.indexOf('function bf()',idx);
   assert.ok(idx>0&&end>idx);
   const s=app.slice(idx,end);
   assert.match(s,/if\(!g\|\|u\|\|\(document\.hidden&&N!==null&&event\?\.type!=="focus"\)\)return;/);
-  // Test the actual guard: a hidden tab suppresses background polling, but
-  // an explicit focus event can recheck access. Never overlap or run unmounted.
+  // Preserve the actual mounted/in-flight guard; no focus or interval initiates another read.
   const predicate=s.match(/async function w\(event\)\{if\((.*?)\)return;/)?.[1];
   assert.ok(predicate);
   const blocked=new Function('g','u','document','N','event','return '+predicate);
@@ -57,9 +60,8 @@ test('access polling is non-overlapping, preserves 403 and avoids rerendering un
   assert.match(s,/N=revoked\?"REVOKED":"DENIED",window\.freightAccess=null,h\(null\),d\(revoked\?fqStartupMessage\(\{code:"DENIED"\},dn\):""\)/);
   assert.match(s,/window.freightAccess=null/);
   assert.match(s,/T!==N/);
-  assert.match(s,/clearInterval/);
+  assert.match(s,/w\(\);return\(\)=>\{g=!1,y&&y\.abort\(\)\}/);
+  assert.doesNotMatch(s,/setInterval|addEventListener\("(?:visibilitychange|focus|online)"/);
   assert.match(s,/\.abort\(\)/);
-  assert.match(s,/addEventListener\("visibilitychange",w\)/);
-  assert.match(s,/removeEventListener\("visibilitychange",w\)/);
   assert.match(s,/accessDenied:c===null,key:c===null\?"anonymous":"verified"/);
 });
