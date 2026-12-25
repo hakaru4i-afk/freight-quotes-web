@@ -41,7 +41,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   reject-untrusted-ref:
-    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/main'
+    if: ${{ !(github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk' && github.run_attempt == 1) }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}
@@ -52,7 +52,7 @@ jobs:
           echo '::error::OWNER_DISPATCH_UNTRUSTED_REF'
           exit 1
   codex:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk' && github.run_attempt == 1
     permissions:
       contents: write
       issues: write
@@ -79,6 +79,7 @@ jobs:
           echo "OWNER_CODEX_TEMP=$dir" >> "$GITHUB_ENV"
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -115,16 +116,58 @@ jobs:
           [[ "$TASK_BASE_SHA" =~ ^[a-f0-9]{40}$ ]]
           [[ "$TASK_REGISTER" =~ ^(developments|remarks|updates)$ ]]
           [[ "$TASK_RECORD_ID" =~ ^[A-Za-z0-9_.:-]{1,120}$ ]]
+          python3 - <<'PYGUARD'
+          import os
+          value=os.environ["TASK_SOURCE"]
+          assert 3<=len(value)<=240 and value==value.strip() and value.lower() not in ("undefined","null")
+          assert not any(ord(ch)<32 or ord(ch)==127 or ch in "[]" for ch in value)
+          PYGUARD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test -n "$TASK_TITLE" && test -n "$TASK_DESCRIPTION"
           test "${#TASK_DESCRIPTION}" -le 3000
           issue_title="Engineering task [$TASK_UUID] · $TASK_REGISTER/$TASK_RECORD_ID"
-          issue="$(gh issue list --state all --search "$TASK_UUID in:title" --json number,title \
-            --jq "[.[] | select(.title == \"$issue_title\")] | first | .number // empty")"
+          export ISSUE_TITLE="$issue_title"
+          issue="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" | python3 -c 'import os,json,sys
+          pages=json.load(sys.stdin)
+          assert isinstance(pages,list) and all(isinstance(p,list) for p in pages), "CODEX_HANDOFF_ISSUE_INVENTORY_INVALID"
+          rows=[r for page in pages for r in page if isinstance(r,dict) and "pull_request" not in r and os.environ["TASK_UUID"] in str(r.get("title",""))]
+          exact=[r for r in rows if r.get("title")==os.environ["ISSUE_TITLE"]]
+          assert len(exact)==len(rows)==1, "CODEX_HANDOFF_ISSUE_AMBIGUOUS"
+          print(exact[0]["number"])')"
           test -n "$issue"
-          echo "TASK_ISSUE=$issue" >> "$GITHUB_ENV"
+          export ISSUE_TITLE="$issue_title"
+          gh issue view "$issue" --json title,body,state | python3 -c 'import os,json,sys
+          row=json.load(sys.stdin)
+          assert row.get("title")==os.environ["ISSUE_TITLE"] and (row.get("state")=="OPEN" or (row.get("state")=="CLOSED" and os.environ["CONTINUE_AFTER_MERGED"]=="true")), "CODEX_HANDOFF_ISSUE_INVALID"
+          for prefix,value in (("Реестр: ",os.environ["TASK_REGISTER"]),("Номер: ",os.environ["TASK_RECORD_ID"]),("Источник: ",os.environ["TASK_SOURCE"]),("Внутренний ID: ",os.environ["TASK_FEEDBACK_ID"]),("Рабочая ветка: ","owner-task/"+os.environ["TASK_UUID"])):
+            assert [line for line in (row.get("body") or "").splitlines() if line.startswith(prefix)]==[prefix+value], "CODEX_HANDOFF_ISSUE_IDENTITY_MISMATCH"'
           branch="owner-task/$TASK_UUID"
           git fetch --no-tags origin "refs/heads/$branch"
+          test "$(git cat-file -t "$TASK_BASE_SHA")" = commit
+          git merge-base --is-ancestor "$TASK_BASE_SHA" FETCH_HEAD
+          if ! git merge-base --is-ancestor "$TASK_BASE_SHA" "$GITHUB_SHA"; then
+            # Rework can point to the previously reviewed task-branch head rather than main.
+            # Accept only the exact existing open PR on this repository and branch.
+            test "$(git rev-parse FETCH_HEAD)" = "$TASK_BASE_SHA"
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=hakaru4i-afk:$branch&per_page=100" | python3 -c 'import os,json,sys
+          pages=json.load(sys.stdin); repo=os.environ["GITHUB_REPOSITORY"]; branch="owner-task/"+os.environ["TASK_UUID"]
+          assert isinstance(pages,list) and all(isinstance(p,list) for p in pages)
+          rows=[r for p in pages for r in p]
+          assert len(rows)==1, "CODEX_REWORK_PR_NOT_UNIQUE"
+          r=rows[0]; h=r.get("head") or {}; b=r.get("base") or {}
+          assert r.get("state")=="open" and h.get("ref")==branch and h.get("sha")==os.environ["TASK_BASE_SHA"] and (h.get("repo") or {}).get("full_name")==repo and b.get("ref")=="main" and (b.get("repo") or {}).get("full_name")==repo, "CODEX_REWORK_PR_IDENTITY_MISMATCH"'
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$issue/comments?per_page=100" | python3 -c 'import os,json,sys
+          pages=json.load(sys.stdin)
+          assert isinstance(pages,list) and all(isinstance(p,list) for p in pages)
+          assert any((r.get("user") or {}).get("id")==349383214 and (r.get("user") or {}).get("login")=="hakaru4i-afk" and "## Возврат владельцем на доработку" in (r.get("body") or "").splitlines() and "**Задача:** "+os.environ["TASK_REGISTER"]+"/"+os.environ["TASK_RECORD_ID"] in (r.get("body") or "").splitlines() and "**Предыдущая проверенная версия:** "+os.environ["TASK_BASE_SHA"] in (r.get("body") or "").splitlines() for p in pages for r in p), "CODEX_REWORK_OWNER_RECEIPT_REQUIRED"'
+            # No second, weaker lookup may fall through into a new generation.
+            echo "Verified existing reviewed task PR retained; continue work in that PR." >> "$GITHUB_STEP_SUMMARY"
+            echo "mode=done" >> "$GITHUB_OUTPUT"
+            rm -f "$OWNER_CODEX_TEMP/failure"
+            exit 0
+          fi
           git switch --detach FETCH_HEAD
+          echo "TASK_ISSUE=$issue" >> "$GITHUB_ENV"
           echo "TASK_BRANCH=$branch" >> "$GITHUB_ENV"
           echo "TASK_HEAD=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
 
