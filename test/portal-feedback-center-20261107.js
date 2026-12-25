@@ -539,7 +539,7 @@ async function approveExactPackage(item){
  const words=packageWords[byLang],popup=window.open('about:blank','_blank','popup,width=800,height=700');
  if(!popup){error=words.error;render();return;}
  busy=true;error='';message='';render();
- let listener,timer,closedTimer,submitted=false;
+ let listener,timer,focusListener,submitted=false;
  try{
   const response=await fetch(api+'?packageApproval='+encodeURIComponent(item.id),{cache:'no-store'});
   const body=await response.json();
@@ -559,7 +559,8 @@ async function approveExactPackage(item){
    };
    window.addEventListener('message',listener);
    timer=setTimeout(()=>reject(Error('EXPIRED')),Math.max(0,Math.min(20*60000,body.pending?.request?.expiresAt-Date.now()||0)));
-   closedTimer=setInterval(()=>{if(popup.closed)reject(Error('CLOSED'));},300);
+   focusListener=()=>{if(popup.closed)reject(Error('CLOSED'));};
+   window.addEventListener('focus',focusListener);
    popup.location.replace(url.href);
   });
   if(selected!==item.id||!data.owner)throw Error('TASK_CHANGED');
@@ -569,7 +570,7 @@ async function approveExactPackage(item){
  }catch{error=submitted?words.unknown:words.error;}
  finally{
   if(listener)window.removeEventListener('message',listener);
-  clearTimeout(timer);clearInterval(closedTimer);if(!popup.closed)popup.close();busy=false;render();
+  clearTimeout(timer);if(focusListener)window.removeEventListener('focus',focusListener);if(!popup.closed)popup.close();busy=false;render();
   if(submitted&&selected===item.id)void refreshReleaseProgress();
  }
 }
