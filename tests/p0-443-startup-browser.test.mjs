@@ -111,7 +111,7 @@ for(const env of ['production','staging'])test('Stage 12 exact '+env+' access mo
  const host=env==='staging'?'ibclzdkxiozbzmniiygv.supabase.co':'ooclsrndeygojtofuyte.supabase.co';
  const browser=await chromium.launch({headless:true});
  const context=await browser.newContext({viewport:{width:1366,height:900},serviceWorkers:'block'});
- let accessReads=0,failFirst=true,revoke=false,previewReads=0;
+ let accessReads=0,failFirst=true,revoke=false,previewReads=0,healthReads=0;
  const unexpected=[],errors=[],missingExecutable=[];
  const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS'};
  try{
@@ -128,6 +128,12 @@ for(const env of ['production','staging'])test('Stage 12 exact '+env+' access mo
    }
    if(u.hostname!==host){if(u.hostname.endsWith('supabase.co'))unexpected.push('WRONG_API_HOST');return route.abort();}
    if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+   // The staging release-status widget has one read-only health probe. Do not
+   // manufacture a verified runtime receipt or allow other non-API paths.
+   if(env==='staging'&&req.method()==='GET'&&u.pathname==='/functions/v1/freight-api-qa-rc20261110/health'){
+    healthReads++;
+    return json(200,{ok:false,fixture:'isolated-health-not-release-proof'});
+   }
    const apiStart=u.pathname.indexOf('/api/');
    if(apiStart<0){unexpected.push('UNKNOWN_API_PATH');return route.abort();}
    const path=u.pathname.slice(apiStart);
@@ -178,6 +184,7 @@ for(const env of ['production','staging'])test('Stage 12 exact '+env+' access mo
   await page.clock.fastForward(125000);
   await page.waitForTimeout(250);
   assert.equal(accessReads,4,'revoked monitor stops');
+  assert.equal(healthReads,env==='staging'?1:0,'only the exact expected staging health read is allowed');
   assert.deepEqual(missingExecutable,[]);
   assert.deepEqual(unexpected,[]);
   assert.deepEqual(errors,[]);
