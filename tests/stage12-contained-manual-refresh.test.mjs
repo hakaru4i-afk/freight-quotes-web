@@ -23,7 +23,10 @@ for (const dir of ['.', 'test']) {
       '()=>B(Date.now()),1e3)',
       '()=>K(C=>C+1),1e3)'
     ]);
-    assert.doesNotMatch(source, /addEventListener\(["'](?:visibilitychange|focus|online)["']/);
+    // The sole focus listener belongs to the bounded access security monitor,
+    // not to a business-data refresh or a general status poll.
+    assert.deepEqual([...source.matchAll(/addEventListener\(["'](?:visibilitychange|focus|online)["'][^)]*\)/g)].map(m=>m[0]),['addEventListener("focus",revalidate)']);
+    assert.match(source,/function fqAccessMonitor\(/);
   });
   for (const file of modules) {
     test(dir + ': no automatic polling or focus refresh: ' + file, () => {
