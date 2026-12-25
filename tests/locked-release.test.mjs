@@ -71,7 +71,8 @@ test('hosted fallback is allowed only while the dedicated guest is unassigned an
     assert.equal(waitingForBackupGuest({total_count:1,jobs:[{...readiness,name,status:'in_progress',runner_name:'local'}]}),false);
   }
   assert.equal(waitingForBackupGuest({total_count:2,jobs:[readiness,{...readiness,name:'offline-safety',status:'in_progress'}]}),false);
-  assert.deepEqual(backupRunnerPolicy(),{initial:'mac',fallback:true});
+  assert.deepEqual(backupRunnerPolicy(),{initial:'github',fallback:false});
+  assert.deepEqual(backupRunnerPolicy('auto'),{initial:'github',fallback:false});
   assert.deepEqual(backupRunnerPolicy('github'),{initial:'github',fallback:false});
   assert.deepEqual(backupRunnerPolicy('mac'),{initial:'mac',fallback:false});
   assert.throws(()=>backupRunnerPolicy('unknown'),/INVALID_BACKUP_RUNNER_POLICY/);

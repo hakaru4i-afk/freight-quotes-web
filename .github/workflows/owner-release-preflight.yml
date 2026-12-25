@@ -1,4 +1,4 @@
-name: Legacy optional frontend quick checks on Mac
+name: Legacy optional frontend quick checks (hosted)
 on:
   workflow_dispatch:
     inputs:
@@ -26,12 +26,13 @@ concurrency:
   cancel-in-progress: false
 jobs:
   frontend-source:
-    if: github.actor == 'hakaru4i-afk' && github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
