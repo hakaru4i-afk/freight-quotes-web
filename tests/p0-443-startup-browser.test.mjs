@@ -2,13 +2,42 @@ import {isStage12ReviewedSource,removeExactLine} from './helpers/stage12-reviewe
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {execFileSync} from 'node:child_process';
+import {join} from 'node:path';
 import {resolve,extname} from 'node:path';
 import {chromium} from 'playwright';
 // Exact candidate files, entirely simulated API. No live requests, credentials or writes.
 const origin='https://hakaru4i-afk.github.io';
 const mime={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.woff2':'font/woff2','.ttf':'font/ttf'};
-for(const env of ['production','staging'])test(env+' startup survives transient access failure, reload and denial',{timeout:120000},async()=>{
- const site=origin+'/freight-quotes-web/'+(env==='staging'?'test/':''),root=resolve(env==='staging'?'test':'.');
+// Run the same unchanged startup assertions on the exact contained Stage 12 source.
+ // The candidate is a second parent of this draft proof commit, so checkout can
+ // use a local detached worktree without a second token or external fetch.
+const containedCommit='cd2923d6fc028aefc725080a3963ae4528172289';
+const containedTree='658877ab4757c30d140d37fb91b298e88ec80d44';
+const repoRoot=resolve('.');
+let workDir,containedRoot;
+function exactContainedRoot(){
+ if(containedRoot)return containedRoot;
+ const git=(...args)=>execFileSync('git',['-C',repoRoot,...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+ assert.equal(git('rev-parse',containedCommit+'^{tree}'),containedTree,'exact reviewed tree');
+ git('merge-base','--is-ancestor',containedCommit,'HEAD');
+ workDir=mkdtempSync(join(tmpdir(),'fq-stage12-native-'));
+ containedRoot=join(workDir,'source');
+ git('worktree','add','--detach',containedRoot,containedCommit);
+ assert.equal(execFileSync('git',['-C',containedRoot,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),containedCommit);
+ return containedRoot;
+}
+test.after(()=>{
+ if(!workDir)return;
+ try{
+  if(containedRoot)execFileSync('git',['-C',repoRoot,'worktree','remove','--force',containedRoot],{stdio:'ignore'});
+ }finally{rmSync(workDir,{recursive:true,force:true});}
+});
+for(const kind of ['PR','exact-contained-stage12'])for(const env of ['production','staging'])test(kind+' '+env+' startup survives transient access failure, reload and denial',{timeout:120000},async()=>{
+ const sourceRoot=kind==='PR'?repoRoot:exactContainedRoot();
+ const site=origin+'/freight-quotes-web/'+(env==='staging'?'test/':''),root=resolve(sourceRoot,env==='staging'?'test':'.');
  const host=env==='staging'?'ibclzdkxiozbzmniiygv.supabase.co':'ooclsrndeygojtofuyte.supabase.co';
  const browser=await chromium.launch({headless:true});
  const context=await browser.newContext({viewport:{width:1366,height:900},serviceWorkers:'block'});
@@ -54,7 +83,7 @@ for(const env of ['production','staging'])test(env+' startup survives transient 
   await page.locator('.cabinet-sidebar').first().waitFor({state:'visible',timeout:15000});
   assert.equal(accessReads,2);
   deny=true;
-  const manualRefresh=env==='staging'||isStage12ReviewedSource();
+  const manualRefresh=kind==='exact-contained-stage12'||env==='staging'||isStage12ReviewedSource();
   if(!manualRefresh){
    // Published root remains unchanged until protected promotion.
    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
