@@ -16,8 +16,19 @@ const nonEmpty=s=>Boolean(String(s??'').trim());
 const meaningful=s=>nonEmpty(s)&&!/^(?:нет|no|none|n\/a|не применимо|不适用|不详|unknown|—|-)$/.test(norm(s));
 const clamp=(v,max)=>Math.min(max,Math.max(0,round(v)));
 const eq=(a,b)=>Math.abs(a-b)<0.00001;
-const crossed=text=>/(?:маньчжур|manzhouli|满洲里|забайкаль|zabaikalsk|хоргос|khorgos|霍尔果斯|достык|dostyk|алатау|alatau|эрлянь|эрэнхот|erenhot|erlian|二连|замын|zamiin|наушки|naushki|сухэ.?батор|sukhbaatar|брест|brest|козлович|kozlovichi)/iu.test(text);
-const stationExplicit=b=>meaningful(b.departure_station)||meaningful(b.departure_port)||meaningful(b.incoterm_place);
+// The owner-only API supplies this evidence from the existing verified
+// shipment_geopoints record. Never promote a substring or a client bid flag.
+const confirmedBorder=(b,prior)=>{
+  const e=prior?.borderEvidence;
+  return e?.version===1&&e.confirmed===true&&e.bidId===b.id&&e.roundId===b.round_id&&
+    e.orderCode===b.order_code&&typeof b.waypoints==='string'&&b.waypoints.trim()!==''&&
+    e.waypoints===b.waypoints&&e.route===String(b.route||'')&&
+    !/(?:^|[^\p{L}\p{N}])(?:not|no|without|avoid|except|не|без|кроме|мимо|исключая)(?:[^\p{L}\p{N}]|$)|不经|不走|绕开|避免|不通过/iu.test(String(b.route||''));
+};
+// Incoterms named place is not a departure station or port. Retain the
+// existing partial-score branch for a named place; never claim it is confirmed.
+export const confirmedDepartureStation=b=>[b.departure_station,b.departure_port].find(v=>typeof v==='string'&&meaningful(v)&&!/^not applicable$/i.test(norm(v)))?.trim()||'';
+const stationExplicit=b=>Boolean(confirmedDepartureStation(b));
 const insuranceIncluded=b=>{
   const v=norm(b.insurance);
   if(/(?:не включен|не входит|без страхов|not included|excluded|uninsured|不含保险|未投保)/iu.test(v))return false;
@@ -55,7 +66,7 @@ function oneScore(b,minPrice,minDays,base,effectiveCost){
   const hasRoute=meaningful(route),hasWaypoints=meaningful(waypoints),hasEndpoints=meaningful(b.origin)&&meaningful(b.destination);
   breakdown.route=hasRoute&&hasWaypoints&&hasEndpoints?15:hasRoute&&hasWaypoints?12:hasRoute?8:hasWaypoints?5:0;
   if(breakdown.route<12)notes.push('Маршрут недостаточно подробно описан');
-  const movement=(route+' '+waypoints),cross=crossed(movement);
+  const cross=confirmedBorder(b,base);
   breakdown.border=cross?15:hasWaypoints?7:0;
   if(!cross)notes.push('Погранпереходы не подтверждены, логистический риск требует проверки');
   breakdown.extras=extras.known?(extras.amount===0?10:7):0;

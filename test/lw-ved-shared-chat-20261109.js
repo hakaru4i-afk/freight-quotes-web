@@ -64,6 +64,23 @@ function renderMessages(root,payload){
   notify(root,msg,false);
  }
 }
+// Only reuse the already authorized list inside the same load action. Never share it
+// across sessions, preview selections, navigation, or a later click. The detail GET
+// still goes through the normal server authorization; opening a new chat still resolves afresh.
+function chatListScope(){
+ const access=window.freightAccess;
+ if(!access||typeof access.login!=="string"||!access.login||typeof access.role!=="string"||!access.role)return null;
+ try{return {access,login:access.login,role:access.role,path:location.pathname,
+  preview:[sessionStorage.getItem("freight-production-ooclsrndeygojtofuyte-preview"),sessionStorage.getItem("freight-staging-ibclzdkxiozbzmniiygv-preview")]};}catch{return null;}
+}
+function sameChatListScope(scope){
+ const now=chatListScope();
+ return !!scope&&!!now&&scope.access===now.access&&scope.login===now.login&&scope.role===now.role&&scope.path===now.path&&scope.preview.every((value,i)=>value===now.preview[i]);
+}
+function listedWritableChatId(list,order){
+ const chat=(Array.isArray(list?.chats)?list.chats:[]).find(x=>x?.order_code===order&&x.source_kind==="request"&&x.writable===true);
+ return typeof chat?.id==="string"&&chat.id.trim()?chat.id:"";
+}
 async function resolve(order){
  const list=await api("/api/chats");
  const chat=(list.chats||[]).filter(x=>x.order_code===order&&x.source_kind==="request").sort((a,b)=>Number(b.writable===true)-Number(a.writable===true))[0];
@@ -91,15 +108,15 @@ async function refresh(root,{first=false}={}){
  }catch(e){if(root.isConnected)notify(root,"Не удалось обновить чат: "+e.message,true);}
  finally{if(root.isConnected)root.dataset.vedLoading="false";}
 }
-async function init(root){
+async function init(root,listed=null){
  const order=trim(root.dataset.lwVedChatOrder);
- if(!order)return;
+ if(!order||listed&&(listed.order!==order||!sameChatListScope(listed.scope)))return;
  root.dataset.vedInit=order;
  root.dataset.vedChatId="";
  renderShell(root,order);
  active=root;
  try{
-  const id=await resolve(order);
+  const id=listed?listed.id:await resolve(order);
   if(!root.isConnected||root.dataset.vedInit!==order)return;
   root.dataset.vedChatId=id;
   await refresh(root,{first:true});
@@ -143,14 +160,15 @@ function setupPage(){
  if(heading&&heading.textContent!==chatTitle())heading.textContent=chatTitle();
  const current=location.hash==="#chats";
  cabinet.classList.toggle("lw-ved-chat-active",current);
- if(current&&(!pageListLoaded||Date.now()-pageListLoaded>60000)&&!pageBusy)loadPageChats(page);
+ if(current&&!pageListLoaded&&!pageBusy)loadPageChats(page);
 }
 async function loadPageChats(page,prefer=""){
- if(pageBusy)return;pageBusy=true;
+ if(pageBusy)return;pageBusy=true;pageListLoaded=Date.now();
+ const scope=chatListScope();
  const list=page.querySelector("[data-vc-orders]");if(list)list.textContent="Проверяем доступные перевозки…";
  try{
   const result=await api("/api/chats");
-  if(!page.isConnected)return;
+  if(!page.isConnected||scope&&!sameChatListScope(scope))return;
   const dedupe=new Map();
   for(const x of [...(result.chats||[]),...(result.awards||[])]){
    if(x.source_kind!=="request"||!x.order_code)continue;
@@ -169,7 +187,8 @@ async function loadPageChats(page,prefer=""){
   if(mount&&chosen&&dedupe.has(chosen)&&mount.dataset.lwVedChatOrder!==chosen){
    mount.dataset.lwVedChatOrder=chosen;
    mount.dataset.vedInit="";
-   init(mount);
+   const id=scope?listedWritableChatId(result,chosen):"";
+   void init(mount,id?{id,order:chosen,scope}:null);
   }
   pageListLoaded=Date.now();
  }catch(e){if(list)list.textContent="Не удалось получить список чатов: "+e.message;}
@@ -238,7 +257,5 @@ new MutationObserver(schedule).observe(document.getElementById("root")||document
 new MutationObserver(schedule).observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
 document.addEventListener("DOMContentLoaded",schedule);
 window.addEventListener("hashchange",()=>{pageListLoaded=0;schedule();});
-document.addEventListener("visibilitychange",()=>{if(!document.hidden&&active?.isConnected)refresh(active);});
-setInterval(()=>{if(!document.hidden&&active?.isConnected)refresh(active);},20000);
 schedule();
 })();
