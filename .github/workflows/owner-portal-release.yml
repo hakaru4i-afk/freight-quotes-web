@@ -7,8 +7,14 @@ on:
       - release-lock.json
       - scripts/release/locked-*.mjs
       - scripts/release/package-owner-approval.mjs
+      - scripts/release/package-owner-passkey.mjs
+      - release/owner-package-passkey.json
       - scripts/release/await-package-approval.mjs
       - tests/package-owner-approval.test.mjs
+      - tests/package-owner-passkey.test.mjs
+      - tests/package-owner-popup.test.mjs
+      - test/portal-feedback-center-20261107.js
+      - test/index.html
       - tests/await-package-approval.test.mjs
       - scripts/release/a04-inherited-review.mjs
       - tests/a04-inherited-review.test.mjs
@@ -79,7 +85,7 @@ jobs:
         with:
           package-manager-cache: false
           node-version: '24'
-      - run: node --test tests/locked-release.test.mjs tests/production-versioned-api-routing.test.mjs tests/package-owner-approval.test.mjs tests/await-package-approval.test.mjs tests/a04-inherited-review.test.mjs tests/a04-process-carry.test.mjs tests/a04-package-gate.test.mjs tests/a04-release-contract.test.mjs
+      - run: node --test tests/locked-release.test.mjs tests/production-versioned-api-routing.test.mjs tests/package-owner-approval.test.mjs tests/package-owner-passkey.test.mjs tests/package-owner-popup.test.mjs tests/await-package-approval.test.mjs tests/a04-inherited-review.test.mjs tests/a04-process-carry.test.mjs tests/a04-package-gate.test.mjs tests/a04-release-contract.test.mjs
       - name: A-04 Read-only exact source review preflight
         if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk'
         run: |
@@ -181,7 +187,7 @@ jobs:
         with:
           package-manager-cache: false
           node-version: '24'
-      - run: node --test tests/locked-release.test.mjs tests/production-versioned-api-routing.test.mjs tests/package-owner-approval.test.mjs tests/await-package-approval.test.mjs
+      - run: node --test tests/locked-release.test.mjs tests/production-versioned-api-routing.test.mjs tests/package-owner-approval.test.mjs tests/package-owner-passkey.test.mjs tests/package-owner-popup.test.mjs tests/await-package-approval.test.mjs
 
   verify:
     if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
@@ -498,6 +504,20 @@ jobs:
           set -euo pipefail
           umask 077
           node scripts/release/a04-package-gate.mjs candidate-web .release-pages "$RUNNER_TEMP/api-proof.json" | tee "$RUNNER_TEMP/a04-package-gate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log"
+      - name: Prepare the device approval challenge only when independently enrolled
+        id: package_challenge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE_APPROVAL_ISSUE: '339'
+        run: node scripts/release/await-package-approval.mjs prepare .release-pages .rollback-pages "$RUNNER_TEMP/a04-package-gate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log" "$RUNNER_TEMP/a04-package-approval-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+      - name: Publish the private run-bound approval challenge (not an approval)
+        if: steps.package_challenge.outputs.device_approval == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: owner-package-challenge-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.package_challenge.outputs.challenge_path }}
+          retention-days: 1
+          if-no-files-found: error
       - name: Obtain explicit Owner approval of the verified package SHA-256
         env:
           GH_TOKEN: ${{ github.token }}

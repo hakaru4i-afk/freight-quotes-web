@@ -22,6 +22,7 @@ const t=()=>titleTranslations[byLang],esc=s=>String(s??"").replace(/[&<>"']/g,c=
 let data={items:[],events:[],owner:false,role:""},loaded=false,showForm=false,draftCategory="",draftText="",selected="",registry="all",statusFilter="all",searchQuery="",message="",error="",busy=false,lastRoot=null;
 let releaseReadiness={taskId:'',ready:false,checks:[],passed:0,total:4,reason:'',message:'Ожидаются тесты'},releaseReadinessRequest=0;
 let releaseRun={taskId:'',status:'not_started',message:''},releaseProgressRequest=0;
+const submittedPackages=new Set();
 let publishedTask={taskId:'',evidence:null};
 let lockedQa={taskId:'',status:'unknown'},lockedQaSeq=0;
 const qaWords={
@@ -47,6 +48,15 @@ const releaseStageWords={
  en:{queued:'GitHub accepted the request. Waiting for the workflow.',verifying:'Verifying Owner approval and acceptance evidence.',backup:'Creating the backup and testing recovery.',publishing:'Publishing the API and website.',readback:'Verifying the deployed API and files.',published:'Released. Production has been verified.',verificationFailed:'Owner approval or required evidence is missing.',backupFailed:'Backup or recovery is unverified.',releaseFailed:'Publication stopped. Open the release log for details.',readbackFailed:'The deployed release is unverified.',unknown:'GitHub run results are unavailable.',help:'A full release requires a compatible candidate, complete acceptance, verified recovery, and Owner approval.'},
  zh:{queued:'GitHub 已接受请求，工作流正在排队。',verifying:'正在验证所有者批准和验收证据。',backup:'正在创建备份并验证恢复。',publishing:'正在发布 API 和网站。',readback:'正在验证已部署的 API 和文件。',published:'已发布，生产环境已验证。',verificationFailed:'缺少所有者批准或必要的验证结果。',backupFailed:'尚未验证备份或恢复。',releaseFailed:'发布已停止，请查看发布日志。',readbackFailed:'尚未验证实际发布结果。',unknown:'暂时无法取得 GitHub 运行结果。',help:'完整发布必须使用兼容的候选版本，并完成验收、恢复验证和所有者批准。'}
 };
+const packageWords={
+ ru:{waiting:'Пакет проверен. Требуется личное подтверждение Владельца.',approve:'Подтвердить проверенный пакет',submitted:'Подпись передана. Ожидается независимая проверка.',unknown:'Передача подписи не подтверждена. Не повторяйте отправку; проверьте журнал.',error:'Подтверждение не выполнено.'},
+ en:{waiting:'Package verified. Personal Owner confirmation required.',approve:'Confirm verified package',submitted:'Signature delivered. Independent verification is pending.',unknown:'Delivery unconfirmed. Do not resubmit; check the release log.',error:'Confirmation was not completed.'},
+ zh:{waiting:'软件包已验证，等待所有者本人批准。',approve:'确认已验证的软件包',submitted:'签名已提交，等待独立验证。',unknown:'签名传递未确认，请勿重复提交，检查发布日志。',error:'未完成确认。'}
+};
+function canApprovePackage(run,item){
+ return data.owner&&item&&run?.taskId===item.id&&run.stage==='awaiting-package-approval'&&run.status==='in_progress'&&run.deviceApprovalEnabled===true&&
+  releaseRequestId.test(run.requestId||'')&&Number.isSafeInteger(run.runId)&&run.runId>0&&Number.isSafeInteger(run.runAttempt)&&run.runAttempt>0&&!submittedPackages.has(run.runId+':'+run.runAttempt);
+}
 const releaseStageKeys={queued:'queued',verifying:'verifying',backup:'backup','publishing-pages':'publishing','verifying-production':'readback'};
 const releaseFailureKeys={RELEASE_VERIFICATION_UNPROVEN:'verificationFailed',BACKUP_ERROR:'backupFailed',RELEASE_ERROR:'releaseFailed',PRODUCTION_READBACK_UNPROVEN:'readbackFailed',GITHUB_RELEASE_JOBS_UNAVAILABLE:'unknown'};
 const releaseWorkflow='https://github.com/hakaru4i-afk/freight-quotes-web/actions/workflows/owner-portal-release.yml';
@@ -79,7 +89,8 @@ function releaseProgressText(run){
  if(run.status==='dispatch_unknown')return exactReleaseWords[byLang].unknown;
  if(run.status==='dispatch_rejected')return exactReleaseWords[byLang].rejected;
  if(run.status==='awaiting_owner')return hasExactReleaseIntent(run)?exactReleaseWords[byLang].awaiting:releaseIntentWords[byLang].awaiting;
- if(run.status==='unknown')return words.unknown;
+ if(run.stage==='awaiting-package-approval')return packageWords[byLang].waiting;
+  if(run.status==='unknown')return words.unknown;
  if(run.status==='failed')return words[releaseFailureKeys[run.reason]]||words.releaseFailed;
  return words[releaseStageKeys[run.stage]]||releaseT()[run.status]||releaseT().unstarted;
 }
@@ -315,6 +326,7 @@ function detail(){
   (runState.status!=='not_started'||!execution?'<p class="'+(isConfirmed?'pf-ci-success':'pf-ci-wait')+'" role="status">'+esc(notice)+'</p>':'')+
   '<small>'+esc(releaseStageWords[byLang].help)+'</small>'+verifiedCountsMarkup(runState.workflowSteps,classificationText()[10])+
   (actionUrl&&actionUrl!==releaseWorkflow?'<p><a href="'+esc(actionUrl)+'" target="_blank" rel="noopener noreferrer">'+esc(lines.journal)+'</a></p>':'')+
+  (canApprovePackage(runState,item)?'<button class="pf-primary" type="button" data-pf="approve-package" '+(busy?'disabled':'')+'>'+esc(packageWords[byLang].approve)+'</button>':'')+
   (intent&&!exactIntent?'<p><a href="'+releaseWorkflow+'" target="_blank" rel="noopener noreferrer">'+esc(intentLines.open)+'</a></p>'+
     '<small>'+esc(intentLines.fields)+'</small><dl><dt>task_id</dt><dd><code>'+esc(runState.taskId)+'</code></dd><dt>request_id</dt><dd><code>'+esc(runState.requestId)+'</code></dd></dl>':
    '<button class="pf-primary" type="button" data-pf="release-update" '+(!releaseReady||isRunning||isConfirmed||isUnverified||busy?'disabled':'')+'>'+esc(isRunning?lines.running:lines.launch)+'</button>')+'</section>':'';
@@ -521,6 +533,46 @@ async function runExactRelease(item){
   busy=false;message=releaseProgressText(releaseRun);render();void refreshReleaseProgress();
  }catch(e){busy=false;error=t().error+': '+e.message;render();void refreshReleaseProgress();}
 }
+async function approveExactPackage(item){
+ if(busy||!canApprovePackage(releaseRun,item))return;
+ const expected={id:item.id,runId:releaseRun.runId,attempt:releaseRun.runAttempt,requestId:releaseRun.requestId};
+ const words=packageWords[byLang],popup=window.open('about:blank','_blank','popup,width=800,height=700');
+ if(!popup){error=words.error;render();return;}
+ busy=true;error='';message='';render();
+ let listener,timer,closedTimer,submitted=false;
+ try{
+  const response=await fetch(api+'?packageApproval='+encodeURIComponent(item.id),{cache:'no-store'});
+  const body=await response.json();
+  if(!response.ok||body.ok!==true||body.taskId!==expected.id||body.requestId!==expected.requestId||
+   body.runId!==expected.runId||body.attempt!==expected.attempt||selected!==item.id||!data.owner)throw Error('SCOPE');
+  const url=new URL(body.approvalUrl);
+  if(url.protocol!=='https:'||url.port||url.username||url.password||!url.hostname.endsWith('.workers.dev')||
+   url.pathname!=='/owner/approve-package'||url.search||url.hash||body.pin?.origin!==url.origin)throw Error('ORIGIN');
+  const assertion=await new Promise((resolve,reject)=>{
+   let sent=false;
+   listener=ev=>{
+    if(ev.source!==popup||ev.origin!==url.origin||ev.data?.protocol!=='FREIGHT_OWNER_PACKAGE_WEBAUTHN_V1')return;
+    if(selected!==item.id||!data.owner){reject(Error('TASK_CHANGED'));return;}
+    if(ev.data.type==='freight-package-approval-ready-v1'&&!sent){
+     sent=true;popup.postMessage({type:'freight-package-approval-request-v1',pending:body.pending,pin:body.pin},url.origin);
+    }else if(sent&&ev.data.type==='freight-package-approval-signature-v1'&&ev.data.assertion)resolve(ev.data.assertion);
+   };
+   window.addEventListener('message',listener);
+   timer=setTimeout(()=>reject(Error('EXPIRED')),Math.max(0,Math.min(20*60000,body.pending?.request?.expiresAt-Date.now()||0)));
+   closedTimer=setInterval(()=>{if(popup.closed)reject(Error('CLOSED'));},300);
+   popup.location.replace(url.href);
+  });
+  if(selected!==item.id||!data.owner)throw Error('TASK_CHANGED');
+  submitted=true;submittedPackages.add(expected.runId+':'+expected.attempt);
+  const receipt=await apiCall('post',{action:'signed_package_approval',...expected,assertion});
+  message=receipt.transportStatus==='signature_submitted'&&receipt.releaseAuthorized===false?words.submitted:words.unknown;
+ }catch{error=submitted?words.unknown:words.error;}
+ finally{
+  if(listener)window.removeEventListener('message',listener);
+  clearTimeout(timer);clearInterval(closedTimer);if(!popup.closed)popup.close();busy=false;render();
+  if(submitted&&selected===item.id)void refreshReleaseProgress();
+ }
+}
 async function runAction(payload){
  if(busy)return;
  busy=true;error="";message="";render();
@@ -561,6 +613,7 @@ document.addEventListener("click",ev=>{
  if(action==='start-locked-qa'){
   const item=data.items.find(i=>i.id===selected);if(item)void startLockedQa(item);
  }
+ if(action==='approve-package'){const item=data.items.find(i=>i.id===selected);if(item)void approveExactPackage(item);}
  if(action==="release-update"){
   const item=data.items.find(i=>i.id===selected);
   if(isReleaseReady(item,data.owner,releaseReadiness,executionByFeedback.get(item?.id))&&!busy)
