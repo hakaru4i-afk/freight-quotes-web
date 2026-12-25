@@ -133,8 +133,10 @@ jobs:
           rows=[r for page in pages for r in page if isinstance(r,dict) and "pull_request" not in r and os.environ["TASK_UUID"] in str(r.get("title",""))]
           exact=[r for r in rows if r.get("title")==os.environ["ISSUE_TITLE"]]
           assert len(exact)==len(rows)==1, "CODEX_HANDOFF_ISSUE_AMBIGUOUS"
-          print(exact[0]["number"])')"
-          test -n "$issue"
+          number=exact[0].get("number")
+          assert type(number) is int and 1<=number<=999999999999999, "CODEX_HANDOFF_ISSUE_NUMBER_INVALID"
+          print(number)')"
+          [[ "$issue" =~ ^[1-9][0-9]{0,14}$ ]]
           export ISSUE_TITLE="$issue_title"
           gh issue view "$issue" --json title,body,state | python3 -c 'import os,json,sys
           row=json.load(sys.stdin)
@@ -167,9 +169,22 @@ jobs:
             exit 0
           fi
           git switch --detach FETCH_HEAD
-          echo "TASK_ISSUE=$issue" >> "$GITHUB_ENV"
-          echo "TASK_BRANCH=$branch" >> "$GITHUB_ENV"
-          echo "TASK_HEAD=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          # Write only three canonical, single-line values using the trusted workflow
+          # body; never execute a helper from the checked-out task branch.
+          python3 - "$issue" "$branch" "$(git rev-parse HEAD)" <<'PYHANDOFFENV'
+          import os, re, sys
+          issue, branch, head = sys.argv[1:]
+          uuid = r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}"
+          fields = (
+              ("TASK_ISSUE", issue, r"[1-9][0-9]{0,14}"),
+              ("TASK_BRANCH", branch, r"owner-task/" + uuid),
+              ("TASK_HEAD", head, r"[a-f0-9]{40}"),
+          )
+          if not all(re.fullmatch(pattern, value, flags=re.ASCII) for _, value, pattern in fields):
+              raise SystemExit("CODEX_HANDOFF_ENV_INVALID")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="ascii", newline="\n") as output:
+              output.writelines(f"{key}={value}\n" for key, value, _ in fields)
+          PYHANDOFFENV
 
           echo CODEX_PR_LOOKUP_FAILED > "$OWNER_CODEX_TEMP/failure"
           existing_pr="$(gh pr list --state open --base main --head "$branch" --json url,isCrossRepository \
