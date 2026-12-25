@@ -23,6 +23,19 @@ let data={items:[],events:[],owner:false,role:""},loaded=false,showForm=false,dr
 let releaseReadiness={taskId:'',ready:false,checks:[],passed:0,total:4,reason:'',message:'Ожидаются тесты'},releaseReadinessRequest=0;
 let releaseRun={taskId:'',status:'not_started',message:''},releaseProgressRequest=0;
 let publishedTask={taskId:'',evidence:null};
+let lockedQa={taskId:'',status:'unknown'},lockedQaSeq=0;
+const qaWords={
+ ru:{title:'Защищённая приёмка QA',launch:'Запустить QA',resume:'Продолжить QA',not_started:'Проверки ещё не запускались.',queued:'Запрос в очереди GitHub.',in_progress:'Выполняются проверки QA.',failed:'QA не пройден. Смотрите журнал.',diagnostic_completed:'Диагностика завершена. Итоговая приёмка ещё не подтверждена.',evidence_available:'Отчёт приёмки доступен для проверки. Публикация не разрешена.',dispatch_unknown:'Отправка не подтверждена. Повторный запуск заблокирован.',dispatch_rejected:'GitHub отклонил запрос.',unknown:'Состояние QA не подтверждено.',log:'Журнал QA'},
+ en:{title:'Protected QA acceptance',launch:'Start QA',resume:'Continue QA',not_started:'QA has not started.',queued:'Queued in GitHub.',in_progress:'QA checks are running.',failed:'QA failed. See the log.',diagnostic_completed:'Diagnostics completed. Final acceptance is not confirmed.',evidence_available:'Acceptance evidence is available for verification. Publication is not authorized.',dispatch_unknown:'Dispatch unconfirmed. Duplicate dispatch blocked.',dispatch_rejected:'GitHub rejected the request.',unknown:'QA state is unverified.',log:'QA log'},
+ zh:{title:'受保护的 QA 验收',launch:'启动 QA',resume:'继续 QA',not_started:'尚未启动检查。',queued:'GitHub 排队中。',in_progress:'正在运行 QA 检查。',failed:'QA 未通过，请查看日志。',diagnostic_completed:'诊断已完成，最终验收尚未确认。',evidence_available:'验收证据可供验证，未授权发布。',dispatch_unknown:'发送未确认，禁止重复启动。',dispatch_rejected:'GitHub 拒绝请求。',unknown:'QA 状态尚未验证。',log:'QA 日志'}
+};
+function qaEligible(item,execution){return Boolean(data.owner&&item&&['in_progress','release'].includes(item.status)&&execution?.decision==='accepted'&&execution?.checksPassed===true);}
+function lockedQaMarkup(item,execution){
+ if(!qaEligible(item,execution))return '';
+ const w=qaWords[byLang],q=lockedQa.taskId===item.id?lockedQa:{status:'unknown'};
+ const url=typeof q.url==='string'&&/^https:\/\/github\.com\/hakaru4i-afk\/freight-quotes-web\/actions\/runs\/[1-9][0-9]*$/.test(q.url)?q.url:'';
+ return '<section class="pf-release-guard" aria-label="'+esc(w.title)+'"><h4>'+esc(w.title)+'</h4><p role="status">'+esc(w[q.status]||w.unknown)+'</p>'+verifiedCountsMarkup(q.workflowSteps,classificationText()[10])+(url?'<p><a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(w.log)+'</a></p>':'')+'<button class="pf-primary" type="button" data-pf="start-locked-qa" '+(busy||q.status!=='not_started'?'disabled':'')+'>'+esc(w.launch)+'</button></section>';
+}
 const releaseWords={
  ru:{prepare:'Запустить проверки',preflightQueued:'Проверяются базовые тесты, E2E на main и свежая резервная копия',prepareHelp:'Подготовка запускает только тесты; итоги появятся в X/4.',testsSummary:'Ожидаются тесты',readySummary:'Проверки пройдены, можно выпускать',blocked:'Ожидается завершение разработки (100%).',candidateMissing:'Кандидат выпуска не привязан к этой заявке: 4 проверки ещё не подготовлены.',candidateInvalid:'Для выпуска не указаны корректные SHA и четыре группы проверок.',checksPending:'Не все проверки frontend, backend, E2E и восстановления завершились успешно.',checksUnavailable:'Подтверждение проверок из GitHub сейчас недоступно.',devComplete:'Выпуск доступен после завершения разработки (100%).',title:'Публикация обновления',launch:'Выпустить обновление',running:'Выпуск выполняется',unstarted:'Нажмите кнопку для запуска проверок и публикации',queued:'Запрос принят GitHub; ожидается запуск',in_progress:'Выполняются проверки и публикация',failed:'Выпуск остановлен. Откройте журнал GitHub Actions',published:'Публикация подтверждена GitHub Actions',unknown:'Статус GitHub временно недоступен',journal:'Журнал выпуска'},
  en:{prepare:'Run release checks',preflightQueued:'Checking source tests, main E2E and a recent backup',prepareHelp:'Preflight runs checks only; results appear in X/4.',testsSummary:'Waiting for tests',readySummary:'Checks passed, ready to release',blocked:'Waiting for completed development (100%).',candidateMissing:'No release candidate is linked to this task; the four release checks are not configured yet.',candidateInvalid:'Valid source SHAs and all four check groups are missing.',checksPending:'Not all frontend, backend, E2E and recovery checks have passed.',checksUnavailable:'GitHub check evidence is currently unavailable.',devComplete:'Release is available once development reaches 100%.',title:'Publish update',launch:'Start release',running:'Release in progress',unstarted:'Start tests and publication with this button',queued:'GitHub accepted the request; waiting to start',in_progress:'Verification and publication in progress',failed:'Release stopped. Open GitHub Actions logs',published:'Publication confirmed by GitHub Actions',unknown:'GitHub status temporarily unavailable',journal:'Release log'},
@@ -175,25 +188,24 @@ function matchesFeedbackNumber(item,query){
  return code.includes(value);
 }
 
-const frLabels={
- ru:[['Минимальная','Лёгкая','Стандартная','Сложная','Критическая','Инфраструктурная','Глобальная'],['Блокирующий','Критический','Высокий','Обычный','Низкий'],'Категория A–G','Приоритет P0–P4','Рекомендация','Утверждено Владельцем','Минимум QA: защищённая полная приёмка до проверки diff и зависимостей','Целевое время QA/выпуска','Сохранить категорию и приоритет','Не утверждено','Проверки GitHub','Шаги выпуска','Последняя активность','Отдельный план','Поэтапно'],
- en:[['Minimal','Light','Standard','Complex','Critical','Infrastructure','Global'],['Blocking','Critical','High','Normal','Low'],'Category A–G','Priority P0–P4','Recommendation','Owner approved','QA minimum: protected full acceptance until diff and dependencies are verified','Target QA/release time','Save category and priority','Not approved','GitHub checks','Release steps','Last activity','Separate plan','Phased'],
- zh:[['最小','轻量','标准','复杂','关键','基础设施','全局'],['阻塞','关键','高','普通','低'],'类别 A–G','优先级 P0–P4','系统建议','所有者已批准','验证差异及依赖前须完整受保护验收','测试与发布目标时间','保存类别和优先级','未批准','GitHub 检查','发布步骤','最后活动','独立计划','分阶段']
+const classificationLabels={
+ ru:[['Минимальная','Лёгкая','Стандартная','Сложная','Критическая','Инфраструктурная','Глобальная'],['Блокирующий','Критический','Высокий','Обычный','Низкий'],'Категория A–G','Приоритет P0–P4','Рекомендация','Утверждено Владельцем','Минимум QA: защищённая полная приёмка до проверки diff и зависимостей','Сохранить категорию и приоритет','Не утверждено','Проверки GitHub','Шаги выпуска','Последняя активность'],
+ en:[['Minimal','Light','Standard','Complex','Critical','Infrastructure','Global'],['Blocking','Critical','High','Normal','Low'],'Category A–G','Priority P0–P4','Recommendation','Owner approved','QA minimum: protected full acceptance until diff and dependencies are verified','Save category and priority','Not approved','GitHub checks','Release steps','Last activity'],
+ zh:[['最小','轻量','标准','复杂','关键','基础设施','全局'],['阻塞','关键','高','普通','低'],'类别 A–G','优先级 P0–P4','系统建议','所有者已批准','验证差异及依赖前须完整受保护验收','保存类别和优先级','未批准','GitHub 检查','发布步骤','最后活动']
 };
-const fr=()=>frLabels[byLang]||frLabels.ru;
-const frClass=c=>/^[A-G]$/.test(String(c||''))?c+' — '+fr()[0][c.charCodeAt(0)-65]:fr()[9];
-const frPriority=c=>/^P[0-4]$/.test(String(c||''))?c+' — '+fr()[1][Number(c[1])]:fr()[9];
-function fastReleaseSummary(e){
- const p=e?.fastRelease,r=e?.fastReleaseRecommendation,code=p?.effectiveCategory||r?.category;
- const target=({A:'5–10',B:'10–15',C:'15–30',D:'30–45',E:'45–60'})[code]||(code==='G'?fr()[14]:code==='F'?fr()[13]:'—');
- return '<section class="pf-codex-progress"><strong>'+esc(fr()[4])+'</strong><p>'+esc(frClass(r?.category))+' · '+esc(r?.reason||fr()[9])+'</p><p>'+esc(fr()[5])+': '+esc(p?frClass(p.category)+' / '+frPriority(p.priority):fr()[9])+'</p><p>'+esc(fr()[6])+': '+esc(frClass(code))+'</p><small>'+esc(fr()[7])+': '+esc(target)+'</small></section>';
+const classificationText=()=>classificationLabels[byLang]||classificationLabels.ru;
+const classificationCategory=c=>/^[A-G]$/.test(String(c||''))?c+' — '+classificationText()[0][c.charCodeAt(0)-65]:classificationText()[8];
+const classificationPriority=c=>/^P[0-4]$/.test(String(c||''))?c+' — '+classificationText()[1][Number(c[1])]:classificationText()[8];
+function taskClassificationSummary(e){
+ const p=e?.taskClassification,r=e?.taskClassificationRecommendation,code=p?.effectiveCategory||r?.category;
+ return '<section class="pf-codex-progress"><strong>'+esc(classificationText()[4])+'</strong><p>'+esc(classificationCategory(r?.category))+' · '+esc(r?.reason||classificationText()[8])+'</p><p>'+esc(classificationText()[5])+': '+esc(p?classificationCategory(p.category)+' / '+classificationPriority(p.priority):classificationText()[8])+'</p><p>'+esc(classificationText()[6])+': '+esc(classificationCategory(code))+'</p></section>';
 }
-function fastReleaseFields(e){
- const category=e?.fastRelease?.category||e?.fastReleaseRecommendation?.category||'',priority=e?.fastRelease?.priority||'';
- return '<label>'+esc(fr()[2])+'<select name="fastReleaseCategory" required><option value="">—</option>'+Array.from('ABCDEFG').map(c=>'<option value="'+c+'"'+(category===c?' selected':'')+'>'+esc(frClass(c))+'</option>').join('')+'</select></label>'+
- '<label>'+esc(fr()[3])+'<select name="fastReleasePriority" required><option value="">—</option>'+['P0','P1','P2','P3','P4'].map(c=>'<option value="'+c+'"'+(priority===c?' selected':'')+'>'+esc(frPriority(c))+'</option>').join('')+'</select></label>';
+function taskClassificationFields(e){
+ const category=e?.taskClassification?.category||e?.taskClassificationRecommendation?.category||'',priority=e?.taskClassification?.priority||'';
+ return '<label>'+esc(classificationText()[2])+'<select name="taskCategory" required><option value="">—</option>'+Array.from('ABCDEFG').map(c=>'<option value="'+c+'"'+(category===c?' selected':'')+'>'+esc(classificationCategory(c))+'</option>').join('')+'</select></label>'+
+ '<label>'+esc(classificationText()[3])+'<select name="taskPriority" required><option value="">—</option>'+['P0','P1','P2','P3','P4'].map(c=>'<option value="'+c+'"'+(priority===c?' selected':'')+'>'+esc(classificationPriority(c))+'</option>').join('')+'</select></label>';
 }
-const frSelection=form=>({category:form.elements.fastReleaseCategory.value,priority:form.elements.fastReleasePriority.value});
+const classificationSelection=form=>({category:form.elements.taskCategory.value,priority:form.elements.taskPriority.value});
 function verifiedCountsMarkup(counts,title){
  if(!counts||!Number.isInteger(counts.total)||counts.total<1)return '';
  const keys=['pass','fail','skip','blocked','running','pending','cancelled'];
@@ -201,9 +213,9 @@ function verifiedCountsMarkup(counts,title){
  return '<div class="pf-ci-counts"><strong>'+esc(title)+': '+counts.pass+'/'+counts.total+'</strong><p>'+keys.map(k=>k.toUpperCase()+' '+counts[k]).join(' · ')+'</p><progress value="'+counts.pass+'" max="'+counts.total+'" aria-label="'+esc(title)+'"></progress>'+
  (Array.isArray(counts.items)?'<details><summary>'+esc(title)+'</summary><ul>'+counts.items.map(x=>'<li>'+esc(x.name)+' — '+esc(String(x.state).toUpperCase())+(x.reason?' · '+esc(x.reason):'')+'</li>').join('')+'</ul></details>':'')+'</div>';
 }
-function fastReleaseQueueOrder(a,b){
+function taskPriorityQueueOrder(a,b){
  const ea=executionByFeedback.get(a.id),eb=executionByFeedback.get(b.id);
- const rank=x=>/^P[0-4]$/.test(x?.fastRelease?.priority||'')?Number(x.fastRelease.priority[1]):5;
+ const rank=x=>/^P[0-4]$/.test(x?.taskClassification?.priority||'')?Number(x.taskClassification.priority[1]):5;
  const deadline=(e,i)=>e?.deadline||i.release_date||'9999-12-31';
  return rank(ea)-rank(eb)||deadline(ea,a).localeCompare(deadline(eb,b))||String(a.created_at||'').localeCompare(String(b.created_at||''));
 }
@@ -217,15 +229,15 @@ function queueCheckSummary(){
  if(!rows.length)return missing;
  const keys=['pass','fail','skip','blocked','running','pending','cancelled','total'];
  const total=Object.fromEntries(keys.map(k=>[k,rows.reduce((n,x)=>n+(Number.isInteger(x[k])?x[k]:0),0)]));
- return verifiedCountsMarkup(total,fr()[10]+' ('+rows.length+'/'+active.length+')')+missing;
+ return verifiedCountsMarkup(total,classificationText()[9]+' ('+rows.length+'/'+active.length+')')+missing;
 }
-async function saveFastRelease(item,fastRelease){
+async function saveTaskClassification(item,classification){
  if(busy||!data.owner)return;
  const e=executionByFeedback.get(item.id);if(!e?.recordId)return;
  busy=true;error='';render();
- try{const response=await fetch('/api/owner-register-execution',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'configure_fast_release',register:e.register,recordId:e.recordId,fastRelease})});
+ try{const response=await fetch('/api/owner-register-execution',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'configure_task_classification',register:e.register,recordId:e.recordId,taskClassification:classification})});
  const out=await response.json();if(!response.ok||!out.ok)throw Error(out.error||'HTTP '+response.status);
- message=fr()[5];
+ message=classificationText()[5];
  }catch(err){error=t().error+': '+err.message;}
  finally{busy=false;await fetchExecutions();render();}
 }
@@ -242,7 +254,7 @@ function visibleFeedbackItems(){
   else if(statusFilter!=="all")rows=rows.filter(i=>!isArchived(i)&&feedbackLifecycle(i)===statusFilter);
  }
  const filtered=rows.filter(i=>matchesFeedbackNumber(i,searchQuery));
- return data.owner&&statusFilter!=='archive'?filtered.slice().sort((a,b)=>{if(isArchived(a)!==isArchived(b))return isArchived(a)?1:-1;return isArchived(a)?String(b.created_at||'').localeCompare(String(a.created_at||'')):fastReleaseQueueOrder(a,b);}):filtered;
+ return data.owner&&statusFilter!=='archive'?filtered.slice().sort((a,b)=>{if(isArchived(a)!==isArchived(b))return isArchived(a)?1:-1;return isArchived(a)?String(b.created_at||'').localeCompare(String(a.created_at||'')):taskPriorityQueueOrder(a,b);}):filtered;
 }
 function itemsList(){
  const rows=visibleFeedbackItems();
@@ -253,7 +265,7 @@ function itemsList(){
  const search='<label class="pf-number-search">'+esc(feedbackSearchLabel())+'<input id="pf-number-search" type="search" value="'+esc(searchQuery)+'" placeholder="IM-2026-000001" aria-label="'+esc(feedbackSearchLabel())+'" maxlength="40"></label>';
  return filters+search+'<div class="pf-list">'+(rows.length?rows.map(i=>'<button type="button" class="pf-item '+(selected===i.id?'pf-selected':'')+'" data-pf-id="'+esc(i.id)+'" aria-label="'+esc(i.code)+'">'+
  '<span class="pf-item-top"><strong>'+esc(i.code)+'</strong>'+badge(i)+'</span><span class="pf-item-type">'+esc(categoryLabels[i.category]||i.category)+' · '+esc(registerLabels[i.journal]||"")+'</span>'+
- (data.owner&&!isArchived(i)?'<span class="pf-item-meta">'+esc(frClass(executionByFeedback.get(i.id)?.fastRelease?.category)+' / '+frPriority(executionByFeedback.get(i.id)?.fastRelease?.priority))+'</span>':'')+
+ (data.owner&&!isArchived(i)?'<span class="pf-item-meta">'+esc(classificationCategory(executionByFeedback.get(i.id)?.taskClassification?.category)+' / '+classificationPriority(executionByFeedback.get(i.id)?.taskClassification?.priority))+'</span>':'')+
  '<span class="pf-description">'+esc(i.description)+'</span><span class="pf-item-meta">'+esc(data.owner?i.sender_role+" · "+i.sender_login:formatTime(i.created_at))+'</span>'+
  (i.release_date?'<span class="pf-release">'+esc(t().date)+': '+esc(i.release_date)+'</span>':'')+
  '</button>').join(""):'<div class="pf-empty">'+esc(t().empty)+'</div>')+'</div>';
@@ -275,13 +287,13 @@ function detail(){
  const taskRunUrl=typeof execution?.githubRunUrl==='string'&&/^https:\/\/github\.com\/hakaru4i-afk\/freight-quotes-web\/actions\/runs\/[0-9]+$/.test(execution.githubRunUrl)?execution.githubRunUrl:'';
  const deadlineStage=deadlineState(item,execution);
  const deadlinePanel=!archived&&!alreadyPublished&&deadlineStage?'<p class="pf-deadline-state" role="status">'+esc(deadlineStage)+'</p>':'';
- const progressPanel=!archived&&execution?'<section class="pf-codex-progress" aria-label="'+esc(developmentLabel)+'"><strong>'+esc(developmentLabel)+'</strong><p role="status">'+esc(progressText)+'</p>'+backendEvidenceMarkup(execution)+verifiedCountsMarkup(execution.checkProgress,fr()[10])+(execution.lastActivity?'<small>'+esc(fr()[12])+': '+esc(formatTime(execution.lastActivity))+'</small>':'')+
+ const progressPanel=!archived&&execution?'<section class="pf-codex-progress" aria-label="'+esc(developmentLabel)+'"><strong>'+esc(developmentLabel)+'</strong><p role="status">'+esc(progressText)+'</p>'+backendEvidenceMarkup(execution)+verifiedCountsMarkup(execution.checkProgress,classificationText()[9])+(execution.lastActivity?'<small>'+esc(classificationText()[11])+': '+esc(formatTime(execution.lastActivity))+'</small>':'')+
   (!alreadyPublished&&execution.lastError&&!(githubRegistered&&String(execution.lastError).startsWith('CODEX_'))?'<p role="alert">'+esc((codexErrorLabels[byLang]||codexErrorLabels.ru)[execution.lastError]||execution.lastError)+'</p>':'')+
   (taskRunUrl?'<a href="'+esc(taskRunUrl)+'" target="_blank" rel="noopener noreferrer">GitHub Actions</a>':'')+'</section>':'';
  const words=byLang==='en'?{send:'Start development',tip:'Creates a GitHub issue and branch without Codex or paid API. To implement code, paste the copied prompt into ChatGPT.',date:'Completion deadline',copy:'Copy task for ChatGPT',registered:'Task registered in GitHub. To implement the code, paste the task into ChatGPT.',issues:'Open GitHub issues'}:
   byLang==='zh'?{send:'启动开发',tip:'在 GitHub 创建任务和分支，无需 Codex 或付费 API。编写代码需要将任务发送给 ChatGPT。',date:'完成截止日期',copy:'复制 ChatGPT 开发任务',registered:'任务已登记至 GitHub。将任务粘贴到 ChatGPT 以开始编写代码。',issues:'打开 GitHub 任务'}:
   {send:'Запустить разработку',tip:'Создаёт задачу и ветку GitHub без Codex и платного API. Для написания кода отправьте запрос в ChatGPT.',date:'Дедлайн исполнения',copy:'Скопировать задание для ChatGPT',registered:'Задача зарегистрирована в GitHub. Отправьте скопированный запрос в ChatGPT для написания кода.',issues:'Открыть задачи GitHub'};
- const handoffPanel=alreadyPublished?'<section class="pf-published-receipt"><p>'+esc(byLang==='en'?'Already published. No second Codex launch or release needed.':byLang==='zh'?'已发布，无需再次运行 Codex 或重新发布。':'Уже опубликовано. Повторный запуск Codex или выпуска не требуется.')+'</p><a href="https://github.com/hakaru4i-afk/freight-quotes-web/actions/runs/45224707351" target="_blank" rel="noopener noreferrer">'+esc(byLang==='en'?'Verified SH64 release':byLang==='zh'?'已验证的 SH64 发布':'Подтверждённый выпуск SH64')+'</a></section>':(handoff?'<form id="pf-development-handoff" class="pf-form" data-id="'+esc(item.id)+'"><h4>'+esc(words.send)+'</h4><p>'+esc(words.tip)+'</p><label>'+esc(words.date)+'<input type="date" name="deadline" required value="'+esc(execution.deadline||item.release_date||'')+'"/></label>'+fastReleaseFields(execution)+'<button type="submit" class="pf-primary" '+(handoffBusy||busy?'disabled':'')+'>'+esc(words.send)+'</button></form>':'')+
+ const handoffPanel=alreadyPublished?'<section class="pf-published-receipt"><p>'+esc(byLang==='en'?'Already published. No second Codex launch or release needed.':byLang==='zh'?'已发布，无需再次运行 Codex 或重新发布。':'Уже опубликовано. Повторный запуск Codex или выпуска не требуется.')+'</p><a href="https://github.com/hakaru4i-afk/freight-quotes-web/actions/runs/45224707351" target="_blank" rel="noopener noreferrer">'+esc(byLang==='en'?'Verified SH64 release':byLang==='zh'?'已验证的 SH64 发布':'Подтверждённый выпуск SH64')+'</a></section>':(handoff?'<form id="pf-development-handoff" class="pf-form" data-id="'+esc(item.id)+'"><h4>'+esc(words.send)+'</h4><p>'+esc(words.tip)+'</p><label>'+esc(words.date)+'<input type="date" name="deadline" required value="'+esc(execution.deadline||item.release_date||'')+'"/></label>'+taskClassificationFields(execution)+'<button type="submit" class="pf-primary" '+(handoffBusy||busy?'disabled':'')+'>'+esc(words.send)+'</button></form>':'')+
   (githubHandoffReady?'<section class="pf-development-chatgpt"><p>'+esc(words.registered)+'</p><button type="button" class="pf-secondary" data-pf="copy-development-prompt" '+(busy||handoffBusy?'disabled':'')+'>'+esc(words.copy)+'</button><p><a href="https://github.com/hakaru4i-afk/freight-quotes-web/issues" target="_blank" rel="noopener noreferrer">'+esc(words.issues)+'</a></p></section>':'');
  const ev=data.events.filter(e=>e.request_id===item.id).slice().sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
  const choices=(transitions[item.status]||[]).filter(status=>!['completed','release'].includes(status)&&!alreadyPublished&&!['in_progress','review_pending','accepted'].includes(execution?.decision));
@@ -298,10 +310,10 @@ function detail(){
  const intentLines=releaseIntentWords[byLang];
  const notice=runState.status==='not_started'&&!releaseReady?progressText:releaseProgressText(runState);
  const actionUrl=typeof runState.url==='string'&&/^https:\/\/github\.com\/hakaru4i-afk\/freight-quotes-web\/actions\/(?:runs\/[1-9][0-9]*|workflows\/owner-portal-release\.yml)$/.test(runState.url)?runState.url:'';
- const releaseControls=releaseEligible?'<section class="pf-release-guard" aria-label="'+esc(lines.title)+'">'+
+ const releaseControls=releaseEligible?lockedQaMarkup(item,execution)+'<section class="pf-release-guard" aria-label="'+esc(lines.title)+'">'+
   '<h4>'+esc(lines.title)+'</h4>'+
   (runState.status!=='not_started'||!execution?'<p class="'+(isConfirmed?'pf-ci-success':'pf-ci-wait')+'" role="status">'+esc(notice)+'</p>':'')+
-  '<small>'+esc(releaseStageWords[byLang].help)+'</small>'+verifiedCountsMarkup(runState.workflowSteps,fr()[11])+
+  '<small>'+esc(releaseStageWords[byLang].help)+'</small>'+verifiedCountsMarkup(runState.workflowSteps,classificationText()[10])+
   (actionUrl&&actionUrl!==releaseWorkflow?'<p><a href="'+esc(actionUrl)+'" target="_blank" rel="noopener noreferrer">'+esc(lines.journal)+'</a></p>':'')+
   (intent&&!exactIntent?'<p><a href="'+releaseWorkflow+'" target="_blank" rel="noopener noreferrer">'+esc(intentLines.open)+'</a></p>'+
     '<small>'+esc(intentLines.fields)+'</small><dl><dt>task_id</dt><dd><code>'+esc(runState.taskId)+'</code></dd><dt>request_id</dt><dd><code>'+esc(runState.requestId)+'</code></dd></dl>':
@@ -338,7 +350,7 @@ function detail(){
  '<dt>'+esc(t().created)+'</dt><dd>'+esc(formatTime(item.created_at))+'</dd>'+
  (item.release_date?'<dt>'+esc(t().date)+'</dt><dd>'+esc(item.release_date)+'</dd>':'')+
  (item.owner_note?'<dt>'+esc(t().note)+'</dt><dd>'+esc(item.owner_note)+'</dd>':'')+'</dl>'+
- progressPanel+(data.owner&&!archived&&execution?fastReleaseSummary(execution):'')+(data.owner&&!archived&&!handoff&&execution&&['new','in_progress'].includes(execution.decision)?'<form id="pf-fast-release-edit" class="pf-form" data-id="'+esc(item.id)+'">'+fastReleaseFields(execution)+'<button class="pf-secondary" type="submit" '+(busy||handoffBusy?'disabled':'')+'>'+esc(fr()[8])+'</button></form>':'')+deadlinePanel+handoffPanel+workflowPanel+publishedPanel+releaseControls+updateControls+'<h4>'+esc(t().history)+'</h4><ol class="pf-history">'+ev.map(e=>'<li><span>'+esc(formatTime(e.created_at))+' · '+esc(statusLabels[e.status]||e.status)+'</span><small>'+esc(registerLabels[e.journal]||"")+' · '+esc(e.actor_login)+'</small><p>'+esc(e.description)+'</p></li>').join("")+'</ol></article>';
+ progressPanel+(data.owner&&!archived&&execution?taskClassificationSummary(execution):'')+(data.owner&&!archived&&!handoff&&execution&&['new','in_progress'].includes(execution.decision)?'<form id="pf-task-classification-edit" class="pf-form" data-id="'+esc(item.id)+'">'+taskClassificationFields(execution)+'<button class="pf-secondary" type="submit" '+(busy||handoffBusy?'disabled':'')+'>'+esc(classificationText()[7])+'</button></form>':'')+deadlinePanel+handoffPanel+workflowPanel+publishedPanel+releaseControls+updateControls+'<h4>'+esc(t().history)+'</h4><ol class="pf-history">'+ev.map(e=>'<li><span>'+esc(formatTime(e.created_at))+' · '+esc(statusLabels[e.status]||e.status)+'</span><small>'+esc(registerLabels[e.journal]||"")+' · '+esc(e.actor_login)+'</small><p>'+esc(e.description)+'</p></li>').join("")+'</ol></article>';
 }
 function render(){
  const r=root();if(!r)return;
@@ -395,7 +407,30 @@ async function refreshReleaseReadiness(){
  const item=data.items.find(i=>i.id===selected);
  releaseReadiness={taskId:item?.id||'',ready:false,checks:[],passed:0,total:0,reason:'',message:''};
 }
+async function refreshLockedQa(){
+ const item=data.items.find(i=>i.id===selected),seq=++lockedQaSeq;
+ if(!qaEligible(item,executionByFeedback.get(item?.id))){lockedQa={taskId:'',status:'unknown'};return;}
+ try{
+  const response=await fetch(api+'?lockedQaProgress='+encodeURIComponent(item.id),{cache:'no-store'});
+  const out=await response.json();
+  if(seq!==lockedQaSeq||selected!==item.id)return;
+  if(!response.ok||out.ok!==true||out.qa?.taskId!==item.id||out.qa.releaseAuthorized!==false)throw Error('QA_READBACK_UNVERIFIED');
+  lockedQa=out.qa;
+ }catch{if(seq!==lockedQaSeq||selected!==item.id)return;lockedQa={taskId:item.id,status:'unknown'};}
+ render();
+}
+async function startLockedQa(item){
+ if(busy||!qaEligible(item,executionByFeedback.get(item.id))||lockedQa.taskId!==item.id||lockedQa.status!=='not_started')return;
+ busy=true;error='';render();++lockedQaSeq;
+ try{
+  const out=await apiCall('post',{action:'start_locked_qa',id:item.id,expectedStatus:item.status,autoContinue:true});
+  if(out.qa?.taskId!==item.id||out.qa.releaseAuthorized!==false)throw Error('QA_DISPATCH_UNVERIFIED');
+  if(selected===item.id)lockedQa=out.qa;
+ }catch(e){error=t().error+': '+e.message;if(selected===item.id)lockedQa={taskId:item.id,status:'unknown'};}
+ finally{busy=false;render();void refreshLockedQa();}
+}
 async function refreshReleaseProgress(){
+ void refreshLockedQa();
  const item=data.items.find(i=>i.id===selected);
  const seq=++releaseProgressRequest;
  if(publishedTask.taskId!==item?.id)publishedTask={taskId:item?.id||'',evidence:null};
@@ -410,7 +445,7 @@ async function refreshReleaseProgress(){
  }catch{if(seq!==releaseProgressRequest||selected!==item.id)return;releaseRun={taskId:item.id,status:'unknown'};}
  render();
 }
-async function runGithubHandoff(item,deadline,fastRelease){
+async function runGithubHandoff(item,deadline,classification){
  if(handoffBusy||busy)return;
  const execution=executionByFeedback.get(item.id);
  if(!data.owner||!execution||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(deadline)){
@@ -418,7 +453,7 @@ async function runGithubHandoff(item,deadline,fastRelease){
  }
  handoffBusy=true;error='';message='';render();
  const call=async action=>{
-  const response=await fetch('/api/owner-register-execution',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,register:execution.register,recordId:execution.recordId,...(action==='start'?{deadline,fastRelease}:{})})});
+  const response=await fetch('/api/owner-register-execution',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,register:execution.register,recordId:execution.recordId,...(action==='start'?{deadline,taskClassification:classification}:{})})});
   const result=await response.json().catch(()=>({}));
   if(!response.ok||result.ok!==true)throw Error([result.error||'HTTP '+response.status,result.detail].filter(Boolean).join(': '));
   return result;
@@ -523,6 +558,9 @@ document.addEventListener("click",ev=>{
   const item=data.items.find(i=>i.id===selected);
   if(item)void copyDevelopmentPrompt(item);
  }
+ if(action==='start-locked-qa'){
+  const item=data.items.find(i=>i.id===selected);if(item)void startLockedQa(item);
+ }
  if(action==="release-update"){
   const item=data.items.find(i=>i.id===selected);
   if(isReleaseReady(item,data.owner,releaseReadiness,executionByFeedback.get(item?.id))&&!busy)
@@ -548,12 +586,12 @@ document.addEventListener("submit",ev=>{
   ev.preventDefault();const f=ev.target,item=data.items.find(i=>i.id===f.dataset.id);
   if(item)void ownerReviewAction(item,'return_for_rework',f.elements.reason.value);
  }
- if(ev.target.id==='pf-fast-release-edit'){
-  ev.preventDefault();const form=ev.target,item=data.items.find(i=>i.id===form.dataset.id);if(item)void saveFastRelease(item,frSelection(form));
+ if(ev.target.id==='pf-task-classification-edit'){
+  ev.preventDefault();const form=ev.target,item=data.items.find(i=>i.id===form.dataset.id);if(item)void saveTaskClassification(item,classificationSelection(form));
  }
  if(ev.target.id==='pf-development-handoff'){
   ev.preventDefault();const form=ev.target,item=data.items.find(i=>i.id===form.dataset.id);
-  if(item)void runGithubHandoff(item,form.elements.deadline.value,frSelection(form));
+  if(item)void runGithubHandoff(item,form.elements.deadline.value,classificationSelection(form));
  }
 });
 let pending=false;
@@ -564,6 +602,5 @@ const obs=new MutationObserver(()=>{
  pending=true;requestAnimationFrame(()=>{pending=false;lastRoot=r;loaded=false;render();void load();});
 });
 obs.observe(document.documentElement,{childList:true,subtree:true});
-setInterval(()=>{if(document.visibilityState==='visible'&&data.owner&&!handoffBusy&&!busy&&!document.activeElement?.closest('#pf-development-handoff,#pf-fast-release-edit')){void fetchExecutions().then(()=>render()).catch(()=>{error='GitHub status is temporarily unavailable';render();});void refreshReleaseReadiness();void refreshReleaseProgress();}},30000);
 if(root()){render();void load();}
 })();

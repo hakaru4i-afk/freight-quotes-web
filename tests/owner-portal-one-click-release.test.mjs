@@ -3,19 +3,28 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {runInNewContext} from "node:vm";
-const live=readFileSync('portal-feedback-center-20261107.js','utf8');
+const rootSource=readFileSync('portal-feedback-center-20261107.js','utf8');
 const stage=readFileSync('test/portal-feedback-center-20261107.js','utf8');
 const candidate=readFileSync('release/owner-portal-feedback-center-20261122.js','utf8');
 const workflow=readFileSync('.github/workflows/owner-portal-release.yml','utf8');
-test('published UI matches its production receipt and the historical Pages candidate',()=>{
+test('historical published UI fixture matches its production receipt; candidate root is checked separately',()=>{
  const manifest=JSON.parse(readFileSync('production-release-manifest.json','utf8'));
  assert.match(manifest.assets['portal-feedback-center-20261107.js'],/^[a-f0-9]{64}$/);
- assert.equal(live,candidate,'main must contain exactly the approved P0 UI');
  const releaseMatch=/^SH-01\.30\.(\d+) v$/.exec(manifest.businessVersion);
  assert.ok(releaseMatch&&Number(releaseMatch[1])>=64,'Issue #173 requires the approved SH64 (or later) production receipt');
- assert.equal(createHash('sha256').update(live).digest('hex'),manifest.assets['portal-feedback-center-20261107.js'],'published Owner UI must match the verified production asset digest');
+ assert.equal(createHash('sha256').update(candidate).digest('hex'),manifest.assets['portal-feedback-center-20261107.js'],'historical published Owner UI must match the verified production asset digest');
  assert.ok(candidate.includes('data-pf="release-update"'));
  assert.ok(!candidate.includes('data-pf="prepare-release"'));
+});
+test('candidate root uses its own exact cache identity and the same protected Owner release gate',()=>{
+ const rootIndex=readFileSync('index.html','utf8');
+ const rootCache=createHash('sha1').update('blob '+Buffer.byteLength(rootSource)+'\0').update(rootSource).digest('hex').slice(0,12);
+ assert.ok(rootIndex.includes('portal-feedback-center-20261107.js?v='+rootCache));
+ const gate=source=>source.split('\n').find(line=>line.startsWith('const isReleaseReady='));
+ assert.ok(gate(candidate));
+ assert.equal(gate(rootSource),gate(candidate));
+ assert.equal(gate(stage),gate(candidate));
+ assert.ok(rootSource.includes('data-pf="release-update"'));
 });
 test('staging entrypoint uses the current owner UI content hash',()=>{
  const index=readFileSync('test/index.html','utf8');

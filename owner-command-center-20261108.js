@@ -231,12 +231,10 @@ document.addEventListener("click",event=>{
  if(!tabs.some(x=>x[0]===key))return;
  state.tab=key;render();
 });
-document.addEventListener("visibilitychange",()=>{if(!document.hidden&&visible())load()});
-for(const name of ["hashchange","focus","requests-updated","workload-updated"]){
+for(const name of ["hashchange","requests-updated","workload-updated"]){
  window.addEventListener(name,()=>{schedule();if(visible()&&hasLoaded)load()});
 }
 new MutationObserver(schedule).observe(document.getElementById("root")||document.body,{childList:true,subtree:true});
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",schedule);else schedule();
-setInterval(()=>{if(!document.hidden&&visible())load()},90000);
 window.lwOwnerCommandVersion="owner-command-04";
 })();
