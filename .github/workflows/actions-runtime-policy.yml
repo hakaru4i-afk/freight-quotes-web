@@ -22,6 +22,12 @@ jobs:
           "$RUNNER_TEMP/actions-runtime/bin/pip" install --require-hashes -r scripts/ci/actions-runtime-requirements.txt
           "$RUNNER_TEMP/actions-runtime/bin/python" scripts/ci/check-actions-runtime.py --self-test
           "$RUNNER_TEMP/actions-runtime/bin/python" scripts/ci/check-actions-runtime.py
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Require evidence-denial and mandatory aggregation regressions on every PR
+        run: node --test tests/new-readiness-negative.test.mjs
   artifacts:
     name: Round-trip workflow and Pages artifacts
     needs: audit
@@ -95,3 +101,4 @@ jobs:
           done
           test ! -e "$RUNNER_TEMP/readback-pages/.hidden"
           echo 'Workflow and Pages artifact bytes verified'
+
