@@ -53,3 +53,16 @@ test('fresh exact ordinary QA inventory matches every declared job, all diagnost
  assert.throws(()=>selectRealQaJob(inv(jobs),{run:{...run,actor:{login:'other'}},workflowSha:c}));
  assert.throws(()=>selectRetry({run:{...run,conclusion:'cancelled'},job:{...real,conclusion:'cancelled'}}));
 });
+
+test('business group rejects insufficient time before fixture writes, preserves normal budget ceiling',()=>{
+ const run=(end,min)=>spawnSync('bash',['-c','source scripts/release/qa-budget.sh; qa_budget_require "$1" && printf "FIXTURE_START\\n"','qa-gate',min],{encoding:'utf8',env:{...process.env,QA_E2E_STOP_EPOCH:end}});
+ const now=Math.floor(Date.now()/1000);
+ for(const [end,min,status,reason] of [[now+51,'480',124,/INSUFFICIENT_FOR_GROUP/],[now-1,'480',124,/EXHAUSTED/],[now+3400,'480',124,/EXHAUSTED/],[0,'480',125,/MISSING/],[now+600,'0',125,/INVALID_MINIMUM/],[now+600,'01',125,/INVALID_MINIMUM/],[now+600,'3301',125,/INVALID_MINIMUM/],[now+600,'1+1',125,/INVALID_MINIMUM/]]){
+  const r=run(String(end),min);assert.equal(r.status,status);assert.match(r.stderr,reason);assert.doesNotMatch(r.stdout,/FIXTURE_START/);
+ }
+ const allowed=run(String(now+600),'480');assert.equal(allowed.status,0);assert.match(allowed.stdout,/FIXTURE_START/);
+ const w=readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
+ const block=w.slice(w.indexOf('id: business_api'),w.indexOf('id: mode_matrix_parallel')<0?w.indexOf('name: Run independent transport mode and tender PDF browser groups'):w.indexOf('id: mode_matrix_parallel'));
+ assert.match(block,/QA_RESULT_BUSINESS_API=failure/);
+ assert.match(block,/qa_budget_require 480\s+qa_budget node tests\/task12-business-api\.e2e\.mjs --refresh-fixtures\s+qa_budget_require 450\s+qa_budget node tests\/task12-business-api\.e2e\.mjs/);
+});

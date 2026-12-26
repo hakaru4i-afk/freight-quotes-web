@@ -778,7 +778,12 @@ jobs:
         run: |
           source scripts/release/qa-budget.sh
           trap 'rc=$?; if [ "$rc" -eq 0 ]; then echo "QA_RESULT_BUSINESS_API=success" >> "$GITHUB_ENV"; else echo "QA_RESULT_BUSINESS_API=failure" >> "$GITHUB_ENV"; fi' EXIT
+          # Historical completed business group took 407s. Admit only a
+          # bounded 480s window before fixture mutations; preserve checkpoint
+          # and session revocation rather than killing a partial group.
+          qa_budget_require 480
           qa_budget node tests/task12-business-api.e2e.mjs --refresh-fixtures
+          qa_budget_require 450
           qa_budget node tests/task12-business-api.e2e.mjs
       - name: Run independent transport mode and tender PDF browser groups
         id: business_read_groups
