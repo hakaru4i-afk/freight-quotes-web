@@ -341,7 +341,9 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/release/locked-staging.mjs plan-rollback candidate-backend "$LOCKED_STAGE_DIR/api" "$LOCKED_STAGE_DIR/rollback.enc"
-          if [ -f "$LOCKED_STAGE_DIR/rollback.enc" ]; then echo "sealed=true" >> "$GITHUB_OUTPUT"; fi
+          test -s "$LOCKED_STAGE_DIR/rollback.enc"
+          test -s "$LOCKED_STAGE_DIR/rollback-origin.json"
+          echo "sealed=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         id: rollback_backup
         if: steps.rollback_plan.outputs.sealed == 'true'
@@ -352,6 +354,14 @@ jobs:
             ${{ env.LOCKED_STAGE_DIR }}/rollback-origin.json
           if-no-files-found: error
           retention-days: 14
+      - name: Require retained rollback artifact before shared QA deployment
+        if: inputs.confirmation == 'STAGING ONLY'
+        env:
+          ROLLBACK_ARTIFACT: ${{ steps.rollback_backup.outputs.artifact-id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$ROLLBACK_ARTIFACT" =~ ^[1-9][0-9]*$ ]]
       - name: Prepare the fixed non-FQ checkpoint, without changing API or database
         if: inputs.confirmation == 'RECONCILE QA CHECKPOINT'
         env:

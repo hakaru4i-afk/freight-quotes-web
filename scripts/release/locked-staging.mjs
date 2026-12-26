@@ -2,7 +2,7 @@ import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {join,dirname,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {digest,ghJson,qaProject,qaFunction,readLock,requireCheck} from './locked-release.mjs';
-import {assertQaBeforeDeploy,captureQaRollback,openRollback,qaRollbackProvider,requiresQaStagingRollback,restoreQaApi,sealRollback} from './locked-qa-rollback.mjs';
+import {assertQaBeforeDeploy,captureQaRollback,openRollback,qaRollbackProvider,requiresHistoricalQaRegion,requiresQaStagingRollback,restoreQaApi,sealRollback} from './locked-qa-rollback.mjs';
 import {captureQaPages,packageQaRecovery,verifyQaRecoveredPages,verifyRootFiles,assertRecoverablePages} from './locked-qa-pages-rollback.mjs';
 import {task25} from './locked-qa-task25.mjs';
 import {checkoutSha,runReceipt,readJson} from './locked-evidence-run.mjs';
@@ -10,7 +10,6 @@ import {captureRoot, stagingFiles, live} from './locked-pages-assets.mjs';
 export {captureRoot, stagingFiles, rootInventory, live} from './locked-pages-assets.mjs';
 import {preflightQaSchema,attestQaApi,attestRuntime,verifyDownloadedPackage,createStagingPair,stagingIdentityAssets,stagingPairFile,stagingPairBytes} from './locked-qa-runtime.mjs';
 import {buildQaApi,qaInputSha256,verifyQaPackageProof} from './locked-qa-package.mjs';
-import {findStagingProof} from './locked-qa-provenance.mjs';
 
 import {requiresRfqSchema,reviewedRfqSql,validateRfqStagingContext} from './locked-rfq-schema.mjs';
 
@@ -39,13 +38,15 @@ async function provider(url,token,options={}){
 }
 async function verifyAnonymousDenial(lock) {
  const url=new URL('https://'+qaProject+'.supabase.co/functions/v1/'+qaFunction+'/api/owner-register-execution?register=remarks');
- if(requiresQaStagingRollback(lock))url.searchParams.set('forceFunctionRegion',task25.region);
+ if(requiresHistoricalQaRegion(lock))url.searchParams.set('forceFunctionRegion',task25.region);
  const denial=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(20000)});
+ requireCheck(denial.status!==402,'QA_PROVIDER_HTTP_402');
  requireCheck(denial.status===401||denial.status===403,'QA_PRIVATE_REGISTER_ACCESS_NOT_DENIED');
 }
 
 export async function deployQa(api,lock,proof,token,snapshot){
  requireCheck(token,'QA_PROVIDER_CREDENTIAL_REQUIRED');
+ requireCheck(requiresQaStagingRollback(lock),'QA_ROLLBACK_PAIR_REQUIRED');
  requireCheck(proof.sourceCommit===lock.backendSha&&digest(readFileSync(join(api,'index.ts')))===proof.entrySha256&&
   digest(readFileSync(join(api,'deno.json')))===proof.configSha256,'QA_PACKAGE_LOCK_MISMATCH');
  const base='https://api.supabase.com/v1/projects/'+qaProject+'/functions/';
@@ -58,10 +59,8 @@ export async function deployQa(api,lock,proof,token,snapshot){
  };
  let same=false;try{await matches(previous);same=true;}catch(e){if(e.message!=='SERVED_QA_API_SOURCE_MISMATCH'&&e.message!=='UNEXPECTED_QA_API_DOWNLOAD_PART')throw e;}
  if(!same){
-  if(requiresQaStagingRollback(lock)){
-   requireCheck(snapshot&&JSON.stringify(snapshot.planned)===JSON.stringify(proof),'QA_ROLLBACK_SNAPSHOT_REQUIRED');
-   await assertQaBeforeDeploy(qaRollbackProvider(provider,token),snapshot);
-  }
+  requireCheck(snapshot&&JSON.stringify(snapshot.planned)===JSON.stringify(proof),'QA_ROLLBACK_SNAPSHOT_REQUIRED');
+  await assertQaBeforeDeploy(qaRollbackProvider(provider,token),snapshot);
   const form=new FormData();
   form.set('metadata',JSON.stringify({name:qaFunction,entrypoint_path:'index.ts',import_map_path:'deno.json',verify_jwt:false}));
   for(const name of ['index.ts','deno.json'])form.append('file',new Blob([readFileSync(join(api,name))],{type:'application/octet-stream'}),name);
@@ -73,12 +72,12 @@ export async function deployQa(api,lock,proof,token,snapshot){
    await verifyAnonymousDenial(lock);
    console.log('ISOLATED_QA_DEPLOYED_AND_READ_BACK',deployment.version,deployment.bundle);
    return deployment;
-  }catch(e){if(i===17)throw e;await new Promise(done=>setTimeout(done,6000));}
+  }catch(e){if(i===17||/\b[A-Z_]+HTTP_402\b/.test(e.message))throw e;await new Promise(done=>setTimeout(done,6000));}
  }
 }
 
 async function planQaRollback(source,api,snapshotFile,lock,env){
- if(!requiresQaStagingRollback(lock))return;
+ requireCheck(requiresQaStagingRollback(lock),'QA_ROLLBACK_PAIR_REQUIRED');
  const proof=buildQaApi(source,api,lock);
  const token=env.SUPABASE_ACCESS_TOKEN;
  requireCheck(token,'QA_PROVIDER_CREDENTIAL_REQUIRED');
@@ -98,27 +97,12 @@ async function prepareStagingApi(source,api,receipt,lock,env,snapshotFile) {
  // is applied separately; exact deployed bytes and a fixed restricted-role read-only check
  // must prove the live schema before staging Pages can be touched.
  const input=qaInputSha256(source,lock);
- const protectRollback=requiresQaStagingRollback(lock);
- const prior=protectRollback?null:findStagingProof(lock,input,env.GH_TOKEN,{requireFrontend:false});
- let proof, deployment;
- if(prior) {
-  try {
-   // Staging can attest a new provider identity if it independently serves the exact same package.
-   verifyQaPackageProof(prior.package,lock,input,rfqRequired,fqR01Required);
-   deployment=await attestQaApi(lock,prior.package,env.SUPABASE_ACCESS_TOKEN);
-   await verifyAnonymousDenial(lock);
-   proof=prior.package;
-   console.log('ISOLATED_QA_ARTIFACT_REUSED',deployment.version,deployment.bundle);
-  } catch(error) {
-   if(error.message!=='SERVED_QA_API_SOURCE_MISMATCH') throw error;
-   console.log('ISOLATED_QA_PREVIOUS_PACKAGE_CHANGED');
-  }
- }
- if(!proof) {
-  const snapshot=protectRollback?openRollback(readFileSync(snapshotFile),runReceipt(lock,'qa-staging'),env.SUPABASE_ACCESS_TOKEN):null;
-  proof=snapshot?verifyQaPackageProof(snapshot.planned,lock,input,rfqRequired,fqR01Required):buildQaApi(source,api,lock);
-  deployment=await deployQa(api,lock,proof,env.SUPABASE_ACCESS_TOKEN,snapshot);
- }
+ requireCheck(requiresQaStagingRollback(lock),'QA_ROLLBACK_PAIR_REQUIRED');
+ requireCheck(snapshotFile,'QA_ROLLBACK_SNAPSHOT_REQUIRED');
+ const snapshot=openRollback(readFileSync(snapshotFile),runReceipt(lock,'qa-staging'),env.SUPABASE_ACCESS_TOKEN);
+ const proof=verifyQaPackageProof(snapshot.planned,lock,input,rfqRequired,fqR01Required);
+ // deployQa reuses an already identical provider package without a POST.
+ const deployment=await deployQa(api,lock,proof,env.SUPABASE_ACCESS_TOKEN,snapshot);
  writeFileSync(receipt,JSON.stringify({...runReceipt(lock,'qa-staging'),package:proof,deployment,rfqSchema:{required:rfqRequired,verified:rfqRequired,mode:'isolated-runtime'},fqR01Schema:{required:fqR01Required,verified:fqR01Required,mode:'isolated-runtime'}})+'\n',{flag:'wx',mode:0o600});
 }
 

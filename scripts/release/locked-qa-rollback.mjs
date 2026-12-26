@@ -2,9 +2,15 @@ import {createCipheriv,createDecipheriv,createHmac,randomBytes} from 'node:crypt
 import {digest,qaFunction,qaProject,qaRun,requireCheck,sha40,sha64} from './locked-release.mjs';
 import {matchesTask25Pair,task25,task25FunctionUrl} from './locked-qa-task25.mjs';
 
-// Keep the shared Staging backup and recovery path for the approved SLA fix
-// without widening the dedicated task 2.5 identity or granting release authority.
+// Every exact shared Staging pair needs an authenticated rollback before a change.
+// This predicate does not grant access to the historical dedicated task 2.5 lane.
 export function requiresQaStagingRollback(lock){
+ return typeof lock?.frontendSha==='string'&&typeof lock?.backendSha==='string'&&
+  sha40.test(lock.frontendSha)&&sha40.test(lock.backendSha);
+}
+
+// Preserve the historical region selection independently of rollback coverage.
+export function requiresHistoricalQaRegion(lock){
  return matchesTask25Pair(lock)||(lock?.frontendSha===task25.frontendSha&&
   lock?.backendSha==='e0d4292a9a530631e4686fc0b168601935a7ab2c');
 }
@@ -131,6 +137,6 @@ export async function restoreQaApi(client,snapshot,{pause=ms=>new Promise(done=>
    requireCheck(JSON.stringify(healthIdentity(await client.health(),restored))===JSON.stringify(snapshot.health)&&
     sameDeployment(restored,await client.metadata()),'QA_ROLLBACK_PREVIOUS_SCHEMA_MISMATCH');
    return restored;
-  }catch(error){if(attempt===11)throw error;await pause(5000);}
+  }catch(error){if(attempt===11||/\b[A-Z_]+HTTP_402\b/.test(error.message))throw error;await pause(5000);}
  }
 }
