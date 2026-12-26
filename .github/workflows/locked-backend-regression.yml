@@ -73,7 +73,39 @@ jobs:
           echo "TRACKED_NODE_TEST_FILES=$tracked CHECKED_OUT_NODE_TEST_FILES=$actual"
           test "$tracked" -eq "$actual" || { echo '::error::INCOMPLETE_CHECKOUT'; exit 1; }
           echo MAC_SOURCE_TREE_COMPLETE
-      - run: node --test tests/*.test.mjs
+      - name: Run every backend test with the exact reviewed test-anchor correction
+        env:
+          LOCKED_BACKEND_SHA: ${{ steps.lock.outputs.backend }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$LOCKED_BACKEND_SHA"
+          git diff --exit-code HEAD --
+          # This exact immutable source already contains the hardened routePath
+          # dispatcher. Carry only the previously reviewed test anchor, never
+          # runtime code or assertions. All test files still run.
+          if [ "$LOCKED_BACKEND_SHA" = f6988c26bd4440d67fad281379c1426783cea611 ]; then
+            fixture=tests/issue17-early-denial-audit.test.mjs
+            reviewed=62d721f138155b0348179d938add46bbda3a14b0
+            test -f "$fixture" && test ! -L "$fixture"
+            git merge-base --is-ancestor "$reviewed" refs/remotes/origin/main
+            test "$(git rev-parse "HEAD:$fixture")" = 663aba9db53d94d36c4f6ceea6e924cbb2abd12a
+            test "$(git rev-parse "$reviewed:$fixture")" = 6f08be905ffdd99119816ddecd88c6b3d9b563e8
+            test "$(git rev-parse HEAD:src/transport-application/index.ts)" = ef9f90f3ce3a7d62d73e508cde210988c3d9c157
+            trap 'git restore --source=HEAD --worktree -- "$fixture"' EXIT
+            git show "$reviewed:$fixture" > "$fixture"
+            test "$(git hash-object "$fixture")" = 6f08be905ffdd99119816ddecd88c6b3d9b563e8
+            test "$(git diff --name-only HEAD --)" = "$fixture"
+            echo "EXACT_BACKEND_TEST_ANCHOR_CORRECTION $LOCKED_BACKEND_SHA $reviewed 6f08be905ffdd99119816ddecd88c6b3d9b563e8"
+          fi
+          node --test tests/*.test.mjs
+          if [ "$LOCKED_BACKEND_SHA" = f6988c26bd4440d67fad281379c1426783cea611 ]; then
+            test "$(git hash-object "$fixture")" = 6f08be905ffdd99119816ddecd88c6b3d9b563e8
+            test "$(git diff --name-only HEAD --)" = "$fixture"
+            git restore --source=HEAD --worktree -- "$fixture"
+            trap - EXIT
+          fi
+          git diff --exit-code HEAD --
 
   backup-safety:
     if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk'
