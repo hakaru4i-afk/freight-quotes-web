@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {readFileSync} from 'node:fs';
+import {readFileSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {deployQa} from '../scripts/release/locked-staging.mjs';
 import {digest,qaFunction,qaProject,qaRun} from '../scripts/release/locked-release.mjs';
-import {assertQaBeforeDeploy,captureQaRollback,openRollback,requiresQaStagingRollback,restoreQaApi,sealRollback} from '../scripts/release/locked-qa-rollback.mjs';
+import {assertQaBeforeDeploy,captureQaRollback,openRollback,requiresHistoricalQaRegion,requiresQaStagingRollback,restoreQaApi,sealRollback} from '../scripts/release/locked-qa-rollback.mjs';
 import {matchesTask25Pair,task25} from '../scripts/release/locked-qa-task25.mjs';
 
 test('the exact Backend-only SLA fix keeps shared Staging rollback and stays out of the dedicated lane',()=>{
@@ -10,8 +13,39 @@ test('the exact Backend-only SLA fix keeps shared Staging rollback and stays out
  assert.equal(requiresQaStagingRollback(pair),true);
  assert.equal(matchesTask25Pair(pair),false);
  assert.equal(requiresQaStagingRollback(task25),true);
- assert.equal(requiresQaStagingRollback({...pair,frontendSha:'a'.repeat(40)}),false);
- assert.equal(requiresQaStagingRollback({...pair,backendSha:'a'.repeat(40)}),false);
+ assert.equal(requiresHistoricalQaRegion({...pair,frontendSha:'a'.repeat(40)}),false);
+ assert.equal(requiresHistoricalQaRegion({...pair,backendSha:'a'.repeat(40)}),false);
+ assert.equal(requiresHistoricalQaRegion(pair),true);
+ assert.equal(requiresHistoricalQaRegion(task25),true);
+});
+
+test('every validated shared staging pair must retain rollback; invalid inputs cannot qualify',()=>{
+ const next={frontendSha:'f4a52bcc9e7f77f60701f7446be67f300b7b91b9',backendSha:'f6988c26bd4440d67fad281379c1426783cea611'};
+ assert.equal(requiresQaStagingRollback(next),true);
+ assert.equal(requiresQaStagingRollback({...next,frontendSha:'a'.repeat(40)}),true);
+ assert.equal(requiresQaStagingRollback({...next,backendSha:'not-a-commit'}),false);
+ assert.equal(requiresQaStagingRollback(null),false);
+ assert.equal(matchesTask25Pair(next),false);
+ assert.equal(requiresHistoricalQaRegion(next),false);
+});
+
+test('new exact pair cannot POST a changed QA package without a sealed matching rollback',async()=>{
+ const lock={frontendSha:'f4a52bcc9e7f77f60701f7446be67f300b7b91b9',backendSha:'f6988c26bd4440d67fad281379c1426783cea611'};
+ const dir=mkdtempSync(join(tmpdir(),'qa-rollback-test-'));
+ const original=globalThis.fetch;let writes=0;
+ try{
+  writeFileSync(join(dir,'index.ts'),'new');writeFileSync(join(dir,'deno.json'),'{}');
+  globalThis.fetch=async (url,opts={})=>{
+   if(opts.method==='POST'){writes++;throw Error('POST_MUST_NOT_OCCUR');}
+   if(String(url).endsWith('/body')){
+    const f=new FormData();f.append('file',new Blob(['old']),'index.ts');f.append('file',new Blob(['{}']),'deno.json');return new Response(f);
+   }
+   return Response.json({slug:qaFunction,status:'ACTIVE',verify_jwt:false});
+  };
+  await assert.rejects(deployQa(dir,lock,{sourceCommit:lock.backendSha,entrySha256:digest('new'),configSha256:digest('{}')},'test-only'),/QA_ROLLBACK_SNAPSHOT_REQUIRED/);
+  await assert.rejects(deployQa(dir,lock,{sourceCommit:lock.backendSha,entrySha256:digest('new'),configSha256:digest('{}')},'test-only',{planned:{sourceCommit:'c'.repeat(40)}}),/QA_ROLLBACK_SNAPSHOT_REQUIRED/);
+  assert.equal(writes,0);
+ }finally{globalThis.fetch=original;rmSync(dir,{recursive:true,force:true});}
 });
 
 const id='0d4cedaf-3bcd-487b-b820-7b6a0b8d5a82';
@@ -63,9 +97,18 @@ test('rejects unknown concurrent deployments and rejects write success with wron
  await assert.rejects(restoreQaApi(f.client,snapshot,{pause}),/PREVIOUS_SCHEMA_MISMATCH/);
 });
 
+test('a provider 402 stops rollback readback immediately instead of retrying',async()=>{
+ const f=fixture(),snapshot=await captureQaRollback(f.client,planned);let reads=0;
+ f.client.health=async()=>{reads++;throw Error('QA_ROLLBACK_HEALTH_HTTP_402');};
+ await assert.rejects(restoreQaApi(f.client,snapshot,{pause:()=>assert.fail('402 must not be retried')}),/HTTP_402/);
+ assert.equal(reads,1);assert.equal(f.writes(),0);
+});
+
 test('protected workflow saves encrypted rollback before mutation and covers downstream verification failure',()=>{
  const workflow=readFileSync('.github/workflows/locked-qa-staging.yml','utf8');
- assert.ok(workflow.indexOf('id: rollback_backup')<workflow.indexOf('prepare-api candidate-backend'));
+ assert.ok(workflow.indexOf('id: rollback_backup')<workflow.indexOf('Require retained rollback artifact')&&workflow.indexOf('Require retained rollback artifact')<workflow.indexOf('prepare-api candidate-backend'));
+ assert.match(workflow,/test -s "\$LOCKED_STAGE_DIR\/rollback\.enc"/);
+ assert.match(workflow,/ROLLBACK_ARTIFACT: \$\{\{ steps\.rollback_backup\.outputs\.artifact-id \}\}/);
  assert.match(workflow,/rollback-api:[\s\S]*needs: \[prepare, deploy, verify\][\s\S]*needs.verify.result != 'success'/);
  assert.match(workflow,/path: \|\s*\$\{\{ env.LOCKED_STAGE_DIR \}\}\/rollback.enc/);
 });
