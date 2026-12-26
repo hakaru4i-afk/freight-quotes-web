@@ -23,6 +23,7 @@ on:
       - .github/workflows/locked-backend-regression.yml
       - .github/workflows/isolated-qa-oidc-browser.yml
       - tests/locked-release.test.mjs
+      - tests/locked-classification-cutover-admission.test.mjs
       - tests/owner-portal-one-click-release.test.mjs
       - tests/production-versioned-api-routing.test.mjs
       - scripts/release/production-*.mjs
@@ -85,7 +86,7 @@ jobs:
         with:
           package-manager-cache: false
           node-version: '24'
-      - run: node --test tests/locked-release.test.mjs tests/production-versioned-api-routing.test.mjs tests/package-owner-approval.test.mjs tests/package-owner-passkey.test.mjs tests/package-owner-popup.test.mjs tests/await-package-approval.test.mjs tests/a04-inherited-review.test.mjs tests/a04-process-carry.test.mjs tests/a04-package-gate.test.mjs tests/a04-release-contract.test.mjs
+      - run: node --test tests/locked-release.test.mjs tests/locked-classification-cutover-admission.test.mjs tests/production-versioned-api-routing.test.mjs tests/package-owner-approval.test.mjs tests/package-owner-passkey.test.mjs tests/package-owner-popup.test.mjs tests/await-package-approval.test.mjs tests/a04-inherited-review.test.mjs tests/a04-process-carry.test.mjs tests/a04-package-gate.test.mjs tests/a04-release-contract.test.mjs
       - name: A-04 Read-only exact source review preflight
         if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk'
         run: |
@@ -187,7 +188,7 @@ jobs:
         with:
           package-manager-cache: false
           node-version: '24'
-      - run: node --test tests/locked-release.test.mjs tests/production-versioned-api-routing.test.mjs tests/package-owner-approval.test.mjs tests/package-owner-passkey.test.mjs tests/package-owner-popup.test.mjs tests/await-package-approval.test.mjs
+      - run: node --test tests/locked-release.test.mjs tests/locked-classification-cutover-admission.test.mjs tests/production-versioned-api-routing.test.mjs tests/package-owner-approval.test.mjs tests/package-owner-passkey.test.mjs tests/package-owner-popup.test.mjs tests/await-package-approval.test.mjs
 
   verify:
     if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
@@ -219,6 +220,9 @@ jobs:
         with:
           package-manager-cache: false
           node-version: '24'
+      - name: Reject classification transition without continuous cutover before backup
+        if: inputs.publish
+        run: node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; import {assertOrdinaryProductionCutover} from "./scripts/release/locked-classification-cutover-admission.mjs"; assertOrdinaryProductionCutover(readLock());'
       - name: Require safe Owner approval route before any publication effects
         run: node scripts/release/await-package-approval.mjs preflight
       - name: Resolve exact source and next version from the served receipt
