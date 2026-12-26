@@ -152,8 +152,9 @@ test("CSV: hard 20 variants per file and no silent truncation",()=>{
 });
 
 function decodeXml(text){
- return text.replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&apos;/g,"'");
+ return text.replace(/&(amp|lt|gt|quot|apos);/g,(_match,name)=>({amp:"&",lt:"<",gt:">",quot:'"',apos:"'"})[name]);
 }
+test('fixture XML entity decoder does not decode twice',()=>assert.equal(decodeXml("&amp;lt; &lt; &amp;amp;"),"&lt; < &amp;"));
 function node(xml,tag){
  const children=name=>{
   const hits=[];
@@ -168,9 +169,10 @@ function node(xml,tag){
   },
   getElementsByTagNameNS:(_ns,name)=>children(name),
   getElementsByTagName:name=>children(name),
-  get textContent(){return decodeXml(xml.replace(/<[^>]*>/g,""));}
+  get textContent(){const tokens=xml.match(/<[^<>]+>|[^<>]+/g)||[];assert.equal(tokens.join(""),xml,"Malformed fixture XML");return decodeXml(tokens.filter(token=>!token.startsWith("<")).join(""));}
  };
 }
+test('fixture XML rejects incomplete markup rather than dropping bytes',()=>assert.throws(()=>node("<xml><broken<child>text</child></xml>","xml").textContent,/Malformed fixture XML/));
 class SimpleDOMParser{parseFromString(text){return node(text,"xml");}}
 function xlsxApi(){
  const win={};

@@ -46,7 +46,8 @@ export function replayCarrierPatch(source,recipe){
  const oldLiteral=recipe.match(/const expectedOld='([^']*)';/);
  const replacement=recipe.match(/const replacement=\x60([\s\S]*?)\x60;/);
  assert.ok(oldLiteral&&replacement,'P0_RECIPE_INVALID');
- const old=JSON.parse('"'+oldLiteral[1].replace(/"/g,'\\"')+'"');
+ assert.ok(!/\\(?!n)/.test(oldLiteral[1]),'P0_RECIPE_ESCAPE_UNEXPECTED');
+ const old=oldLiteral[1].split('\\n').join('\n');
  const helper=JSON.parse(recipe.slice(recipe.indexOf('const readHelper=')+17,recipe.indexOf(';\nconst loadChanges')));
  const changes=JSON.parse(recipe.slice(recipe.indexOf('const loadChanges=')+18,recipe.indexOf(';\nconst exactReplace')));
  assert.equal(changes.length,6,'P0_RECIPE_SCOPE_CHANGED');
