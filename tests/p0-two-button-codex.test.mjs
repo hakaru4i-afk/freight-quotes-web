@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 const read=name=>readFileSync(name,'utf8');
 const ui=read('release/owner-portal-feedback-center-20261122.js');
 const handoff=read('.github/workflows/owner-register-task-dispatch.yml');
@@ -41,26 +42,25 @@ test('Separate Codex workflow executes headless stdin prompt and reports exact s
  assert.match(codex,/pull-requests: write/);
 });
 test('Published handoff script matches its approved historical release',()=>{
- assert.equal(read('portal-feedback-center-20261107.js'),ui);
+ const expected=release.assets['portal-feedback-center-20261107.js'];
+ assert.match(expected,/^[a-f0-9]{64}$/);
+ assert.equal(createHash('sha256').update(ui).digest('hex'),expected);
+ const root=read('portal-feedback-center-20261107.js');
  const stage=read('test/portal-feedback-center-20261107.js');
  const handoffMarkup=source=>source.slice(source.indexOf(' const handoffPanel='),source.indexOf(' const ev=data.events.'));
- assert.ok(handoffMarkup(ui));
- assert.ok(handoffMarkup(stage));
- // Fast Release #339 adds exactly two Owner-selected fields in staging.
- // Preserve strict comparison of all historical receipt and handoff controls.
  const historical=handoffMarkup(ui), candidate=handoffMarkup(stage);
- const fields="'+fastReleaseFields(execution)+'";
- if(!historical.includes(fields) && candidate.includes(fields)){
-  assert.equal(candidate.split(fields).length,2,'one Fast Release field group only');
-  assert.match(stage,/function fastReleaseFields\(e\)/);
-  assert.match(stage,/<select name="fastReleaseCategory" required>/);
-  assert.match(stage,/<select name="fastReleasePriority" required>/);
-  assert.equal(candidate.replace(fields,''),historical);
- }else{
-  assert.equal(candidate,historical);
- }
+ assert.ok(historical); assert.equal(handoffMarkup(root),historical);
+ // The reviewed classification UI adds one group; all other handoff controls are unchanged.
+ const fields="'+taskClassificationFields(execution)+'";
+ assert.equal(candidate.split(fields).length,2,'one classification field group only');
+ assert.equal(candidate.replace(fields,''),historical);
+ assert.match(stage,/function taskClassificationFields\(e\)/);
+ assert.match(stage,/<select name="taskCategory" required>/);
+ assert.match(stage,/<select name="taskPriority" required>/);
+ assert.ok(stage.includes("Array.from('ABCDEFG')"));
+ assert.ok(stage.includes("['P0','P1','P2','P3','P4']"));
+ assert.doesNotMatch(candidate,/fastReleaseFields|fastReleaseCategory|fastReleasePriority/);
 });
-
 test('Owner handoff state is explicit after GitHub dispatch and not falsely completed',()=>{
  if(sh65plus){
   assert.match(ui,/githubHandoffReady/);
