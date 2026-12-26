@@ -77,10 +77,11 @@ test('recheck rejects edited, stale, wrong actor/issue, and duplicate decisions'
 import {readApprovedPasskeyPin,selectPackageApproval,pendingPackageApproval,checkPendingPackageApproval,waitForDecision}
  from '../scripts/release/await-package-approval.mjs';
 import {verifyCurrentPasskeyWorkflow} from '../scripts/release/await-package-approval.mjs';
-import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 const env={GITHUB_REPOSITORY:repository,GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_REF:'refs/heads/main',
  GITHUB_ACTOR:ownerLogin,GITHUB_TRIGGERING_ACTOR:ownerLogin,GITHUB_ACTOR_ID:String(ownerId)};
 test('pin read from reviewed commit, not mutable working file; absence is legacy, broken git fails closed',()=>{
@@ -130,4 +131,41 @@ test('active device gate checks current protected main and refuses a moved ref',
  await verifyCurrentPasskeyWorkflow(current,fixture(c.workflowSha),'test-token');
  await assert.rejects(verifyCurrentPasskeyWorkflow(current,fixture('0'.repeat(40)),'test-token'),/NOT_CURRENT_MAIN/);
  await assert.rejects(verifyCurrentPasskeyWorkflow(current,async()=>({ok:false}),'test-token'),/MAIN_READ_FAILED/);
+});
+
+test('legacy publication preflight allows only absent pin before side effects and rejects pin for every approval mode',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'fq-legacy-route-'));
+ const git=(...args)=>execFileSync('git',args,{cwd:dir,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+ const cli=fileURLToPath(new URL('../scripts/release/await-package-approval.mjs',import.meta.url));
+ const run=(sha,mode='preflight',args=[],overrides={})=>spawnSync(process.execPath,[cli,mode,...args],
+  {cwd:dir,env:{...process.env,...env,GITHUB_SHA:sha,...overrides},encoding:'utf8',timeout:10000});
+ try{
+  git('init','-q');git('config','user.email','fixture@example.test');git('config','user.name','fixture');
+  mkdirSync(join(dir,'release'));writeFileSync(join(dir,'base.txt'),'fixture');git('add','base.txt');git('commit','-qm','no pin');
+  const absent=git('rev-parse','HEAD');
+  const ok=run(absent);assert.equal(ok.status,0,ok.stderr);assert.match(ok.stdout,/OWNER_PACKAGE_LEGACY_ROUTE_ADMISSION_PASS/);
+  const path=join(dir,'release','owner-package-passkey.json');
+  writeFileSync(path,JSON.stringify(pin));git('add','.');git('commit','-qm','synthetic pin');
+  const pinned=git('rev-parse','HEAD');
+  for(const mode of ['preflight','prepare','wait','verify']){
+   const result=run(pinned,mode,mode==='preflight'?[]:['not-used','not-used','not-used','not-used']);
+   assert.equal(result.status,1);assert.match(result.stderr,/PACKAGE_PASSKEY_PROTECTED_ROUTE_MIGRATION_REQUIRED/);
+  }
+  writeFileSync(path,'{"invalid":true}');git('add','.');git('commit','-qm','invalid pin');
+  assert.equal(run(git('rev-parse','HEAD')).status,1);
+  assert.equal(run('f'.repeat(40)).status,1);
+  assert.equal(run(absent,'preflight',[],{GITHUB_ACTOR:'other'}).status,1);
+  assert.equal(run(absent,'preflight',['unexpected']).status,1);
+  assert.equal(run(absent).status,0,'working tree pin cannot affect exact committed source');
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+test('legacy publication workflow admits route before backup and again before API publication',()=>{
+ const yaml=readFileSync(new URL('../.github/workflows/owner-portal-release.yml',import.meta.url),'utf8');
+ const check='run: node scripts/release/await-package-approval.mjs preflight';
+ assert.equal(yaml.split(check).length-1,2);
+ const verify=yaml.slice(yaml.indexOf('  verify:\n'),yaml.indexOf('  backup:\n'));
+ const deploy=yaml.slice(yaml.indexOf('  deploy-pages:\n'));
+ assert.ok(verify.includes(check)&&verify.indexOf(check)<verify.indexOf('Resolve exact source and next version'));
+ assert.ok(deploy.includes(check)&&deploy.indexOf(check)<deploy.indexOf('Publish and verify the immutable API'));
+ assert.match(deploy,/needs: \[verify, backup, attest-staging\]/);
 });

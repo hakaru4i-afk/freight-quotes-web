@@ -22,6 +22,14 @@ export function readApprovedPasskeyPin(env,git=execFileSync){
  assert.ok(match&&match[2]===pinPath,'PACKAGE_PASSKEY_PIN_TREE');
  return validatePinnedOwnerCredential(JSON.parse(get(['cat-file','blob',match[1]])));
 }
+// This is still the legacy publication workflow. Its historical runs can
+// predate the new device policy. Do not activate a credential here until a
+// separately reviewed, provider-enforced route migration has been completed.
+// No pin preserves the existing direct Owner approval; invalid pins fail closed.
+export function requireLegacyPublicationAdmission(env,git=execFileSync){
+ const pin=readApprovedPasskeyPin(env,git);
+ assert.ok(pin===null,'PACKAGE_PASSKEY_PROTECTED_ROUTE_MIGRATION_REQUIRED');
+}
 export async function verifyCurrentPasskeyWorkflow(env,fetcher=fetch,token){
  requireOwnerRun(env);
  assert.match(env.GITHUB_SHA||'',/^[a-f0-9]{40}$/,'PACKAGE_PASSKEY_WORKFLOW_SHA');
@@ -90,8 +98,15 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
  try{
   const [mode,root,rollback,reportPath,statePath]=process.argv.slice(2),env=process.env;
   requireOwnerRun(env);
+  if(mode==='preflight'){
+   assert.equal(process.argv.length,3,'PACKAGE_APPROVAL_INPUT_REQUIRED');
+   requireLegacyPublicationAdmission(env);
+   console.log('OWNER_PACKAGE_LEGACY_ROUTE_ADMISSION_PASS');
+   process.exit(0);
+  }
   assert.ok(['prepare','wait','verify'].includes(mode)&&root&&rollback&&reportPath&&statePath,'PACKAGE_APPROVAL_INPUT_REQUIRED');
   const pin=readApprovedPasskeyPin(env);
+  assert.ok(pin===null,'PACKAGE_PASSKEY_PROTECTED_ROUTE_MIGRATION_REQUIRED');
   if(mode==='prepare'&&pin===null){
    if(env.GITHUB_OUTPUT)appendFileSync(env.GITHUB_OUTPUT,'device_approval=false\n');
    process.exit(0);

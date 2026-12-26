@@ -219,6 +219,8 @@ jobs:
         with:
           package-manager-cache: false
           node-version: '24'
+      - name: Require safe Owner approval route before any publication effects
+        run: node scripts/release/await-package-approval.mjs preflight
       - name: Resolve exact source and next version from the served receipt
         id: lock
         env:
@@ -455,6 +457,8 @@ jobs:
           retention-days: 7
       - name: Recheck Production promotion before deploying API
         run: node scripts/release/production-promotion-audit.mjs candidate-web
+      - name: Require safe Owner approval route before any publication effects
+        run: node scripts/release/await-package-approval.mjs preflight
       - name: Publish and verify the immutable API before updating Pages
         env:
           RELEASE_VERSION: ${{ needs.verify.outputs.version }}
