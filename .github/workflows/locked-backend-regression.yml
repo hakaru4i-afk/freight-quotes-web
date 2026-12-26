@@ -141,6 +141,43 @@ jobs:
           echo "TRACKED_NODE_TEST_FILES=$tracked CHECKED_OUT_NODE_TEST_FILES=$actual"
           test "$tracked" -eq "$actual" || { echo '::error::INCOMPLETE_CHECKOUT'; exit 1; }
           echo MAC_SOURCE_TREE_COMPLETE
+      - name: Require and execute all reviewed backup capture/digest scenarios
+        shell: bash
+        run: |
+          set -euo pipefail
+          test_file=scripts/backup/test_capture_row_digest.py
+          git ls-files --error-unmatch -- "$test_file" >/dev/null
+          test -s "$test_file"
+          git diff --exit-code HEAD -- "$test_file"
+          python3 -I - <<'PYTEST'
+          import sys
+          import unittest
+          required = {
+              'test_capture_row_digest.CaptureTests.test_exact_capture_and_restore_interface_use_versioned_digest',
+              'test_capture_row_digest.CaptureTests.test_changed_database_blocks_no_pack_or_receipt',
+              'test_capture_row_digest.CaptureTests.test_changed_storage_still_blocks',
+              'test_capture_row_digest.CaptureTests.test_storage_verify_pass_begins_only_after_all_initial_downloads',
+              'test_capture_row_digest.CaptureTests.test_change_to_earlier_object_during_later_copy_is_detected',
+              'test_capture_row_digest.CaptureTests.test_old_manifest_stays_legacy_unknown_digest_fails_closed',
+              'test_capture_row_digest.InventoryTests.test_compact_query_returns_only_hashes_and_preserves_duplicate_multiplicity',
+              'test_capture_row_digest.InventoryTests.test_wrong_session_rejected_before_fetching_rows',
+          }
+          suite = unittest.TestLoader().discover('scripts/backup', pattern='test_capture_row_digest.py')
+          def cases(node):
+              if isinstance(node, unittest.TestSuite):
+                  for child in node:
+                      yield from cases(child)
+              else:
+                  yield node.id()
+          names = list(cases(suite))
+          if not required.issubset(names) or len(names) != len(set(names)):
+              sys.exit('BACKUP_CAPTURE_DIGEST_REQUIRED_TEST_MISSING_OR_DUPLICATE')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.testsRun != len(names) or
+                  result.skipped or result.expectedFailures or result.unexpectedSuccesses):
+              sys.exit('BACKUP_CAPTURE_DIGEST_TEST_NOT_PASSED')
+          print('BACKUP_CAPTURE_DIGEST_REQUIRED_TESTS_PASS', len(required))
+          PYTEST
       - run: python3 -m unittest discover -s tests -p 'test_backup*.py'
 
   schema-transition:
