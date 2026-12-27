@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {ACTORS,PAIR,WAVES,RESPONSE_BUDGET_MS,measure,authorize} from '../scripts/release/qa-hosted-read-load.mjs';
+import {ACTORS,PAIR,WAVES,RESPONSE_BUDGET_MS,MAX_BODY_BYTES,EXPECTED_V90_BUNDLE,measure,authorize} from '../scripts/release/qa-hosted-read-load.mjs';
 const actorNames=Object.keys(ACTORS);
 const sessions=Object.fromEntries(actorNames.map((actor,i)=>[actor,(i+1).toString(16).padStart(64,'0')]));
-const binding={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'hakaru4i-afk/freight-quotes-web',GITHUB_REF:'refs/heads/main',GITHUB_WORKFLOW_REF:'hakaru4i-afk/freight-quotes-web/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR:'hakaru4i-afk',GITHUB_ACTOR_ID:'349383214',GITHUB_TRIGGERING_ACTOR:'hakaru4i-afk',GITHUB_RUN_ATTEMPT:'1',FREIGHT_QA_BROKER_WINDOW:'',HOSTED_READ_LOAD:'true'};
+const binding={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'hakaru4i-afk/freight-quotes-web',GITHUB_REF:'refs/heads/main',GITHUB_REF_PROTECTED:'true',GITHUB_JOB:'real-qa',GITHUB_WORKFLOW_REF:'hakaru4i-afk/freight-quotes-web/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR:'hakaru4i-afk',GITHUB_ACTOR_ID:'349383214',GITHUB_TRIGGERING_ACTOR:'hakaru4i-afk',GITHUB_RUN_ATTEMPT:'1',FREIGHT_QA_BROKER_WINDOW:'',HOSTED_READ_LOAD:'true'};
 const event={inputs:{diagnostic_mode:'hosted_read_load',initialize_standard_owner:'false',qa_request:'',source_run_id:'',second_run_id:'',broker_proof:''}};
-const proof={...PAIR,sourceCommit:PAIR.backendSha,function:'freight-api-qa-rc20261110',version:90,bundle:'a'.repeat(64),deployment:{project:'ibclzdkxiozbzmniiygv',function:'freight-api-qa-rc20261110',bundle:'a'.repeat(64)}};
+const project='ibclzdkxiozbzmniiygv',fn='freight-api-qa-rc20261110',id='11111111-1111-4111-8111-111111111111';
+const proof={...PAIR,sourceCommit:PAIR.backendSha,function:fn,version:90,bundle:EXPECTED_V90_BUNDLE,deployment:{id,project,function:fn,version:90,bundle:EXPECTED_V90_BUNDLE},activeRuntimePair:{...PAIR,environment:'staging',productionAuthorized:false,apiProject:project,apiFunction:fn,apiVersion:90,apiBundleSha256:EXPECTED_V90_BUNDLE,apiDeploymentId:[project,id,90].join('_')}};
 function transport({fault}={}){
  let calls=0,active=0,peak=0;
  const send=async(url,init)=>{
@@ -19,18 +20,23 @@ function transport({fault}={}){
    await new Promise(resolve=>setImmediate(resolve));
    if(fault==='http'&&actor==='carrierA')return new Response('{}',{status:503});
    if(fault==='transport'&&actor==='carrierA')throw Error('fake private transport failure');
+   if(fault==='json'&&actor==='carrierA')return new Response('invalid json');
+   if(fault==='oversize_header'&&actor==='carrierA')return new Response('{}',{headers:{'content-length':String(MAX_BODY_BYTES+1)}});
+   if(fault==='oversize_stream'&&actor==='carrierA')return new Response(new ReadableStream({start(controller){controller.enqueue(new Uint8Array(MAX_BODY_BYTES+1));controller.close();}}));
+
    const body=key==='access'?{access:{role,login:'rc20261110-'+actor.toLowerCase(),permissions:['read']}}:{role,[key]:[{id:'synthetic-record',neverExport:'private'}]};
    if(fault==='role'&&actor==='carrierA')body.role='owner';
+   if(fault==='shape'&&actor==='carrierA')body.items={};
    if(fault==='scope'&&actor==='content')body.access.login='another-login';
-   return new Response(JSON.stringify(body),{status:200,headers:{'x-freight-request-id':'mock-'+calls,'x-sb-edge-region':'eu-central-1'}});
+   return new Response(JSON.stringify(body),{status:200,headers:{'x-freight-request-id':'11111111-1111-4111-8111-111111111111','x-sb-edge-region':'eu-central-1'}});
   }finally{active--;}
  };
  return {send,get calls(){return calls;},get peak(){return peak;}};
 }
 test('exact protected owner dispatch and v90 proof',()=>assert.doesNotThrow(()=>authorize(binding,event,PAIR,proof)));
 test('refuse wrong role, branch, schedule, repeat, production runtime or mixed mode before network',()=>{
- for(const delta of [{GITHUB_ACTOR_ID:'1'},{GITHUB_REF:'refs/heads/test'},{GITHUB_EVENT_NAME:'schedule'},{GITHUB_RUN_ATTEMPT:'2'},{FREIGHT_QA_BROKER_WINDOW:'task25-full'}])assert.throws(()=>authorize({...binding,...delta},event,PAIR,proof));
- for(const delta of [{version:91},{function:'freight-api'},{sourceCommit:'b'.repeat(40)}])assert.throws(()=>authorize(binding,event,PAIR,{...proof,...delta}));
+ for(const delta of [{GITHUB_ACTOR_ID:'1'},{GITHUB_REF:'refs/heads/test'},{GITHUB_REF_PROTECTED:'false'},{GITHUB_JOB:'wrong'},{GITHUB_EVENT_NAME:'schedule'},{GITHUB_RUN_ATTEMPT:'2'},{FREIGHT_QA_BROKER_WINDOW:'task25-full'}])assert.throws(()=>authorize({...binding,...delta},event,PAIR,proof));
+ for(const delta of [{version:91},{function:'freight-api'},{sourceCommit:'b'.repeat(40)},{bundle:'b'.repeat(64)},{activeRuntimePair:{...proof.activeRuntimePair,productionAuthorized:true}}])assert.throws(()=>authorize(binding,event,PAIR,{...proof,...delta}));
  assert.throws(()=>authorize(binding,{inputs:{...event.inputs,initialize_standard_owner:true}},PAIR,proof));
  assert.throws(()=>authorize(binding,{inputs:{...event.inputs,source_run_id:'52065995292'}},PAIR,proof));
  assert.throws(()=>authorize(binding,event,{...PAIR,frontendSha:'b'.repeat(40)},proof));
@@ -44,7 +50,7 @@ test('bounded 10 waves, 11 concurrent actors, GET-only, metrics not bodies/token
  assert.ok(result.perActor.every(x=>x.samples===10&&x.p95Ms<RESPONSE_BUDGET_MS));
  const serialized=JSON.stringify(result);assert.ok(!serialized.includes('synthetic-record'));assert.ok(!serialized.includes('private'));assert.ok(Object.values(sessions).every(x=>!serialized.includes(x)));
 });
-for(const fault of ['http','transport','role','scope'])test('first failed wave stops without retries: '+fault,async()=>{
+for(const fault of ['http','transport','role','scope','json','shape','oversize_header','oversize_stream'])test('first failed wave stops without retries: '+fault,async()=>{
  const t=transport({fault});const result=await measure(sessions,{fetchImpl:t.send,pause:async()=>{}});
  assert.equal(result.status,'FAIL');assert.equal(t.calls,11);assert.equal(result.attemptedRequests,11);assert.equal(result.waves.length,1);
  assert.equal(result.primaryBlocker.wave,0);assert.ok(result.primaryBlocker.reason);assert.equal(result.releaseAcceptance,false);
