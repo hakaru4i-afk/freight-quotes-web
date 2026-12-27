@@ -70,3 +70,40 @@ test('existing workflow mode runs standalone guarded diagnostic only; cleanup an
  assert.match(w,/qa_budget node scripts\/release\/qa-hosted-read-load.mjs/);
  assert.match(w,/continuation_broker_cleanup.outcome == 'success' && steps.continuation_session_cleanup.outcome == 'success'/);
 });
+
+const sustainedEvent={inputs:{...event.inputs,diagnostic_mode:'hosted_sustained_read_load'}};
+test('sustained mode requires its own protected explicit dispatch binding, no mixed inputs',()=>{
+ const sustainedBinding={...binding,HOSTED_SUSTAINED_READ_LOAD:'true'};
+ assert.doesNotThrow(()=>authorize(sustainedBinding,sustainedEvent,PAIR,proof));
+ assert.throws(()=>authorize(binding,sustainedEvent,PAIR,proof));
+ assert.throws(()=>authorize(sustainedBinding,event,PAIR,proof));
+ assert.throws(()=>authorize(sustainedBinding,{inputs:{...sustainedEvent.inputs,source_run_id:'52103621002'}},PAIR,proof));
+});
+test('sustained profile fixes 20 absolute 20s starts and complete 400s observation, 220 offered with 11 overlap',async()=>{
+ let clock=0;const t=transport();const sleeps=[];
+ const result=await measure(sessions,{sustained:true,fetchImpl:t.send,now:()=>clock,pause:async ms=>{sleeps.push(ms);clock+=ms;}});
+ assert.equal(result.status,'PASS_BOUNDED_SUSTAINED_HOSTED_READ_LOAD');
+ assert.equal(result.offeredHttpPerSecond,.55);assert.equal(result.measuredHttpPerSecond,.55);
+ assert.equal(result.elapsedSeconds,400);assert.equal(result.successfulRequests,220);assert.equal(t.calls,220);assert.equal(t.peak,11);
+ assert.deepEqual(result.waves.map(w=>w.actualStartMs),Array.from({length:20},(_,i)=>i*20000));
+ assert.deepEqual(sleeps,Array(20).fill(20000));
+ assert.ok(result.waves.every(w=>w.scheduleLagMs===0&&w.samples.length===11));
+ assert.equal(result.releaseAcceptance,false);assert.equal(result.hostedCapacityAccepted,false);
+});
+test('sustained absolute start lag fails closed without next wave or retry',async()=>{
+ let clock=0;const t=transport();
+ const result=await measure(sessions,{sustained:true,fetchImpl:t.send,now:()=>clock,pause:async ms=>{clock+=ms+1001;}});
+ assert.equal(result.status,'FAIL');assert.equal(result.primaryBlocker.reason,'SCHEDULE_LAG');assert.equal(result.primaryBlocker.wave,1);assert.equal(t.calls,11);
+});
+test('sustained first service failure stops immediately and does not wait horizon',async()=>{
+ let clock=0;const t=transport({fault:'http'});
+ const result=await measure(sessions,{sustained:true,fetchImpl:t.send,now:()=>clock,pause:async ms=>{clock+=ms;}});
+ assert.equal(result.status,'FAIL');assert.equal(result.primaryBlocker.reason,'HTTP_503');assert.equal(t.calls,11);assert.equal(clock,0);
+});
+test('existing workflow includes separate sustained mode and exact native receipt gates',()=>{
+ const w=readFileSync(new URL('../.github/workflows/isolated-qa-oidc-browser.yml',import.meta.url),'utf8');
+ assert.match(w,/- hosted_sustained_read_load/);assert.match(w,/HOSTED_SUSTAINED_READ_LOAD:.*hosted_sustained_read_load/);
+ // Keep the historical diagnostic display title: read-only readiness suppresses this title.
+ assert.match(w,/run-name:.*hosted_read_load.*hosted_sustained_read_load.*'Isolated hosted read-load diagnostic'/);
+ assert.match(w,/report\.attemptedRequests,sustained\?220:110/);assert.match(w,/report\.elapsedSeconds>=400&&report\.elapsedSeconds<=401/);
+});
