@@ -217,7 +217,10 @@ export function verifyRegressionReceipt(lock, kind, receipt, run, bytes) {
 
 // A dispatch can run a newer workflow than the immutable candidate it tests.
 export function findEvidenceRun(lock, runs, readRunLock, now = Date.now()) {
-  const recent = runs.filter(run => run.head_branch === 'main' && run.event === 'workflow_dispatch' &&
+  // The hosted read-only diagnostic intentionally never produces a release receipt.
+  // Keep the newest exact ordinary dispatch (even a failed one) fail-closed; exclude only this distinct diagnostic.
+  const recent = runs.filter(run => !(run.path === '.github/workflows/isolated-qa-oidc-browser.yml' && run.display_title === 'Isolated hosted read-load diagnostic') &&
+    run.head_branch === 'main' && run.event === 'workflow_dispatch' &&
     run.actor?.login === 'hakaru4i-afk' && sha40.test(run.head_sha) && validId(run.id) &&
     Date.parse(run.run_started_at) >= now - maxEvidenceAge && Date.parse(run.run_started_at) <= now);
   const runLocks = new Map();

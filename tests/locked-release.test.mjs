@@ -196,6 +196,19 @@ test('discovery selects the latest exact Owner dispatch and leaves the proof gat
   assert.throws(() => verifyEvidenceRun('frontend', candidates[2], {}, {}, 198, now), /RELEASE_PROOF_RUN_MISMATCH/);
 });
 
+test('hosted load diagnostic never replaces a valid or failed ordinary E2E dispatch in release evidence discovery', () => {
+  const {run} = actionsFixture('e2e');
+  const ordinary={...run,id:198,head_branch:'main',run_started_at:secondsAgo(30),display_title:'Isolated QA browser with GitHub OIDC'};
+  const diagnostic={...ordinary,id:199,run_started_at:secondsAgo(5),display_title:'Isolated hosted read-load diagnostic'};
+  assert.equal(ordinary.path,'.github/workflows/isolated-qa-oidc-browser.yml');
+  assert.equal(findEvidenceRun(lock,[diagnostic,ordinary],()=>lock,now),198);
+  assert.equal(findEvidenceRun(lock,[diagnostic,{...ordinary,conclusion:'failure'}],()=>lock,now),198);
+  assert.equal(findEvidenceRun(lock,[diagnostic],()=>lock,now),null);
+  assert.equal(findEvidenceRun(lock,[{...diagnostic,path:'.github/workflows/locked-backend-regression.yml'},ordinary],()=>lock,now),199);
+  const w=readFileSync('.github/workflows/locked-release-readiness.yml','utf8');
+  assert.ok(w.includes(`!contains(fromJSON('["Isolated task 2.5 / full","Isolated task 2.5 / probe","Isolated task 2.5 / readback","Isolated hosted read-load diagnostic"]'), github.event.workflow_run.display_title)`));
+});
+
 test('E2E report and runtime must match the attested run and API regression package', () => {
   const {run, receipt} = actionsFixture('e2e');
   const sources = [{file: 'isolated-rc/browser-results-owner-create.json', sha256: bundle}];

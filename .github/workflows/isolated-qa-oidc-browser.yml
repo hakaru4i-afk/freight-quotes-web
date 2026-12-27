@@ -1,5 +1,5 @@
 name: Isolated QA browser with GitHub OIDC
-run-name: ${{ inputs.diagnostic_mode == 'task25_full' && 'Isolated task 2.5 / full' || inputs.diagnostic_mode == 'task25_probe' && 'Isolated task 2.5 / probe' || inputs.diagnostic_mode == 'task25_readback' && 'Isolated task 2.5 / readback' || inputs.qa_request != '' && format('Locked QA {0}', inputs.qa_request) || 'Isolated QA browser with GitHub OIDC' }}
+run-name: ${{ inputs.diagnostic_mode == 'hosted_read_load' && 'Isolated hosted read-load diagnostic' || inputs.diagnostic_mode == 'task25_full' && 'Isolated task 2.5 / full' || inputs.diagnostic_mode == 'task25_probe' && 'Isolated task 2.5 / probe' || inputs.diagnostic_mode == 'task25_readback' && 'Isolated task 2.5 / readback' || inputs.qa_request != '' && format('Locked QA {0}', inputs.qa_request) || 'Isolated QA browser with GitHub OIDC' }}
 on:
   schedule:
     - cron: '0 6 1,15 * *' # 1st and 15th at 09:00 Minsk (06:00 UTC); diagnostic only
@@ -33,6 +33,7 @@ on:
           - retry
           - cumulative
           - performance
+          - hosted_read_load
         default: none
       source_run_id:
         description: "ID исходного запуска: task25_probe — PREPARE; task25_readback — 48968705667; task25_full — успешная проба; либо retry/cumulative/performance"
@@ -245,7 +246,9 @@ jobs:
       CUMULATIVE_MODE: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'cumulative') }}
       CUMULATIVE_BASE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'cumulative') && inputs.source_run_id || '' }}
       CUMULATIVE_RETRY_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'cumulative') && inputs.second_run_id || '' }}
-      PERFORMANCE_DIAGNOSTIC_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'performance') && inputs.source_run_id || '' }}
+      HOSTED_READ_LOAD: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'hosted_read_load' }}
+      # Nonempty diagnostic selector intentionally keeps every existing live E2E group and release gate disabled.
+      PERFORMANCE_DIAGNOSTIC_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'performance') && inputs.source_run_id || inputs.diagnostic_mode == 'hosted_read_load' && 'hosted-read-load' || '') || '' }}
       REMAINING_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'remaining') || (inputs.diagnostic_mode == 'security') || (inputs.diagnostic_mode == 'cleanup')) }}
       CLEANUP_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'cleanup')) }}
       SECURITY_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'security')) }}
@@ -291,8 +294,14 @@ jobs:
           import assert from 'node:assert/strict';
           const mode=process.env.DIAGNOSTIC_MODE||'none';
           const first=process.env.SOURCE_RUN_ID||'',second=process.env.SECOND_RUN_ID||'';
-          assert.ok(['none','cleanup','security','remaining','legacy_retry','maintenance','cabinets','published_root','task25_full','retry','cumulative','performance'].includes(mode),'UNKNOWN_QA_DIAGNOSTIC_MODE');
+          assert.ok(['none','cleanup','security','remaining','legacy_retry','maintenance','cabinets','published_root','task25_full','retry','cumulative','performance','hosted_read_load'].includes(mode),'UNKNOWN_QA_DIAGNOSTIC_MODE');
           if(mode==='task25_full')assert.equal(process.env.OWNER_QA_REQUEST||'','','TASK25_FULL_REQUIRES_STANDALONE_DISPATCH');
+          if(mode==='hosted_read_load'){
+            assert.equal(process.env.OWNER_QA_REQUEST||'','','HOSTED_LOAD_STANDALONE');
+            assert.equal(process.env.QA_STANDARD_OWNER_INIT,'false','HOSTED_LOAD_OWNER_INIT_FORBIDDEN');
+            assert.equal(process.env.GITHUB_ACTOR_ID,'349383214');
+            assert.equal(process.env.GITHUB_RUN_ATTEMPT,'1');
+          }
           if(['retry','cumulative','performance','task25_full'].includes(mode))assert.match(first,/^[1-9][0-9]*$/,'QA_SOURCE_RUN_ID_REQUIRED');
           else assert.equal(first,'','UNEXPECTED_QA_SOURCE_RUN_ID');
           if(mode==='cumulative'){
@@ -346,6 +355,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Fail early on malformed browser scenarios before runtime attestation or QA sessions
+        if: env.HOSTED_READ_LOAD != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -372,6 +382,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Compute exact-pair test scope before live QA credentials
+        if: env.HOSTED_READ_LOAD != 'true'
         run: |
           node --input-type=module <<'JS'
           import {readCurrentSite,readLock} from './scripts/release/locked-release.mjs';
@@ -486,6 +497,12 @@ jobs:
         env:
           FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
         run: node tests/qa-task25-auth-gate.mjs --after
+      - name: Require exact protected hosted-read scope before issuing any QA sessions
+        if: env.HOSTED_READ_LOAD == 'true'
+        run: |
+          set -euo pipefail
+          node --test tests/qa-hosted-read-load.test.mjs
+          node scripts/release/qa-hosted-read-load.mjs --preflight
       - name: Issue scoped synthetic QA credentials through GitHub OIDC
         if: env.CUMULATIVE_MODE != 'true' && (env.TASK25_RETRY_FROM == '' || steps.select_retry.outcome == 'success')
         run: |
@@ -497,7 +514,13 @@ jobs:
       - name: Verify real QA sessions and role identities
         if: env.CUMULATIVE_MODE != 'true'
         id: qa_auth
-        run: node tests/task12-ci-auth.mjs
+        run: |
+          set -euo pipefail
+          if [ "$HOSTED_READ_LOAD" = true ]; then
+            node scripts/release/qa-hosted-read-load.mjs --login
+          else
+            node tests/task12-ci-auth.mjs
+          fi
       - name: Initialize the empty standard Owner register in the protected staging window
         if: env.QA_STANDARD_OWNER_INIT == 'true' && steps.qa_auth.outcome == 'success'
         env:
@@ -511,11 +534,19 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Diagnose only the previous failed performance measurement
-        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '')
+        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '') && env.HOSTED_READ_LOAD != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release/qa-performance-diagnostic.mjs
+      - name: Measure eleven concurrent synthetic actor reads without repeating E2E
+        id: hosted_load_measure
+        if: env.HOSTED_READ_LOAD == 'true' && steps.qa_auth.outcome == 'success'
+        run: |
+          set -euo pipefail
+          source scripts/release/qa-budget.sh
+          qa_budget node scripts/release/qa-hosted-read-load.mjs
       - name: Verify unchanged live runtime after the diagnostic
+        id: performance_runtime_after
         if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '')
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -1116,6 +1147,7 @@ jobs:
             reports/isolated-rc/previous-production-ui-compatibility.json
             reports/isolated-rc/sh87-root-cabinet-diagnostic.json
             reports/isolated-rc/issue99-real-performance.json
+            reports/isolated-rc/hosted-read-load.json
             reports/isolated-rc/*-previous-production-compatibility.png
             reports/isolated-rc/SEA-*.png
             reports/isolated-rc/AIR-*.png
@@ -1150,6 +1182,38 @@ jobs:
         env:
           QA_EXPECT_ALL_SESSIONS: ${{ steps.qa_auth.outcome == 'success' }}
         run: node tests/task12-ci-auth.mjs --verify-revoked
+      - name: Final attest and validate hosted read-load receipt after session revocation
+        if: ${{ !cancelled() && env.HOSTED_READ_LOAD == 'true' && steps.hosted_load_measure.outcome == 'success' && steps.performance_runtime_after.outcome == 'success' && steps.continuation_broker_cleanup.outcome == 'success' && steps.continuation_session_cleanup.outcome == 'success' }}
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          node scripts/release/locked-qa-runtime.mjs attest candidate-web candidate-backend "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/hosted-read-load-final-runtime.json"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync,writeFileSync} from 'node:fs';
+          const read=p=>JSON.parse(readFileSync(p));
+          const normalize=p=>{const {observedAt,...rest}=read(p);return rest;};
+          const dir=process.env.LOCKED_QA_DIR;
+          assert.deepEqual(normalize(dir+'/before.json'),normalize(dir+'/hosted-read-load-final-runtime.json'));
+          const report=read('reports/isolated-rc/hosted-read-load.json'),auth=read('reports/ci-qa-auth.json');
+          assert.equal(report.status,'PASS_BOUNDED_HOSTED_READ_LOAD');
+          assert.equal(report.attemptedRequests,110);assert.equal(report.successfulRequests,110);
+          assert.equal(report.peakClientInFlight,11);assert.equal(report.mocks,false);
+          assert.equal(auth.checks.length,11);assert.equal(auth.fixtureBusinessWrites,0);
+          assert.equal(report.hostedCapacityAccepted,false);assert.equal(report.releaseAcceptance,false);
+          writeFileSync('reports/isolated-rc/hosted-read-load-final.json',JSON.stringify({report,identityChecks:auth.checks.length,brokerCleanup:'SUCCESS',sessionRevocation:'SUCCESS',runtimeUnchanged:true,releaseAcceptance:false,productionAuthorized:false,hostedCapacityAccepted:false},null,2)+'\n');
+          JS
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: env.HOSTED_READ_LOAD == 'true' && always()
+        with:
+          name: hosted-read-load-diagnostic-attempt-${{ github.run_attempt }}
+          path: |
+            reports/isolated-rc/hosted-read-load.json
+            reports/isolated-rc/hosted-read-load-final.json
+            reports/ci-qa-auth.json
+          if-no-files-found: warn
+          retention-days: 7
       - name: Verify continued groups after revocation and reattestation
         id: task25_continuation_result
         if: ${{ !cancelled() && env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success' && steps.qa_auth.outcome == 'success' && steps.continuation_broker_cleanup.outcome == 'success' && steps.continuation_session_cleanup.outcome == 'success' }}
