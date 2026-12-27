@@ -5,11 +5,11 @@ import {pathToFileURL} from 'node:url';
 import {performance} from 'node:perf_hooks';
 import {setTimeout as sleep} from 'node:timers/promises';
 
-export const PAIR=Object.freeze({frontendSha:'f4a52bcc9e7f77f60701f7446be67f300b7b91b9',backendSha:'8632de75417b5bc6ea2421e6134b61a7013afac8'});
+export const PAIR=Object.freeze({frontendSha:'f4a52bcc9e7f77f60701f7446be67f300b7b91b9',backendSha:'9c990b09c2a1ab48b0311da0926ccbb725e0aa67'});
 const PROJECT='ibclzdkxiozbzmniiygv',FUNCTION='freight-api-qa-rc20261110';
 const BASE='https://'+PROJECT+'.supabase.co/functions/v1/'+FUNCTION;
 const SESSION_FILE='/tmp/freight-ci-qa/sessions.json';
-export const EXPECTED_V94_BUNDLE='1887e0030bd9b4e4a8fc61e01928dde6b94e2dfcc107c528fd9e004426816d8f';
+export const EXPECTED_V95_BUNDLE='cf373402633792b4be389b3a2b737ccacdb5fec7a6e602a33ea573f817d1a4cf';
 export const MAX_BODY_BYTES=10*1024*1024, MAX_DECODED_BYTES=128*1024*1024;
 export const WAVES=10, RESPONSE_BUDGET_MS=5000, HTTP_TIMEOUT_MS=15000;
 export const SUSTAINED_WAVES=20, SUSTAINED_INTERVAL_MS=20000, SUSTAINED_HORIZON_MS=SUSTAINED_WAVES*SUSTAINED_INTERVAL_MS, MAX_SCHEDULE_LAG_MS=1000;
@@ -43,16 +43,16 @@ export function authorize(env,event,lock,proof) {
  assert.equal(env.HOSTED_SUSTAINED_READ_LOAD??'false',String(event.inputs.diagnostic_mode==='hosted_sustained_read_load'));
  assert.ok(Object.entries(event.inputs??{}).every(([k,v])=>k==='diagnostic_mode'||[false,'false','',null].includes(v)),'HOSTED_LOAD_MIXED_INPUTS');
  assert.deepEqual(lock,PAIR);assert.equal(proof.frontendSha,PAIR.frontendSha);assert.equal(proof.backendSha,PAIR.backendSha);
- assert.equal(proof.sourceCommit,PAIR.backendSha);assert.equal(proof.function,FUNCTION);assert.equal(proof.version,94);
+ assert.equal(proof.sourceCommit,PAIR.backendSha);assert.equal(proof.function,FUNCTION);assert.equal(proof.version,95);
  assert.equal(proof.deployment?.project,PROJECT);assert.equal(proof.deployment?.function,FUNCTION);
- assert.equal(proof.bundle,EXPECTED_V94_BUNDLE);assert.equal(proof.deployment?.bundle,proof.bundle);
- assert.equal(proof.deployment?.version,94);assert.match(proof.deployment?.id,/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i);
+ assert.equal(proof.bundle,EXPECTED_V95_BUNDLE);assert.equal(proof.deployment?.bundle,proof.bundle);
+ assert.equal(proof.deployment?.version,95);assert.match(proof.deployment?.id,/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i);
  const pair=proof.activeRuntimePair;
  assert.equal(pair?.environment,'staging');assert.equal(pair?.productionAuthorized,false);
  assert.equal(pair?.frontendSha,PAIR.frontendSha);assert.equal(pair?.backendSha,PAIR.backendSha);
- assert.equal(pair?.apiProject,PROJECT);assert.equal(pair?.apiFunction,FUNCTION);assert.equal(pair?.apiVersion,94);
- assert.equal(pair?.apiBundleSha256,EXPECTED_V94_BUNDLE);
- assert.equal(pair?.apiDeploymentId,[PROJECT,proof.deployment.id,94].join('_'));
+ assert.equal(pair?.apiProject,PROJECT);assert.equal(pair?.apiFunction,FUNCTION);assert.equal(pair?.apiVersion,95);
+ assert.equal(pair?.apiBundleSha256,EXPECTED_V95_BUNDLE);
+ assert.equal(pair?.apiDeploymentId,[PROJECT,proof.deployment.id,95].join('_'));
 }
 const safeHeader=(r,key,pattern)=>{const v=r.headers.get(key);return v&&pattern.test(v)?v:null;};
 function urlFor(route){
@@ -217,7 +217,7 @@ async function login({env,proof}){
 }
 async function main(){
  const context=await protectedContext();
- if(process.argv.includes('--preflight')){requireAuthBudget(context.env);console.log('HOSTED_READ_LOAD_EXACT_V94_PREFLIGHT');return;}
+ if(process.argv.includes('--preflight')){requireAuthBudget(context.env);console.log('HOSTED_READ_LOAD_EXACT_V95_PREFLIGHT');return;}
  if(process.argv.includes('--login')){await login(context);return;}
  const sessions=JSON.parse(await readFile(SESSION_FILE,'utf8'));
  const sustained=context.env.HOSTED_SUSTAINED_READ_LOAD==='true';
