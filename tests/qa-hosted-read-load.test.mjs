@@ -63,7 +63,7 @@ test('existing workflow mode runs standalone guarded diagnostic only; cleanup an
  const w=readFileSync(new URL('../.github/workflows/isolated-qa-oidc-browser.yml',import.meta.url),'utf8');
  assert.match(w,/- hosted_read_load/);
  assert.match(w,/PERFORMANCE_DIAGNOSTIC_RUN_ID:.*hosted-read-load/);
- assert.match(w,/env\.HOSTED_READ_LOAD != 'true' && \(env\.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''\)/);
+ assert.match(w,/\(env\.PERFORMANCE_DIAGNOSTIC_RUN_ID != ''\) && env\.HOSTED_READ_LOAD != 'true'/);
  assert.ok(w.indexOf('qa-hosted-read-load.mjs --preflight')<w.indexOf('Issue scoped synthetic QA credentials through GitHub OIDC'));
  assert.match(w,/qa-hosted-read-load.mjs --login/);
  assert.match(w,/qa_budget node scripts\/release\/qa-hosted-read-load.mjs/);

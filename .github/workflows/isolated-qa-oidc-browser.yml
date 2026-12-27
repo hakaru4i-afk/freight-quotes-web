@@ -534,7 +534,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Diagnose only the previous failed performance measurement
-        if: env.CUMULATIVE_MODE != 'true' && env.HOSTED_READ_LOAD != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '')
+        if: env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID != '') && env.HOSTED_READ_LOAD != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release/qa-performance-diagnostic.mjs
