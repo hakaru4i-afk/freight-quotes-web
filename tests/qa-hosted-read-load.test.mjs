@@ -129,7 +129,30 @@ test('existing shared-IP congestion: first 429 stops, no retries or sleep; no fa
  await assert.rejects(pacedLoginSequence(async()=>{if(++calls===3)throw Error('HTTP_429')},{now:()=>0,pause:async()=>{sleeps++;}}),/HTTP_429/);
  assert.equal(calls,3);assert.equal(sleeps,0);
 });
-test('early wake cannot perform 11th login; budget fails before any credentials',async()=>{
+test('regression #181: an early timer wake re-waits locally; actor 11 never logs in early',async()=>{
+ const {pacedLoginSequence,AUTH_COOLDOWN_MS}=await import('../scripts/release/qa-hosted-read-load.mjs');
+ let clock=0;const calls=[],waits=[];
+ await pacedLoginSequence(async actor=>{calls.push({actor,at:clock});clock+=400;},{
+  now:()=>clock,pause:async ms=>{
+   waits.push(ms);
+   assert.equal(calls.length,10);
+   clock+=waits.length===1?AUTH_COOLDOWN_MS-.25:ms;
+  }
+ });
+ assert.deepEqual(calls.map(x=>x.actor),actorNames);
+ assert.equal(waits.length,2);
+ assert.ok(calls[10].at>=calls[9].at+400+AUTH_COOLDOWN_MS);
+ assert.equal(calls.length,11);
+});
+test('regressing or repeatedly early clock fails closed without actor 11 or login retries',async()=>{
+ const {pacedLoginSequence}=await import('../scripts/release/qa-hosted-read-load.mjs');
+ for(const delta of [-1,1]){
+  let clock=0,calls=0,sleeps=0;
+  await assert.rejects(pacedLoginSequence(async()=>{calls++;},{now:()=>clock,pause:async()=>{sleeps++;clock+=delta;}}),/QA_AUTH_PACING_CLOCK_EARLY/);
+  assert.equal(calls,10);assert.equal(sleeps,delta<0?1:8);
+ }
+});
+test('nonprogressing clock cannot perform 11th login; budget fails before any credentials',async()=>{
  const {pacedLoginSequence,requireAuthBudget}=await import('../scripts/release/qa-hosted-read-load.mjs');
  let calls=0;
  await assert.rejects(pacedLoginSequence(async()=>{calls++;},{now:()=>0,pause:async()=>{}}),/QA_AUTH_PACING_CLOCK_EARLY/);
