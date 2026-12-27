@@ -191,6 +191,7 @@ jobs:
               'test_capture_row_digest.CaptureTests.test_storage_verify_pass_begins_only_after_all_initial_downloads',
               'test_capture_row_digest.CaptureTests.test_change_to_earlier_object_during_later_copy_is_detected',
               'test_capture_row_digest.CaptureTests.test_old_manifest_stays_legacy_unknown_digest_fails_closed',
+              'test_capture_row_digest.CaptureTests.test_pending_storage_intent_blocks_before_capture_or_final_inventory',
               'test_capture_row_digest.InventoryTests.test_compact_query_returns_only_hashes_and_preserves_duplicate_multiplicity',
               'test_capture_row_digest.InventoryTests.test_wrong_session_rejected_before_fetching_rows',
           }
@@ -211,6 +212,37 @@ jobs:
           print('BACKUP_CAPTURE_DIGEST_REQUIRED_TESTS_PASS', len(required))
           PYTEST
       - run: python3 -m unittest discover -s tests -p 'test_backup*.py'
+      - name: Require and execute reviewed Storage write backup admission tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          test_file=tests/test_storage_write_backup_gate.py
+          git ls-files --error-unmatch -- "$test_file" >/dev/null
+          test -s "$test_file"
+          git diff --exit-code HEAD -- "$test_file"
+          python3 -I - <<'PYTEST'
+          import sys
+          import unittest
+          required = {
+              'test_storage_write_backup_gate.TestStorageWriteGate.test_empty_only',
+              'test_storage_write_backup_gate.TestStorageWriteGate.test_check_before_snapshot_and_before_final_inventory',
+          }
+          suite = unittest.TestLoader().discover('tests', pattern='test_storage_write_backup_gate.py')
+          def cases(node):
+              if isinstance(node, unittest.TestSuite):
+                  for child in node:
+                      yield from cases(child)
+              else:
+                  yield node.id()
+          names = list(cases(suite))
+          if not required.issubset(names) or len(names) != len(set(names)):
+              sys.exit('STORAGE_WRITE_BACKUP_GATE_REQUIRED_TEST_MISSING_OR_DUPLICATE')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.testsRun != len(names) or
+                  result.skipped or result.expectedFailures or result.unexpectedSuccesses):
+              sys.exit('STORAGE_WRITE_BACKUP_GATE_TEST_NOT_PASSED')
+          print('STORAGE_WRITE_BACKUP_GATE_REQUIRED_TESTS_PASS', len(required))
+          PYTEST
 
   schema-transition:
     if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk'
