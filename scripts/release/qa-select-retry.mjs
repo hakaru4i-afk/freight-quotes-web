@@ -20,13 +20,16 @@ const currentRetryAuxiliaryJobs=Object.freeze(['broker-probe','maintenance-rehea
 // All run metadata and every job are still bound below; verifyReuseGit,
 // runtime, receipt validation and freshness remain mandatory afterward.
 const reviewedLogisticSource=run=>run?.id===51390245842&&run.run_attempt===1&&run.head_sha==='1bc2ef07893cad8be7d1b9413f9d3a062c466f30';
+// #167 has a completed full-retry receipt; it predates the isolated Backend-regression-only PR532.
+// Inventory admission is not reuse: the exact immutable diff and runtime are checked by verifyReuseGit/verifyReuseRuntime.
+const reviewedStage12BudgetSource=run=>run?.id===52065995292&&run.run_attempt===1&&run.head_sha==='5c696890cee309684dc463a9566b9735cb866ac4'&&run.conclusion==='failure';
 export function selectRealQaJob(inventory,{run,workflowSha}={}){
  assert.ok(Array.isArray(inventory.jobs),'RETRY_JOB_INVENTORY_INVALID');
  assert.equal(inventory.total_count,inventory.jobs.length,'RETRY_JOB_INVENTORY_INCOMPLETE');
  const real=inventory.jobs.filter(j=>j.name==='real-qa');
  const auxiliary=inventory.jobs.filter(j=>j.name!=='real-qa');
  assert.equal(real.length,1,'RETRY_REAL_JOB_NOT_UNIQUE');
- if(run&&(run.head_sha===workflowSha||reviewedLogisticSource(run))){
+ if(run&&(run.head_sha===workflowSha||reviewedLogisticSource(run)||reviewedStage12BudgetSource(run))){
   assert.match(workflowSha,/^[a-f0-9]{40}$/,'RETRY_SOURCE_WORKFLOW_INVALID');
   assert.ok(validId(run.id)&&validId(run.run_attempt));
   assert.equal(run.repository?.full_name,web);assert.equal(run.head_repository?.full_name,web);

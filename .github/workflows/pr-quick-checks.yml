@@ -151,7 +151,7 @@ jobs:
         run: node --test tests/qa-independent-results.test.mjs tests/fetch-with-retry.test.mjs tests/qa-carrier-fixture.test.mjs tests/qa-broker-probe.test.mjs tests/qa-quote-validity.test.mjs tests/qa-budget-intake.test.mjs
       - name: Verify the exact-pair QA impact planner and fail-closed receipts
         if: matrix.group == 'release'
-        run: node --test tests/qa-impact-plan.test.mjs tests/retry-cabinet-matrix.test.mjs tests/compose-release-tree.test.mjs
+        run: node --test tests/qa-impact-plan.test.mjs tests/retry-cabinet-matrix.test.mjs tests/compose-release-tree.test.mjs tests/qa-stage12-budget-continuation.test.mjs
       - name: Validate release and evidence contracts before acceptance
         if: matrix.group == 'release' && (steps.scope.outputs.scope == 'full')
         run: node --test --test-concurrency=2 tests/locked-release.test.mjs tests/locked-staging.test.mjs tests/isolated-qa-acceptance.test.mjs tests/locked-qa-package.test.mjs tests/locked-qa-task25-route.test.mjs tests/locked-qa-task25-fixtures.test.mjs tests/task25-security-rehearsal.test.mjs tests/task25-full-package.test.mjs tests/locked-qa-task25.test.mjs tests/task25-qa-transport.test.mjs tests/task25-exclusive-window.test.mjs tests/qa-task25-live-probe.test.mjs tests/qa-task25-readback-diagnostic.test.mjs tests/qa-owner-create-fixture.test.mjs tests/qa-task25-continuation.test.mjs tests/production-promotion-audit.test.mjs tests/sh87-root-cabinets.test.mjs
