@@ -13,6 +13,9 @@ export const EXPECTED_V93_BUNDLE='fc2f6164827b1594c9715fc6a568e4cfe08452b5f95de9
 export const MAX_BODY_BYTES=10*1024*1024, MAX_DECODED_BYTES=128*1024*1024;
 export const WAVES=10, RESPONSE_BUDGET_MS=5000, HTTP_TIMEOUT_MS=15000;
 export const SUSTAINED_WAVES=20, SUSTAINED_INTERVAL_MS=20000, SUSTAINED_HORIZON_MS=SUSTAINED_WAVES*SUSTAINED_INTERVAL_MS, MAX_SCHEDULE_LAG_MS=1000;
+// Match the locked backend's shared-IP limit; never reset counters, change IP, or retry a rejection.
+export const AUTH_WINDOW_MS=15*60*1000, AUTH_ATTEMPTS_PER_WINDOW=10, AUTH_COOLDOWN_MS=AUTH_WINDOW_MS+1000;
+const AUTH_LOGIN_TIMEOUT_MS=45000, AUTH_FINAL_MARGIN_MS=120000;
 const HEADERS={Origin:'https://hakaru4i-afk.github.io','Cache-Control':'no-store'};
 export const ACTORS=Object.freeze({
  owner:['OWNER','owner','/api/shipments','items'],
@@ -147,7 +150,29 @@ async function protectedContext(){
  const lock=JSON.parse(await readFile('release-lock.json','utf8')),proof=JSON.parse(await readFile(env.QA_BROWSER_BACKEND_PROOF_FILE,'utf8'));
  authorize(env,event,lock,proof);return {env,lock,proof};
 }
+export function requireAuthBudget(env,wallNow=Date.now()){
+ const stop=Number(env.QA_E2E_STOP_EPOCH)*1000;
+ const required=AUTH_COOLDOWN_MS+identities.length*(AUTH_LOGIN_TIMEOUT_MS+HTTP_TIMEOUT_MS)+SUSTAINED_HORIZON_MS+AUTH_FINAL_MARGIN_MS;
+ assert.ok(Number.isSafeInteger(stop)&&stop-wallNow>=required,'QA_AUTH_PACING_BUDGET_NOT_ADMITTED');
+ return {stop,required};
+}
+// Wait a complete window from the tenth confirmed login, not merely from the first.
+// Shared-IP traffic already present can still cause 429: fail closed on that first response.
+export async function pacedLoginSequence(attempt,{now=()=>performance.now(),pause=sleep}={}){
+ let lastBatchConfirmedAt;
+ for(let i=0;i<identities.length;i++){
+  if(i===AUTH_ATTEMPTS_PER_WINDOW){
+   const notBefore=lastBatchConfirmedAt+AUTH_COOLDOWN_MS;
+   const wait=Math.max(0,Math.ceil(notBefore-now()));
+   if(wait)await pause(wait);
+   assert.ok(now()>=notBefore,'QA_AUTH_PACING_CLOCK_EARLY');
+  }
+  await attempt(identities[i]);
+  if(i===AUTH_ATTEMPTS_PER_WINDOW-1)lastBatchConfirmedAt=now();
+ }
+}
 async function login({env,proof}){
+ requireAuthBudget(env);
  for(const actor of identities){const [prefix]=ACTORS[actor];assert.equal(env['QA_'+prefix+'_LOGIN'],qaLogin(actor),'QA_LOGIN_SCOPE_MISMATCH:'+actor);assert.ok(env['QA_'+prefix+'_PASSWORD'],'QA_BINDING_MISSING:'+actor);}
  const health=await fetch(urlFor('/health'),{method:'GET',redirect:'error',signal:AbortSignal.timeout(HTTP_TIMEOUT_MS),headers:HEADERS});
  assert.equal(health.status,200);const h=await health.json();assert.equal(h.qaRun,'rc20261110');assert.equal(h.projectRef,PROJECT);
@@ -155,20 +180,34 @@ async function login({env,proof}){
  await mkdir('/tmp/freight-ci-qa',{recursive:true,mode:0o700});const sessions={},checks=[];
  // Incremental state is compatible with the unchanged protected cleanup steps.
  await writeFile(SESSION_FILE,JSON.stringify(sessions),{flag:'wx',mode:0o600});
- for(const actor of identities){
-  const [prefix,role]=ACTORS[actor],response=await fetch(urlFor('/api/auth'),{method:'POST',headers:{...HEADERS,'Content-Type':'application/json'},body:JSON.stringify({action:'login',login:qaLogin(actor),password:env['QA_'+prefix+'_PASSWORD']}),redirect:'error',signal:AbortSignal.timeout(45000)});
-  assert.equal(response.status,200,'QA_LOGIN_FAILED:'+actor);const data=await response.json();assert.ok(/^[a-f0-9]{64}$/.test(data.sessionToken??''),'QA_SESSION_INVALID:'+actor);
-  sessions[actor]=data.sessionToken;await writeFile(SESSION_FILE,JSON.stringify(sessions),{mode:0o600});
-  const profile=await fetch(urlFor('/api/session'),{method:'GET',headers:{...HEADERS,Authorization:'Bearer '+data.sessionToken},redirect:'error',signal:AbortSignal.timeout(HTTP_TIMEOUT_MS)});
-  assert.equal(profile.status,200);const identity=await profile.json();assert.equal(identity.authenticated,true);assert.equal(identity.role,role,'QA_ROLE_MISMATCH:'+actor);
-  checks.push({actor,role,profileStatus:profile.status});
+ await mkdir('reports',{recursive:true});
+ const receipt={result:'RUNNING',scope:'hosted-read-load identity only',fixtureBusinessWrites:0,checks,frontendSha:PAIR.frontendSha,backendSha:PAIR.backendSha,runId:env.GITHUB_RUN_ID,runAttempt:env.GITHUB_RUN_ATTEMPT,pacing:{maxAttemptsPerWindow:AUTH_ATTEMPTS_PER_WINDOW,windowMs:AUTH_WINDOW_MS,cooldownMs:AUTH_COOLDOWN_MS},primaryBlocker:null};
+ const writeReceipt=()=>writeFile('reports/ci-qa-auth.json',JSON.stringify(receipt,null,2)+'\n');
+ await writeReceipt();
+ let actorInProgress=null;
+ try{
+  await pacedLoginSequence(async actor=>{
+   actorInProgress=actor;
+   const [prefix,role]=ACTORS[actor],response=await fetch(urlFor('/api/auth'),{method:'POST',headers:{...HEADERS,'Content-Type':'application/json'},body:JSON.stringify({action:'login',login:qaLogin(actor),password:env['QA_'+prefix+'_PASSWORD']}),redirect:'error',signal:AbortSignal.timeout(AUTH_LOGIN_TIMEOUT_MS)});
+   if(response.status!==200){try{await response.body?.cancel();}catch{}throw Error('QA_LOGIN_FAILED:'+actor+':'+response.status);}
+   const data=await response.json();assert.ok(/^[a-f0-9]{64}$/.test(data.sessionToken??''),'QA_SESSION_INVALID:'+actor);
+   sessions[actor]=data.sessionToken;await writeFile(SESSION_FILE,JSON.stringify(sessions),{mode:0o600});
+   const profile=await fetch(urlFor('/api/session'),{method:'GET',headers:{...HEADERS,Authorization:'Bearer '+data.sessionToken},redirect:'error',signal:AbortSignal.timeout(HTTP_TIMEOUT_MS)});
+   assert.equal(profile.status,200,'QA_PROFILE_FAILED:'+actor);const identity=await profile.json();assert.equal(identity.authenticated,true);assert.equal(identity.role,role,'QA_ROLE_MISMATCH:'+actor);
+   checks.push({actor,role,profileStatus:profile.status});
+   await writeReceipt();
+  });
+  assertSessions(sessions);receipt.result='PASS';await writeReceipt();
+ }catch(error){
+  receipt.result='FAIL';
+  const match=/^QA_LOGIN_FAILED:([A-Za-z]+):([0-9]{3})$/.exec(error?.message??'');
+  receipt.primaryBlocker=match?{actor:match[1],status:Number(match[2]),reason:Number(match[2])===429?'AUTH_RATE_LIMIT':'AUTH_HTTP_FAILURE'}:{actor:actorInProgress,reason:'AUTH_OR_PROFILE_PRECONDITION_FAILED'};
+  await writeReceipt();throw error;
  }
- assertSessions(sessions);await mkdir('reports',{recursive:true});
- await writeFile('reports/ci-qa-auth.json',JSON.stringify({result:'PASS',scope:'hosted-read-load identity only',fixtureBusinessWrites:0,checks,frontendSha:PAIR.frontendSha,backendSha:PAIR.backendSha,runId:env.GITHUB_RUN_ID,runAttempt:env.GITHUB_RUN_ATTEMPT},null,2)+'\n');
 }
 async function main(){
  const context=await protectedContext();
- if(process.argv.includes('--preflight')){console.log('HOSTED_READ_LOAD_EXACT_V93_PREFLIGHT');return;}
+ if(process.argv.includes('--preflight')){requireAuthBudget(context.env);console.log('HOSTED_READ_LOAD_EXACT_V93_PREFLIGHT');return;}
  if(process.argv.includes('--login')){await login(context);return;}
  const sessions=JSON.parse(await readFile(SESSION_FILE,'utf8'));
  const sustained=context.env.HOSTED_SUSTAINED_READ_LOAD==='true';

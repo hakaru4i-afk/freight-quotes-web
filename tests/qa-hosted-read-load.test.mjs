@@ -107,3 +107,34 @@ test('existing workflow includes separate sustained mode and exact native receip
  assert.match(w,/run-name:.*hosted_read_load.*hosted_sustained_read_load.*'Isolated hosted read-load diagnostic'/);
  assert.match(w,/report\.attemptedRequests,sustained\?220:110/);assert.match(w,/report\.elapsedSeconds>=400&&report\.elapsedSeconds<=401/);
 });
+
+test('locked backend shared-IP fixed window: old burst fails on actor 11; paced sequence passes without retries',async()=>{
+ const {pacedLoginSequence,AUTH_WINDOW_MS,AUTH_COOLDOWN_MS}=await import('../scripts/release/qa-hosted-read-load.mjs');
+ let clock=0,windowStart=-1,count=0,calls=[];
+ async function loginAttempt(actor){
+  calls.push({actor,at:clock});
+  if(windowStart<0||windowStart<clock-AUTH_WINDOW_MS){windowStart=clock;count=0;}
+  if(++count>10)throw Error('HTTP_429');
+  clock+=400; 
+ }
+ await assert.rejects(async()=>{for(const actor of actorNames)await loginAttempt(actor)},/HTTP_429/);
+ assert.equal(calls.length,11);clock=0;windowStart=-1;count=0;calls=[];
+ await pacedLoginSequence(loginAttempt,{now:()=>clock,pause:async ms=>{clock+=ms;}});
+ assert.deepEqual(calls.map(x=>x.actor),actorNames);assert.equal(calls.length,11);
+ assert.ok(calls[10].at>=calls[9].at+400+AUTH_COOLDOWN_MS);
+});
+test('existing shared-IP congestion: first 429 stops, no retries or sleep; no false PASS',async()=>{
+ const {pacedLoginSequence}=await import('../scripts/release/qa-hosted-read-load.mjs');
+ let calls=0,sleeps=0;
+ await assert.rejects(pacedLoginSequence(async()=>{if(++calls===3)throw Error('HTTP_429')},{now:()=>0,pause:async()=>{sleeps++;}}),/HTTP_429/);
+ assert.equal(calls,3);assert.equal(sleeps,0);
+});
+test('early wake cannot perform 11th login; budget fails before any credentials',async()=>{
+ const {pacedLoginSequence,requireAuthBudget}=await import('../scripts/release/qa-hosted-read-load.mjs');
+ let calls=0;
+ await assert.rejects(pacedLoginSequence(async()=>{calls++;},{now:()=>0,pause:async()=>{}}),/QA_AUTH_PACING_CLOCK_EARLY/);
+ assert.equal(calls,10);
+ assert.throws(()=>requireAuthBudget({},1000),/QA_AUTH_PACING_BUDGET_NOT_ADMITTED/);
+ assert.throws(()=>requireAuthBudget({QA_E2E_STOP_EPOCH:'200'},1000),/QA_AUTH_PACING_BUDGET_NOT_ADMITTED/);
+ assert.doesNotThrow(()=>requireAuthBudget({QA_E2E_STOP_EPOCH:'3301'},1000));
+});
