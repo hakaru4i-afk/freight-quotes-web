@@ -97,17 +97,41 @@ jobs:
             test "$(git rev-parse "HEAD:$fixture")" = 663aba9db53d94d36c4f6ceea6e924cbb2abd12a
             test "$(git rev-parse "$reviewed:$fixture")" = 6f08be905ffdd99119816ddecd88c6b3d9b563e8
             test "$(git rev-parse HEAD:src/transport-application/index.ts)" = "$dispatcher_blob"
-            trap 'git restore --source=HEAD --worktree -- "$fixture"' EXIT
+            fixtures=("$fixture")
+            expected_diff="$fixture"
+            if [ "$LOCKED_BACKEND_SHA" = c08863d3931ace470beb32c54726eb43e51c0aae ]; then
+              selection_fixture=tests/stage12-no-fq-r01.test.mjs
+              test -f "$selection_fixture" && test ! -L "$selection_fixture"
+              test "$(git rev-parse "HEAD:$selection_fixture")" = b403934e1569d2de5cfbcf02f8e8558662713c8d
+              # Reviewed storage journal changes only the task2 upload path.
+              # Keep the other execution pins and canceled migration exclusions.
+              test "$(git rev-parse HEAD:src/transport-application/task2.ts)" = 374c2edaa4ed6088fe1a2e89f89394b85dc2a48b
+              test "$(git rev-parse HEAD:src/transport-application/task2-snapshot-read.mjs)" = 0de97b8ecdfdd1dd6f6c50c17785f7ad854493fd
+              test "$(git rev-parse HEAD:src/transport-application/owner-process-control.mjs)" = b998e80949261b3953bdbc851d46f9128df7d716
+              test "$(git rev-parse HEAD:src/transport-application/pending-tasks.ts)" = faaa35431a590dde6ba213d1ef2a15893045565b
+              test "$(git rev-parse HEAD:src/transport-application/storage-write-journal.mjs)" = 40d14484616dfff09e09f78b217f1aaac36df577
+              fixtures+=("$selection_fixture")
+              expected_diff="$(printf '%s\n' "${fixtures[@]}" | LC_ALL=C sort)"
+            fi
+            trap 'git restore --source=HEAD --worktree -- "${fixtures[@]}"' EXIT
             git show "$reviewed:$fixture" > "$fixture"
             test "$(git hash-object "$fixture")" = 6f08be905ffdd99119816ddecd88c6b3d9b563e8
-            test "$(git diff --name-only HEAD --)" = "$fixture"
+            if [ "$LOCKED_BACKEND_SHA" = c08863d3931ace470beb32c54726eb43e51c0aae ]; then
+              sed -i "s/ee8d79bafc2b74454489e7f0ae279c69eab6a73c/374c2edaa4ed6088fe1a2e89f89394b85dc2a48b/" "$selection_fixture"
+              test "$(git hash-object "$selection_fixture")" = d7a3a73a772e40b489508756f37aa7595ec253a9
+              echo "EXACT_NO_FQ_R01_STORAGE_JOURNAL_TEST_PIN $LOCKED_BACKEND_SHA d7a3a73a772e40b489508756f37aa7595ec253a9"
+            fi
+            test "$(git diff --name-only HEAD -- | LC_ALL=C sort)" = "$expected_diff"
             echo "EXACT_BACKEND_TEST_ANCHOR_CORRECTION $LOCKED_BACKEND_SHA $reviewed 6f08be905ffdd99119816ddecd88c6b3d9b563e8"
           fi
           node --test tests/*.test.mjs
           if [ -n "$dispatcher_blob" ]; then
             test "$(git hash-object "$fixture")" = 6f08be905ffdd99119816ddecd88c6b3d9b563e8
-            test "$(git diff --name-only HEAD --)" = "$fixture"
-            git restore --source=HEAD --worktree -- "$fixture"
+            if [ "$LOCKED_BACKEND_SHA" = c08863d3931ace470beb32c54726eb43e51c0aae ]; then
+              test "$(git hash-object "$selection_fixture")" = d7a3a73a772e40b489508756f37aa7595ec253a9
+            fi
+            test "$(git diff --name-only HEAD -- | LC_ALL=C sort)" = "$expected_diff"
+            git restore --source=HEAD --worktree -- "${fixtures[@]}"
             trap - EXIT
           fi
           git diff --exit-code HEAD --
