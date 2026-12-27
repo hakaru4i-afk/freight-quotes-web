@@ -173,9 +173,17 @@ export async function pacedLoginSequence(attempt,{now=()=>performance.now(),paus
  for(let i=0;i<identities.length;i++){
   if(i===AUTH_ATTEMPTS_PER_WINDOW){
    const notBefore=lastBatchConfirmedAt+AUTH_COOLDOWN_MS;
-   const wait=Math.max(0,Math.ceil(notBefore-now()));
-   if(wait)await pause(wait);
-   assert.ok(now()>=notBefore,'QA_AUTH_PACING_CLOCK_EARLY');
+   // A timer may resolve fractionally early relative to the monotonic clock.
+   // Re-wait only the remaining local time, never retry a login or reset the limiter.
+   let observed=now();
+   assert.ok(Number.isFinite(notBefore)&&Number.isFinite(observed)&&observed>=lastBatchConfirmedAt,'QA_AUTH_PACING_CLOCK_EARLY');
+   for(let sleeps=0;observed<notBefore&&sleeps<8;sleeps++){
+    await pause(Math.ceil(notBefore-observed)+1);
+    const next=now();
+    assert.ok(Number.isFinite(next)&&next>observed,'QA_AUTH_PACING_CLOCK_EARLY');
+    observed=next;
+   }
+   assert.ok(observed>=notBefore,'QA_AUTH_PACING_CLOCK_EARLY');
   }
   await attempt(identities[i]);
   if(i===AUTH_ATTEMPTS_PER_WINDOW-1)lastBatchConfirmedAt=now();
@@ -211,7 +219,7 @@ async function login({env,proof}){
  }catch(error){
   receipt.result='FAIL';
   const match=/^QA_LOGIN_FAILED:([A-Za-z]+):([0-9]{3})$/.exec(error?.message??'');
-  receipt.primaryBlocker=match?{actor:match[1],status:Number(match[2]),reason:Number(match[2])===429?'AUTH_RATE_LIMIT':'AUTH_HTTP_FAILURE'}:{actor:actorInProgress,reason:'AUTH_OR_PROFILE_PRECONDITION_FAILED'};
+  receipt.primaryBlocker=match?{actor:match[1],status:Number(match[2]),reason:Number(match[2])===429?'AUTH_RATE_LIMIT':'AUTH_HTTP_FAILURE'}:error?.message==='QA_AUTH_PACING_CLOCK_EARLY'?{actor:identities[AUTH_ATTEMPTS_PER_WINDOW],reason:'AUTH_PACING_CLOCK_EARLY'}:{actor:actorInProgress,reason:'AUTH_OR_PROFILE_PRECONDITION_FAILED'};
   await writeReceipt();throw error;
  }
 }
