@@ -1,5 +1,5 @@
 name: Isolated QA browser with GitHub OIDC
-run-name: ${{ inputs.diagnostic_mode == 'hosted_read_load' && 'Isolated hosted read-load diagnostic' || inputs.diagnostic_mode == 'task25_full' && 'Isolated task 2.5 / full' || inputs.diagnostic_mode == 'task25_probe' && 'Isolated task 2.5 / probe' || inputs.diagnostic_mode == 'task25_readback' && 'Isolated task 2.5 / readback' || inputs.qa_request != '' && format('Locked QA {0}', inputs.qa_request) || 'Isolated QA browser with GitHub OIDC' }}
+run-name: ${{ inputs.diagnostic_mode == 'hosted_sustained_read_load' && 'Isolated sustained hosted read-load diagnostic' || inputs.diagnostic_mode == 'hosted_read_load' && 'Isolated hosted read-load diagnostic' || inputs.diagnostic_mode == 'task25_full' && 'Isolated task 2.5 / full' || inputs.diagnostic_mode == 'task25_probe' && 'Isolated task 2.5 / probe' || inputs.diagnostic_mode == 'task25_readback' && 'Isolated task 2.5 / readback' || inputs.qa_request != '' && format('Locked QA {0}', inputs.qa_request) || 'Isolated QA browser with GitHub OIDC' }}
 on:
   schedule:
     - cron: '0 6 1,15 * *' # 1st and 15th at 09:00 Minsk (06:00 UTC); diagnostic only
@@ -34,6 +34,7 @@ on:
           - cumulative
           - performance
           - hosted_read_load
+          - hosted_sustained_read_load
         default: none
       source_run_id:
         description: "ID исходного запуска: task25_probe — PREPARE; task25_readback — 48968705667; task25_full — успешная проба; либо retry/cumulative/performance"
@@ -246,9 +247,10 @@ jobs:
       CUMULATIVE_MODE: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'cumulative') }}
       CUMULATIVE_BASE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'cumulative') && inputs.source_run_id || '' }}
       CUMULATIVE_RETRY_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'cumulative') && inputs.second_run_id || '' }}
-      HOSTED_READ_LOAD: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'hosted_read_load' }}
+      HOSTED_READ_LOAD: ${{ github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'hosted_read_load' || inputs.diagnostic_mode == 'hosted_sustained_read_load') }}
+      HOSTED_SUSTAINED_READ_LOAD: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'hosted_sustained_read_load' }}
       # Nonempty diagnostic selector intentionally keeps every existing live E2E group and release gate disabled.
-      PERFORMANCE_DIAGNOSTIC_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'performance') && inputs.source_run_id || inputs.diagnostic_mode == 'hosted_read_load' && 'hosted-read-load' || '') || '' }}
+      PERFORMANCE_DIAGNOSTIC_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'performance') && inputs.source_run_id || (inputs.diagnostic_mode == 'hosted_read_load' || inputs.diagnostic_mode == 'hosted_sustained_read_load') && 'hosted-read-load' || '') || '' }}
       REMAINING_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'remaining') || (inputs.diagnostic_mode == 'security') || (inputs.diagnostic_mode == 'cleanup')) }}
       CLEANUP_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'cleanup')) }}
       SECURITY_ONLY: ${{ github.event_name == 'workflow_dispatch' && ((inputs.diagnostic_mode == 'security')) }}
@@ -294,9 +296,9 @@ jobs:
           import assert from 'node:assert/strict';
           const mode=process.env.DIAGNOSTIC_MODE||'none';
           const first=process.env.SOURCE_RUN_ID||'',second=process.env.SECOND_RUN_ID||'';
-          assert.ok(['none','cleanup','security','remaining','legacy_retry','maintenance','cabinets','published_root','task25_full','retry','cumulative','performance','hosted_read_load'].includes(mode),'UNKNOWN_QA_DIAGNOSTIC_MODE');
+          assert.ok(['none','cleanup','security','remaining','legacy_retry','maintenance','cabinets','published_root','task25_full','retry','cumulative','performance','hosted_read_load','hosted_sustained_read_load'].includes(mode),'UNKNOWN_QA_DIAGNOSTIC_MODE');
           if(mode==='task25_full')assert.equal(process.env.OWNER_QA_REQUEST||'','','TASK25_FULL_REQUIRES_STANDALONE_DISPATCH');
-          if(mode==='hosted_read_load'){
+          if(['hosted_read_load','hosted_sustained_read_load'].includes(mode)){
             assert.equal(process.env.OWNER_QA_REQUEST||'','','HOSTED_LOAD_STANDALONE');
             assert.equal(process.env.QA_STANDARD_OWNER_INIT,'false','HOSTED_LOAD_OWNER_INIT_FORBIDDEN');
             assert.equal(process.env.GITHUB_ACTOR_ID,'349383214');
@@ -1197,8 +1199,15 @@ jobs:
           const dir=process.env.LOCKED_QA_DIR;
           assert.deepEqual(normalize(dir+'/before.json'),normalize(dir+'/hosted-read-load-final-runtime.json'));
           const report=read('reports/isolated-rc/hosted-read-load.json'),auth=read('reports/ci-qa-auth.json');
-          assert.equal(report.status,'PASS_BOUNDED_HOSTED_READ_LOAD');
-          assert.equal(report.attemptedRequests,110);assert.equal(report.successfulRequests,110);
+          const sustained=process.env.HOSTED_SUSTAINED_READ_LOAD==='true';
+          assert.equal(report.status,sustained?'PASS_BOUNDED_SUSTAINED_HOSTED_READ_LOAD':'PASS_BOUNDED_HOSTED_READ_LOAD');
+          assert.equal(report.attemptedRequests,sustained?220:110);assert.equal(report.successfulRequests,sustained?220:110);
+          if(sustained){
+            assert.equal(report.configuredIntervalMs,20000);assert.equal(report.configuredHorizonMs,400000);
+            assert.equal(report.offeredHttpPerSecond,0.55);assert.equal(report.waves.length,20);
+            assert.ok(report.elapsedSeconds>=400&&report.elapsedSeconds<=401);
+            assert.ok(report.waves.every((w,i)=>w.scheduledStartMs===i*20000&&w.scheduleLagMs>=0&&w.scheduleLagMs<=1000&&w.samples.length===11&&w.samples.every(x=>x.status===200&&x.durationMs<5000)));
+          }
           assert.equal(report.peakClientInFlight,11);assert.equal(report.mocks,false);
           assert.equal(auth.checks.length,11);assert.equal(auth.fixtureBusinessWrites,0);
           assert.equal(report.hostedCapacityAccepted,false);assert.equal(report.releaseAcceptance,false);

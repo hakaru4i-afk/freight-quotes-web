@@ -12,6 +12,7 @@ const SESSION_FILE='/tmp/freight-ci-qa/sessions.json';
 export const EXPECTED_V93_BUNDLE='fc2f6164827b1594c9715fc6a568e4cfe08452b5f95de908b9cd64a93d95de0d';
 export const MAX_BODY_BYTES=10*1024*1024, MAX_DECODED_BYTES=128*1024*1024;
 export const WAVES=10, RESPONSE_BUDGET_MS=5000, HTTP_TIMEOUT_MS=15000;
+export const SUSTAINED_WAVES=20, SUSTAINED_INTERVAL_MS=20000, SUSTAINED_HORIZON_MS=SUSTAINED_WAVES*SUSTAINED_INTERVAL_MS, MAX_SCHEDULE_LAG_MS=1000;
 const HEADERS={Origin:'https://hakaru4i-afk.github.io','Cache-Control':'no-store'};
 export const ACTORS=Object.freeze({
  owner:['OWNER','owner','/api/shipments','items'],
@@ -35,7 +36,8 @@ export function authorize(env,event,lock,proof) {
  assert.equal(env.GITHUB_EVENT_NAME,'workflow_dispatch');assert.equal(env.GITHUB_ACTOR,'hakaru4i-afk');
  assert.equal(env.GITHUB_ACTOR_ID,'349383214');assert.equal(env.GITHUB_TRIGGERING_ACTOR,'hakaru4i-afk');assert.equal(env.GITHUB_RUN_ATTEMPT,'1');
  assert.equal(env.FREIGHT_QA_BROKER_WINDOW,'');assert.equal(env.HOSTED_READ_LOAD,'true');
- assert.equal(event.inputs?.diagnostic_mode,'hosted_read_load');
+ assert.ok(['hosted_read_load','hosted_sustained_read_load'].includes(event.inputs?.diagnostic_mode));
+ assert.equal(env.HOSTED_SUSTAINED_READ_LOAD??'false',String(event.inputs.diagnostic_mode==='hosted_sustained_read_load'));
  assert.ok(Object.entries(event.inputs??{}).every(([k,v])=>k==='diagnostic_mode'||[false,'false','',null].includes(v)),'HOSTED_LOAD_MIXED_INPUTS');
  assert.deepEqual(lock,PAIR);assert.equal(proof.frontendSha,PAIR.frontendSha);assert.equal(proof.backendSha,PAIR.backendSha);
  assert.equal(proof.sourceCommit,PAIR.backendSha);assert.equal(proof.function,FUNCTION);assert.equal(proof.version,93);
@@ -102,24 +104,31 @@ function assertSessions(sessions){
  assert.equal(new Set(Object.values(sessions)).size,identities.length,'DUPLICATE_SESSION');
 }
 const p95=ns=>ns.slice().sort((a,b)=>a-b)[Math.ceil(ns.length*.95)-1];
-export async function measure(sessions,{fetchImpl=fetch,pause=sleep}={}){
+export async function measure(sessions,{fetchImpl=fetch,pause=sleep,now=()=>performance.now(),sustained=false}={}){
  assertSessions(sessions);let active=0,peak=0,attempted=0;const budget={used:0};
- const report={scope:'bounded hosted synthetic read diagnostic',mocks:fetchImpl!==fetch,productionAuthorized:false,releaseAcceptance:false,hostedCapacityAccepted:false,configuredWaves:WAVES,configuredActors:identities.length,responseBudgetMs:RESPONSE_BUDGET_MS,httpTimeoutMs:HTTP_TIMEOUT_MS,maxBodyBytes:MAX_BODY_BYTES,maxDecodedBytes:MAX_DECODED_BYTES,startedAt:new Date().toISOString(),waves:[],status:'RUNNING'};
- const started=performance.now();
- for(let wave=0;wave<WAVES;wave++){
-  const start=performance.now(),samples=await Promise.all(identities.map(async actor=>{
+ const waves=sustained?SUSTAINED_WAVES:WAVES;
+ const report={scope:sustained?'bounded sustained normal-cadence hosted synthetic read diagnostic':'bounded hosted synthetic read diagnostic',mocks:fetchImpl!==fetch,productionAuthorized:false,releaseAcceptance:false,hostedCapacityAccepted:false,configuredWaves:waves,configuredActors:identities.length,responseBudgetMs:RESPONSE_BUDGET_MS,httpTimeoutMs:HTTP_TIMEOUT_MS,maxBodyBytes:MAX_BODY_BYTES,maxDecodedBytes:MAX_DECODED_BYTES,startedAt:new Date().toISOString(),waves:[],status:'RUNNING'};
+ if(sustained)Object.assign(report,{configuredIntervalMs:SUSTAINED_INTERVAL_MS,configuredHorizonMs:SUSTAINED_HORIZON_MS,maxScheduleLagMs:MAX_SCHEDULE_LAG_MS,offeredHttpPerSecond:identities.length/(SUSTAINED_INTERVAL_MS/1000)});
+ const started=now();
+ for(let wave=0;wave<waves;wave++){
+  const scheduledMs=wave*SUSTAINED_INTERVAL_MS;
+  if(sustained&&wave>0){const wait=started+scheduledMs-now();if(wait>0)await pause(Math.ceil(wait));}
+  const start=now(),lag=start-started-scheduledMs;
+  if(sustained&&(lag<0||lag>MAX_SCHEDULE_LAG_MS)){report.status='FAIL';report.primaryBlocker={wave,reason:'SCHEDULE_LAG',lagMs:+lag.toFixed(2)};break;}
+  const samples=await Promise.all(identities.map(async actor=>{
    active++;peak=Math.max(peak,active);attempted++;
    try{return await fetchMeasured(actor,sessions[actor],fetchImpl,budget);}
    catch(error){return {actor,route:ACTORS[actor][2],error:safeLabel(error)};}
    finally{active--;}
   }));
   assert.equal(active,0);
-  report.waves.push({wave,durationMs:+(performance.now()-start).toFixed(2),samples});
+  report.waves.push({wave,durationMs:+(now()-start).toFixed(2),...(sustained?{scheduledStartMs:scheduledMs,actualStartMs:+(start-started).toFixed(2),scheduleLagMs:+lag.toFixed(2)}:{}),samples});
   const firstFailure=samples.find(x=>x.error||x.durationMs>=RESPONSE_BUDGET_MS);
   if(firstFailure){report.status='FAIL';report.primaryBlocker={wave,actor:firstFailure.actor,route:firstFailure.route,reason:firstFailure.error||'RESPONSE_BUDGET'};break;}
-  if(wave+1<WAVES)await pause(200);
+  if(!sustained&&wave+1<waves)await pause(200);
  }
- report.elapsedSeconds=+((performance.now()-started)/1000).toFixed(3);
+ if(sustained&&report.status==='RUNNING'){const remaining=started+SUSTAINED_HORIZON_MS-now();if(remaining>0)await pause(Math.ceil(remaining));const horizon=now()-started;if(horizon<SUSTAINED_HORIZON_MS||horizon>SUSTAINED_HORIZON_MS+MAX_SCHEDULE_LAG_MS){report.status='FAIL';report.primaryBlocker={reason:'SCHEDULE_HORIZON',actualHorizonMs:+horizon.toFixed(2)};}}
+ report.elapsedSeconds=+((now()-started)/1000).toFixed(3);
  report.attemptedRequests=attempted;report.peakClientInFlight=peak;
  const successful=report.waves.flatMap(x=>x.samples).filter(x=>x.status===200);
  report.successfulRequests=successful.length;report.decodedBytesRead=budget.used;report.bytes=successful.reduce((s,x)=>s+x.bytes,0);
@@ -127,9 +136,9 @@ export async function measure(sessions,{fetchImpl=fetch,pause=sleep}={}){
  report.p95Ms=successful.length?p95(successful.map(x=>x.durationMs)):null;
  report.perActor=identities.map(actor=>{const xs=successful.filter(x=>x.actor===actor);return {actor,samples:xs.length,p95Ms:xs.length?p95(xs.map(x=>x.durationMs)):null};});
  if(report.status==='RUNNING'){
-  assert.equal(attempted,110);assert.equal(successful.length,110);assert.equal(peak,11);
-  assert.ok(report.perActor.every(x=>x.samples===WAVES&&x.p95Ms<RESPONSE_BUDGET_MS));
-  report.status='PASS_BOUNDED_HOSTED_READ_LOAD';
+  assert.equal(attempted,waves*identities.length);assert.equal(successful.length,waves*identities.length);assert.equal(peak,11);
+  assert.ok(report.perActor.every(x=>x.samples===waves&&x.p95Ms<RESPONSE_BUDGET_MS));
+  report.status=sustained?'PASS_BOUNDED_SUSTAINED_HOSTED_READ_LOAD':'PASS_BOUNDED_HOSTED_READ_LOAD';
  }
  report.finishedAt=new Date().toISOString();return report;
 }
@@ -162,10 +171,11 @@ async function main(){
  if(process.argv.includes('--preflight')){console.log('HOSTED_READ_LOAD_EXACT_V93_PREFLIGHT');return;}
  if(process.argv.includes('--login')){await login(context);return;}
  const sessions=JSON.parse(await readFile(SESSION_FILE,'utf8'));
- const report=await measure(sessions);
+ const sustained=context.env.HOSTED_SUSTAINED_READ_LOAD==='true';
+ const report=await measure(sessions,{sustained});
  Object.assign(report,PAIR,{runId:context.env.GITHUB_RUN_ID,runAttempt:context.env.GITHUB_RUN_ATTEMPT,backendVersion:context.proof.version,backendBundle:context.proof.bundle});
  await mkdir('reports/isolated-rc',{recursive:true});await writeFile('reports/isolated-rc/hosted-read-load.json',JSON.stringify(report,null,2)+'\n');
  console.log('HOSTED_READ_LOAD_RESULT',JSON.stringify({status:report.status,attempted:report.attemptedRequests,successful:report.successfulRequests,p95Ms:report.p95Ms,primaryBlocker:report.primaryBlocker||null}));
- assert.equal(report.status,'PASS_BOUNDED_HOSTED_READ_LOAD','HOSTED_READ_LOAD_FAILED');
+ assert.equal(report.status,sustained?'PASS_BOUNDED_SUSTAINED_HOSTED_READ_LOAD':'PASS_BOUNDED_HOSTED_READ_LOAD','HOSTED_READ_LOAD_FAILED');
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(error=>{console.error('HOSTED_READ_LOAD_BLOCKED',String(error?.message||'UNEXPECTED').replace(/[^A-Za-z0-9_:,. -]/g,'').slice(0,160));process.exitCode=1;});
