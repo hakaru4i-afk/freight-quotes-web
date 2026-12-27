@@ -103,5 +103,7 @@ test('sustained first service failure stops immediately and does not wait horizo
 test('existing workflow includes separate sustained mode and exact native receipt gates',()=>{
  const w=readFileSync(new URL('../.github/workflows/isolated-qa-oidc-browser.yml',import.meta.url),'utf8');
  assert.match(w,/- hosted_sustained_read_load/);assert.match(w,/HOSTED_SUSTAINED_READ_LOAD:.*hosted_sustained_read_load/);
+ // Keep the historical diagnostic display title: read-only readiness suppresses this title.
+ assert.match(w,/run-name:.*hosted_read_load.*hosted_sustained_read_load.*'Isolated hosted read-load diagnostic'/);
  assert.match(w,/report\.attemptedRequests,sustained\?220:110/);assert.match(w,/report\.elapsedSeconds>=400&&report\.elapsedSeconds<=401/);
 });
