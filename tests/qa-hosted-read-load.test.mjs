@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {ACTORS,PAIR,WAVES,RESPONSE_BUDGET_MS,MAX_BODY_BYTES,EXPECTED_V93_BUNDLE,measure,authorize} from '../scripts/release/qa-hosted-read-load.mjs';
+import {ACTORS,PAIR,WAVES,RESPONSE_BUDGET_MS,MAX_BODY_BYTES,EXPECTED_V94_BUNDLE,measure,authorize} from '../scripts/release/qa-hosted-read-load.mjs';
 const actorNames=Object.keys(ACTORS);
 const sessions=Object.fromEntries(actorNames.map((actor,i)=>[actor,(i+1).toString(16).padStart(64,'0')]));
 const binding={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'hakaru4i-afk/freight-quotes-web',GITHUB_REF:'refs/heads/main',GITHUB_REF_PROTECTED:'true',GITHUB_JOB:'real-qa',GITHUB_WORKFLOW_REF:'hakaru4i-afk/freight-quotes-web/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR:'hakaru4i-afk',GITHUB_ACTOR_ID:'349383214',GITHUB_TRIGGERING_ACTOR:'hakaru4i-afk',GITHUB_RUN_ATTEMPT:'1',FREIGHT_QA_BROKER_WINDOW:'',HOSTED_READ_LOAD:'true'};
 const event={inputs:{diagnostic_mode:'hosted_read_load',initialize_standard_owner:'false',qa_request:'',source_run_id:'',second_run_id:'',broker_proof:''}};
 const project='ibclzdkxiozbzmniiygv',fn='freight-api-qa-rc20261110',id='11111111-1111-4111-8111-111111111111';
-const proof={...PAIR,sourceCommit:PAIR.backendSha,function:fn,version:93,bundle:EXPECTED_V93_BUNDLE,deployment:{id,project,function:fn,version:93,bundle:EXPECTED_V93_BUNDLE},activeRuntimePair:{...PAIR,environment:'staging',productionAuthorized:false,apiProject:project,apiFunction:fn,apiVersion:93,apiBundleSha256:EXPECTED_V93_BUNDLE,apiDeploymentId:[project,id,93].join('_')}};
+const proof={...PAIR,sourceCommit:PAIR.backendSha,function:fn,version:94,bundle:EXPECTED_V94_BUNDLE,deployment:{id,project,function:fn,version:94,bundle:EXPECTED_V94_BUNDLE},activeRuntimePair:{...PAIR,environment:'staging',productionAuthorized:false,apiProject:project,apiFunction:fn,apiVersion:94,apiBundleSha256:EXPECTED_V94_BUNDLE,apiDeploymentId:[project,id,94].join('_')}};
 function transport({fault}={}){
  let calls=0,active=0,peak=0;
  const send=async(url,init)=>{
@@ -33,10 +33,10 @@ function transport({fault}={}){
  };
  return {send,get calls(){return calls;},get peak(){return peak;}};
 }
-test('exact protected owner dispatch and v93 proof',()=>assert.doesNotThrow(()=>authorize(binding,event,PAIR,proof)));
+test('exact protected owner dispatch and v94 proof',()=>assert.doesNotThrow(()=>authorize(binding,event,PAIR,proof)));
 test('refuse wrong role, branch, schedule, repeat, production runtime or mixed mode before network',()=>{
  for(const delta of [{GITHUB_ACTOR_ID:'1'},{GITHUB_REF:'refs/heads/test'},{GITHUB_REF_PROTECTED:'false'},{GITHUB_JOB:'wrong'},{GITHUB_EVENT_NAME:'schedule'},{GITHUB_RUN_ATTEMPT:'2'},{FREIGHT_QA_BROKER_WINDOW:'task25-full'}])assert.throws(()=>authorize({...binding,...delta},event,PAIR,proof));
- for(const delta of [{version:90},{version:94},{function:'freight-api'},{sourceCommit:'b'.repeat(40)},{bundle:'b'.repeat(64)},{activeRuntimePair:{...proof.activeRuntimePair,productionAuthorized:true}}])assert.throws(()=>authorize(binding,event,PAIR,{...proof,...delta}));
+ for(const delta of [{version:90},{version:93},{function:'freight-api'},{sourceCommit:'b'.repeat(40)},{bundle:'b'.repeat(64)},{activeRuntimePair:{...proof.activeRuntimePair,productionAuthorized:true}}])assert.throws(()=>authorize(binding,event,PAIR,{...proof,...delta}));
  assert.throws(()=>authorize(binding,{inputs:{...event.inputs,initialize_standard_owner:true}},PAIR,proof));
  assert.throws(()=>authorize(binding,{inputs:{...event.inputs,source_run_id:'52065995292'}},PAIR,proof));
  assert.throws(()=>authorize(binding,event,{...PAIR,frontendSha:'b'.repeat(40)},proof));
@@ -137,4 +137,25 @@ test('early wake cannot perform 11th login; budget fails before any credentials'
  assert.throws(()=>requireAuthBudget({},1000),/QA_AUTH_PACING_BUDGET_NOT_ADMITTED/);
  assert.throws(()=>requireAuthBudget({QA_E2E_STOP_EPOCH:'200'},1000),/QA_AUTH_PACING_BUDGET_NOT_ADMITTED/);
  assert.doesNotThrow(()=>requireAuthBudget({QA_E2E_STOP_EPOCH:'3301'},1000));
+});
+
+test('redacted header, body and validation phases partition end-to-end duration without changing the 5s SLA',async()=>{
+ const base=transport();let calls=0;
+ const providerId='22222222-2222-4222-8222-222222222222';
+ const fetchImpl=async(url,init)=>{
+  const response=await base.send(url,init);calls++;
+  const headers=new Headers(response.headers);
+  headers.set('sb-request-id',calls%2?providerId:'not-an-id-private');
+  return new Response(response.body,{status:response.status,headers});
+ };
+ const r=await measure(sessions,{fetchImpl,pause:async()=>{}});
+ assert.equal(r.status,'PASS_BOUNDED_HOSTED_READ_LOAD');assert.equal(r.responseBudgetMs,5000);
+ assert.equal(calls,110);assert.equal(r.successfulRequests,110);
+ for(const s of r.waves.flatMap(w=>w.samples)){
+  for(const key of ['responseHeadersMs','bodyReadMs','jsonValidationMs'])assert.ok(Number.isFinite(s[key])&&s[key]>=0);
+  assert.ok(Math.abs(s.responseHeadersMs+s.bodyReadMs+s.jsonValidationMs-s.durationMs)<=0.021);
+  assert.ok(s.providerRequestId===providerId||s.providerRequestId===null);
+ }
+ assert.equal(r.waves.flatMap(w=>w.samples).filter(s=>s.providerRequestId===providerId).length,55);
+ assert.doesNotMatch(JSON.stringify(r),/not-an-id-private|synthetic-record/);
 });

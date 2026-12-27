@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {expectedFixtureRepair,verifyFixtureRepair,stage12SourceFrontend,sh90StartupFrontend} from '../scripts/release/locked-browser-fixtures.mjs';
 
 const exact='f4a52bcc9e7f77f60701f7446be67f300b7b91b9';
-const receipt={revision:'f95e7d46d3172b240f7cd7ee544ff7f1b3fb4dc4',files:{
+const receipt={revision:'c2f23ee24d17acd159409ed3122f3673e6a6128e',files:{
  'tests/feedback-deadline-issue173.test.mjs':'72b5dfb373dd87f4d12ff0e6654d3bd7b4ed2fa0',
  'tests/issue49-staging-check.test.mjs':'e557e34e55abd0870340473be67d6077f75127ed',
  'tests/lw-carrier-winner-only-sh71.test.mjs':'98ae8de47f528cec4f675bbd7c44f3ab06d44b4d',
@@ -12,9 +12,10 @@ const receipt={revision:'f95e7d46d3172b240f7cd7ee544ff7f1b3fb4dc4',files:{
  'tests/portal-contrast-accessibility-browser.test.mjs':'96551cd80738b7d76411b5dc73076b4f8d879360',
  'tests/qa011-role-ui.test.mjs':'8a5b8dd92c16d8e92a0d2c144a7853084d11cf7d',
  'tests/task1-create-form-browser.test.mjs':'39d16be17684bd2225d3b0626a83e1382fb8be31',
- 'tests/task12-role-robots.test.mjs':'845f4f0b7704c78824eca0673ff35c86ac4c1adf'
+ 'tests/task12-role-robots.test.mjs':'845f4f0b7704c78824eca0673ff35c86ac4c1adf',
+ 'tests/task2-execution-robots.test.mjs':'c27e1ee951311b41b49c2f0c5d760c4323812a8f'
 }};
-test('stage 12 both regression scopes require the identical exact nine-blob receipt',()=>{
+test('stage 12 both regression scopes require the identical exact ten-blob receipt',()=>{
  assert.equal(stage12SourceFrontend,exact);
  for(const scope of ['regression','complete-regression']) assert.deepEqual(expectedFixtureRepair(exact,scope),receipt);
  assert.doesNotThrow(()=>verifyFixtureRepair(exact,receipt));

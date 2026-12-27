@@ -35,11 +35,11 @@ const sh90StartupFixtures=Object.freeze({
  'tests/task12-role-robots.test.mjs':['931557323206b690a8fc5a0f5defd1b905fec8cf','845f4f0b7704c78824eca0673ff35c86ac4c1adf'],
  'tests/task1-create-form-browser.test.mjs':['f9279c4e7005da16ff2d5fdcca9fb87c7e4affb6','39d16be17684bd2225d3b0626a83e1382fb8be31']
 });
-// Stage 12 exact immutable pair: only nine reviewed test fixtures are corrected.
-// Six historical/semantic repairs are stored outside tests; three synthetic auth
+// Stage 12 exact immutable pair: only ten reviewed test fixtures are corrected.
+// Six historical/semantic repairs are stored outside tests; one timing repair observes actual DOM; three synthetic auth
 // responses are the already-reviewed protected main blobs. No runtime changes.
 export const stage12SourceFrontend='f4a52bcc9e7f77f60701f7446be67f300b7b91b9';
-const stage12FixtureRevision='f95e7d46d3172b240f7cd7ee544ff7f1b3fb4dc4';
+const stage12FixtureRevision='c2f23ee24d17acd159409ed3122f3673e6a6128e';
 const stage12Fixtures=Object.freeze({
  "tests/feedback-deadline-issue173.test.mjs":["4d21fc495ed599cb8ed7a8971bbe07878a80968b","72b5dfb373dd87f4d12ff0e6654d3bd7b4ed2fa0","scripts/release/fixtures/stage12-sh91/feedback-deadline-issue173.test.mjs"],
  "tests/issue49-staging-check.test.mjs":["8a552e6748bd6a3c63d426eecf990e9f23b1dab0","e557e34e55abd0870340473be67d6077f75127ed","scripts/release/fixtures/stage12-sh91/issue49-staging-check.test.mjs"],
@@ -49,7 +49,8 @@ const stage12Fixtures=Object.freeze({
  "tests/portal-contrast-accessibility-browser.test.mjs":["f01f5a5dd65a030be2db194a6e48851585b904ab","96551cd80738b7d76411b5dc73076b4f8d879360"],
  "tests/qa011-role-ui.test.mjs":["75c0a1fc358f94be18c2f3eb5957f6094116759b","8a5b8dd92c16d8e92a0d2c144a7853084d11cf7d","scripts/release/fixtures/stage12-sh91/qa011-role-ui.test.mjs"],
  "tests/task1-create-form-browser.test.mjs":["f9279c4e7005da16ff2d5fdcca9fb87c7e4affb6","39d16be17684bd2225d3b0626a83e1382fb8be31"],
- "tests/task12-role-robots.test.mjs":["931557323206b690a8fc5a0f5defd1b905fec8cf","845f4f0b7704c78824eca0673ff35c86ac4c1adf"]
+ "tests/task12-role-robots.test.mjs":["931557323206b690a8fc5a0f5defd1b905fec8cf","845f4f0b7704c78824eca0673ff35c86ac4c1adf"],
+ "tests/task2-execution-robots.test.mjs":["a538d90dfaf0b93cc1ded4daf6be4a18ab6a6c2e","c27e1ee951311b41b49c2f0c5d760c4323812a8f"]
 });
 const repairFor=sha=>sha===stage12SourceFrontend?{revision:stage12FixtureRevision,files:stage12Fixtures}:sha===sh90StartupFrontend?{revision:sh90StartupRevision,files:sh90StartupFixtures}:sha===repairedFrontend?{revision:fixtureRevision,files:fixtures}:sha===ownerEditorFrontend?{revision:ownerEditorRevision,files:ownerEditorFixtures}:sha===fqR01Frontend?{revision:fqR01Revision,files:fqR01Fixtures}:null;
 // The task 2.5 complete suite also checks the historical Owner handoff.

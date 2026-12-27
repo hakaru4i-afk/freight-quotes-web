@@ -20,6 +20,8 @@ async function fixture(t,{role="carrier",mode="Авто",container="",deliveryDa
   if(url.pathname!=="/api/task2"){send(res,{error:"Not found"},404);return}
   if(req.method==="GET"){
     if(!url.searchParams.has("order"))return send(res,{role,items:[{order_code:order,registration_no:shipment.registration_no,process_status:state.status}]});
+    // Deliberately defer the baseline refresh after a saved plan to exercise the asynchronous UI.
+    if(baseline&&detail.plans.length>1)await new Promise(resolve=>setTimeout(resolve,450));
     return send(res,detail);
   }
   let raw="";for await(const chunk of req)raw+=chunk;
@@ -152,7 +154,9 @@ test("original plan baseline is preserved and does not consume a reschedule row"
  const form=page.locator('form[data-t2-form="plan"]');
  await form.locator('[name="new_plan_date"]').fill('2027-06-06T09:00');
  await form.locator('[name="new_plan_reason"]').fill('QA delayed pickup');
- await save(page,'plan');
+ // The POST can finish before the refreshed detail GET or DOM render.
+ await form.locator('button[type="submit"]').click();
+ await page.locator('.t2-plan-four-row.is-saved').waitFor({state:'visible',timeout:12000});
  assert.equal(detail.plans.length,2);
  assert.equal(detail.plans[0].is_baseline,true);
  assert.equal(await page.locator('.t2-plan-four-row.is-saved').count(),1);
