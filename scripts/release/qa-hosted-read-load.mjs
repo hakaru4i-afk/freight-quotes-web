@@ -5,11 +5,11 @@ import {pathToFileURL} from 'node:url';
 import {performance} from 'node:perf_hooks';
 import {setTimeout as sleep} from 'node:timers/promises';
 
-export const PAIR=Object.freeze({frontendSha:'f4a52bcc9e7f77f60701f7446be67f300b7b91b9',backendSha:'0ef6bd89d3d47f66b2dd056c6e4edf4e1a8d4602'});
+export const PAIR=Object.freeze({frontendSha:'f4a52bcc9e7f77f60701f7446be67f300b7b91b9',backendSha:'74def03fc30edcc06c0104491a6d50e321ac0787'});
 const PROJECT='ibclzdkxiozbzmniiygv',FUNCTION='freight-api-qa-rc20261110';
 const BASE='https://'+PROJECT+'.supabase.co/functions/v1/'+FUNCTION;
 const SESSION_FILE='/tmp/freight-ci-qa/sessions.json';
-export const EXPECTED_V92_BUNDLE='193b6029f5635a12ef7f06f95a21526423ca6b2fe98dc32b180a961ecf077d07';
+export const EXPECTED_V93_BUNDLE='fc2f6164827b1594c9715fc6a568e4cfe08452b5f95de908b9cd64a93d95de0d';
 export const MAX_BODY_BYTES=10*1024*1024, MAX_DECODED_BYTES=128*1024*1024;
 export const WAVES=10, RESPONSE_BUDGET_MS=5000, HTTP_TIMEOUT_MS=15000;
 const HEADERS={Origin:'https://hakaru4i-afk.github.io','Cache-Control':'no-store'};
@@ -38,16 +38,16 @@ export function authorize(env,event,lock,proof) {
  assert.equal(event.inputs?.diagnostic_mode,'hosted_read_load');
  assert.ok(Object.entries(event.inputs??{}).every(([k,v])=>k==='diagnostic_mode'||[false,'false','',null].includes(v)),'HOSTED_LOAD_MIXED_INPUTS');
  assert.deepEqual(lock,PAIR);assert.equal(proof.frontendSha,PAIR.frontendSha);assert.equal(proof.backendSha,PAIR.backendSha);
- assert.equal(proof.sourceCommit,PAIR.backendSha);assert.equal(proof.function,FUNCTION);assert.equal(proof.version,92);
+ assert.equal(proof.sourceCommit,PAIR.backendSha);assert.equal(proof.function,FUNCTION);assert.equal(proof.version,93);
  assert.equal(proof.deployment?.project,PROJECT);assert.equal(proof.deployment?.function,FUNCTION);
- assert.equal(proof.bundle,EXPECTED_V92_BUNDLE);assert.equal(proof.deployment?.bundle,proof.bundle);
- assert.equal(proof.deployment?.version,92);assert.match(proof.deployment?.id,/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i);
+ assert.equal(proof.bundle,EXPECTED_V93_BUNDLE);assert.equal(proof.deployment?.bundle,proof.bundle);
+ assert.equal(proof.deployment?.version,93);assert.match(proof.deployment?.id,/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i);
  const pair=proof.activeRuntimePair;
  assert.equal(pair?.environment,'staging');assert.equal(pair?.productionAuthorized,false);
  assert.equal(pair?.frontendSha,PAIR.frontendSha);assert.equal(pair?.backendSha,PAIR.backendSha);
- assert.equal(pair?.apiProject,PROJECT);assert.equal(pair?.apiFunction,FUNCTION);assert.equal(pair?.apiVersion,92);
- assert.equal(pair?.apiBundleSha256,EXPECTED_V92_BUNDLE);
- assert.equal(pair?.apiDeploymentId,[PROJECT,proof.deployment.id,92].join('_'));
+ assert.equal(pair?.apiProject,PROJECT);assert.equal(pair?.apiFunction,FUNCTION);assert.equal(pair?.apiVersion,93);
+ assert.equal(pair?.apiBundleSha256,EXPECTED_V93_BUNDLE);
+ assert.equal(pair?.apiDeploymentId,[PROJECT,proof.deployment.id,93].join('_'));
 }
 const safeHeader=(r,key,pattern)=>{const v=r.headers.get(key);return v&&pattern.test(v)?v:null;};
 function urlFor(route){
@@ -159,7 +159,7 @@ async function login({env,proof}){
 }
 async function main(){
  const context=await protectedContext();
- if(process.argv.includes('--preflight')){console.log('HOSTED_READ_LOAD_EXACT_V92_PREFLIGHT');return;}
+ if(process.argv.includes('--preflight')){console.log('HOSTED_READ_LOAD_EXACT_V93_PREFLIGHT');return;}
  if(process.argv.includes('--login')){await login(context);return;}
  const sessions=JSON.parse(await readFile(SESSION_FILE,'utf8'));
  const report=await measure(sessions);
