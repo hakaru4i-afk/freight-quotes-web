@@ -86,7 +86,7 @@ test('absent, mismatched and aliased native rows cannot produce a receipt', asyn
 });
 
 const isolatedEnv = {...validEnv, GITHUB_ACTIONS: 'true', FREIGHT_OWNER_TASK_STAGING_LOCK: 'true',
-  GH_TOKEN: 'synthetic-github-read-credential'};
+  GH_TOKEN: 'synthetic-github-read-credential', FQ_TASK25_DB_READ_TOKEN: 'synthetic-database-read-credential'};
 const githubRoot = `https://api.github.com/repos/${repository}`;
 const isolatedTasks = tasks.map((row, index) => ({...row, record_id: `GH-FE-${467 + index}`,
   source_key: `github:freight-quotes-web:issue:${1001 + index}`}));
@@ -147,9 +147,12 @@ test('isolated handoff confirms the exact runtime around one read-only snapshot'
       return Response.json(pair);
     }
     if (url.startsWith(githubRoot + '/')) return readFixtureGithub(url, options);
-    assert.equal(options.headers.authorization, 'Bearer ' + isolatedEnv.SUPABASE_ACCESS_TOKEN);
-    if (url === providerUrl) return Response.json(metadata);
+    if (url === providerUrl) {
+      assert.equal(options.headers.authorization, 'Bearer ' + isolatedEnv.SUPABASE_ACCESS_TOKEN);
+      return Response.json(metadata);
+    }
     assert.equal(url, readOnlySql);
+    assert.equal(options.headers.authorization, 'Bearer ' + isolatedEnv.FQ_TASK25_DB_READ_TOKEN);
     const {query, parameters, disable_statement_timeout} = JSON.parse(options.body);
     assert.equal(disable_statement_timeout, false);
     assert.deepEqual(parameters, pins);
@@ -196,6 +199,8 @@ test('isolated handoff confirms the exact runtime around one read-only snapshot'
 });
 
 test('isolated handoff fails before SQL on untrusted context, provider or lock', async () => {
+  await assert.rejects(prepareStagingOwnerHandoff({...isolatedEnv, FQ_TASK25_DB_READ_TOKEN: ''},
+    () => assert.fail('unexpected network request')), /STAGING_TASK_HANDOFF_DATABASE_READ_CREDENTIAL_REQUIRED/);
   await assert.rejects(prepareStagingOwnerHandoff({...isolatedEnv, GITHUB_ACTIONS: 'false'},
     () => assert.fail('unexpected network request')), /OWNER_TASK_STAGING_LOCK_REQUIRES_PROTECTED_WORKFLOW/);
   for (const fields of [{backendSha: 'c'.repeat(40)}, {productionAuthorized: true}, {apiVersion: 96}]) {

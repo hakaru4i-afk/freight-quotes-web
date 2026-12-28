@@ -157,13 +157,15 @@ export async function prepareStagingOwnerHandoff(env, fetcher = fetch) {
   const schema = isolated ? isolatedSchema : 'freight';
   const lock = isolated ? readQaStagingLock(env) : null;
   if (isolated) requireCheck(env.GH_TOKEN, 'STAGING_TASK_HANDOFF_GITHUB_READ_CREDENTIAL_REQUIRED');
+  const databaseToken = isolated ? env.FQ_TASK25_DB_READ_TOKEN : env.SUPABASE_ACCESS_TOKEN;
+  requireCheck(databaseToken, 'STAGING_TASK_HANDOFF_DATABASE_READ_CREDENTIAL_REQUIRED');
   const before = isolated ? await readIsolatedRuntime(lock, env.SUPABASE_ACCESS_TOKEN, fetcher) : null;
   const response = await fetcher(`${provider}/database/query/read-only`, {
     method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(12_000),
-    headers: {authorization: `Bearer ${env.SUPABASE_ACCESS_TOKEN}`, 'content-type': 'application/json'},
+    headers: {authorization: `Bearer ${databaseToken}`, 'content-type': 'application/json'},
     body: JSON.stringify({query: snapshotQuery(schema), parameters: pins, disable_statement_timeout: false})
   });
-  requireCheck(response.ok, 'STAGING_TASK_HANDOFF_READBACK_DENIED');
+  requireCheck(response.ok, 'STAGING_TASK_HANDOFF_READBACK_DENIED_HTTP_' + response.status);
   const rows = await response.json();
   requireCheck(Array.isArray(rows) && rows.length === 2, 'STAGING_TASK_HANDOFF_NATIVE_IDENTITIES_UNVERIFIED');
   const distinct = field => new Set(rows.map(row => row[field])).size === 2;
@@ -211,7 +213,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log(JSON.stringify(await prepareStagingOwnerHandoff(process.env)));
   } catch (error) {
     const message = error?.message ?? '';
-    console.error(/^(?:STAGING_TASK_HANDOFF_[A-Z_]+|TWO_DISTINCT_STAGING_TASK_DIGESTS_REQUIRED)$/.test(message)
+    console.error(/^(?:STAGING_TASK_HANDOFF_[A-Z0-9_]+|TWO_DISTINCT_STAGING_TASK_DIGESTS_REQUIRED)$/.test(message)
       ? message : 'STAGING_TASK_HANDOFF_READBACK_FAILED');
     process.exitCode = 1;
   }
