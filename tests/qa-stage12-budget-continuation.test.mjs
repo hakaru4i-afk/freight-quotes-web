@@ -18,7 +18,7 @@ const inventory=jobs=>({total_count:jobs.length,jobs});
 const gitBlob=path=>{const b=readFileSync(path);return createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');};
 const paths={
  '.github/workflows/locked-backend-regression.yml':['6ff7c80053da1cdf687dea651dbd0ad0eb24e8fc','6c2a0bff19069063b4314ed6b20c7a3c7f393aa1'],
- '.github/workflows/pr-quick-checks.yml':['dafaa43eb42c8a115948b6f523744abd09171ac7',gitBlob('.github/workflows/pr-quick-checks.yml')],
+ '.github/workflows/pr-quick-checks.yml':['dafaa43eb42c8a115948b6f523744abd09171ac7','14817033d5ba5966e13be95d222753d14cf4dea0'],
  'scripts/release/qa-select-retry.mjs':['5b34c5e6d18c1b1126782c3e2889cd9546f4b39e','0c74b793b5b54f535fe2ed8caf7037a25f0d85af'],
  'scripts/release/qa-reuse-policy.mjs':['af120cd5531dd4eb92c7b77c2ca087258b8f6d06',gitBlob('scripts/release/qa-reuse-policy.mjs')],
  'tests/qa-stage12-budget-continuation.test.mjs':[null,'94f944982ccd5de026848522c375f6fcf6416492']
