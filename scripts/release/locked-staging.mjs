@@ -5,6 +5,7 @@ import {digest,ghJson,qaProject,qaFunction,requireCheck} from './locked-release.
 import {readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
 import {assertQaBeforeDeploy,captureQaRollback,openRollback,qaRollbackProvider,requiresHistoricalQaRegion,requiresQaStagingRollback,restoreQaApi,sealRollback} from './locked-qa-rollback.mjs';
 import {captureQaPages,packageQaRecovery,verifyQaRecoveredPages,verifyRootFiles,assertRecoverablePages} from './locked-qa-pages-rollback.mjs';
+import {attestCurrentManualPublication,captureManualPublication,verifyManualPackage,verifyManualPublication} from './locked-qa-manual-staging.mjs';
 import {task25} from './locked-qa-task25.mjs';
 import {checkoutSha,runReceipt,readJson} from './locked-evidence-run.mjs';
 import {captureRoot, stagingFiles, live} from './locked-pages-assets.mjs';
@@ -77,13 +78,14 @@ export async function deployQa(api,lock,proof,token,snapshot){
  }
 }
 
-async function planQaRollback(source,api,snapshotFile,lock,env){
+async function planQaRollback(source,api,snapshotFile,pages,lock,env){
  requireCheck(requiresQaStagingRollback(lock),'QA_ROLLBACK_PAIR_REQUIRED');
  const proof=buildQaApi(source,api,lock);
  const token=env.SUPABASE_ACCESS_TOKEN;
  requireCheck(token,'QA_PROVIDER_CREDENTIAL_REQUIRED');
  const snapshot=await captureQaRollback(qaRollbackProvider(provider,token),proof);
  snapshot.pages=await captureQaPages(snapshot);
+ snapshot.manualStaging=await captureManualPublication(pages,snapshot.pages.assets,token);
  const origin=runReceipt(lock,'qa-staging');
  writeFileSync(snapshotFile,sealRollback(snapshot,origin,token),{flag:'wx',mode:0o600});
  writeFileSync(join(dirname(snapshotFile),'rollback-origin.json'),JSON.stringify(origin)+'\n',{flag:'wx'});
@@ -101,10 +103,11 @@ async function prepareStagingApi(source,api,receipt,lock,env,snapshotFile) {
  requireCheck(requiresQaStagingRollback(lock),'QA_ROLLBACK_PAIR_REQUIRED');
  requireCheck(snapshotFile,'QA_ROLLBACK_SNAPSHOT_REQUIRED');
  const snapshot=openRollback(readFileSync(snapshotFile),runReceipt(lock,'qa-staging'),env.SUPABASE_ACCESS_TOKEN);
+ requireCheck(snapshot.manualStaging?.scope==='manual-staging-publication','MANUAL_STAGING_PUBLICATION_PROOF_MISSING');
  const proof=verifyQaPackageProof(snapshot.planned,lock,input,rfqRequired,fqR01Required);
  // deployQa reuses an already identical provider package without a POST.
  const deployment=await deployQa(api,lock,proof,env.SUPABASE_ACCESS_TOKEN,snapshot);
- writeFileSync(receipt,JSON.stringify({...runReceipt(lock,'qa-staging'),package:proof,deployment,rfqSchema:{required:rfqRequired,verified:rfqRequired,mode:'isolated-runtime'},fqR01Schema:{required:fqR01Required,verified:fqR01Required,mode:'isolated-runtime'}})+'\n',{flag:'wx',mode:0o600});
+ writeFileSync(receipt,JSON.stringify({...runReceipt(lock,'qa-staging'),package:proof,deployment,manualStaging:snapshot.manualStaging,rfqSchema:{required:rfqRequired,verified:rfqRequired,mode:'isolated-runtime'},fqR01Schema:{required:fqR01Required,verified:fqR01Required,mode:'isolated-runtime'}})+'\n',{flag:'wx',mode:0o600});
 }
 
 function writeStagingPair(frontend,pages,receipt,lock) {
@@ -113,6 +116,7 @@ function writeStagingPair(frontend,pages,receipt,lock) {
  checkoutSha(frontend,lock.frontendSha,{cleanPath:'test'});
  const assets=stagingIdentityAssets(frontend),packaged=stagingIdentityAssets(pages);
  for(const [name,bytes] of Object.entries(assets))requireCheck(bytes.equals(packaged[name]),'STAGING_PACKAGE_ASSET_MISMATCH:'+name);
+ verifyManualPackage(frontend,pages,build.manualStaging);
  writeFileSync(join(pages,'test',stagingPairFile),stagingPairBytes(createStagingPair(lock,build.deployment,assets)),{flag:'wx'});
 }
 
@@ -122,7 +126,8 @@ async function verifyStagingApi(frontend,source,receipt,output,lock,env) {
  requireCheck(Object.entries(run).every(([key,value])=>build[key]===value),'QA_STAGING_BUILD_ATTEMPT_MISMATCH');
  const proof=verifyQaPackageProof(build.package,lock,qaInputSha256(source,lock),requiresRfqSchema(source),requiresFqR01Schema(source));
  const runtime=await attestRuntime(lock,frontend,proof,env.SUPABASE_ACCESS_TOKEN,build.deployment);
- writeFileSync(output,JSON.stringify({...runtime,...run,package:proof,generatedAt:runtime.observedAt})+'\n',{flag:'wx',mode:0o600});
+ const manualStaging=await verifyManualPublication(frontend,build.manualStaging,env.SUPABASE_ACCESS_TOKEN);
+ writeFileSync(output,JSON.stringify({...runtime,...run,package:proof,manualStaging,generatedAt:runtime.observedAt})+'\n',{flag:'wx',mode:0o600});
 }
 
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
@@ -130,7 +135,7 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
  if(mode==='preflight'){checkoutSha(a,lock.backendSha,{cleanPath:'src'});console.log('ISOLATED_QA_SCHEMA_PREFLIGHT_PASS',JSON.stringify(await preflightQaSchema(a,process.env.SUPABASE_ACCESS_TOKEN,{lock})));}
  else if(mode==='package')await packageStage(a,b,c,lock);
  else if(mode==='verify-root')console.log('PRODUCTION_ROOT_UNCHANGED',await assertRootUnchanged(readJson(a),lock));
- else if(mode==='plan-rollback')await planQaRollback(a,b,c,lock,process.env);
+ else if(mode==='plan-rollback')await planQaRollback(a,b,c,d,lock,process.env);
  else if(mode==='prepare-api')await prepareStagingApi(a,b,c,lock,process.env,d);
  else if(mode==='rollback-api'){
   requireCheck(requiresQaStagingRollback(lock),'QA_ROLLBACK_PAIR_REQUIRED');
@@ -160,5 +165,15 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
  else if(mode==='verify-rollback-pages')await verifyQaRecoveredPages(readJson(a));
  else if(mode==='write-pair')writeStagingPair(a,b,c,lock);
  else if(mode==='verify-api')await verifyStagingApi(a,b,c,d,lock,process.env);
+ else if(mode==='verify-manual'){
+  const {workflowSha,runId,attempt}=runReceipt(lock,'manual-staging');
+  requireCheck(process.env.GITHUB_REF_PROTECTED==='true'&&process.env.GITHUB_ACTOR_ID==='349383214'&&attempt==='1'&&
+    process.env.GITHUB_WORKFLOW_REF==='hakaru4i-afk/freight-quotes-web/.github/workflows/locked-qa-staging.yml@refs/heads/main',
+  'MANUAL_STAGING_VERIFICATION_CONTEXT_DENIED');
+  checkoutSha(a,workflowSha,{cleanPath:'test'});
+  const manualStaging=await attestCurrentManualPublication(a,process.env.SUPABASE_ACCESS_TOKEN);
+  writeFileSync(b,JSON.stringify({state:'CURRENT_MANUAL_STAGING_VERIFIED',runId,attempt,workflowSha,manualSourceCommit:workflowSha,
+    manualStaging,observedAt:new Date().toISOString(),productionAuthorized:false})+'\n',{flag:'wx',mode:0o600});
+ }
  else throw Error('UNKNOWN_LOCKED_STAGING_COMMAND');
 }
