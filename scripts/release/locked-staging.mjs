@@ -1,7 +1,8 @@
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {join,dirname,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {digest,ghJson,qaProject,qaFunction,readLock,requireCheck} from './locked-release.mjs';
+import {digest,ghJson,qaProject,qaFunction,requireCheck} from './locked-release.mjs';
+import {readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
 import {assertQaBeforeDeploy,captureQaRollback,openRollback,qaRollbackProvider,requiresHistoricalQaRegion,requiresQaStagingRollback,restoreQaApi,sealRollback} from './locked-qa-rollback.mjs';
 import {captureQaPages,packageQaRecovery,verifyQaRecoveredPages,verifyRootFiles,assertRecoverablePages} from './locked-qa-pages-rollback.mjs';
 import {task25} from './locked-qa-task25.mjs';
@@ -125,7 +126,7 @@ async function verifyStagingApi(frontend,source,receipt,output,lock,env) {
 }
 
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
- const [mode,a,b,c,d]=process.argv.slice(2),lock=readLock();runReceipt(lock,'qa-staging');
+ const [mode,a,b,c,d]=process.argv.slice(2),lock=readQaStagingLock();runReceipt(lock,'qa-staging');
  if(mode==='preflight'){checkoutSha(a,lock.backendSha,{cleanPath:'src'});console.log('ISOLATED_QA_SCHEMA_PREFLIGHT_PASS',JSON.stringify(await preflightQaSchema(a,process.env.SUPABASE_ACCESS_TOKEN,{lock})));}
  else if(mode==='package')await packageStage(a,b,c,lock);
  else if(mode==='verify-root')console.log('PRODUCTION_ROOT_UNCHANGED',await assertRootUnchanged(readJson(a),lock));

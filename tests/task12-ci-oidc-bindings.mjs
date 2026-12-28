@@ -3,7 +3,7 @@ import {attestCleanupBroker} from '../scripts/release/locked-qa-task25-broker-de
 import {protectedQaEvent} from './helpers/protected-qa-event.mjs';
 import {appendFileSync,readFileSync,renameSync,rmSync,writeFileSync} from 'node:fs';
 import {weeklyDiagnosticIdentity} from '../scripts/release/locked-evidence-run.mjs';
-import {readLock} from '../scripts/release/locked-release.mjs';
+import {readQaStagingLock} from '../scripts/release/locked-qa-owner-staging-lock.mjs';
 import {requireIntakeJob} from '../scripts/release/isolated-owner-task-handoff.mjs';
 import {task25FullRequested} from '../scripts/release/locked-qa-task25-mode.mjs';
 import {assertTask25Health,task25DeploymentFromReceipt,task25FunctionUrl,task25} from '../scripts/release/locked-qa-task25.mjs';
@@ -29,7 +29,7 @@ try {
   if(ownerOnly)requireIntakeJob(process.env);
   if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!=='hakaru4i-afk/freight-quotes-web'||
     process.env.GITHUB_REF!=='refs/heads/main'||!protectedQaEvent(process.env))throw Error('PROTECTED_MAIN_JOB_REQUIRED');
-  const lock=readLock();
+  const lock=readQaStagingLock();
   const dedicated=task25FullRequested(lock);
   if(ownerOnly&&dedicated)throw Error('OWNER_INTAKE_REQUIRES_STANDARD_QA');
   const saved=loadState();

@@ -3,7 +3,8 @@ import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {digest,readLock,requireCheck,validateLock,stagingUrl} from './locked-release.mjs';
+import {digest,requireCheck,validateLock,stagingUrl} from './locked-release.mjs';
+import {readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
 
 export function verifyScoringBytes(root,staging,api) {
   requireCheck(root.length>0&&staging.length>0&&api.length>0,'OFFER_SCORING_SOURCE_MISSING');
@@ -34,5 +35,5 @@ export async function verifyServedScoring(frontend,backend,lock,fetcher=fetch) {
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   const [frontend,backend]=process.argv.slice(2);
-  console.log('OFFER_SCORING_EXACT_PAIR_PASS',verifyScoringPair(frontend,backend,readLock()));
+  console.log('OFFER_SCORING_EXACT_PAIR_PASS',verifyScoringPair(frontend,backend,readQaStagingLock()));
 }

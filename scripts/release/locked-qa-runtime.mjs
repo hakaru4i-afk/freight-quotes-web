@@ -10,7 +10,8 @@ import {task25FullRequested} from './locked-qa-task25-mode.mjs';
 import {legacyQaSchemaQuery} from './locked-qa-legacy-schema.mjs';
 import {findStagingProof, verifyExpectedDeployment} from './locked-qa-provenance.mjs';
 import {verifyScoringPair,verifyServedScoring} from './locked-offer-scoring.mjs';
-import {digest, qaFunction, qaProject, qaRun, readLock, requireCheck, sha64, stagingUrl} from './locked-release.mjs';
+import {digest, qaFunction, qaProject, qaRun, requireCheck, sha64, stagingUrl} from './locked-release.mjs';
+import {readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
 
 // Only idempotent readback requests may retry a transient upstream transport failure.
 export async function request(url, headers, {read=fetch, pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}) {
@@ -257,7 +258,7 @@ async function attestDedicated(mode,frontend,backend,packagePath,receiptPath,loc
 
 async function main() {
   const [mode, frontend, backend, packagePath, receiptPath] = process.argv.slice(2);
-  const lock = readLock();
+  const lock = readQaStagingLock();
   if (process.env.GITHUB_EVENT_NAME==='schedule') weeklyDiagnosticIdentity(lock);
   else runReceipt(lock, 'e2e');
   if(task25FullRequested(lock)){

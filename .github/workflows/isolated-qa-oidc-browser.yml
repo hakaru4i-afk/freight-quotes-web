@@ -1453,6 +1453,7 @@ jobs:
     env:
       QA_SESSIONS_FILE: /tmp/freight-ci-qa/sessions.json
       QA_BROWSER_BACKEND_PROOF_FILE: /tmp/freight-ci-owner-task-runtime.json
+      FREIGHT_OWNER_TASK_STAGING_LOCK: 'true'
     outputs:
       receipt_sha256: ${{ steps.started.outputs.receipt_sha256 }}
       issues: ${{ steps.started.outputs.issues }}
@@ -1476,13 +1477,13 @@ jobs:
           node --input-type=module <<'JS'
           import {appendFileSync} from 'node:fs';
           import {parseTaskSpecs,requireIntakeJob} from './scripts/release/isolated-owner-task-handoff.mjs';
-          import {readLock} from './scripts/release/locked-release.mjs';
+          import {readQaStagingLock} from './scripts/release/locked-qa-owner-staging-lock.mjs';
           requireIntakeJob(process.env);
           parseTaskSpecs(process.env.OWNER_TASK_SPECS);
-          const lock = readLock();
+          const lock = readQaStagingLock();
           appendFileSync(process.env.GITHUB_OUTPUT, 'frontend=' + lock.frontendSha + '\nbackend=' + lock.backendSha + '\n');
           JS
-          frontend="$(node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; console.log(readLock().frontendSha)')"
+          frontend="$(node --input-type=module -e 'import {readQaStagingLock} from "./scripts/release/locked-qa-owner-staging-lock.mjs"; console.log(readQaStagingLock().frontendSha)')"
           git merge-base --is-ancestor "$frontend" "$GITHUB_SHA"
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -1543,6 +1544,8 @@ jobs:
       actions: read
       contents: write
       issues: read
+    env:
+      FREIGHT_OWNER_TASK_STAGING_LOCK: 'true'
     strategy:
       fail-fast: false
       matrix:

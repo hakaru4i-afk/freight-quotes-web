@@ -3,6 +3,8 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {createTaskBranch, parseTaskSpecs, startIsolatedOwnerTasks} from '../scripts/release/isolated-owner-task-handoff.mjs';
+import {readLock} from '../scripts/release/locked-release.mjs';
+import {readQaStagingLock} from '../scripts/release/locked-qa-owner-staging-lock.mjs';
 
 const repo = 'hakaru4i-afk/freight-quotes-web';
 const github = 'https://api.github.com/repos/' + repo;
@@ -23,6 +25,17 @@ const env = {GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch', GIT
 const ownerToken = 'e'.repeat(64), githubToken = 'synthetic-github-token';
 const specs = '552:F:P0,467:B:P1', deadline = '2099-01-06';
 const run = {env, specs, deadline, lock, proof, ownerToken, githubToken};
+
+test('only protected isolated workflows may select the separate Owner task lock', () => {
+  const scoped = {...env, FREIGHT_OWNER_TASK_STAGING_LOCK: 'true'};
+  const target = readQaStagingLock(scoped);
+  assert.deepEqual(target, readLock('owner-task-staging-lock.json'));
+  assert.notEqual(target.backendSha, readLock().backendSha);
+  assert.deepEqual(readQaStagingLock({}), readLock());
+  assert.deepEqual(readQaStagingLock({...scoped, GITHUB_WORKFLOW_REF: `${repo}/.github/workflows/locked-qa-staging.yml@refs/heads/main`}), target);
+  assert.throws(() => readQaStagingLock({...scoped, GITHUB_WORKFLOW_REF: `${repo}/.github/workflows/owner-portal-release.yml@refs/heads/main`}),
+    /OWNER_TASK_STAGING_LOCK_REQUIRES_PROTECTED_WORKFLOW/);
+});
 const issue = number => ({number, id: number + 1000, state: 'open', repository_url: github,
   user: {id: 349383214, login: 'hakaru4i-afk'}, html_url: `https://github.com/${repo}/issues/${number}`,
   title: 'Existing issue ' + number, body: 'Original public implementation criteria.', created_at: '2026-12-28T06:00:00Z'});
