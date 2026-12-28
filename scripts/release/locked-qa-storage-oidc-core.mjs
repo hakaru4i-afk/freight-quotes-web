@@ -167,11 +167,40 @@ export async function readBatch({config,batch,headers,fetcher=fetch,signal=Abort
     acceptedSha256:config.acceptedSha,entries:indexes.map(i=>entries.get(i)),matchedMd5:indexes.length};
 }
 
+// A gateway may represent a POST with no payload as a non-null, empty
+// stream. Never parse a payload, even if Content-Length claims zero. Read
+// only after identity verification; deny the first byte, excessive empty
+// frames, or a stalled stream without waiting on an untrusted cancel hook.
+async function requireEmptyRequestBody(req) {
+  if(req.body===null)return;
+  let reader;
+  try{reader=req.body.getReader()}catch{throw fail('METHOD_OR_BODY_DENIED')}
+  let timer;
+  const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(fail('PROBE_BODY_TIMEOUT')),1500)});
+  try{
+    for(let reads=0;reads<16;reads++){
+      const {done,value}=await Promise.race([reader.read(),timeout]);
+      if(done)return;
+      need(value instanceof Uint8Array&&value.byteLength===0,'METHOD_OR_BODY_DENIED');
+    }
+    throw fail('METHOD_OR_BODY_DENIED');
+  }catch(e){
+    // Cancel best-effort only; a malicious stream's cancel promise must not
+    // hold the request open after the bounded read deadline.
+    try{void reader.cancel().catch(()=>{})}catch{}
+    throw e?.safeCode==='PROBE_BODY_TIMEOUT'?e:fail('METHOD_OR_BODY_DENIED');
+  }finally{
+    clearTimeout(timer);
+    try{reader.releaseLock()}catch{}
+  }
+}
+
 export function makeEdgeHandler({config,verifyJwt,readEnv,now=()=>Math.floor(Date.now()/1000),verifyBatch=readBatch}) {
   const plan=validateConfig(config), seen=new Set();
   const reply=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
   return async req=>{
-    if(req.method!=='POST'||req.body!==null)return reply({error:'METHOD_OR_BODY_DENIED'},405);
+    const length=req.headers.get('content-length');
+    if(req.method!=='POST'||(length!==null&&length!=='0'))return reply({error:'METHOD_OR_BODY_DENIED'},405);
     if(now()>=config.deadline||now()<config.issuedAt-5)return reply({error:'PROBE_EXPIRED'},410);
     const query=new URL(req.url).searchParams,batchText=query.get('batch'),deployment=query.get('deployment');
     if([...query.keys()].length!==2||!/^(0|[1-9][0-9]*)$/.test(batchText||'')||typeof deployment!=='string')return reply({error:'PROBE_REQUEST_INVALID'},400);
@@ -188,6 +217,12 @@ export function makeEdgeHandler({config,verifyJwt,readEnv,now=()=>Math.floor(Dat
       const {payload}=await verifyJwt(jwt,{issuer:ISSUER,audience:audience(config,batch),algorithms:['RS256'],clockTolerance:5,maxTokenAge:'90s'});
       verifyClaims(config,payload,batch,now());
     }catch{return reply({error:'PROBE_IDENTITY_DENIED'},403)}
+    // Verify the body is truly empty only after the exact signed OIDC
+    // identity is admitted, and before accessing any runtime env or data.
+    try{await requireEmptyRequestBody(req)}catch(e){
+      const timeout=e?.safeCode==='PROBE_BODY_TIMEOUT';
+      return reply({error:timeout?'PROBE_BODY_TIMEOUT':'METHOD_OR_BODY_DENIED'},timeout?408:405);
+    }
     try{
       // Best-effort per-isolate replay denial; no DB writes or cross-isolate
       // nonce ledger. Driver never retries; JWT claims bind the batch/run and

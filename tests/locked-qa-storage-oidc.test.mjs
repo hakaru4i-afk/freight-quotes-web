@@ -73,6 +73,59 @@ test('accepted exact claims may read once per isolate, no runtime key on expired
  assert.throws(()=>validateConfig({...config,deadline:config.deadline+1}),/CONFIG_BOUND/);
  assert.equal(canStartBatch(config,NOW),true);assert.throws(()=>canStartBatch(config,config.deadline-99),/PROBE_TIME_BOUND/);
 });
+function bodyRequest(body,{length,identity=claims()}={}){
+ const headers={Authorization:'Bearer '+jwt(identity)};
+ if(length!==undefined)headers['Content-Length']=String(length);
+ return new Request('https://example.invalid/?batch=0&deployment='+DEP,{method:'POST',headers,body,duplex:'half'});
+}
+const emptyStream=()=>new ReadableStream({start(c){c.close()}});
+test('POST null body and gateway non-null zero-byte streams both admit exact identity',async()=>{
+ for(const request of [
+   req(),bodyRequest(emptyStream()),bodyRequest(emptyStream(),{length:0}),
+   bodyRequest(new ReadableStream({start(c){c.enqueue(new Uint8Array(0));c.close()}}),{length:0})
+ ]){
+   const f=fixture();
+   assert.equal((await f.handler(request)).status,200);
+   assert.equal(f.hits.signature,1);assert.equal(f.hits.batch,1);
+ }
+});
+test('explicit nonzero/invalid length is denied before signature, env or data',async()=>{
+ for(const length of [1,'1, 0','bogus']){
+   const f=fixture(),request=bodyRequest(emptyStream(),{length});
+   const response=await f.handler(request);
+   assert.equal(response.status,405);assert.equal((await response.json()).error,'METHOD_OR_BODY_DENIED');
+   assert.deepEqual(f.hits,{signature:0,env:0,batch:0});
+ }
+});
+test('actual body bytes are rejected even with declared zero, after identity and before keys',async()=>{
+ for(const length of [undefined,0]){
+   const f=fixture(),request=bodyRequest(new ReadableStream({start(c){c.enqueue(Uint8Array.of(7));c.close()}}),{length});
+   const response=await f.handler(request);
+   assert.equal(response.status,405);assert.equal((await response.json()).error,'METHOD_OR_BODY_DENIED');
+   assert.deepEqual(f.hits,{signature:1,env:0,batch:0});
+ }
+});
+test('unauthenticated non-null stream is never read by the handler',async()=>{
+ const f=fixture(),request=bodyRequest(emptyStream(),{identity:{...claims(),run_id:'not-authorized'}});
+ let reads=0;const original=request.body.getReader.bind(request.body);
+ request.body.getReader=()=>{reads++;return original()};
+ assert.equal((await f.handler(request)).status,403);
+ assert.equal(reads,0);assert.deepEqual(f.hits,{signature:0,env:0,batch:0});
+});
+test('excessive zero-byte frames denied rather than spinning until timeout',async()=>{
+ const f=fixture(),request=bodyRequest(new ReadableStream({start(c){for(let i=0;i<20;i++)c.enqueue(new Uint8Array(0));c.close()}}));
+ const response=await f.handler(request);
+ assert.equal(response.status,405);assert.deepEqual(f.hits,{signature:1,env:0,batch:0});
+});
+test('stalled authenticated body times out and cancels without awaiting an untrusted cancel hook',{timeout:3500},async()=>{
+ let cancelled=false;
+ const stream=new ReadableStream({pull(){return new Promise(()=>{})},cancel(){cancelled=true;return new Promise(()=>{})}});
+ const f=fixture(),request=bodyRequest(stream,{length:0});
+ const response=await f.handler(request);
+ assert.equal(response.status,408);assert.equal((await response.json()).error,'PROBE_BODY_TIMEOUT');
+ assert.equal(cancelled,true);assert.deepEqual(f.hits,{signature:1,env:0,batch:0});
+});
+
 test('wrong deployment or missing current runtime secret never invokes byte GET',async()=>{
  const f=fixture();assert.equal((await f.handler(req(claims(),0,'other'))).status,409);assert.equal(f.hits.batch,0);
  const bad=fixture({environment:name=>name==='DENO_DEPLOYMENT_ID'?DEP:name==='SUPABASE_URL'?'https://'+PROJECT+'.supabase.co':null});
