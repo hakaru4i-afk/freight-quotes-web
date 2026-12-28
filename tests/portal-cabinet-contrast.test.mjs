@@ -31,6 +31,7 @@ async function readSamples(page, selectors, viewportOnly=false) {
     const el=document.querySelector(selector.replace(/::placeholder$/, ""));
     if(!el)throw Error("Missing sample "+selector);
     const placeholder=selector.endsWith("::placeholder");
+    const value=viewportOnly&&!placeholder&&el.matches("input:not([type=password]),textarea")&&el.value;
     const style=getComputedStyle(el,placeholder?"::placeholder":null);
     const canvas=document.createElement("canvas");
     const context=canvas.getContext("2d",{willReadFrequently:true});
@@ -41,14 +42,19 @@ async function readSamples(page, selectors, viewportOnly=false) {
     for(let node=el;node;node=node.parentElement) opacity*=Number(getComputedStyle(node).opacity);
     const range=document.createRange();
     range.selectNodeContents(el);
-    const rect=placeholder?el.getBoundingClientRect():range.getBoundingClientRect();
     const clip=el.getBoundingClientRect();
+    let rect=placeholder?clip:range.getBoundingClientRect();
+    if(value){
+      context.font=style.font;
+      const left=clip.left+parseFloat(style.borderLeftWidth)+parseFloat(style.paddingLeft);
+      rect={left,right:left+context.measureText(value).width,top:clip.top,bottom:clip.bottom};
+    }
     const left=Math.max(0,rect.left,clip.left);
     const right=Math.min(document.documentElement.scrollWidth,rect.right,clip.right);
     const y=(viewportOnly?0:scrollY)+Math.max(0,(Math.max(rect.top,clip.top)+Math.min(rect.bottom,clip.bottom))/2);
     if(right<=left||!clip.height)throw Error("Invisible sample "+selector);
     const textRects=[];
-    if(viewportOnly&&!placeholder){
+    if(viewportOnly&&!placeholder&&!value){
       const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
       for(let node=walker.nextNode();node;node=walker.nextNode()){
         if(!node.textContent.trim()||!node.parentElement.checkVisibility({visibilityProperty:true,opacityProperty:true}))continue;
@@ -56,7 +62,7 @@ async function readSamples(page, selectors, viewportOnly=false) {
         textRects.push(...range.getClientRects());
       }
     }
-    const points=viewportOnly&&!placeholder?textRects.flatMap(line=>{
+    const points=viewportOnly&&!placeholder&&!value?textRects.flatMap(line=>{
       const l=Math.max(0,line.left,clip.left),r=Math.min(innerWidth,line.right,clip.right);
       const top=Math.max(0,line.top,clip.top),bottom=Math.min(innerHeight,line.bottom,clip.bottom);
       return r>l&&bottom>top?[.15,.5,.85].map(f=>({x:l+(r-l)*f,y:(top+bottom)/2})):[];
@@ -66,7 +72,7 @@ async function readSamples(page, selectors, viewportOnly=false) {
       const top=document.elementFromPoint(x,y);
       return {x,y,own:!!top&&(top===el||el.contains(top)),cover:top?.closest("#lw-release-status,#lw-dev-notices")?.id||null,tag:top?.tagName||null,id:top?.id||null};
     }):[];
-    return {selector,text:el.innerText?.trim().slice(0,140),tag:el.tagName,classes:el.className,rgba,opacity,points,pointHits,
+    return {selector,text:value||el.innerText?.trim().slice(0,140),tag:el.tagName,classes:el.className,rgba,opacity,points,pointHits,
       threshold:parseFloat(style.fontSize)>=(Number(style.fontWeight)>=700?18.667:24)?3:4.5};
   }),{selectors,viewportOnly});
   const hide=await page.addStyleTag({content:"@layer lw-audit { *,*::placeholder{-webkit-text-fill-color:transparent!important;text-shadow:none!important} }"});
@@ -128,7 +134,7 @@ async function readable(page,selectors,viewportOnly=false) {
 const origin="https://contrast-qa.invalid";
 const types={html:"text/html",js:"text/javascript",mjs:"text/javascript",css:"text/css",json:"application/json",svg:"image/svg+xml"};
 
-async function serveContrastFixture(page,role,requests,resetRequests=[]) {
+async function serveContrastFixture(page,role,requests,resetRequests=[],supportFixture) {
  await page.route("**/*",async route=>{
   const url=new URL(route.request().url());
   if(url.origin===origin&&url.pathname.startsWith("/test/")){
@@ -150,6 +156,10 @@ async function serveContrastFixture(page,role,requests,resetRequests=[]) {
   const headers={"access-control-allow-origin":origin,"access-control-allow-credentials":"true","access-control-allow-headers":route.request().headers()["access-control-request-headers"]||"content-type"};
   if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
   requests.push({method:route.request().method(),path:url.pathname});
+  if(supportFixture&&!role&&url.pathname.endsWith("/api/support-requests")&&route.request().method()==="POST"){
+   const {status,json}=await supportFixture(route.request().postDataJSON());
+   return route.fulfill({status,headers,json});
+  }
   if(url.pathname.endsWith("/api/password-resets")){
    if(role!=="owner"||route.request().method()!=="GET")return route.fulfill({status:403,headers,json:{error:"Forbidden"}});
    return route.fulfill({status:200,headers,json:{requests:resetRequests}});
@@ -376,6 +386,26 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
  assert.deepEqual({violations,errors,overflow,menusWithoutSamples,roleViewports:protocol.filter(p=>p.complete).length},{violations:[],errors:[],overflow:[],menusWithoutSamples:[],roleViewports:16});
 });
 
+async function rasterContrast(page,{x,surface,indicator,fill}) {
+ const png=await page.screenshot({scale:"css"});
+ return page.evaluate(async({x,surface,indicator,fill,png})=>{
+  const image=await createImageBitmap(new Blob([Uint8Array.from(atob(png),char=>char.charCodeAt(0))],{type:"image/png"}));
+  const canvas=document.createElement("canvas");
+  canvas.width=image.width;canvas.height=image.height;
+  const context=canvas.getContext("2d",{willReadFrequently:true});
+  context.drawImage(image,0,0);
+  const luminance=y=>[...context.getImageData(x,y,1,1).data].slice(0,3)
+   .map(value=>value/255).map(value=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4)
+   .reduce((sum,value,index)=>sum+value*[.2126,.7152,.0722][index],0);
+  const background=luminance(surface);
+  const ratio=y=>{
+   const foreground=luminance(y);
+   return (Math.max(foreground,background)+.05)/(Math.min(foreground,background)+.05);
+  };
+  return Math.max(ratio(indicator),fill===undefined?0:ratio(fill));
+ },{x,surface,indicator,fill,png:png.toString("base64")});
+}
+
 // Read the painted outline and the adjacent surface at the actual keyboard focus.
 async function readKeyboardOutline(page,control) {
  await control.evaluate(node=>node.scrollIntoView({block:"center",behavior:"instant"}));
@@ -383,21 +413,19 @@ async function readKeyboardOutline(page,control) {
   const style=getComputedStyle(node),box=node.getBoundingClientRect();
   const width=parseFloat(style.outlineWidth),offset=parseFloat(style.outlineOffset);
   if(!node.matches(":focus-visible")||style.outlineStyle==="none"||width<1)throw Error("Missing keyboard focus outline");
-  return {x:Math.floor(box.left+box.width/2),outline:Math.floor(box.top-offset-width/2),background:Math.floor(box.top-offset-width-2)};
+  return {x:Math.floor(box.left+box.width/2),indicator:Math.floor(box.top-offset-width/2),surface:Math.floor(box.top-offset-width-2)};
  });
- const png=await page.screenshot({scale:"css"});
- return page.evaluate(async({points,png})=>{
-  const image=await createImageBitmap(new Blob([Uint8Array.from(atob(png),char=>char.charCodeAt(0))],{type:"image/png"}));
-  const canvas=document.createElement("canvas");
-  canvas.width=image.width;canvas.height=image.height;
-  const context=canvas.getContext("2d",{willReadFrequently:true});
-  context.drawImage(image,0,0);
-  const luminance=y=>[...context.getImageData(points.x,y,1,1).data].slice(0,3)
-   .map(value=>value/255).map(value=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4)
-   .reduce((sum,value,index)=>sum+value*[.2126,.7152,.0722][index],0);
-  const ring=luminance(points.outline),surface=luminance(points.background);
-  return (Math.max(ring,surface)+.05)/(Math.min(ring,surface)+.05);
- },{points,png:png.toString("base64")});
+ return rasterContrast(page,points);
+}
+
+async function readControlBoundary(page,control) {
+ await control.evaluate(node=>node.scrollIntoView({block:"center",behavior:"instant"}));
+ const points=await control.evaluate(node=>{
+  const box=node.getBoundingClientRect(),border=parseFloat(getComputedStyle(node).borderTopWidth);
+  return {x:Math.floor(box.left+box.width/2),surface:Math.floor(box.top-2),
+   indicator:Math.floor(box.top+border/2),fill:Math.floor(box.top+Math.max(3,border+2))};
+ });
+ return rasterContrast(page,points);
 }
 
 test("real Owner password-reset request and form contrast without submission",{timeout:60000},async()=>{
@@ -432,6 +460,13 @@ test("real Owner password-reset request and form contrast without submission",{t
      await page.locator(selector).scrollIntoViewIfNeeded({timeout:8000});
      samples.push(...await readable(page,[selector],true));
     }
+    const fieldBoundaries=[];
+    for(const field of await form.locator('input[type="password"]').all()){
+     const name=await field.getAttribute("name");
+     const ratio=await readControlBoundary(page,field);
+     fieldBoundaries.push({name,ratio});
+     assert.ok(ratio>=3,`Password field ${name} boundary is ${ratio.toFixed(2)}:1 at width ${viewport.width}`);
+    }
     const focusSamples=[];
     for(const control of await form.locator('input[type="password"], .bar > button').all()){
      await page.keyboard.press("Tab");
@@ -442,10 +477,21 @@ test("real Owner password-reset request and form contrast without submission",{t
     }
     await page.keyboard.press("Enter");
     await form.waitFor({state:"detached"});
+    await request.locator("button").first().click();
+    await form.waitFor({state:"visible"});
+    await form.locator('[name="password"]').fill("synthetic-password-a");
+    await form.locator('[name="repeat"]').fill("synthetic-password-b");
+    await form.locator(".bar button:not([type=button])").click();
+    const error=form.locator('[role="alert"]');
+    await error.waitFor({state:"visible"});
+    await error.evaluate(node=>node.setAttribute("data-contrast-reset-error",""));
+    samples.push(...await readable(page,["[data-contrast-reset-error]"],true));
+    await form.locator('.bar button[type="button"]').click();
+    await form.waitFor({state:"detached"});
     const resetMethods=requests.filter(request=>request.path.endsWith("/api/password-resets")).map(request=>request.method);
     assert.ok(resetMethods.length>0,"The real form must load the seeded password reset request");
     assert.ok(resetMethods.every(method=>method==="GET"),"Viewing the form must issue zero password changes");
-    protocol.push({viewport,samples,focusSamples});
+    protocol.push({viewport,samples,focusSamples,fieldBoundaries});
    } finally { await page.close(); }
   }
  } finally {
@@ -470,7 +516,17 @@ test("anonymous public entry and Support dialog contrast",{timeout:60000},async(
    try {
     await page.addInitScript(language=>{localStorage.setItem("freight-language",language);},auditLanguage);
     const requests=[];
-    await serveContrastFixture(page,null,requests);
+    const submissions=[];
+    let firstReply;
+    const failedReply=new Promise(resolve=>{firstReply=resolve;});
+    await serveContrastFixture(page,null,requests,[],async body=>{
+     submissions.push(body);
+     if(submissions.length===1){
+      await failedReply;
+      return {status:503,json:{ok:false}};
+     }
+     return {status:200,json:{ok:true,reference:"QA-CONTRAST"}};
+    });
     await page.goto(origin+"/test/");
     const support=page.getByRole("button",{name:supportTitle,exact:true});
     await support.waitFor({state:"visible",timeout:10000});
@@ -479,11 +535,27 @@ test("anonymous public entry and Support dialog contrast",{timeout:60000},async(
     await support.evaluate(button=>button.setAttribute("data-contrast-public-support",""));
     await support.scrollIntoViewIfNeeded({timeout:8000});
     const samples=await readable(page,["[data-contrast-public-support]"],true);
+    const controlBoundaries=[];
+    for(const input of await page.locator('.cycle-login .auth-card input:visible').all()){
+     const name=await input.getAttribute("type");
+     const ratio=await readControlBoundary(page,input);
+     controlBoundaries.push({section:"login",name,ratio});
+    }
+    assert.ok(controlBoundaries.filter(({section})=>section==="login").length>=2,"Public sign-in fields must be measured");
     const roleTabs=page.locator('.cycle-role-tabs [role="tab"]');
     assert.equal(await roleTabs.count(),2,"Expected both public partner routes");
-    for(const tab of await roleTabs.all()){
+    for(const [index,tab] of (await roleTabs.all()).entries()){
      await tab.evaluate(button=>button.setAttribute("data-contrast-public-tab",""));
      await tab.scrollIntoViewIfNeeded({timeout:8000});
+     await page.mouse.move(0,0);
+     samples.push(...await readable(page,["[data-contrast-public-tab]"],true));
+     await tab.hover();
+     assert.equal(await tab.evaluate(button=>button.matches(":hover")),true);
+     samples.push(...await readable(page,["[data-contrast-public-tab]"],true));
+     await tab.click();
+     assert.equal(await tab.getAttribute("aria-selected"),"true");
+     assert.equal(await roleTabs.nth(1-index).getAttribute("aria-selected"),"false");
+     await page.mouse.move(0,0);
      samples.push(...await readable(page,["[data-contrast-public-tab]"],true));
      await tab.evaluate(button=>button.removeAttribute("data-contrast-public-tab"));
     }
@@ -502,11 +574,59 @@ test("anonymous public entry and Support dialog contrast",{timeout:60000},async(
      await page.locator(field).scrollIntoViewIfNeeded({timeout:8000});
      samples.push(...await readable(page,[field],true));
     }
+    const form=dialog.locator("#public-support-form");
+    for(const input of await form.locator('input:not([type=checkbox]):not(.support-trap),textarea').all()){
+     controlBoundaries.push({section:"support",name:await input.getAttribute("name"),ratio:await readControlBoundary(page,input)});
+    }
+    assert.ok(requests.every(({method})=>method==="GET"),"Viewing public Support must never submit data");
+    const nameSelector='dialog.public-support input[name="name"]';
+    const devtools=await page.context().newCDPSession(page);
+    try{
+     await devtools.send("Autofill.enable");
+     await page.locator(nameSelector).click();
+     const {root}=await devtools.send("DOM.getDocument");
+     const {nodeId}=await devtools.send("DOM.querySelector",{nodeId:root.nodeId,selector:nameSelector});
+     const {node}=await devtools.send("DOM.describeNode",{nodeId});
+     const {frameTree}=await devtools.send("Page.getFrameTree");
+     await devtools.send("Autofill.trigger",{fieldId:node.backendNodeId,frameId:frameTree.frame.id,address:{fields:[
+      {name:"NAME_FIRST",value:"QA"},{name:"NAME_LAST",value:"Contrast Fixture"},{name:"NAME_FULL",value:"QA Contrast Fixture"},
+     ]}});
+     await page.locator(`${nameSelector}:autofill`).waitFor({state:"visible"});
+     assert.equal(await page.locator(nameSelector).inputValue(),"QA Contrast Fixture");
+     await page.locator(nameSelector).scrollIntoViewIfNeeded();
+     samples.push(...await readable(page,[nameSelector],true));
+    }finally{await devtools.detach();}
+    await form.locator('[name="contact"]').fill("qa-contrast@example.invalid");
+    await form.locator('[name="subject"]').fill("Synthetic contrast request");
+    for(const field of ["contact","subject"]){
+     const selector=`dialog.public-support input[name="${field}"]`;
+     await page.locator(selector).scrollIntoViewIfNeeded();
+     samples.push(...await readable(page,[selector],true));
+    }
+    await form.locator('[name="message"]').fill("This request is intercepted locally by the contrast test.");
+    await form.locator('[name="consent"]').check();
+    const send=form.locator('[type="submit"]');
+    await send.click();
+    try{
+     await send.waitFor({state:"visible"});
+     assert.equal(await send.isDisabled(),true,"A pending synthetic response must hold the disabled state");
+    }finally{firstReply();}
+    const error="dialog.public-support .support-result.support-error";
+    await page.locator(error).waitFor({state:"visible"});
+    samples.push(...await readable(page,[error],true));
+    await send.click();
+    const success="dialog.public-support .support-result.support-success";
+    await page.locator(success).waitFor({state:"visible"});
+    samples.push(...await readable(page,[success],true));
+    assert.equal(submissions.length,2);
+    assert.equal(submissions[0].requestId,submissions[1].requestId,"Retry must retain the synthetic submission identity");
+    assert.deepEqual(requests.filter(({method})=>method!=="GET").map(({method,path})=>[method,path.split("/api/")[1]]),
+     [["POST","support-requests"],["POST","support-requests"]]);
     await dialog.locator(".support-close").click();
     await dialog.waitFor({state:"hidden"});
     assert.equal(await support.evaluate(button=>document.activeElement===button),true,"Dialog dismissal restores keyboard focus");
-    assert.ok(requests.every(({method})=>method==="GET"),"Viewing public Support must never submit data");
-    protocol.push({viewport,samples});
+    protocol.push({viewport,samples,controlBoundaries});
+    assert.deepEqual(controlBoundaries.filter(({ratio})=>ratio<3),[],"Field boundaries need 3:1 against the surrounding surface");
    } finally { await page.close(); }
   }
  } finally {
