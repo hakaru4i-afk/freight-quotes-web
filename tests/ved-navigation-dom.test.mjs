@@ -13,17 +13,17 @@ test('VED label changes preserve React-owned navigation nodes during route updat
  }finally{await browser.close();}
 });
 
-test('localized VED route discovery uses granted scope and removes chat for addressed logistics',async()=>{
+test('localized VED navigation follows full, addressed and restored scope on one cabinet',async()=>{
  const browser=await chromium.launch({headless:true});
  const chat=readFileSync('test/lw-ved-shared-chat-20261109.js','utf8');
  try {
-  for(const [lang,title,active,docs,chats] of [
-   ['en','Trade operations account','Active shipments','Document requests','Shipment chats'],
-   ['zh-CN','外贸工作台','在途运输','文件请求','询价聊天'],
+  for(const [lang,title,addressedTitle,active,docs,chats] of [
+   ['en','Trade operations account','Logistics workspace','Active shipments','Document requests','Shipment chats'],
+   ['zh-CN','外贸工作台','物流工作台','在途运输','文件请求','询价聊天'],
   ]){
    const page=await browser.newPage();
    try {
-    await page.setContent(`<html lang="${lang}"><main id="root"><div class="cabinet-app" data-cabinet-role="logistic"><div class="cabinet-role">${title}</div><aside class="cabinet-sidebar"><nav><a href="#overview">Home</a><a href="#portal-feedback">Feedback</a></nav></aside><section class="cabinet-panel" data-section="overview"></section></div></main></html>`);
+    await page.setContent(`<html lang="${lang}"><main id="root"><div class="cabinet-app" data-cabinet-role="logistic"><div class="cabinet-role"><i></i>${title}</div><aside class="cabinet-sidebar"><nav><a href="#overview">Home</a><a href="#portal-feedback">Feedback</a></nav></aside><section class="cabinet-panel" data-section="overview"></section></div></main></html>`);
     await page.addScriptTag({content:script});
     await page.addScriptTag({content:chat});
     const chatLink=page.locator('.cabinet-sidebar a[href="#chats"]');
@@ -37,13 +37,42 @@ test('localized VED route discovery uses granted scope and removes chat for addr
     const activeLink=page.locator('.cabinet-sidebar a[href="#approved-shipments"]');
     assert.equal(await activeLink.getAttribute('aria-label'),active);
     assert.equal(await page.locator('.cabinet-sidebar a[href="#portal-feedback"]').isVisible(),true);
+    const cabinet=page.locator('.cabinet-app');
+    const cabinetLabel=cabinet.locator('.cabinet-role');
+    const originalCabinet=await cabinet.elementHandle();
+    const originalIcon=await cabinetLabel.locator('i').elementHandle();
+    await page.evaluate(()=>{
+     // The existing Task2 list can report addressed mode before the access profile refreshes.
+     document.querySelector('.cabinet-app').dataset.addressedLogistic='true';
+     window.dispatchEvent(new Event('lw-addressed-logistic-ready'));
+     window.dispatchEvent(new Event('freight-access-updated'));
+    });
+    await chatLink.waitFor({state:'detached',timeout:3000});
+    assert.equal(await cabinet.getAttribute('data-addressed-logistic'),'true','A repeated stale profile cannot clear the restriction');
+    assert.equal(await page.locator('#lw-ved-chat-page').count(),0);
     await page.evaluate(()=>{
      window.freightAccess={role:'logistic',addressedOnly:true,permissions:['workspace.read']};
      window.dispatchEvent(new Event('freight-access-updated'));
     });
-    await chatLink.waitFor({state:'detached'});
-    assert.equal(await page.locator('#lw-ved-chat-page').count(),0);
+    await page.waitForFunction(text=>document.querySelector('.cabinet-role').textContent.trim()===text,addressedTitle,{timeout:3000});
     assert.equal(await activeLink.getAttribute('aria-label'),docs);
+    await page.evaluate(()=>{
+     window.freightAccess={role:'logistic',permissions:['workspace.read','execution.review','chats.read']};
+     window.dispatchEvent(new Event('freight-access-updated'));
+    });
+    assert.equal(await cabinet.getAttribute('data-addressed-logistic'),'true','An incomplete profile cannot restore the full cabinet');
+    assert.equal(await chatLink.count(),0);
+    await page.evaluate(()=>{
+     window.freightAccess={role:'logistic',addressedOnly:false,permissions:['workspace.read','execution.review','chats.read']};
+     window.dispatchEvent(new Event('freight-access-updated'));
+    });
+    await chatLink.waitFor({state:'visible',timeout:3000});
+    assert.equal(await chatLink.textContent(),chats);
+    assert.equal(await activeLink.getAttribute('aria-label'),active);
+    assert.equal(await cabinetLabel.textContent(),title);
+    assert.equal(await cabinet.getAttribute('data-addressed-logistic'),null);
+    assert.equal(await originalCabinet.evaluate(node=>node===document.querySelector('.cabinet-app')),true);
+    assert.equal(await originalIcon.evaluate(node=>node===document.querySelector('.cabinet-role i')),true);
    } finally { await page.close(); }
   }
  } finally { await browser.close(); }

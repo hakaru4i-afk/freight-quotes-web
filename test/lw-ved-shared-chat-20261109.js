@@ -114,7 +114,7 @@ function vedCabinet(){
  const cabinet=document.querySelector('.cabinet-app[data-cabinet-role="ved"],.cabinet-app[data-cabinet-role="logistic"],.cabinet-app:not([data-cabinet-role])[data-ved-home-scope="true"]');
  if(cabinet?.dataset.cabinetRole!=="logistic")return cabinet;
  const access=window.freightAccess;
- return access?.role==="logistic"&&access.addressedOnly!==true&&Array.isArray(access.permissions)&&
+ return access?.role==="logistic"&&access.addressedOnly===false&&Array.isArray(access.permissions)&&
   access.permissions.includes("execution.review")&&access.permissions.includes("chats.read")?cabinet:null;
 }
 let pageListLoaded=0,pageBusy=false;
