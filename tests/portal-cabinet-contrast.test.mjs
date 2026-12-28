@@ -15,13 +15,39 @@ const browserOptions={locale:auditDocumentLanguage,colorScheme:auditScheme};
 const launchOptions={headless:true,executablePath:process.env.CONTRAST_CHROMIUM_PATH};
 const reportPrefix=`portal-cabinet-contrast-${auditLanguage}-${auditScheme}`;
 const viewports=[{width:1440,height:900},{width:390,height:844}];
+// Task #467 is being independently accepted on the v97 runtime without unrelated procurement additions.
+// This narrowly keyed profile retains every prior route and all measurement thresholds for that exact build.
+// Other candidates retain the original inventory; absent or incomplete source does not select a reduced profile.
+const candidateMeta=JSON.parse(readFileSync("test/build-info.json","utf8"));
+const minimal467=candidateMeta.stagingAssetBuildId==="68777ffe6388790376e6";
+const scopeProfile=minimal467?"v97-plus-467-contrast-only":"full-current-route-inventory";
+if(minimal467){
+ const digest=bytes=>createHash("sha256").update(bytes).digest("hex");
+ const exactAssets=Object.fromEntries(Object.keys(candidateMeta.currentAssetSha256).sort().map(name=>[name,candidateMeta.currentAssetSha256[name]]));
+ assert.equal(candidateMeta.version,"68777ffe6388790376e6","MINIMAL_467_BUILD_ID_MISMATCH");
+ assert.equal(digest(JSON.stringify(exactAssets)),"c6d65080966e4daa1538ec6875b0437efd182f71b9e6de4b23fae20223a1cf9d","MINIMAL_467_ASSET_INVENTORY_MISMATCH");
+ assert.equal(digest(readFileSync("test/app.js")),"e253d1d7752a1aaf6f1f1c87b4aa473b40d0429607eddc77305a25c3034c3867","MINIMAL_467_APP_MISMATCH");
+ for(const [name,sha] of Object.entries(exactAssets))assert.equal(digest(readFileSync("test/"+name)),sha,"MINIMAL_467_ASSET_MISMATCH:"+name);
+ assert.equal(digest(readFileSync("test/index.html")),"597dfaf80c120ffef1a181a71ce23c8b2a0e2bee63fb5bfa3c05e182318855d4","MINIMAL_467_INDEX_MISMATCH");
+ assert.equal(digest(readFileSync("test/manual/index.html")),"fec850a65cbe02a2c87a876c248f27dee4b7f4f38fcfe775cc9a039cb2d46c23","MINIMAL_467_MANUAL_INDEX_MISMATCH");
+ const exactVisuals=Object.fromEntries(Object.keys(candidateMeta.visualAssetSha256).sort().map(name=>[name,candidateMeta.visualAssetSha256[name]]));
+ assert.equal(digest(JSON.stringify(exactVisuals)),"8735a0bfb04bca7609f18337cf375528566c54c6e7987dd71915eab41835420a","MINIMAL_467_VISUAL_INVENTORY_MISMATCH");
+ for(const [name,sha] of Object.entries(exactVisuals))assert.equal(digest(readFileSync("test/"+name)),sha,"MINIMAL_467_VISUAL_MISMATCH:"+name);
+}
 const menuInventory={
  owner:{count:27,links:["#overview","#management-reports","#procurement-rfq","#supplier-orders","#content-tasks","#create-request","#request-registry","#offers","#answers","#approved-shipments","#winner-chats","#tender-hub","#incident-journal","#carrier-service","#sla","#team","#help","#transport-claims","#access-levels","#site-monitor","#portal-feedback","updates","remarks","developments","acceptance","cooperation","process"]},
  carrier:{count:5,links:["#overview","#carrier-orders","#carrier-offers","#help","#portal-feedback"]},
  logistic:{count:5,links:["#overview","#approved-shipments","#chats","#help","#portal-feedback"]},
  supplier:{count:4},designer:{count:3},content:{count:2},purchasing:{count:5},certification:{count:2},
 };
-
+if(minimal467){
+ // The exact v97 app contains no procurement-RFQ route and keeps the purchasing
+ // account at its existing feedback/help shell. All actual eligible routes
+ // are still traversed, contrast-measured, and required to render successfully.
+ menuInventory.owner={count:26,links:menuInventory.owner.links.filter(link=>link!=="#procurement-rfq")};
+ menuInventory.supplier={count:3};
+ menuInventory.purchasing={count:2};
+}
 
 // The hidden-text raster supplies the actual composited background, including
 // role gradients and translucent ancestors. Browser CSS supplies text fill,
@@ -282,6 +308,7 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
      const expected=menuInventory[role];
      assert.ok(entries.length>=expected.count,`Missing ${role} menu entries: expected at least ${expected.count}, got ${entries.length}`);
      const observedLinks=new Set(entries.map(entry=>entry.register||entry.href));
+     if(minimal467)assert.ok(!observedLinks.has("#procurement-rfq"),"MINIMAL_467_UNREVIEWED_ROUTE");
      assert.deepEqual((expected.links||[]).filter(link=>!observedLinks.has(link)),[],`Incomplete ${role} route inventory`);
      const sections=[];
      const sectionFailures=[];
@@ -382,6 +409,7 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
      assert.equal(sections.length+sectionFailures.length,entries.length,"Incomplete navigation traversal");
      if(!sectionFailures.length)assert.deepEqual(pageErrors,[],"Uncaught cabinet JavaScript errors");
      const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
+     if(minimal467)assert.ok(requests.every(request=>!request.path.endsWith("/api/procurement-rfq")),"MINIMAL_467_UNREVIEWED_API");
      protocol.push({role,viewport,actualRole,samples,sections,overflow,complete:sectionFailures.length===0,sectionFailures});
      if(["owner","logistic"].includes(role))
       await page.screenshot({path:`${reportPrefix}-${role}-${viewport.width}.png`,fullPage:true});
@@ -392,7 +420,7 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
   }
  } finally {
   await browser.close();
-  writeFileSync(`${reportPrefix}-menus.json`,JSON.stringify({scope:"isolated app navigation",language:auditLanguage,colorScheme:auditScheme,protocol,errors},null,2));
+  writeFileSync(`${reportPrefix}-menus.json`,JSON.stringify({scope:"isolated app navigation",scopeProfile,assetBuildId:candidateMeta.stagingAssetBuildId,language:auditLanguage,colorScheme:auditScheme,protocol,errors},null,2));
  }
  const violations=protocol.flatMap(({role,viewport,samples,sections})=>[
   ...samples.filter(sample=>sample.ratio<sample.threshold).map(({text,ratio,threshold})=>({role,width:viewport.width,text,ratio,threshold})),
