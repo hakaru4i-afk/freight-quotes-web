@@ -185,6 +185,18 @@ export const evidenceWorkflows = {
 };
 
 const cabinetContrastJobs = ['protected-cabinet-contrast-ru', 'protected-cabinet-contrast-en', 'protected-cabinet-contrast-zh'];
+const cabinetContrastLegacyBase = '314de6502c7b62c7695389aa61f388946349a38a';
+
+export function cabinetContrastRequired(frontendSha, git = (...args) => execFileSync('git', args, {encoding: 'utf8'})) {
+  requireCheck(sha40.test(frontendSha), 'INVALID_CONTRAST_FRONTEND_SHA');
+  if (git('ls-tree', frontendSha, '--', 'tests/portal-cabinet-contrast.test.mjs').trim()) return true;
+  try {
+    git('merge-base', '--is-ancestor', frontendSha, cabinetContrastLegacyBase);
+  } catch {
+    throw new Error('REQUIRED_CABINET_CONTRAST_SOURCE_MISSING');
+  }
+  return false;
+}
 
 export function verifyEvidenceRun(kind, run, jobs, artifacts, id, now = Date.now(), {requireCabinetContrast = false} = {}) {
   const {path, jobs: baseJobs, artifact} = evidenceWorkflows[kind];

@@ -13,6 +13,7 @@ import {createStagingPair,stagingPairBytes,verifyDownloadedPackage,qaPackageFile
 import {readSchemaVersion, verifyApiEvidence, verifyProductionPackage, verifyAuthContinuity, enableProductionPermanentDelete} from '../scripts/release/locked-release-api.mjs';
 import {requireReadySchema,assertProductionLinkedAwardSchema,migrationPath,validateMigrationContext,migrateProductionLinkedAwardSchema,reviewedMigrationSql} from '../scripts/release/locked-linked-award-schema.mjs';
 import {assertPreservesEntrypoints, bindAttestedStagingReceipt, bindPages, publicationRecord, validateApiProof} from '../scripts/release/locked-release-pages.mjs';
+import {cabinetContrastRequired} from '../scripts/release/locked-release.mjs';
 
 const lock = {frontendSha: 'a'.repeat(40), backendSha: 'b'.repeat(40)};
 const bundle = 'c'.repeat(64);
@@ -157,6 +158,26 @@ function actionsFixture(kind) {
   const receipt = {...lock, kind, runId: '196', attempt: '2', workflowSha: run.head_sha, generatedAt: secondsAgo(13)};
   return {run, jobs: {total_count: jobs.length, jobs}, artifacts: {total_count: artifacts.length, artifacts}, receipt};
 }
+
+test('only historical candidates may omit the mandatory contrast suite', () => {
+  const cutoff = '314de6502c7b62c7695389aa61f388946349a38a';
+  const frontend = 'a'.repeat(40);
+  assert.equal(cabinetContrastRequired(frontend, (op, ...args) => {
+    assert.equal(op, 'ls-tree');
+    assert.deepEqual(args, [frontend, '--', 'tests/portal-cabinet-contrast.test.mjs']);
+    return '100644 blob test\t' + args[2];
+  }), true);
+  assert.equal(cabinetContrastRequired(frontend, (op, ...args) => {
+    if (op === 'ls-tree') return '';
+    assert.equal(op, 'merge-base');
+    assert.deepEqual(args, ['--is-ancestor', frontend, cutoff]);
+    return '';
+  }), false);
+  assert.throws(() => cabinetContrastRequired(frontend, op => {
+    if (op === 'ls-tree') return '';
+    throw Error('Candidate has no historical exception');
+  }), /REQUIRED_CABINET_CONTRAST_SOURCE_MISSING/);
+});
 
 test('marked contrast candidates require every locale in the exact attempt before backup', () => {
   const {run, jobs, artifacts} = actionsFixture('frontend');

@@ -1,6 +1,6 @@
 {
   "environment": "staging",
-  "version": "c1612ae50c701896b410",
+  "version": "87f12397a8fb986bee7b",
   "releaseVersion": "SH-01.30.59 v",
   "ownerReleaseVersion": "OW-01.30.52 v",
   "releaseNotice": "release-status.json",
@@ -27,7 +27,7 @@
   "stagingPatch": "SH-01.30.50 v candidate: canonical archives, cooperation and process drafts; RELEASE_BLOCKED. Full acceptance remains open.",
   "patchSourceBranch": "fix/issue47-complete-staging",
   "patchSourceCommit": "5a7b3bce66565dfc9de76e3fb746e4a8d2d89986",
-  "servedAppBlobSha": "3a886ccf3f662e9a2303eca888ec854f10488803",
+  "servedAppBlobSha": "cdb0a9824f6fda72fdb30b05ac4746e6381b0265",
   "sourceHashNote": "Original Task1 bundle provenance retained. The staging API deployment and served asset hashes are recorded separately. Source candidate identity only; no staging or production deployment performed.",
   "task2Complete": false,
   "task2": {
@@ -71,8 +71,8 @@
     },
     "frontendCandidateComponents": {
       "app.js": {
-        "gitBlob": "3a886ccf3f662e9a2303eca888ec854f10488803",
-        "sha256": "9c8778835e185bc03fc1c051f8eba5f73c67c78e685eb4017d22ce9baab0a094"
+        "gitBlob": "cdb0a9824f6fda72fdb30b05ac4746e6381b0265",
+        "sha256": "1dbfa0bcc358365d7770be414a96571778e1a2766de7cd1503d5570c65bc441d"
       },
       "task2-panel.js": {
         "gitBlob": "e27b3d0f22b436fd1ef9ecc0eb49932e08972007",
@@ -592,12 +592,12 @@
     "blobSha": "516d6ad7209f653e66a4ebeb5c1c63a8148e383f",
     "status": "CANDIDATE_SPA_MOUNT_FIX"
   },
-  "stagingAssetBuildId": "c1612ae50c701896b410",
+  "stagingAssetBuildId": "87f12397a8fb986bee7b",
   "currentAssetSha256": {
     "action-layout-hotfix.css": "86974b0594d3dca6530309cdda6c86771078961d1a272066ff5675d75560db11",
     "alignment-help-20261111.js": "279833eb3a91385bd2df8f0410f3ddf8038dcd6ceb8733abcaefcee5cacc3672",
     "alignment-role-help.json": "e58fafaf4fa0ffb268167650e0d50a5c649bb3066548e9c6662de8a13f8297a3",
-    "app.js": "9c8778835e185bc03fc1c051f8eba5f73c67c78e685eb4017d22ce9baab0a094",
+    "app.js": "1dbfa0bcc358365d7770be414a96571778e1a2766de7cd1503d5570c65bc441d",
     "backup-maintenance-client.js": "52347e20a73e82f7c4f7ea4a754803fd84d4a96335877118bbec974bfcd3a473",
     "carrier-acceptance-workflow-20261107.css": "929353a9a86ca9128a9b99c51240112c26e73d39dc7741fb206d08c9d5ea53e3",
     "carrier-acceptance-workflow-20261107.js": "686b4ba2b95d92fa7807c8ba388d5bb6ddbe3332da4b966405d0a86994054a91",
@@ -630,7 +630,7 @@
     "lw-public-cooperation-20261108.css": "3d84bda6b1cbb3ccbff46ed8113cd627a91b01a39bb16332f3b6184253c3dc1a",
     "lw-public-cooperation-20261108.js": "2a7586e0ba859c1bc751c4001688f223d5f20c6adc08a9d910e9aecceee482ce",
     "lw-ved-shared-chat-20261109.css": "8f8252f4207cb6ac47fa52048d6679959005504baadd7d21389443ff722a8e7f",
-    "lw-ved-shared-chat-20261109.js": "52ff9794a5ae4f75af539651cf298e7591da081fe2ebe6ded67812389d5d7c2c",
+    "lw-ved-shared-chat-20261109.js": "a5821e8bf328690fcc197db6c6125080f2ee58c84d10a3156360b3ae4923510b",
     "lw2-staging-20261107.css": "6f1bd4d26407198fcebe0823d2cba2c2d52455025a8d5b2e580200bd8925a852",
     "lw2-staging-20261107.js": "d455c5d28b7c20c037e99a4d4fdefed8b8faa73932d6bffec683e49cd50c62d6",
     "offer-edit-modal-readability-20261108.css": "ac402655682dfe32bca0b35b39a55a5dc3b391b16b44b9a226644c0c7369fd65",
@@ -680,7 +680,7 @@
     "transport-application.css": "8c1633145fccf4539d83b808a7a4a654352c1fae75df523c8287dcf1cc7cde29",
     "transport-readability-20261107.css": "21947d36ce00f94025588eae5b255a7c9c00d4bef1269db826de7b5e8c7ef919",
     "ved-single-workspace-20261108.css": "68837f2b8ae30c0b36f7bb2bba36186e86f7a81f13b1f007871738dbeb7211b7",
-    "ved-single-workspace-20261108.js": "9455c9500098db17d092b5e1365753f5e4bfb037e5a5425e5cf954240b59d724"
+    "ved-single-workspace-20261108.js": "dfe78639db2d69e9521bcb5bb0c6928c2d2524faae7f71d152b06181e8965163"
   },
   "legacyVersionLabels": {
     "releaseVersion": "1.19.22",
@@ -711,7 +711,7 @@
   "sourceCommitKind": "HISTORICAL_ORIGINAL_BUNDLE",
   "sourceHashKind": "HISTORICAL_ORIGINAL_BUNDLE",
   "builtAtKind": "HISTORICAL_ORIGINAL_BUNDLE_BUILD",
-  "assetBuildRecordedAt": "2026-12-28T13:05:32.839Z",
+  "assetBuildRecordedAt": "2026-12-28T13:11:44.048Z",
   "processModelVersion": "20261223-logic-22-manual-refresh",
   "mapGeocode01": {
     "issue": 50,

@@ -27,12 +27,8 @@ jobs:
           frontend=$(node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; console.log(readLock().frontendSha)')
           git merge-base --is-ancestor "$frontend" "$GITHUB_SHA"
           echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
-          marker=$(git ls-tree "$frontend" -- tests/portal-cabinet-contrast.test.mjs)
-          if [[ -n "$marker" ]]; then
-            echo 'cabinet_contrast=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'cabinet_contrast=false' >> "$GITHUB_OUTPUT"
-          fi
+          contrast=$(node --input-type=module -e 'import {cabinetContrastRequired} from "./scripts/release/locked-release.mjs"; console.log(cabinetContrastRequired(process.argv[1]))' "$frontend")
+          echo "cabinet_contrast=$contrast" >> "$GITHUB_OUTPUT"
 
   regression:
     needs: lock
