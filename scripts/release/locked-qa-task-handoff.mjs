@@ -6,6 +6,7 @@ import {readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
 const repository = 'hakaru4i-afk/freight-quotes-web';
 const isolatedSchema = `freight_qa_${qaRun}`;
 const provider = `https://api.supabase.com/v1/projects/${project}`;
+const github = `https://api.github.com/repos/${repository}`;
 const sha256 = /^[a-f0-9]{64}$/;
 const sha = /^[a-f0-9]{40}$/;
 const runId = /^[1-9][0-9]{0,15}$/;
@@ -95,6 +96,50 @@ async function readIsolatedRuntime(lock, token, fetcher) {
     apiBundleSha256: metadata.ezbr_sha256, activePairDigest: digest(JSON.stringify(pair))};
 }
 
+async function readGithubTask(row, identityDigest, env, fetcher) {
+  const issueNumber = Number(/^GH-FE-([1-9][0-9]{0,5})$/.exec(row.record_id)?.[1]);
+  const issueId = Number(/^github:freight-quotes-web:issue:([1-9][0-9]{0,15})$/.exec(row.source_key)?.[1]);
+  requireCheck(row.register_name === 'developments' && Number.isSafeInteger(issueNumber) && Number.isSafeInteger(issueId),
+    'STAGING_TASK_HANDOFF_GITHUB_SOURCE_INVALID');
+  const get = async path => {
+    const response = await fetcher(`${github}/${path}`, {method: 'GET', redirect: 'error', cache: 'no-store',
+      signal: AbortSignal.timeout(12_000), headers: {authorization: `Bearer ${env.GH_TOKEN}`, accept: 'application/vnd.github+json'}});
+    requireCheck(response.ok, 'STAGING_TASK_HANDOFF_GITHUB_READBACK_DENIED');
+    return response.json();
+  };
+  const filters = new URLSearchParams({state: 'all', head: `hakaru4i-afk:${row.github_branch}`, base: 'main', per_page: '100'});
+  const [issue, pulls] = await Promise.all([get(`issues/${issueNumber}`), get(`pulls?${filters}`)]);
+  requireCheck(issue?.id === issueId && issue.number === issueNumber && issue.repository_url === github &&
+    issue.user?.id === 349383214 && issue.user.login === 'hakaru4i-afk' && !issue.pull_request &&
+    (issue.state === 'open' || (issue.state === 'closed' && issue.state_reason === 'completed')),
+    'STAGING_TASK_HANDOFF_GITHUB_ISSUE_MISMATCH');
+  requireCheck(Array.isArray(pulls) && pulls.length === 1, 'STAGING_TASK_HANDOFF_GITHUB_PR_UNVERIFIED');
+  const [pr] = pulls;
+  requireCheck(Number.isSafeInteger(pr?.number) && pr.number > 0 && typeof pr.draft === 'boolean' &&
+    pr.head?.ref === row.github_branch && pr.head.repo?.full_name === repository && sha.test(pr.head.sha ?? '') &&
+    pr.base?.ref === 'main' && pr.base.repo?.full_name === repository,
+    'STAGING_TASK_HANDOFF_GITHUB_PR_MISMATCH');
+  let mergeSha = null;
+  if (pr.state === 'closed') {
+    requireCheck(typeof pr.merged_at === 'string' && Number.isFinite(Date.parse(pr.merged_at)) &&
+      sha.test(pr.merge_commit_sha ?? '') && !pr.draft, 'STAGING_TASK_HANDOFF_GITHUB_MERGE_UNVERIFIED');
+    mergeSha = pr.merge_commit_sha;
+    if (mergeSha !== env.GITHUB_SHA) {
+      const comparison = await get(`compare/${mergeSha}...${env.GITHUB_SHA}?per_page=1`);
+      requireCheck(comparison?.status === 'ahead' && comparison.merge_base_commit?.sha === mergeSha,
+        'STAGING_TASK_HANDOFF_GITHUB_MERGE_UNVERIFIED');
+    }
+  } else {
+    requireCheck(pr.state === 'open' && issue.state === 'open', 'STAGING_TASK_HANDOFF_GITHUB_PR_UNVERIFIED');
+    const ref = await get(`git/ref/heads/${row.github_branch}`);
+    requireCheck(ref?.ref === `refs/heads/${row.github_branch}` && ref.object?.type === 'commit' &&
+      ref.object.sha === pr.head.sha, 'STAGING_TASK_HANDOFF_GITHUB_HEAD_CHANGED');
+  }
+  const evidence = {identityDigest, issueNumber, issueState: issue.state, pullRequestNumber: pr.number,
+    draft: pr.draft, headSha: pr.head.sha, mergeSha};
+  return {...evidence, githubEvidenceDigest: digest(JSON.stringify(evidence))};
+}
+
 export async function prepareStagingOwnerHandoff(env, fetcher = fetch) {
   requireCheck(env.GITHUB_EVENT_NAME === 'workflow_dispatch' &&
     env.GITHUB_REPOSITORY === repository && env.GITHUB_REF === 'refs/heads/main' &&
@@ -111,6 +156,7 @@ export async function prepareStagingOwnerHandoff(env, fetcher = fetch) {
   const isolated = env.FREIGHT_OWNER_TASK_STAGING_LOCK === 'true';
   const schema = isolated ? isolatedSchema : 'freight';
   const lock = isolated ? readQaStagingLock(env) : null;
+  if (isolated) requireCheck(env.GH_TOKEN, 'STAGING_TASK_HANDOFF_GITHUB_READ_CREDENTIAL_REQUIRED');
   const before = isolated ? await readIsolatedRuntime(lock, env.SUPABASE_ACCESS_TOKEN, fetcher) : null;
   const response = await fetcher(`${provider}/database/query/read-only`, {
     method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(12_000),
@@ -136,6 +182,10 @@ export async function prepareStagingOwnerHandoff(env, fetcher = fetch) {
   const identityDigests = rows.map(({dispatch_digest, register_name, record_id, source_key, feedback_id, github_branch}) =>
     digest(JSON.stringify([dispatch_digest, register_name, record_id, source_key, feedback_id, github_branch])));
   if (isolated) {
+    const githubTasks = await Promise.all(rows.map((row, index) => readGithubTask(row, identityDigests[index], env, fetcher)));
+    requireCheck(new Set(githubTasks.map(task => task.issueNumber)).size === 2 &&
+      new Set(githubTasks.map(task => task.pullRequestNumber)).size === 2 &&
+      new Set(githubTasks.map(task => task.headSha)).size === 2, 'STAGING_TASK_HANDOFF_GITHUB_TASKS_NOT_INDEPENDENT');
     const after = await readIsolatedRuntime(lock, env.SUPABASE_ACCESS_TOKEN, fetcher);
     requireCheck(JSON.stringify(before) === JSON.stringify(after), 'STAGING_TASK_HANDOFF_RUNTIME_CHANGED');
     return {
@@ -143,7 +193,7 @@ export async function prepareStagingOwnerHandoff(env, fetcher = fetch) {
       project, scope: 'isolated-staging', schema, workflowRunId: env.GITHUB_RUN_ID,
       workflowHead: env.GITHUB_SHA, workflowRunAttempt: env.GITHUB_RUN_ATTEMPT,
       observedAt: new Date().toISOString(), ...after, verifiedTasks: 2,
-      dispatchDigests: pins, identityDigests,
+      dispatchDigests: pins, identityDigests, githubTasks,
       intakeIdentityDigests: rows.map(({record_id, source_key, feedback_id, github_branch}) =>
         digest(JSON.stringify([record_id, source_key, feedback_id, github_branch]))),
       dispatchStatus: 'pending', dispatched: false, adoptionVerified: false, productionAuthorized: false

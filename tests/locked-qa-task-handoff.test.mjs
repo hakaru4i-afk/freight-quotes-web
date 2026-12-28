@@ -85,7 +85,42 @@ test('absent, mismatched and aliased native rows cannot produce a receipt', asyn
     /STAGING_TASK_HANDOFF_READBACK_DENIED/);
 });
 
-const isolatedEnv = {...validEnv, GITHUB_ACTIONS: 'true', FREIGHT_OWNER_TASK_STAGING_LOCK: 'true'};
+const isolatedEnv = {...validEnv, GITHUB_ACTIONS: 'true', FREIGHT_OWNER_TASK_STAGING_LOCK: 'true',
+  GH_TOKEN: 'synthetic-github-read-credential'};
+const githubRoot = `https://api.github.com/repos/${repository}`;
+const isolatedTasks = tasks.map((row, index) => ({...row, record_id: `GH-FE-${467 + index}`,
+  source_key: `github:freight-quotes-web:issue:${1001 + index}`}));
+const mergeSha = 'd'.repeat(40);
+function readFixtureGithub(url, options, {differentHead = false, otherIssue = false, unreachableMerge = false} = {}) {
+  assert.equal(options.method, 'GET');
+  assert.equal(options.headers.authorization, 'Bearer ' + isolatedEnv.GH_TOKEN);
+  assert.equal(options.redirect, 'error');
+  const address = new URL(url);
+  const path = address.pathname.slice(`/repos/${repository}/`.length);
+  if (path.startsWith('issues/')) {
+    const number = Number(path.split('/')[1]);
+    assert.ok([467, 468].includes(number));
+    return Response.json({number, id: otherIssue ? 7 : 1001 + number - 467, repository_url: githubRoot,
+      user: {id: 349383214, login: 'hakaru4i-afk'}, state: number === 467 ? 'open' : 'closed', state_reason: 'completed'});
+  }
+  if (path === 'pulls') {
+    const branch = address.searchParams.get('head')?.slice('hakaru4i-afk:'.length);
+    const index = isolatedTasks.findIndex(task => task.github_branch === branch);
+    assert.ok(index >= 0);
+    assert.equal(address.searchParams.get('base'), 'main');
+    return Response.json([{number: 900 + index, state: index ? 'closed' : 'open', draft: !index,
+      merged_at: index ? '2026-12-28T12:00:00Z' : null, merge_commit_sha: index ? mergeSha : 'f'.repeat(40),
+      head: {ref: branch, sha: String(index + 1).repeat(40), repo: {full_name: repository}},
+      base: {ref: 'main', repo: {full_name: repository}}}]);
+  }
+  if (path.startsWith('git/ref/heads/')) {
+    assert.equal(path, 'git/ref/heads/' + isolatedTasks[0].github_branch);
+    return Response.json({ref: 'refs/heads/' + isolatedTasks[0].github_branch,
+      object: {type: 'commit', sha: (differentHead ? '9' : '1').repeat(40)}});
+  }
+  assert.equal(path, `compare/${mergeSha}...${isolatedEnv.GITHUB_SHA}`);
+  return Response.json({status: unreachableMerge ? 'diverged' : 'ahead', merge_base_commit: {sha: mergeSha}});
+}
 const lock = readLock('owner-task-staging-lock.json');
 const stageUrl = new URL('active-runtime-pair.json', stagingUrl).href;
 const providerUrl = `https://api.supabase.com/v1/projects/${qaProject}/functions/${qaFunction}`;
@@ -111,6 +146,7 @@ test('isolated handoff confirms the exact runtime around one read-only snapshot'
       assert.equal(options.headers.authorization, undefined);
       return Response.json(pair);
     }
+    if (url.startsWith(githubRoot + '/')) return readFixtureGithub(url, options);
     assert.equal(options.headers.authorization, 'Bearer ' + isolatedEnv.SUPABASE_ACCESS_TOKEN);
     if (url === providerUrl) return Response.json(metadata);
     assert.equal(url, readOnlySql);
@@ -123,9 +159,10 @@ test('isolated handoff confirms the exact runtime around one read-only snapshot'
     }
     assert.match(query, /t\.review_sha IS NULL AND t\.checks_passed IS FALSE/);
     assert.match(query, /ORDER BY t\.dispatch_digest\s+LIMIT 3\s*$/);
-    return Response.json(tasks);
+    return Response.json(isolatedTasks);
   });
-  assert.deepEqual(calls, [[stageUrl, 'GET'], [providerUrl, 'GET'], [readOnlySql, 'POST'], [stageUrl, 'GET'], [providerUrl, 'GET']]);
+  assert.deepEqual(calls.filter(([url]) => !url.startsWith(githubRoot + '/')), [[stageUrl, 'GET'], [providerUrl, 'GET'], [readOnlySql, 'POST'], [stageUrl, 'GET'], [providerUrl, 'GET']]);
+  assert.equal(calls.filter(([url]) => url.startsWith(githubRoot + '/')).length, 6);
   assert.equal(receipt.state, 'ISOLATED_STAGING_OWNER_IDENTITIES_VERIFIED');
   assert.equal(receipt.scope, 'isolated-staging');
   assert.equal(receipt.schema, 'freight_qa_rc20261110');
@@ -140,9 +177,18 @@ test('isolated handoff confirms the exact runtime around one read-only snapshot'
   assert.equal(receipt.adoptionVerified, false);
   assert.equal(receipt.dispatched, false);
   assert.equal(receipt.productionAuthorized, false);
-  assert.deepEqual(receipt.intakeIdentityDigests, tasks.map(({record_id, source_key, feedback_id, github_branch}) =>
+  assert.deepEqual(receipt.githubTasks.map(({issueNumber, issueState, pullRequestNumber, draft, headSha, mergeSha}) =>
+    [issueNumber, issueState, pullRequestNumber, draft, headSha, mergeSha]), [
+    [467, 'open', 900, true, '1'.repeat(40), null],
+    [468, 'closed', 901, false, '2'.repeat(40), mergeSha]
+  ]);
+  for (const [index, {githubEvidenceDigest, ...proof}] of receipt.githubTasks.entries()) {
+    assert.equal(proof.identityDigest, receipt.identityDigests[index]);
+    assert.equal(githubEvidenceDigest, createHash('sha256').update(JSON.stringify(proof)).digest('hex'));
+  }
+  assert.deepEqual(receipt.intakeIdentityDigests, isolatedTasks.map(({record_id, source_key, feedback_id, github_branch}) =>
     createHash('sha256').update(JSON.stringify([record_id, source_key, feedback_id, github_branch])).digest('hex')));
-  for (const {source_key, record_id, feedback_id, github_branch} of tasks) {
+  for (const {source_key, record_id, feedback_id, github_branch} of isolatedTasks) {
     for (const privateField of [source_key, record_id, feedback_id, github_branch]) {
       assert.ok(!JSON.stringify(receipt).includes(privateField));
     }
@@ -169,13 +215,32 @@ test('isolated handoff fails before SQL on untrusted context, provider or lock',
 
 test('isolated handoff refuses a runtime change after the SQL snapshot', async () => {
   let version = 97;
-  await assert.rejects(prepareStagingOwnerHandoff(isolatedEnv, async url => {
+  await assert.rejects(prepareStagingOwnerHandoff(isolatedEnv, async (url, options) => {
+    if (url.startsWith(githubRoot + '/')) return readFixtureGithub(url, options);
     if (url === stageUrl) return Response.json(runtime(version).pair);
     if (url === providerUrl) return Response.json(runtime(version).metadata);
     assert.equal(url, readOnlySql);
     version = 98;
-    return Response.json(tasks);
+    return Response.json(isolatedTasks);
   }), /STAGING_TASK_HANDOFF_RUNTIME_CHANGED/);
+});
+
+test('isolated handoff fails closed on missing GitHub access or drifted issue, head or merge', async () => {
+  await assert.rejects(prepareStagingOwnerHandoff({...isolatedEnv, GH_TOKEN: undefined},
+    () => assert.fail('unexpected network request')), /STAGING_TASK_HANDOFF_GITHUB_READ_CREDENTIAL_REQUIRED/);
+  for (const [change, error] of [
+    [{otherIssue: true}, /GITHUB_ISSUE_MISMATCH/],
+    [{differentHead: true}, /GITHUB_HEAD_CHANGED/],
+    [{unreachableMerge: true}, /GITHUB_MERGE_UNVERIFIED/]
+  ]) {
+    const {pair, metadata} = runtime(97);
+    await assert.rejects(prepareStagingOwnerHandoff(isolatedEnv, async (url, options) => {
+      if (url === stageUrl) return Response.json(pair);
+      if (url === providerUrl) return Response.json(metadata);
+      if (url === readOnlySql) return Response.json(isolatedTasks);
+      return readFixtureGithub(url, options, change);
+    }), error);
+  }
 });
 
 test('preflight workflow job uses the isolated environment and has no write grant', () => {
