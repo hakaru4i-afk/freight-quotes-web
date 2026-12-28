@@ -1,6 +1,14 @@
 name: Release stabilization candidate
 on:
   workflow_dispatch:
+    inputs:
+      isolated_candidate:
+        description: "Verify the reviewed isolated candidate pin"
+        type: boolean
+        default: false
+run-name: ${{ inputs.isolated_candidate && 'Isolated Owner candidate QA' || github.workflow }}
+env:
+  FREIGHT_ISOLATED_CANDIDATE_LOCK: ${{ inputs.isolated_candidate && 'true' || 'false' }}
 permissions:
   contents: read
 concurrency:
@@ -23,7 +31,7 @@ jobs:
           node-version: '24'
       - id: lock
         run: |
-          frontend=$(node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; console.log(readLock().frontendSha)')
+          frontend=$(node --input-type=module -e 'import {readQaStagingLock} from "./scripts/release/locked-qa-owner-staging-lock.mjs"; console.log(readQaStagingLock().frontendSha)')
           git merge-base --is-ancestor "$frontend" "$GITHUB_SHA"
           echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
 
@@ -88,7 +96,7 @@ jobs:
             candidate/reports/task12-robot-matrix.json candidate/reports/run-receipt.json
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: locked-frontend-regression-attempt-${{ github.run_attempt }}
+          name: ${{ inputs.isolated_candidate && 'isolated-candidate-frontend' || 'locked-frontend-regression' }}-attempt-${{ github.run_attempt }}
           path: |
             candidate/reports/task12-robot-matrix.json
             candidate/reports/run-receipt.json
@@ -164,7 +172,11 @@ jobs:
           # authoritative dispatch lock as temporary test configuration.
           trap 'git restore --source=HEAD --worktree -- release-lock.json' EXIT
           node ../scripts/release/locked-browser-fixtures.mjs apply . "$LOCKED_FRONTEND_SHA" .. complete-regression
-          git -C .. show "$GITHUB_SHA:release-lock.json" > release-lock.json
+          if [ "$FREIGHT_ISOLATED_CANDIDATE_LOCK" = true ]; then
+            (cd .. && node --input-type=module -e 'import {readQaStagingLock} from "./scripts/release/locked-qa-owner-staging-lock.mjs"; console.log(JSON.stringify(readQaStagingLock()))') > release-lock.json
+          else
+            git -C .. show "$GITHUB_SHA:release-lock.json" > release-lock.json
+          fi
           rm -rf reports
           mkdir -p reports
           node --test --test-concurrency=3 --test-reporter=spec --test-reporter=junit --test-reporter-destination=stdout --test-reporter-destination=reports/full-regression.xml tests/*.test.mjs

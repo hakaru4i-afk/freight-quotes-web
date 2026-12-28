@@ -1,7 +1,7 @@
-import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-export async function checkQaCredentials(mode,env=process.env,request=fetch,lock=JSON.parse(readFileSync('release-lock.json','utf8'))){
+import {readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
+export async function checkQaCredentials(mode,env=process.env,request=fetch,lock=readQaStagingLock(env)){
   if(!['backend','e2e'].includes(mode))throw Error('INVALID_QA_CREDENTIAL_MODE');
   const missing=['BACKEND_QA_READ_TOKEN',...(mode==='e2e'?['SUPABASE_ACCESS_TOKEN']:[])].filter(name=>!env[name]?.trim());
   if(missing.length)throw Error('MISSING_QA_SECRET:'+missing.join(','));
