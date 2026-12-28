@@ -26,15 +26,24 @@ const validEnv = {
   SUPABASE_ACCESS_TOKEN: 'synthetic-staging-read-credential'
 };
 
+function assertNativeRequestBody(body) {
+  const request = JSON.parse(body);
+  assert.deepEqual(Object.keys(request), ['query', 'disable_statement_timeout']);
+  assert.equal(request.disable_statement_timeout, false);
+  const {query} = request;
+  assert.ok(query.includes("WHERE t.dispatch_digest IN (" + pins.map(pin => "'" + pin + "'").join(', ') + ")"));
+  for (const pin of pins) assert.equal(query.split("'" + pin + "'").length - 1, 1);
+  assert.doesNotMatch(query, /\$[12]\b/);
+  assert.match(query, /ORDER BY t\.dispatch_digest\s+LIMIT 3\s*$/);
+  return query;
+}
+
 test('protected Owner uses one bounded Staging SQL read and emits only digest evidence', async () => {
   const receipt = await prepareStagingOwnerHandoff(validEnv, async (url, options) => {
     assert.equal(url, 'https://api.supabase.com/v1/projects/ibclzdkxiozbzmniiygv/database/query/read-only');
     assert.equal(options.redirect, 'error');
     assert.equal(options.method, 'POST');
-    const {query, parameters, disable_statement_timeout} = JSON.parse(options.body);
-    assert.equal(disable_statement_timeout, false);
-    assert.deepEqual(parameters, pins);
-    assert.match(query, /WHERE t\.dispatch_digest IN \(\$1, \$2\)/);
+    const query = assertNativeRequestBody(options.body);
     assert.match(query, /freight\.engineering_register_entries/);
     assert.match(query, /e\.payload->>'sourceTaskKey' = t\.source_key/);
     assert.match(query, /f\.sender_role = 'owner'/);
@@ -67,7 +76,15 @@ test('wrong ref, actor, attempt, workflow or pins fail before using credentials'
   ]) {
     await assert.rejects(prepareStagingOwnerHandoff({...validEnv, ...overrides}, noNetwork), /CONTEXT_DENIED/);
   }
-  for (const value of [pins[0], [pins[0], pins[0]].join(','), [pins[0], '1; select 1'].join(',')]) {
+  for (const value of [
+    pins[0], [pins[0], pins[0]].join(','), [pins[0], '1; select 1'].join(','),
+    [pins[0], pins[1].toUpperCase()].join(','), [pins[0], pins[1] + '\n'].join(','),
+    [pins[0], ("'; SELECT 1; --" + 'a'.repeat(64)).slice(0, 64)].join(','),
+    [pins[0], ('a'.repeat(63) + "'")].join(','),
+    [pins[0], ('a'.repeat(63) + '\n')].join(','),
+    [pins[0], 'a'.repeat(63)].join(','), [pins[0], 'a'.repeat(65)].join(','),
+    [...pins, 'a'.repeat(64)].join(',')
+  ]) {
     await assert.rejects(prepareStagingOwnerHandoff({...validEnv, FQ_STAGING_TASK_DISPATCH_DIGESTS: value}, noNetwork),
       /TWO_DISTINCT_STAGING_TASK_DIGESTS_REQUIRED/);
   }
@@ -153,9 +170,7 @@ test('isolated handoff confirms the exact runtime around one read-only snapshot'
     }
     assert.equal(url, readOnlySql);
     assert.equal(options.headers.authorization, 'Bearer ' + isolatedEnv.FQ_TASK25_DB_READ_TOKEN);
-    const {query, parameters, disable_statement_timeout} = JSON.parse(options.body);
-    assert.equal(disable_statement_timeout, false);
-    assert.deepEqual(parameters, pins);
+    const query = assertNativeRequestBody(options.body);
     assert.doesNotMatch(query, /\bfreight\./);
     for (const table of ['owner_register_execution', 'portal_feedback_requests', 'engineering_register_entries', 'accounts', 'settings']) {
       assert.ok(query.includes(`freight_qa_rc20261110.${table}`));
@@ -246,6 +261,49 @@ test('isolated handoff fails closed on missing GitHub access or drifted issue, h
       return readFixtureGithub(url, options, change);
     }), error);
   }
+});
+
+test('HTTP400 retains only one allowlisted SQLSTATE from a bounded provider JSON response', async () => {
+  const prefix = 'STAGING_TASK_HANDOFF_READBACK_DENIED_HTTP_400';
+  const secret = 'never-publish-provider-content-or-query';
+  for (const [body, suffix] of [
+    [{code: '42501', detail: secret}, '_SQLSTATE_42501'],
+    [{error: {sqlstate: '42P01', message: secret}}, '_SQLSTATE_42P01'],
+    [{message: 'Failed to run sql query: ERROR:  42883: ' + secret}, '_SQLSTATE_42883'],
+    [{code: '42P18', message: 'ERROR: 42P18: ' + secret}, '_SQLSTATE_42P18'],
+    [{code: '42P01', error: {code: '42501'}}, ''],
+    [{code: 'UNKNW', message: secret}, ''],
+    [{message: secret + ' ERROR: 42601: ' + secret}, ''],
+    [{code: '42501', detail: 'x'.repeat(4097)}, ''],
+    [[{code: '42501'}], '']
+  ]) {
+    let calls = 0;
+    await assert.rejects(prepareStagingOwnerHandoff(validEnv, async () => {
+      calls++;
+      return Response.json(body, {status: 400});
+    }), error => {
+      assert.equal(error.message, prefix + suffix);
+      assert.ok(!error.message.includes(secret));
+      return true;
+    });
+    assert.equal(calls, 1);
+  }
+  await assert.rejects(prepareStagingOwnerHandoff(validEnv, async () =>
+    new Response('ERROR: 42501: ' + secret, {status: 400})), error => {
+    assert.equal(error.message, prefix);
+    return true;
+  });
+  await assert.rejects(prepareStagingOwnerHandoff(validEnv, async () =>
+    new Response('{not json', {status: 400, headers: {'Content-Type': 'application/json'}})), error => {
+    assert.equal(error.message, prefix);
+    return true;
+  });
+  let read = false;
+  await assert.rejects(prepareStagingOwnerHandoff(validEnv, async () => ({
+    ok: false, status: 401,
+    get body() { read = true; throw Error('non-400 response body must not be read'); }
+  })), /READBACK_DENIED_HTTP_401$/);
+  assert.equal(read, false);
 });
 
 test('preflight workflow job uses the isolated environment and has no write grant', () => {
