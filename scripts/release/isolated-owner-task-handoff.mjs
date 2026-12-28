@@ -1,7 +1,8 @@
 import {createHash} from 'node:crypto';
 import {readFileSync, writeFileSync, appendFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
-import {readLock, requireCheck} from './locked-release.mjs';
+import {requireCheck} from './locked-release.mjs';
+import {readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
 
 const repo = 'hakaru4i-afk/freight-quotes-web';
 const owner = 'hakaru4i-afk';
@@ -199,7 +200,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const [mode, file] = process.argv.slice(2);
     if (mode === 'start') {
       const receipt = await startIsolatedOwnerTasks({
-        env: e, specs: e.OWNER_TASK_SPECS, deadline: e.OWNER_TASK_DEADLINE, lock: readLock(),
+        env: e, specs: e.OWNER_TASK_SPECS, deadline: e.OWNER_TASK_DEADLINE, lock: readQaStagingLock(),
         proof: JSON.parse(readFileSync(e.QA_BROWSER_BACKEND_PROOF_FILE, 'utf8')),
         ownerToken: JSON.parse(readFileSync(e.QA_SESSIONS_FILE, 'utf8')).owner, githubToken: e.GH_TOKEN
       });
@@ -208,7 +209,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       appendFileSync(e.GITHUB_OUTPUT, `receipt_sha256=${digest(bytes)}\nissues=${JSON.stringify(receipt.tasks.map(t => t.issue))}\n`);
     } else {
       check(mode === 'handoff', 'MODE_INVALID');
-      const proof = await createTaskBranch({env: e, receipt: readFileSync(file), approvedReceiptSha: e.OWNER_TASK_RECEIPT_SHA, lock: readLock(),
+      const proof = await createTaskBranch({env: e, receipt: readFileSync(file), approvedReceiptSha: e.OWNER_TASK_RECEIPT_SHA, lock: readQaStagingLock(),
         issue: Number(e.OWNER_TASK_ISSUE), githubToken: e.GH_TOKEN});
       writeFileSync(e.OWNER_TASK_BRANCH_PROOF_FILE, JSON.stringify(proof) + '\n', {flag: 'wx', mode: 0o600});
     }

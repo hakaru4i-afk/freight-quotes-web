@@ -54,6 +54,13 @@ on:
         description: "PREPARE STAGING TASK HANDOFF only: SHA-256 of two server-issued Staging dispatch UUIDs, comma-separated"
         type: string
         default: ''
+      owner_task_staging:
+        description: "STAGING ONLY or RECOVER STAGING: use the isolated Owner task source pair"
+        type: boolean
+        default: false
+
+env:
+  FREIGHT_OWNER_TASK_STAGING_LOCK: ${{ (inputs.confirmation == 'STAGING ONLY' || inputs.confirmation == 'RECOVER STAGING') && inputs.owner_task_staging && 'true' || 'false' }}
 permissions:
   contents: read
 concurrency:
@@ -287,8 +294,8 @@ jobs:
         run: |
           set -euo pipefail
           node --test tests/locked-staging.test.mjs tests/locked-qa-package.test.mjs
-          frontend=$(node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; console.log(readLock().frontendSha)')
-          backend=$(node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; console.log(readLock().backendSha)')
+          frontend=$(node --input-type=module -e 'import {readQaStagingLock} from "./scripts/release/locked-qa-owner-staging-lock.mjs"; console.log(readQaStagingLock().frontendSha)')
+          backend=$(node --input-type=module -e 'import {readQaStagingLock} from "./scripts/release/locked-qa-owner-staging-lock.mjs"; console.log(readQaStagingLock().backendSha)')
           git merge-base --is-ancestor "$frontend" "$GITHUB_SHA"
           echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
           echo "backend=$backend" >> "$GITHUB_OUTPUT"
@@ -538,8 +545,8 @@ jobs:
         run: |
           set -euo pipefail
           node --input-type=module <<'JS' >> "$GITHUB_OUTPUT"
-          import {readLock} from './scripts/release/locked-release.mjs';
-          const lock=readLock();
+          import {readQaStagingLock} from './scripts/release/locked-qa-owner-staging-lock.mjs';
+          const lock=readQaStagingLock();
           console.log('frontend='+lock.frontendSha);
           console.log('backend='+lock.backendSha);
           JS
