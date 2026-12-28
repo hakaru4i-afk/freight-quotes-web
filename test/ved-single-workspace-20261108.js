@@ -10,10 +10,18 @@ function renameActiveLink(link,addressed=false){
  link.setAttribute('aria-label',text);
 }
 function apply(){
- const cabinet=[...document.querySelectorAll('.cabinet-app')].find(el=>/^(?:\s*)Кабинет ВЭД(?:\s*)$/i.test(el.querySelector('.cabinet-role')?.textContent||'')) || document.querySelector('.cabinet-app[data-cabinet-role="ved"],.cabinet-app[data-ved-home-scope="true"],.cabinet-app[data-addressed-logistic="true"]');
+ const cabinet=document.querySelector('.cabinet-app[data-cabinet-role="ved"],.cabinet-app[data-cabinet-role="logistic"],.cabinet-app:not([data-cabinet-role])[data-ved-home-scope="true"],.cabinet-app[data-addressed-logistic="true"]');
  if(!cabinet)return;
- const addressed=cabinet.dataset.addressedLogistic==='true';
- if(addressed){const label=cabinet.querySelector('.cabinet-role');if(label&&label.dataset.addressedRole!=='true'){label.dataset.addressedRole='true';label.textContent='Кабинет логиста';}const chat=cabinet.querySelector('#lw-ved-chat-page');if(chat)chat.hidden=true;}
+ const logistic=cabinet.dataset.cabinetRole==='logistic',access=window.freightAccess;
+ if(logistic&&(access?.role!=='logistic'||!Array.isArray(access.permissions)))return;
+ const addressed=cabinet.dataset.addressedLogistic==='true'||logistic&&(access.addressedOnly===true||!access.permissions.includes('execution.review'));
+ if(addressed){
+  const label=cabinet.querySelector('.cabinet-role');
+  if(label&&label.dataset.addressedRole!=='true'){label.dataset.addressedRole='true';label.textContent='Кабинет логиста';}
+  const chat=cabinet.querySelector('#lw-ved-chat-page');
+  if(chat)chat.hidden=true;
+  cabinet.classList.remove('lw-ved-chat-active');
+ }
  cabinet.dataset.vedHomeScope='true';
  const nav=cabinet.querySelector('.cabinet-sidebar nav');
  if(!nav)return;
@@ -21,7 +29,7 @@ function apply(){
   const section=a.getAttribute('href').slice(1);
   const label=(a.textContent||'').trim().toLowerCase();
   const keep=(!addressed||!(/^(chats|chat|messages)$/.test(section)||/чат|сообщени/i.test(label)))&&(section==='overview'||section==='approved-shipments'||
-    /^(help|faq|feedback|suggestions|proposals|chats|chat|messages|support)$/.test(section)||
+    /^(help|faq|feedback|portal-feedback|suggestions|proposals|chats|chat|messages|support)$/.test(section)||
     /помощ|faq|предложени|чат|сообщени|инструкци/i.test(label));
   if(section==='approved-shipments')renameActiveLink(a,addressed);
   a.hidden=!keep;
@@ -67,5 +75,5 @@ function apply(){
 }
 function schedule(){if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;apply()})}
 new MutationObserver(schedule).observe(document.getElementById('root')||document.body,{childList:true,subtree:true});
-document.addEventListener('DOMContentLoaded',schedule);window.addEventListener('hashchange',schedule);window.addEventListener('lw-addressed-logistic-ready',schedule);schedule();
+document.addEventListener('DOMContentLoaded',schedule);window.addEventListener('hashchange',schedule);window.addEventListener('lw-addressed-logistic-ready',schedule);window.addEventListener('freight-access-updated',schedule);schedule();
 })();

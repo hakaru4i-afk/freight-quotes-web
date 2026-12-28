@@ -158,6 +158,21 @@ function actionsFixture(kind) {
   return {run, jobs: {total_count: jobs.length, jobs}, artifacts: {total_count: artifacts.length, artifacts}, receipt};
 }
 
+test('marked contrast candidates require every locale in the exact attempt before backup', () => {
+  const {run, jobs, artifacts} = actionsFixture('frontend');
+  const verify = inventory => verifyEvidenceRun('frontend', run, {
+    total_count: inventory.length, jobs: inventory
+  }, artifacts, run.id, now, {requireCabinetContrast: true});
+  assert.equal(verifyEvidenceRun('frontend', run, jobs, artifacts, run.id, now), 'locked-frontend-regression-attempt-2');
+  assert.throws(() => verify(jobs.jobs), /REQUIRED_RELEASE_JOB_NOT_PASSED/);
+  const contrast = ['ru', 'en', 'zh'].map(language => ({
+    name: 'protected-cabinet-contrast-' + language, run_attempt: 2, status: 'completed', conclusion: 'success'
+  }));
+  assert.equal(verify([...jobs.jobs, ...contrast]), 'locked-frontend-regression-attempt-2');
+  assert.throws(() => verify([...jobs.jobs, ...contrast.slice(0, 2), {...contrast[2], run_attempt: 1}]), /REQUIRED_RELEASE_JOB_NOT_PASSED/);
+  assert.throws(() => verify([...jobs.jobs, ...contrast.slice(0, 2), {...contrast[2], conclusion: 'failure'}]), /REQUIRED_RELEASE_JOB_NOT_PASSED/);
+});
+
 test('dispatch SHA and exact candidate SHA have separate verified identities', () => {
   const {run, jobs, artifacts, receipt} = actionsFixture('frontend');
   const checkRun = (runData = run, jobData = jobs, artifactData = artifacts) =>

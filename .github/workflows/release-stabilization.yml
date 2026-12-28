@@ -12,6 +12,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       frontend: ${{ steps.lock.outputs.frontend }}
+      cabinet_contrast: ${{ steps.lock.outputs.cabinet_contrast }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -26,6 +27,12 @@ jobs:
           frontend=$(node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; console.log(readLock().frontendSha)')
           git merge-base --is-ancestor "$frontend" "$GITHUB_SHA"
           echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
+          marker=$(git ls-tree "$frontend" -- tests/portal-cabinet-contrast.test.mjs)
+          if [[ -n "$marker" ]]; then
+            echo 'cabinet_contrast=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'cabinet_contrast=false' >> "$GITHUB_OUTPUT"
+          fi
 
   regression:
     needs: lock
@@ -92,6 +99,63 @@ jobs:
           path: |
             candidate/reports/task12-robot-matrix.json
             candidate/reports/run-receipt.json
+          if-no-files-found: error
+          retention-days: 2
+
+  cabinet-contrast:
+    needs: lock
+    if: needs.lock.outputs.cabinet_contrast == 'true'
+    name: protected-cabinet-contrast-${{ matrix.language }}
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [ru, en, zh]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          path: candidate
+          ref: ${{ needs.lock.outputs.frontend }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.1.0
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - name: Cache the pinned browser toolchain
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.npm
+            ~/.cache/ms-playwright
+          key: ${{ runner.os }}-node24-playwright-1.56.1-v2
+      - name: Install the pinned browser in the trusted workflow checkout
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Check light and dark contrast on the exact locked frontend
+        working-directory: candidate
+        env:
+          LOCKED_FRONTEND_SHA: ${{ needs.lock.outputs.frontend }}
+          CONTRAST_LOCALE: ${{ matrix.language }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$LOCKED_FRONTEND_SHA"
+          test "$(git -C .. rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --quiet HEAD --
+          for scheme in light dark; do
+            CONTRAST_COLOR_SCHEME="$scheme" node --test ../tests/portal-cabinet-contrast.test.mjs
+          done
+          git diff --quiet HEAD --
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: cabinet-contrast-${{ matrix.language }}-attempt-${{ github.run_attempt }}
+          path: candidate/portal-cabinet-contrast-*
           if-no-files-found: error
           retention-days: 2
 
