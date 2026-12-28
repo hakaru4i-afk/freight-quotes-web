@@ -57,8 +57,10 @@ async function boundedBody(response,max,code){
   return Buffer.concat(chunks,length);
 }
 
-export async function verifyStorage({token,fetcher=fetch,signal=AbortSignal.timeout(7*60*1000)}={}){
+export async function verifyStorage({token,catalogToken,fetcher=fetch,signal=AbortSignal.timeout(7*60*1000)}={}){
   need(typeof token==='string'&&token.length>0,'MANAGEMENT_TOKEN_MISSING');
+  // Existing Staging database-read credential: never reuse the deployment credential for SQL.
+  need(typeof catalogToken==='string'&&catalogToken.length>0&&catalogToken!==token,'CATALOG_READ_TOKEN_REQUIRED');
   const abort=new AbortController();
   const request=async(url,options,step,max,timeout)=>{
     let response;
@@ -74,7 +76,7 @@ export async function verifyStorage({token,fetcher=fetch,signal=AbortSignal.time
     try{return JSON.parse(body.toString('utf8'));}catch{throw failure(`${step}_JSON`);}
   };
   const getInventory=async()=>validateInventory(await json(`${MANAGEMENT}/database/query/read-only`,{
-    method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({query:READ_SQL})},'CATALOG'));
+    method:'POST',headers:{Authorization:`Bearer ${catalogToken}`,'Content-Type':'application/json'},body:JSON.stringify({query:READ_SQL})},'CATALOG'));
   const before=await getInventory(); // Fail before requesting any credential or object if catalog access is denied.
   const keyList=await json(`${MANAGEMENT}/api-keys?reveal=false`,{method:'GET',headers},'KEY_METADATA');
   need(Array.isArray(keyList),'KEY_METADATA_SHAPE');
@@ -118,6 +120,6 @@ export async function verifyStorage({token,fetcher=fetch,signal=AbortSignal.time
 }
 
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
-  try{const result=await verifyStorage({token:process.env.SUPABASE_ACCESS_TOKEN});console.log('STAGING_STORAGE_PHYSICAL_READBACK_PASS',JSON.stringify(result));}
+  try{const result=await verifyStorage({token:process.env.SUPABASE_ACCESS_TOKEN,catalogToken:process.env.FQ_TASK25_DB_READ_TOKEN});console.log('STAGING_STORAGE_PHYSICAL_READBACK_PASS',JSON.stringify(result));}
   catch(error){const code=typeof error?.safeCode==='string'&&/^[A-Z0-9_]{1,80}$/.test(error.safeCode)?error.safeCode:'UNEXPECTED_FAILURE';console.error('STAGING_STORAGE_PHYSICAL_READBACK_BLOCKED',code);process.exitCode=1;}
 }

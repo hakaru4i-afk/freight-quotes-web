@@ -18,7 +18,7 @@ const harness=({initial=rows,final=rows,badBody=null,httpFailure=null,key=fakeKe
     calls.push({url,method:options.method});assert.equal(options.redirect,'error');
     const parsed=new URL(url);
     if(parsed.origin==='https://api.supabase.com'){
-      assert.equal(options.headers.Authorization,'Bearer unit-token');
+      assert.equal(options.headers.Authorization,url.endsWith('/database/query/read-only')?'Bearer unit-catalog-token':'Bearer unit-token');
       assert.ok(url.startsWith(`https://api.supabase.com/v1/projects/${project}/`));
       if(url.endsWith('/database/query/read-only')){assert.equal(options.method,'POST');assert.match(JSON.parse(options.body).query,/FROM storage\.objects/);return httpFailure==='catalog'?new Response('',{status:403}):asJson(queries++===0?initial:final);}
       if(url.endsWith('/api-keys?reveal=false'))return asJson(Array.from({length:duplicateKey?2:1},()=>({id:fakeId,type:'legacy',name:'service_role'})));
@@ -32,13 +32,14 @@ const harness=({initial=rows,final=rows,badBody=null,httpFailure=null,key=fakeKe
     if(httpFailure==='object')return new Response('not logged',{status:403});
     return new Response(name===badBody?'000':data.get(name));
   };
-  return {calls,run:()=>verifyStorage({token:'unit-token',fetcher})};
+  return {calls,run:()=>verifyStorage({token:'unit-token',catalogToken:'unit-catalog-token',fetcher})};
 };
 test('all physical bytes matched, each unique object GET once; only fixed read-only routes',async()=>{
   const x=harness();const r=await x.run();assert.equal(r.objects,3);assert.equal(r.matchedMd5,3);assert.equal(r.bytes,10);assert.equal(r.writes,0);assert.equal(r.continuousAckVerified,false);assert.equal(r.productionAuthorized,false);
   const objects=x.calls.filter(c=>c.url.includes('/object/authenticated/'));assert.equal(objects.length,3);assert.equal(new Set(objects.map(c=>c.url)).size,3);assert.ok(objects.some(c=>c.url.includes('real%20docs/a%20%2B.txt')));
   assert.equal(x.calls.filter(c=>c.url.endsWith('/database/query/read-only')).length,2);assert.equal(JSON.stringify(r).includes('real docs'),false);
 });
+test('catalog credential is required and must be distinct; no network',async()=>{for(const catalogToken of [undefined,'','unit-token'])await assert.rejects(verifyStorage({token:'unit-token',catalogToken,fetcher:()=>assert.fail('network')}),/CATALOG_READ_TOKEN_REQUIRED/);});
 test('catalog denies before key reveal or object request',async()=>{const x=harness({httpFailure:'catalog'});await assert.rejects(x.run(),/CATALOG_HTTP_403/);assert.equal(x.calls.length,1);});
 test('wrong checksum blocks; no second catalog to imply PASS',async()=>{const x=harness({badBody:'qa/one'});await assert.rejects(x.run(),/OBJECT_MD5/);assert.equal(x.calls.filter(c=>c.url.includes('/object/authenticated/')).length,2);});
 test('wrong length blocks',async()=>{const x=harness({badBody:'real docs/a +.txt'});await assert.rejects(x.run(),/OBJECT_LENGTH/);});
@@ -56,5 +57,6 @@ test('workflow is protected owner-only, does not change any deployment jobs, sec
   const section=wf.split('\n  qa-storage-physical-readback:')[1];assert.ok(section);
   for(const clause of ["github.event_name == 'workflow_dispatch'","github.ref == 'refs/heads/main'","github.ref_protected","github.actor == 'hakaru4i-afk'","github.actor_id == '349383214'","github.triggering_actor == github.actor","github.run_attempt == 1","inputs.confirmation == 'VERIFY STAGING STORAGE BYTES'","inputs.selection_commit == ''","inputs.selection_sha256 == ''","inputs.adopted_pair == ''","inputs.recovery_run == ''","inputs.recovery_attempt == ''","vars.FREIGHT_QA_BROKER_WINDOW == ''"])assert.ok(section.includes(clause),clause);
   assert.match(section,/environment: isolated-qa/);assert.match(section,/persist-credentials: false/);assert.match(section,/SUPABASE_ACCESS_TOKEN: \$\{\{ secrets\.SUPABASE_ACCESS_TOKEN \}\}/);
+  assert.match(section,/FQ_TASK25_DB_READ_TOKEN: \$\{\{ secrets.FQ_TASK25_DB_READ_TOKEN \}\}/);
   assert.doesNotMatch(section,/deploy|upload-artifact|permissions:\s*write|id-token:|contents: write/i);assert.match(wf,/node --test .*locked-qa-storage-readback\.test\.mjs/);
 });
