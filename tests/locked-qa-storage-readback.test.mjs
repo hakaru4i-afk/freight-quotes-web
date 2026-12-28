@@ -16,14 +16,16 @@ const harness=({initial=rows,final=rows,badBody=null,httpFailure=null,key=fakeKe
   const calls=[];let queries=0;
   const fetcher=async(url,options)=>{
     calls.push({url,method:options.method});assert.equal(options.redirect,'error');
-    if(url.includes('api.supabase.com')){
+    const parsed=new URL(url);
+    if(parsed.origin==='https://api.supabase.com'){
       assert.equal(options.headers.Authorization,'Bearer unit-token');
       assert.ok(url.startsWith(`https://api.supabase.com/v1/projects/${project}/`));
       if(url.endsWith('/database/query/read-only')){assert.equal(options.method,'POST');assert.match(JSON.parse(options.body).query,/FROM storage\.objects/);return httpFailure==='catalog'?new Response('',{status:403}):asJson(queries++===0?initial:final);}
       if(url.endsWith('/api-keys?reveal=false'))return asJson(Array.from({length:duplicateKey?2:1},()=>({id:fakeId,type:'legacy',name:'service_role'})));
       if(url.endsWith(`/api-keys/${fakeId}?reveal=true`))return asJson({id:fakeId,type:'legacy',name:'service_role',api_key:badScope?'e30.'+Buffer.from(JSON.stringify({role:'service_role',ref:'other',exp:4102444800})).toString('base64url')+'.fake':key});
     }
-    assert.ok(url.startsWith(`https://${project}.supabase.co/storage/v1/object/authenticated/`));
+    assert.equal(parsed.origin,`https://${project}.supabase.co`);
+    assert.ok(parsed.pathname.startsWith('/storage/v1/object/authenticated/'));
     assert.equal(options.method,'GET');assert.equal(options.headers.apikey,fakeKey);assert.equal(options.headers.Authorization,`Bearer ${fakeKey}`);
     const [bucket,...parts]=url.split('/object/authenticated/')[1].split('/');const name=parts.map(decodeURIComponent).join('/');
     assert.ok(rows.some(r=>r.bucket_id===bucket&&r.name===name));
