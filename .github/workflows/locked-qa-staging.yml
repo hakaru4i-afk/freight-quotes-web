@@ -50,17 +50,17 @@ on:
         description: "VERIFY STAGING STORAGE BYTES only: independent native SQL inventory SHA-256"
         type: string
         default: ''
+      task_dispatch_digests:
+        description: "PREPARE STAGING TASK HANDOFF only: SHA-256 of two server-issued Staging dispatch UUIDs, comma-separated"
+        type: string
+        default: ''
       owner_task_staging:
         description: "STAGING ONLY or RECOVER STAGING: use the isolated Owner task source pair"
         type: boolean
         default: false
 
 env:
-  FREIGHT_OWNER_TASK_STAGING_LOCK: ${{ (inputs.confirmation == 'STAGING ONLY' || inputs.confirmation == 'RECOVER STAGING') && inputs.owner_task_staging }}
-      task_dispatch_digests:
-        description: "PREPARE STAGING TASK HANDOFF only: SHA-256 of two server-issued Staging dispatch UUIDs, comma-separated"
-        type: string
-        default: ''
+  FREIGHT_OWNER_TASK_STAGING_LOCK: ${{ (inputs.confirmation == 'STAGING ONLY' || inputs.confirmation == 'RECOVER STAGING') && inputs.owner_task_staging && 'true' || 'false' }}
 permissions:
   contents: read
 concurrency:
