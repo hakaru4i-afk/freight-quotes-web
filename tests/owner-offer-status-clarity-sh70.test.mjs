@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {scoreOffers as candidate} from '../release/candidates/offer-scoring-clear-status-sh70.mjs';
 import {scoreOffers as current} from '../offer-scoring.mjs';
 import {readFileSync} from 'node:fs';
+import {verifiedOfferRoutes} from './helpers/verified-offer-route.mjs';
 
 const when='2026-11-24T08:00:00Z';
 const make=(id,extra={})=>({
@@ -84,9 +85,9 @@ test('Tied 97/100 offers do not get a false worst label',()=>{
  assert.equal(s.A.tieForBest,true);
  assert.equal(s.B.tieForBest,true);
 });
-test('Historical SH70 and current method retain criteria and owner-only winner selection; numerical caps are retired',()=>{
+test('Current scoring retains the confirmed-route criteria and Owner decision from historical SH70',()=>{
  for(const list of groups){
-  const a=candidate(list,{},when),b=current(list,{},when);
+  const a=candidate(list,{},when),b=current(list,{},when,verifiedOfferRoutes(list));
   for(const id of Object.keys(a)){
    assert.equal(b[id].score,Object.values(b[id].breakdown).reduce((n,v)=>n+v,0));
    assert.deepEqual(a[id].breakdown,b[id].breakdown);

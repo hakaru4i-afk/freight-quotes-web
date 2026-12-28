@@ -202,6 +202,7 @@ jobs:
       backend: ${{ steps.lock.outputs.backend }}
       version: ${{ steps.lock.outputs.version }}
       evidence: ${{ steps.evidence.outputs.receipt }}
+      cabinet_contrast_required: ${{ steps.contrast-contract.outputs.required }}
     steps:
       - name: Check release toolchain
         shell: bash
@@ -279,12 +280,23 @@ jobs:
           RELEASE_VERSION: ${{ steps.lock.outputs.version }}
         run: |
           node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; import {readReleaseNotes,releaseNotesFor,restoreReleaseHistory} from "./scripts/release/locked-release-notes.mjs"; const notes=readReleaseNotes(); releaseNotesFor(notes,readLock(),process.env.RELEASE_VERSION); restoreReleaseHistory([],notes);'
+      - name: Select the contrast contract from the immutable candidate tree
+        id: contrast-contract
+        if: inputs.publish
+        env:
+          LOCKED_FRONTEND_SHA: ${{ steps.lock.outputs.frontend }}
+        run: |
+          set -euo pipefail
+          test "$(git -C candidate-web rev-parse HEAD)" = "$LOCKED_FRONTEND_SHA"
+          contrast=$(node --input-type=module -e 'import {cabinetContrastRequired} from "./scripts/release/locked-release.mjs"; console.log(cabinetContrastRequired(process.argv[1]))' "$LOCKED_FRONTEND_SHA")
+          echo "required=$contrast" >> "$GITHUB_OUTPUT"
       - name: Require explicit approval and verified reports for the locked pair
         id: evidence
         if: inputs.publish
         env:
           RELEASE_APPROVAL: ${{ inputs.approval }}
           EVIDENCE_RUN_IDS: ${{ inputs.evidence_run_ids }}
+          REQUIRE_CABINET_CONTRAST: ${{ steps.contrast-contract.outputs.required }}
           WEB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -570,6 +582,7 @@ jobs:
           WEB_TOKEN: ${{ github.token }}
           RELEASE_APPROVAL: ${{ inputs.approval }}
           ORIGINAL_EVIDENCE: ${{ needs.verify.outputs.evidence }}
+          REQUIRE_CABINET_CONTRAST: ${{ needs.verify.outputs.cabinet_contrast_required }}
           PACKAGE_APPROVAL_ISSUE: '339'
         shell: bash
         run: |

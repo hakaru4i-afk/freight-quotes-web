@@ -185,8 +185,23 @@ export const evidenceWorkflows = {
   e2e: {path: 'isolated-qa-oidc-browser.yml', jobs: ['real-qa'], artifact: 'locked-release-evidence'}
 };
 
-export function verifyEvidenceRun(kind, run, jobs, artifacts, id, now = Date.now()) {
-  const {path, jobs: required, artifact} = evidenceWorkflows[kind];
+const cabinetContrastJobs = ['protected-cabinet-contrast-ru', 'protected-cabinet-contrast-en', 'protected-cabinet-contrast-zh'];
+const cabinetContrastLegacyBase = '314de6502c7b62c7695389aa61f388946349a38a';
+
+export function cabinetContrastRequired(frontendSha, git = (...args) => execFileSync('git', args, {encoding: 'utf8'})) {
+  requireCheck(sha40.test(frontendSha), 'INVALID_CONTRAST_FRONTEND_SHA');
+  if (git('ls-tree', frontendSha, '--', 'tests/portal-cabinet-contrast.test.mjs').trim()) return true;
+  try {
+    git('merge-base', '--is-ancestor', frontendSha, cabinetContrastLegacyBase);
+  } catch {
+    throw new Error('REQUIRED_CABINET_CONTRAST_SOURCE_MISSING');
+  }
+  return false;
+}
+
+export function verifyEvidenceRun(kind, run, jobs, artifacts, id, now = Date.now(), {requireCabinetContrast = false} = {}) {
+  const {path, jobs: baseJobs, artifact} = evidenceWorkflows[kind];
+  const required = kind === 'frontend' && requireCabinetContrast ? [...baseJobs, ...cabinetContrastJobs] : baseJobs;
   verifyRun(run, {repo: web, path, id});
   requireCheck(run.head_repository?.full_name === web && sha40.test(run.head_sha) &&
     run.actor?.login === 'hakaru4i-afk' && run.triggering_actor?.login === 'hakaru4i-afk' &&
@@ -337,7 +352,9 @@ export function fetchEvidence(lock, env, {report = () => {}} = {}) {
       requireCheck(validId(run.run_attempt), 'INVALID_RELEASE_PROOF_ATTEMPT');
       const jobs = evidenceGithubJson(kind.toUpperCase() + '_JOBS', base + '/attempts/' + run.run_attempt + '/jobs?per_page=100', token);
       const artifacts = evidenceGithubJson(kind.toUpperCase() + '_ARTIFACTS', base + '/artifacts?per_page=100', token);
-      const artifactName = verifyEvidenceRun(kind, run, jobs, artifacts, id);
+      const artifactName = verifyEvidenceRun(kind, run, jobs, artifacts, id, Date.now(), {
+        requireCabinetContrast: env.REQUIRE_CABINET_CONTRAST === 'true'
+      });
       evidenceRead(kind.toUpperCase() + '_DOWNLOAD', {
         execute: () => gh(['run', 'download', id, '--repo', web, '--name', artifactName, '--dir', resolve(root, kind)], token, {captureStderr:true}),
         reset: () => rmSync(resolve(root, kind), {recursive:true, force:true})

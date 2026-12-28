@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {scoreOffers,OFFER_SCORE_WEIGHTS,OFFER_SCORE_BANDS} from '../offer-scoring.mjs';
+import {verifiedOfferRoutes} from './helpers/verified-offer-route.mjs';
 
 const make=(id,extra={})=>({
  id,order_code:'WS26122',round_id:'r1',decision:'accepted',submitted_email:id,
@@ -30,7 +31,8 @@ test('Different currencies, rounds, transport and weights are never ranked toget
  }
 });
 test('Missing extras keep the mathematical score and do not invent a winner',()=>{
- const result=scoreOffers([make('A',{extras:''}),make('B',{amount:6000})],{},at);
+ const offers=[make('A',{extras:''}),make('B',{amount:6000})];
+ const result=scoreOffers(offers,{},at,verifiedOfferRoutes(offers));
  assert.equal(result.A.score,90);
  assert.equal(result.B.score,96);
  assert.equal(result.A.uniqueBest,false);
@@ -49,15 +51,26 @@ test('Blocked, late unapproved, and expired bids are excluded',()=>{
  assert.equal(r.C.eligible,true);
 });
 test('Specific station, route, border, and conditions leaders require proof',()=>{
- const result=scoreOffers([
+ const offers=[
   make('A',{route:'',waypoints:'',departure_station:'',insurance:'',amount:4500,days:35}),
   make('B',{amount:5000,days:25})
- ],{},at);
+ ];
+ const result=scoreOffers(offers,{},at,verifiedOfferRoutes(offers));
  assert.ok(result.B.tags.some(x=>/станц/i.test(x)));
  assert.ok(result.B.tags.some(x=>/маршрут/i.test(x)));
  assert.ok(result.B.tags.some(x=>/погран/i.test(x)));
  assert.ok(result.B.tags.some(x=>/быстра/i.test(x)));
  assert.ok(result.A.notes.some(x=>/маршрут/i.test(x)));
+});
+test('Crossing text and evidence from another round do not earn confirmed border points',()=>{
+ const offers=[make('A'),make('B',{route:'',waypoints:''})];
+ const evidence=verifiedOfferRoutes(offers);
+ assert.equal(scoreOffers(offers,{},at,evidence).A.breakdown.border,15);
+ assert.equal(scoreOffers(offers,{},at).A.breakdown.border,7);
+ evidence.A.borderEvidence.roundId='different-round';
+ const stale=scoreOffers(offers,{},at,evidence);
+ assert.equal(stale.A.breakdown.border,7);
+ assert.ok(!stale.A.tags.some(tag=>/погран/i.test(tag)));
 });
 test('No automatic winner and no duplicate best offer on a tie',()=>{
  const r=scoreOffers([make('A'),make('B')],{},at);
@@ -121,9 +134,10 @@ test('Production and test use the integrated Owner React offer cards, no duplica
 
 test('80 and 90 points remain exact, with a single surcharge warning',()=>{
  const offers=[make('A',{extras:'',amount:5000}),make('B',{extras:'',amount:8000})];
- const r=scoreOffers(offers,{},at);
+ const r=scoreOffers(offers,{},at,verifiedOfferRoutes(offers));
  assert.equal(r.A.score,90);assert.equal(r.B.score,81);
- const q=scoreOffers([make('A',{extras:''}),make('B',{extras:'',amount:8500})],{},at);
+ const borderline=[make('A',{extras:''}),make('B',{extras:'',amount:8500})];
+ const q=scoreOffers(borderline,{},at,verifiedOfferRoutes(borderline));
  assert.equal(q.B.score,80);
  for(const a of [...Object.values(r),...Object.values(q)]){
   assert.equal(a.score,Object.values(a.breakdown).reduce((n,v)=>n+v,0));
