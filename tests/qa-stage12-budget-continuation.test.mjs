@@ -19,9 +19,9 @@ const gitBlob=path=>{const b=readFileSync(path);return createHash('sha1').update
 const paths={
  '.github/workflows/locked-backend-regression.yml':['6ff7c80053da1cdf687dea651dbd0ad0eb24e8fc','6c2a0bff19069063b4314ed6b20c7a3c7f393aa1'],
  '.github/workflows/pr-quick-checks.yml':['dafaa43eb42c8a115948b6f523744abd09171ac7',gitBlob('.github/workflows/pr-quick-checks.yml')],
- 'scripts/release/qa-select-retry.mjs':['5b34c5e6d18c1b1126782c3e2889cd9546f4b39e',gitBlob('scripts/release/qa-select-retry.mjs')],
+ 'scripts/release/qa-select-retry.mjs':['5b34c5e6d18c1b1126782c3e2889cd9546f4b39e','0c74b793b5b54f535fe2ed8caf7037a25f0d85af'],
  'scripts/release/qa-reuse-policy.mjs':['af120cd5531dd4eb92c7b77c2ca087258b8f6d06',gitBlob('scripts/release/qa-reuse-policy.mjs')],
- 'tests/qa-stage12-budget-continuation.test.mjs':[null,gitBlob('tests/qa-stage12-budget-continuation.test.mjs')]
+ 'tests/qa-stage12-budget-continuation.test.mjs':[null,'94f944982ccd5de026848522c375f6fcf6416492']
 };
 const row=(p,add=false)=>':'+(add?'000000 100644 0000000 2222222 A':'100644 100644 1111111 2222222 M')+'\0'+p+'\0';
 const raw=Object.entries(paths).map(([p,[before]])=>row(p,!before)).join('');

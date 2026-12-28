@@ -31,7 +31,9 @@ const native = recordId => {
   const suffix = String(number).padStart(12, '0');
   return {recordId, register: 'developments', sourceKey: `github:freight-quotes-web:issue:${number + 1000}`,
     feedbackId: `00000000-0000-4000-8000-${suffix}`, branch: `owner-task/00000000-0000-4001-8000-${suffix}`,
-    decision: 'in_progress', dispatchStatus: 'pending', deadline};
+    decision: 'in_progress', dispatchStatus: 'pending', deadline,
+    taskClassification: {category:number === 552 ? 'F' : 'B', effectiveCategory:'F',
+      priority:number === 552 ? 'P0' : 'P1', technicalMinimum:'full_protected_acceptance'}};
 };
 function mockIntake(runOptions = {}) {
   const calls = [];
@@ -71,6 +73,7 @@ test('two real issue records start independently and have native readback before
   assert.equal(receipt.state, 'ISOLATED_OWNER_TASKS_STARTED');
   assert.equal(receipt.productionAuthorized, false);
   assert.deepEqual(receipt.tasks.map(t => t.issue), [552,467]);
+  assert.deepEqual(receipt.tasks.map(t => t.classification.effectiveCategory), ['F','F']);
   assert.deepEqual(m.calls.filter(c => !!c.body).map(c => c.body.action), ['create','create','start','start']);
   const json = JSON.stringify(receipt);
   assert.ok(!json.includes(ownerToken) && !json.includes(githubToken) && !json.includes(native('GH-FE-552').feedbackId));

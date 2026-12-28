@@ -129,11 +129,17 @@ export async function startIsolatedOwnerTasks({env, specs, deadline, lock, proof
   check(actual.ok, 'NATIVE_READBACK_FAILED');
   const readback = await actual.json();
   check(readback.ok === true && Array.isArray(readback.items), 'NATIVE_READBACK_INVALID');
-  const handoff = started.map(({value: {issue, issueId, row}}) => {
+  const handoff = started.map(({value: {issue, issueId, row}}, index) => {
     const match = readback.items.filter(item => item.recordId === row.recordId);
     check(match.length === 1 && ['recordId', 'sourceKey', 'feedbackId', 'branch', 'decision', 'dispatchStatus', 'deadline']
       .every(key => match[0][key] === row[key]), 'NATIVE_READBACK_MISMATCH');
+    const policy = match[0].taskClassification;
+    check(policy?.category === tasks[index].category && policy.priority === tasks[index].priority &&
+      /^[A-G]$/.test(policy.effectiveCategory ?? '') && policy.effectiveCategory >= policy.category &&
+      policy.technicalMinimum === 'full_protected_acceptance', 'NATIVE_CLASSIFICATION_UNCONFIRMED');
     return {issue, issueId, branch: row.branch,
+      classification: {category: policy.category, effectiveCategory: policy.effectiveCategory, priority: policy.priority,
+        technicalMinimum: policy.technicalMinimum},
       identityDigest: digest(JSON.stringify([row.recordId, row.sourceKey, row.feedbackId, row.branch]))};
   });
   check(handoff[0].branch !== handoff[1].branch &&
