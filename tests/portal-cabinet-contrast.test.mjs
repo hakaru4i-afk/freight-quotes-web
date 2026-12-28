@@ -134,7 +134,7 @@ async function readable(page,selectors,viewportOnly=false) {
 const origin="https://contrast-qa.invalid";
 const types={html:"text/html",js:"text/javascript",mjs:"text/javascript",css:"text/css",json:"application/json",svg:"image/svg+xml"};
 
-async function serveContrastFixture(page,role,requests,resetRequests=[],supportFixture) {
+async function serveContrastFixture(page,role,requests,{resetRequests=[],supportFixture,chatFixture}={}) {
  await page.route("**/*",async route=>{
   const url=new URL(route.request().url());
   if(url.origin===origin&&url.pathname.startsWith("/test/")){
@@ -159,6 +159,11 @@ async function serveContrastFixture(page,role,requests,resetRequests=[],supportF
   if(supportFixture&&!role&&url.pathname.endsWith("/api/support-requests")&&route.request().method()==="POST"){
    const {status,json}=await supportFixture(route.request().postDataJSON());
    return route.fulfill({status,headers,json});
+  }
+  if(chatFixture&&role==="logistic"&&url.pathname.endsWith("/api/chats")){
+   const id=url.searchParams.get("id");
+   if(route.request().method()!=="GET")return route.fulfill({status:405,headers,json:{error:"Fixture accepts read-only chat requests"}});
+   return route.fulfill({status:200,headers,json:chatFixture(id)});
   }
   if(url.pathname.endsWith("/api/password-resets")){
    if(role!=="owner"||route.request().method()!=="GET")return route.fulfill({status:403,headers,json:{error:"Forbidden"}});
@@ -208,6 +213,7 @@ async function serveContrastFixture(page,role,requests,resetRequests=[],supportF
   }
   const permissions=role==="owner"?["workspace.read","requests.manage","reports.read","documents.read"]:["workspace.read","requests.read","documents.read"];
   if(role==="logistic")permissions.push("execution.review","chats.read");
+  if(role==="logistic"&&chatFixture)permissions.push("chats.write");
   const body={role,owner:role==="owner",events:[],authenticated:true,user:{role},access:{role,owner:role==="owner",permissions,addressedOnly:false},
    carrierPolicy:{blocked:false,level:90},presets:[],users:[],profiles:[],roleProfiles:[],catalog:[{key:"workspace.read",group:"Рабочий кабинет",label:"Чтение кабинета"}],history:[],requests:[],bids:[],answers:[],
    selections:[],reports:[],approvals:[],notifications:[],items:[],tasks:[],orders:[],rows:[],categories:[],messages:[],
@@ -438,9 +444,9 @@ test("real Owner password-reset request and form contrast without submission",{t
    try {
     await page.addInitScript(language=>{localStorage.setItem("freight-language",language);},auditLanguage);
     const requests=[];
-    await serveContrastFixture(page,"owner",requests,[{
+    await serveContrastFixture(page,"owner",requests,{resetRequests:[{
      login,name:"QA contrast fixture",source:"requested",requested_at:"2026-12-08T00:00:00.000Z",failed_login_count:0,
-    }]);
+    }]});
     await page.goto(origin+"/test/#team");
     const root=page.locator('[data-cabinet-role="owner"] .cabinet-panel[data-section="team"]');
     await root.waitFor({state:"visible",timeout:10000});
@@ -522,14 +528,14 @@ test("anonymous public entry and Support dialog contrast",{timeout:60000},async(
     const submissions=[];
     let firstReply;
     const failedReply=new Promise(resolve=>{firstReply=resolve;});
-    await serveContrastFixture(page,null,requests,[],async body=>{
+    await serveContrastFixture(page,null,requests,{supportFixture:async body=>{
      submissions.push(body);
      if(submissions.length===1){
       await failedReply;
       return {status:503,json:{ok:false}};
      }
      return {status:200,json:{ok:true,reference:"QA-CONTRAST"}};
-    });
+    }});
     await page.goto(origin+"/test/");
     const support=page.getByRole("button",{name:supportTitle,exact:true});
     await support.waitFor({state:"visible",timeout:10000});
@@ -642,4 +648,75 @@ test("anonymous public entry and Support dialog contrast",{timeout:60000},async(
  const violations=protocol.flatMap(({viewport,samples})=>samples.filter(sample=>sample.ratio<sample.threshold)
   .map(({selector,ratio,threshold})=>({width:viewport.width,selector,ratio,threshold})));
  assert.deepEqual(violations,[],"The public entry or Support dialog fails WCAG AA text contrast");
+});
+
+test("VED chat states use readable messages and real composer controls",{timeout:60000},async()=>{
+ const browser=await chromium.launch(launchOptions);
+ const protocol=[];
+ const orders=[
+  {id:"qa-chat-write",order_code:"QA-WRITE",source_kind:"request",writable:true,carrier_name:"QA carrier",unread:2},
+  {id:"qa-chat-read",order_code:"QA-READ",source_kind:"request",writable:false,carrier_name:"QA carrier"},
+ ];
+ const messageTime="2026-12-08T10:24:00.000Z";
+ const messages=[
+  {sender_id:"carrier",sender_name:"QA carrier",body:"Incoming synthetic message",created:messageTime,
+   files:[{id:"qa-fixture-document",name:"QA fixture document.pdf"}]},
+  {sender_id:"qa-ved",sender_name:"QA VED",body:"Outgoing synthetic message",created:messageTime},
+ ];
+ try{
+  for(const viewport of viewports){
+   const page=await browser.newPage({viewport,reducedMotion:"reduce",...browserOptions});
+   try{
+    await page.addInitScript(language=>{localStorage.setItem("freight-language",language);},auditLanguage);
+    const requests=[];
+    await serveContrastFixture(page,"logistic",requests,{chatFixture:id=>{
+     if(!id)return {chats:orders,awards:[]};
+     const chat=orders.find(order=>order.id===id);
+     assert.ok(chat,"Unexpected synthetic VED chat");
+     return {chat,writable:chat.writable,messages,viewer:"qa-ved",reason:"Synthetic read-only chat",lastSeq:0};
+    }});
+    await page.goto(origin+"/test/#chats");
+    const warning=page.locator('#lw-release-status [data-release-toggle="close"]');
+    if(await warning.isVisible())await warning.click();
+    const root=page.locator("#lw-ved-chat-page");
+    const composer=root.locator("[data-vc-send]");
+    await composer.waitFor({state:"visible",timeout:10000});
+    const choice='[data-vc-order="QA-WRITE"]';
+    assert.ok(await root.locator(choice+".is-current").isVisible());
+    const samples=[];
+    for(const target of [choice+" span",choice+" b",".lw-ved-chat-message:not(.mine) p",".lw-ved-chat-message.mine p",
+     ".lw-ved-chat-message.mine time",".lw-ved-chat-file","[data-vc-submit]","textarea::placeholder"]){
+     const selector="#lw-ved-chat-page "+target;
+     await page.locator(selector.replace(/::placeholder$/,"")).scrollIntoViewIfNeeded();
+     samples.push(...await readable(page,[selector],true));
+    }
+    const input=composer.locator("textarea");
+    const inputBoundary=await readControlBoundary(page,input);
+    await input.fill("Unsent synthetic chat draft");
+    samples.push(...await readable(page,["#lw-ved-chat-page textarea"],true));
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    const inputFocus=await readKeyboardOutline(page,input);
+    await root.locator('[data-vc-order="QA-READ"]').click();
+    assert.ok(await root.locator('[data-vc-order="QA-READ"].is-current').isVisible());
+    await composer.waitFor({state:"hidden"});
+    const readonly="#lw-ved-chat-page [data-vc-access]";
+    await page.locator(readonly).scrollIntoViewIfNeeded();
+    samples.push(...await readable(page,[readonly],true));
+    const chatRequests=requests.filter(({path})=>path.endsWith("/api/chats"));
+    assert.ok(chatRequests.length>0,"Must load the real VED chat UI through the fixture");
+    assert.ok(chatRequests.every(({method})=>method==="GET"),"Viewing chats and typing an unsent draft must not send chat writes");
+    protocol.push({viewport,samples,inputBoundary,inputFocus});
+   }finally{await page.close();}
+  }
+ }finally{
+  await browser.close();
+  writeFileSync(`${reportPrefix}-ved-chat.json`,JSON.stringify({language:auditLanguage,colorScheme:auditScheme,protocol},null,2));
+ }
+ const violations=protocol.flatMap(({viewport,samples,inputBoundary,inputFocus})=>[
+  ...samples.filter(({ratio,threshold})=>ratio<threshold).map(({selector,ratio,threshold})=>({selector,ratio,threshold})),
+  ...(inputBoundary<3?[{selector:"textarea boundary",ratio:inputBoundary,threshold:3}]:[]),
+  ...(inputFocus<3?[{selector:"textarea focus",ratio:inputFocus,threshold:3}]:[]),
+ ].map(violation=>({...violation,width:viewport.width})));
+ assert.deepEqual(violations,[],"The VED message list, composer and read-only status must remain readable");
 });
