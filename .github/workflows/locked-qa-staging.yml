@@ -44,6 +44,10 @@ on:
         description: "RECOVER STAGING only: original attempt holding the rollback snapshot"
         type: string
         default: ''
+      storage_inventory_sha256:
+        description: "VERIFY STAGING STORAGE BYTES only: independent native SQL inventory SHA-256"
+        type: string
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -877,5 +881,5 @@ jobs:
       - name: Verify physical Staging Storage bytes without mutations
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
+          FQ_STORAGE_INVENTORY_SHA256: ${{ inputs.storage_inventory_sha256 }}
         run: node scripts/release/locked-qa-storage-readback.mjs
