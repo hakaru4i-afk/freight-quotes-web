@@ -121,7 +121,7 @@ test('failed or skipped checkpoint never emits success or explicitly unlocks ear
 
 test('workflow keeps one release mutex, adds no dispatch mode or secret to Pages, and tests the lease code', ()=>{
   const src=readFileSync(new URL('../.github/workflows/locked-qa-staging.yml',import.meta.url),'utf8');
-  assert.match(src,/owner-portal-production-release'\) \}\}/);
+  assert.match(src,/\|\| 'owner-portal-production-release' \}\}/);
   const holder=src.match(/\n  checkpoint-lease:\n([\s\S]+?)\n  prepare:/)[1];
   assert.match(holder,/inputs.confirmation == 'RECONCILE QA CHECKPOINT'/);
   assert.match(holder,/PGSSLMODE: verify-full/);
