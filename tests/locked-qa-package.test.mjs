@@ -175,7 +175,7 @@ test('locked staging and portable evidence use independent hosted Linux runners 
 
 test('mobile staging dispatch requires an explicit selection and defaults to no deployment',()=>{
  const workflow=readFileSync(new URL('../.github/workflows/locked-qa-staging.yml',import.meta.url),'utf8');
- assert.match(workflow,/options: \['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION', 'RECOVER STAGING', 'PREPARE ISOLATED 2\.5', 'RECONCILE QA CHECKPOINT', 'PROBE QA LOCK SESSION', 'PROBE OWNER INIT LOCK'\]/);
+ assert.match(workflow,/options: \['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION', 'RECOVER STAGING', 'PREPARE ISOLATED 2\.5', 'RECONCILE QA CHECKPOINT', 'PROBE QA LOCK SESSION', 'PROBE OWNER INIT LOCK', 'VERIFY STAGING STORAGE BYTES'\]/);
  assert.match(workflow,/default: 'CANCEL'/);
  assert.match(workflow,/inputs\.confirmation == 'STAGING ONLY'/);
  assert.doesNotMatch(workflow,/inputs\.confirmation == 'CANCEL'/);
@@ -360,7 +360,8 @@ test('protected staging preflight runs before assembly, API deployment and Pages
 
 test('one-shot Owner init lock proof is isolated, protected and checks distinct PIDs',()=>{
  const workflow=readFileSync('.github/workflows/locked-qa-staging.yml','utf8');
- const probe=workflow.slice(workflow.indexOf('  qa-owner-init-lock-probe:'));
+ const probe=workflow.match(/^  qa-owner-init-lock-probe:\n([\s\S]*?)(?=^  [a-z0-9-]+:|(?![\s\S]))/m)?.[0]||'';
+ assert.ok(probe,'Owner init lock proof job is required');
  for(const required of ["inputs.confirmation == 'PROBE OWNER INIT LOCK'","github.ref_protected","github.run_attempt == 1","vars.FREIGHT_QA_BROKER_WINDOW == ''","permissions: {}","environment: isolated-qa","PGUSER: fq_staging_qa_lock.ibclzdkxiozbzmniiygv","PGSSLMODE: verify-full","secrets.FQ_STAGING_QA_LOCK_PASSWORD","lock_probe('holder')","lock_probe('challenger')","55P03","$observed\" != \"$challenger","OWNER_INIT_ADMIN_CONFLICT_PASS"]) assert.ok(probe.includes(required),required);
  assert.doesNotMatch(probe,/SUPABASE_ACCESS_TOKEN|deploy-pages|pages: write/);
  const sql=readFileSync('scripts/release/locked-qa-owner-lock-probe.sql','utf8');
