@@ -184,6 +184,15 @@ async function serveContrastFixture(page,role,requests,{resetRequests=[],support
    assert.ok(Array.isArray(report.rows)&&Array.isArray(report.sources),"REPORT_FIXTURE_CONTRACT");
    return route.fulfill({status:200,headers,json:report});
   }
+  if(url.pathname.endsWith("/api/procurement-rfq")){
+   if(!["owner","purchasing","supplier"].includes(role)||route.request().method()!=="GET")
+    return route.fulfill({status:403,headers,json:{error:"Forbidden"}});
+   return route.fulfill({status:200,headers,json:{
+    rfqs:[{id:"f5802472-fd93-491a-bae6-4c8ae8178a15",title:"RFQ contrast sample",requirements:"QA fixture",supplier_login:"qa-supplier@example.invalid",state:"open"}],
+    suppliers:[{email:"qa-supplier@example.invalid",name:"QA supplier"}],
+    can_create:role!=="supplier",can_respond:role==="supplier"
+   }});
+  }
   // Owner Service Level overview is not a generic list. Cd reads both
   // arrays directly; a 200 without rules/policies is a malformed fixture.
   if(url.pathname.endsWith("/api/service-level")&&url.searchParams.get("overview")==="1"&&route.request().method()==="GET"){
@@ -288,6 +297,10 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
       await items.nth(index).click({timeout:5000});
       await shell.first().waitFor({state:"visible",timeout:8000});
       await page.waitForTimeout(350);
+      if(role==="owner"&&entry.href==="#procurement-rfq"){
+       const rfq=page.locator("section.section[aria-label]").filter({has:page.getByText("RFQ contrast sample",{exact:true})});
+       await rfq.locator("form select[required]").waitFor({state:"visible",timeout:8000});
+      }
       if(entry.register){
        await page.waitForFunction(name=>new URL(location.href).searchParams.get("ownerView")===name,entry.register);
        const workspace=page.locator("#ow-workspace");
