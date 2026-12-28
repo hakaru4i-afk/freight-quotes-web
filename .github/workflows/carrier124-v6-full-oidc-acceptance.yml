@@ -1,6 +1,28 @@
 name: Carrier124 v6 protected full real browser acceptance
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "Existing Carrier124 acceptance, or exact one-off Storage byte readback (no E2E)"
+        type: choice
+        options: [carrier124, storage-byte-readback]
+        default: carrier124
+      storage_bitmap:
+        description: "Exact redacted accepted-index bitmap, base64url"
+        type: string
+        default: ''
+      storage_accepted_sha256:
+        description: "Frozen accepted leaf-pair aggregate SHA-256"
+        type: string
+        default: ''
+      storage_accepted_count:
+        description: "Frozen accepted count"
+        type: string
+        default: ''
+      storage_recipient:
+        description: "Ephemeral evidence encryption RSA public SPKI DER, base64url (never private key)"
+        type: string
+        default: ''
 permissions:
   contents: read
   id-token: write
@@ -9,7 +31,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   real-carrier124-full:
-    if: startsWith(vars.FREIGHT_QA_BROKER_WINDOW, 'task25-') == false && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    if: startsWith(vars.FREIGHT_QA_BROKER_WINDOW, 'task25-') == false && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode != 'storage-byte-readback' && inputs.storage_bitmap == '' && inputs.storage_accepted_sha256 == '' && inputs.storage_accepted_count == '' && inputs.storage_recipient == ''
     environment: isolated-qa
     runs-on: [self-hosted, Linux, freight-mac-ci-vm]
     timeout-minutes: 55
@@ -106,3 +128,65 @@ jobs:
       - name: Close Carrier124 synthetic broker leases and disable all test users
         if: always()
         run: node tests/carrier124-ci-oidc-bindings.mjs --finish
+  storage-byte-readback:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.mode == 'storage-byte-readback'
+    environment:
+      name: isolated-qa
+      deployment: false
+    # Same existing release lease; never share with a publication or live E2E.
+    concurrency:
+      group: owner-portal-production-release
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify exact readback and cleanup contract offline
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --test tests/locked-qa-storage-oidc.test.mjs
+      - name: Prepare immutable redacted intent before provider writes
+        env:
+          FQ_STORAGE_BITMAP: ${{ inputs.storage_bitmap }}
+          FQ_STORAGE_ACCEPTED_SHA: ${{ inputs.storage_accepted_sha256 }}
+          FQ_STORAGE_ACCEPTED_COUNT: ${{ inputs.storage_accepted_count }}
+          FQ_STORAGE_RECIPIENT: ${{ inputs.storage_recipient }}
+        run: node scripts/release/locked-qa-storage-oidc.mjs prepare "$RUNNER_TEMP/fq-storage-oidc"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: storage-probe-intent-${{ github.run_id }}-attempt-1
+          path: |
+            ${{ runner.temp }}/fq-storage-oidc/intent.json
+            ${{ runner.temp }}/fq-storage-oidc/encrypted-intent.json
+          if-no-files-found: error
+          retention-days: 2
+      - name: Read only missing physical bytes using a temporary, OIDC-authenticated probe
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/release/locked-qa-storage-oidc.mjs execute "$RUNNER_TEMP/fq-storage-oidc"
+      - name: Independently verify and remove only the exact temporary function
+        if: always()
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/release/locked-qa-storage-oidc.mjs cleanup "$RUNNER_TEMP/fq-storage-oidc"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: storage-probe-encrypted-proof-${{ github.run_id }}-attempt-1
+          # PUBLIC repository. Never upload state, raw names, leaves or secrets.
+          path: |
+            ${{ runner.temp }}/fq-storage-oidc/summary.json
+            ${{ runner.temp }}/fq-storage-oidc/encrypted-leaves.json
+            ${{ runner.temp }}/fq-storage-oidc/cleanup.json
+          if-no-files-found: error
+          retention-days: 2
