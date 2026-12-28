@@ -5,14 +5,12 @@ import {pathToFileURL} from 'node:url';
 // SQL, bucket names, credentials, filenames, uploads, writes or deployment.
 const PROJECT='ibclzdkxiozbzmniiygv';
 const MANAGEMENT=`https://api.supabase.com/v1/projects/${PROJECT}`;
-const STORAGE=`https://${PROJECT}.supabase.co/storage/v1/object/authenticated`;
+const STORAGE=`https://${PROJECT}.supabase.co/storage/v1/object`;
 const BUCKETS=['freight-documents','freight-documents-qa-rc20261110'];
 const MAX_OBJECTS=2500, MAX_TOTAL=256*1024, MAX_FILE=16*1024;
-const READ_SQL=`SELECT id::text, bucket_id, name, version::text, updated_at::text,
-  (metadata->>'size') AS size, trim(both '"' from metadata->>'eTag') AS etag
-  FROM storage.objects
-  WHERE bucket_id IN ('freight-documents','freight-documents-qa-rc20261110')
-  ORDER BY bucket_id COLLATE "C", name COLLATE "C" LIMIT 2501`;
+const PAGE_LIMIT=1000, MAX_PAGES=4;
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const sha64=/^[0-9a-f]{64}$/;
 const sha=(v,algorithm='sha256')=>createHash(algorithm).update(v).digest('hex');
 const failure=code=>Object.assign(new Error(code),{safeCode:code});
 const need=(valid,code)=>{if(!valid)throw failure(code);};
@@ -26,8 +24,7 @@ export function validateInventory(rows){
   let total=0;
   const normalized=rows.map(r=>{
     need(r&&BUCKETS.includes(r.bucket_id)&&pathOK(r.name),'INVENTORY_PATH');
-    need(typeof r.id==='string'&&/^[0-9a-f-]{36}$/i.test(r.id)&&typeof r.version==='string'&&r.version.length>0&&r.version.length<=128,'INVENTORY_IDENTITY');
-    need(typeof r.updated_at==='string'&&r.updated_at.length>0&&r.updated_at.length<=128,'INVENTORY_TIMESTAMP');
+    need(typeof r.id==='string'&&uuid.test(r.id),'INVENTORY_IDENTITY');
     need((typeof r.size==='string'&&/^(0|[1-9][0-9]*)$/.test(r.size))||Number.isSafeInteger(r.size),'INVENTORY_SIZE');
     const size=Number(r.size);
     need(Number.isSafeInteger(size)&&size>=0&&size<=MAX_FILE,'INVENTORY_SIZE');
@@ -36,11 +33,15 @@ export function validateInventory(rows){
     need(!seen.has(key)&&!ids.has(r.id),'INVENTORY_DUPLICATE');
     seen.add(key);ids.add(r.id);total+=size;
     counts[r.bucket_id].objects++;counts[r.bucket_id].bytes+=size;
-    return {id:r.id,bucket_id:r.bucket_id,name:r.name,version:r.version,updated_at:r.updated_at,size,etag:r.etag.toLowerCase()};
+    return {id:r.id,bucket_id:r.bucket_id,name:r.name,size,etag:r.etag.toLowerCase()};
   });
   need(total<=MAX_TOTAL&&BUCKETS.every(b=>counts[b].objects>0),'INVENTORY_BOUND');
   normalized.sort((a,b)=>compare(a.bucket_id,b.bucket_id)||compare(a.name,b.name));
-  return {rows:normalized,counts,total,digest:sha(JSON.stringify(normalized))};
+  // The expected digest is independently computed by read-only SQL. Length-prefix
+  // every UTF-8 field to avoid delimiter ambiguity; use the same byte order.
+  const canonical=normalized.map(r=>[r.bucket_id,r.name,r.id,String(r.size),r.etag]
+    .map(v=>Buffer.byteLength(v,'utf8')+':'+v).join('')).join('\n');
+  return {rows:normalized,counts,total,digest:sha(canonical)};
 }
 
 async function boundedBody(response,max,code){
@@ -57,10 +58,11 @@ async function boundedBody(response,max,code){
   return Buffer.concat(chunks,length);
 }
 
-export async function verifyStorage({token,catalogToken,fetcher=fetch,signal=AbortSignal.timeout(7*60*1000)}={}){
+export async function verifyStorage({token,expectedCatalogSha256,fetcher=fetch,signal=AbortSignal.timeout(7*60*1000)}={}){
   need(typeof token==='string'&&token.length>0,'MANAGEMENT_TOKEN_MISSING');
-  // Existing Staging database-read credential: never reuse the deployment credential for SQL.
-  need(typeof catalogToken==='string'&&catalogToken.length>0&&catalogToken!==token,'CATALOG_READ_TOKEN_REQUIRED');
+  // No runner SQL access. The owner-only manual job receives only the separately
+  // obtained native catalog digest. Names and database credentials never enter inputs.
+  need(typeof expectedCatalogSha256==='string'&&sha64.test(expectedCatalogSha256),'INDEPENDENT_CATALOG_DIGEST_REQUIRED');
   const abort=new AbortController();
   const request=async(url,options,step,max,timeout)=>{
     let response;
@@ -75,26 +77,48 @@ export async function verifyStorage({token,catalogToken,fetcher=fetch,signal=Abo
     const body=await request(url,options,step,2*1024*1024,30000);
     try{return JSON.parse(body.toString('utf8'));}catch{throw failure(`${step}_JSON`);}
   };
-  const getInventory=async()=>validateInventory(await json(`${MANAGEMENT}/database/query/read-only`,{
-    method:'POST',headers:{Authorization:`Bearer ${catalogToken}`,'Content-Type':'application/json'},body:JSON.stringify({query:READ_SQL})},'CATALOG'));
-  const before=await getInventory(); // Fail before requesting any credential or object if catalog access is denied.
+  // Existing Management credential has an independent documented API-key read
+  // permission boundary. No fallback, scope changes, new key, or guessed key ID.
   const keyList=await json(`${MANAGEMENT}/api-keys?reveal=false`,{method:'GET',headers},'KEY_METADATA');
   need(Array.isArray(keyList),'KEY_METADATA_SHAPE');
-  const candidates=keyList.filter(k=>k?.name==='service_role'&&k.type==='legacy');
+  const candidates=keyList.filter(k=>k?.name==='default'&&k.type==='secret');
   need(candidates.length===1&&typeof candidates[0].id==='string'&&/^[a-z0-9_-]{1,100}$/i.test(candidates[0].id),'KEY_IDENTITY');
   const id=candidates[0].id;
   const item=await json(`${MANAGEMENT}/api-keys/${encodeURIComponent(id)}?reveal=true`,{method:'GET',headers},'KEY_READ');
-  need(item?.id===id&&item.name==='service_role'&&item.type==='legacy'&&typeof item.api_key==='string','KEY_RESPONSE');
-  const key=item.api_key;
-  let claims;
-  try{const parts=key.split('.');need(parts.length===3&&parts.every(p=>/^[A-Za-z0-9_-]+$/.test(p)),'KEY_JWT');claims=JSON.parse(Buffer.from(parts[1],'base64url').toString());}
-  catch{throw failure('KEY_JWT');}
-  need(claims.role==='service_role'&&claims.ref===PROJECT&&Number.isFinite(claims.exp)&&claims.exp>Date.now()/1000,'KEY_SCOPE');
-  const dataHeaders={apikey:key,Authorization:`Bearer ${key}`,'Accept-Encoding':'identity'};
+  need(item?.id===id&&item.name==='default'&&item.type==='secret'&&typeof item.api_key==='string'&&/^sb_secret_[A-Za-z0-9_-]+$/.test(item.api_key),'KEY_RESPONSE');
+  // Opaque server-side API key, for this fixed provider project only; never
+  // output/persist or send it to a browser, as JWT, or to Management.
+  const dataHeaders={apikey:item.api_key,'Accept-Encoding':'identity'};
+  const getInventory=async()=>{
+    const rows=[];
+    for(const bucket of BUCKETS){
+      let cursor;const cursors=new Set();
+      for(let page=0;;page++){
+        need(page<MAX_PAGES,'LIST_PAGE_BOUND');
+        const query={prefix:'',limit:PAGE_LIMIT,with_delimiter:false,sortBy:{column:'name',order:'asc'}};
+        if(cursor!==undefined)query.cursor=cursor;
+        const res=await json(`${STORAGE}/list-v2/${bucket}`,{
+          method:'POST',headers:{...dataHeaders,'Content-Type':'application/json'},
+          body:JSON.stringify(query)},'LIST');
+        need(res&&Array.isArray(res.objects)&&res.objects.length<=PAGE_LIMIT&&Array.isArray(res.folders)&&res.folders.length===0&&typeof res.hasNext==='boolean','LIST_SHAPE');
+        for(const r of res.objects){
+          need(r&&r.metadata&&typeof r.metadata==='object'&&typeof r.metadata.eTag==='string','LIST_OBJECT_METADATA');
+          rows.push({bucket_id:bucket,name:r.name,id:r.id,size:r.metadata.size,etag:r.metadata.eTag.replace(/^"+|"+$/g,'')});
+          need(rows.length<=MAX_OBJECTS,'INVENTORY_COUNT');
+        }
+        if(!res.hasNext)break;
+        need(res.objects.length>0&&typeof res.nextCursor==='string'&&res.nextCursor.length>0&&res.nextCursor.length<=8192&&!cursors.has(res.nextCursor),'LIST_CURSOR');
+        cursors.add(res.nextCursor);cursor=res.nextCursor;
+      }
+    }
+    return validateInventory(rows);
+  };
+  const before=await getInventory();
+  need(before.digest===expectedCatalogSha256,'INDEPENDENT_CATALOG_MISMATCH');
   const digests=new Array(before.rows.length);
   const verifyOne=async i=>{
     const row=before.rows[i];
-    const url=`${STORAGE}/${row.bucket_id}/${row.name.split('/').map(encodeURIComponent).join('/')}`;
+    const url=`${STORAGE}/authenticated/${row.bucket_id}/${row.name.split('/').map(encodeURIComponent).join('/')}`;
     const body=await request(url,{method:'GET',headers:dataHeaders},'OBJECT',row.size,12000);
     need(body.length===row.size,'OBJECT_LENGTH');
     need(sha(body,'md5')===row.etag,'OBJECT_MD5');
@@ -115,11 +139,11 @@ export async function verifyStorage({token,catalogToken,fetcher=fetch,signal=Abo
   const after=await getInventory();
   need(after.digest===before.digest,'INVENTORY_CHANGED');
   return {scope:'STAGING_PHYSICAL_BYTES_SNAPSHOT_ONLY',project:PROJECT,objects:before.rows.length,bytes:before.total,buckets:before.counts,
-    catalogSha256:before.digest,physicalSha256:sha(JSON.stringify(digests)),sameCatalogBeforeAfter:true,matchedMd5:before.rows.length,
+    catalogSha256:before.digest,independentCatalogMatched:true,physicalSha256:sha(JSON.stringify(digests)),sameCatalogBeforeAfter:true,matchedMd5:before.rows.length,
     writes:0,continuousAckVerified:false,productionAuthorized:false};
 }
 
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
-  try{const result=await verifyStorage({token:process.env.SUPABASE_ACCESS_TOKEN,catalogToken:process.env.FQ_TASK25_DB_READ_TOKEN});console.log('STAGING_STORAGE_PHYSICAL_READBACK_PASS',JSON.stringify(result));}
+  try{const result=await verifyStorage({token:process.env.SUPABASE_ACCESS_TOKEN,expectedCatalogSha256:process.env.FQ_STORAGE_INVENTORY_SHA256});console.log('STAGING_STORAGE_PHYSICAL_READBACK_PASS',JSON.stringify(result));}
   catch(error){const code=typeof error?.safeCode==='string'&&/^[A-Z0-9_]{1,80}$/.test(error.safeCode)?error.safeCode:'UNEXPECTED_FAILURE';console.error('STAGING_STORAGE_PHYSICAL_READBACK_BLOCKED',code);process.exitCode=1;}
 }
