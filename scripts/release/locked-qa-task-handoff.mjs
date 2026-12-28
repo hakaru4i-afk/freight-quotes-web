@@ -16,7 +16,20 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 // Read the durable Owner and catalogue records in the same SQL snapshot.
 // Read the classification by its unique key before casting its text value to JSON.
 // Other settings deliberately contain plain text. The public inputs are digests.
-function snapshotQuery(schema) {
+function validDispatchPins(pins) {
+  return Array.isArray(pins) && pins.length === 2 &&
+    pins.every(pin => typeof pin === 'string' && pin.length === 64 && sha256.test(pin)) &&
+    pins[0] !== pins[1];
+}
+
+function snapshotQuery(schema, pins) {
+  requireCheck(schema === isolatedSchema || schema === 'freight', 'STAGING_TASK_HANDOFF_SCHEMA_INVALID');
+  // A previous protected read-only request succeeded with its SQL in query.
+  // Avoid the parameter-array transport while preserving the database timeout.
+  // Only exactly two distinct, canonical lowercase SHA-256 values may be
+  // interpolated. No other user-provided data enters the SQL.
+  requireCheck(validDispatchPins(pins), 'TWO_DISTINCT_STAGING_TASK_DIGESTS_REQUIRED');
+  const pinLiterals = pins.map(pin => "'" + pin + "'").join(', ');
   return `
 WITH candidates AS (
   SELECT t.*, encode(sha256(convert_to(t.dispatch_key::text, 'UTF8')), 'hex') AS dispatch_digest
@@ -29,7 +42,7 @@ FROM candidates t
 JOIN ${schema}.portal_feedback_requests f ON f.id = t.feedback_id
 JOIN ${schema}.engineering_register_entries e
   ON e.id = t.record_id AND e.register_name = t.register_name AND e.source_key = t.source_key
-WHERE t.dispatch_digest IN ($1, $2)
+WHERE t.dispatch_digest IN (${pinLiterals})
   AND t.decision = 'in_progress' AND t.dispatch_status = 'pending'
   AND t.deadline IS NOT NULL AND t.github_base_sha IS NULL AND t.github_run_id IS NULL
 ${schema === isolatedSchema ? '  AND t.review_sha IS NULL AND t.checks_passed IS FALSE\n' : ''}  AND t.last_error = '' AND t.github_branch = 'owner-task/' || t.dispatch_key::text
@@ -70,6 +83,49 @@ ${schema === isolatedSchema ? '  AND t.review_sha IS NULL AND t.checks_passed IS
   )
 ORDER BY t.dispatch_digest
 LIMIT 3`;
+}
+
+// On a rejected request retain only a bounded, allowlisted PostgreSQL code.
+// Never publish provider text, SQL, details, query parameters, or credentials.
+const readbackSqlStates = new Set([
+  '0A000', '22023', '22P02', '25P02', '26000', '42501', '42601', '42703',
+  '42883', '42P01', '42P08', '42P18', '57014'
+]);
+async function readbackSqlState(response) {
+  if (response.status !== 400 || !response.body?.getReader ||
+      !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) return '';
+  try {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder('utf-8', {fatal: true});
+    let size = 0, body = '';
+    try {
+      while (true) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > 4096) {
+          await reader.cancel();
+          return '';
+        }
+        body += decoder.decode(value, {stream: true});
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    const error = JSON.parse(body + decoder.decode());
+    if (!error || typeof error !== 'object' || Array.isArray(error)) return '';
+    const codes = [error.code, error.sqlstate, error.sql_state,
+      error.error?.code, error.error?.sqlstate, error.error?.sql_state];
+    for (const message of [error.message, error.error?.message]) {
+      if (typeof message !== 'string') continue;
+      const match = message.match(/^(?:Failed to run sql query:\s*)?ERROR:\s*([A-Z0-9]{5}):(?:\s|$)/);
+      if (match) codes.push(match[1]);
+    }
+    const found = new Set(codes.filter(code => readbackSqlStates.has(code)));
+    return found.size === 1 ? [...found][0] : '';
+  } catch {
+    return '';
+  }
 }
 
 async function readIsolatedRuntime(lock, token, fetcher) {
@@ -149,7 +205,7 @@ export async function prepareStagingOwnerHandoff(env, fetcher = fetch) {
     env.GITHUB_RUN_ATTEMPT === '1' && sha.test(env.GITHUB_SHA ?? '') && runId.test(env.GITHUB_RUN_ID ?? ''),
     'STAGING_TASK_HANDOFF_CONTEXT_DENIED');
   const pins = String(env.FQ_STAGING_TASK_DISPATCH_DIGESTS ?? '').split(',');
-  requireCheck(pins.length === 2 && pins.every(pin => pin.length === 64 && sha256.test(pin)) && pins[0] !== pins[1],
+  requireCheck(validDispatchPins(pins),
     'TWO_DISTINCT_STAGING_TASK_DIGESTS_REQUIRED');
   pins.sort();
   requireCheck(env.SUPABASE_ACCESS_TOKEN, 'STAGING_TASK_HANDOFF_READ_CREDENTIAL_REQUIRED');
@@ -163,9 +219,13 @@ export async function prepareStagingOwnerHandoff(env, fetcher = fetch) {
   const response = await fetcher(`${provider}/database/query/read-only`, {
     method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(12_000),
     headers: {authorization: `Bearer ${databaseToken}`, 'content-type': 'application/json'},
-    body: JSON.stringify({query: snapshotQuery(schema), parameters: pins, disable_statement_timeout: false})
+    body: JSON.stringify({query: snapshotQuery(schema, pins), disable_statement_timeout: false})
   });
-  requireCheck(response.ok, 'STAGING_TASK_HANDOFF_READBACK_DENIED_HTTP_' + response.status);
+  if (!response.ok) {
+    const sqlstate = await readbackSqlState(response);
+    requireCheck(false, 'STAGING_TASK_HANDOFF_READBACK_DENIED_HTTP_' + response.status +
+      (sqlstate ? '_SQLSTATE_' + sqlstate : ''));
+  }
   const rows = await response.json();
   requireCheck(Array.isArray(rows) && rows.length === 2, 'STAGING_TASK_HANDOFF_NATIVE_IDENTITIES_UNVERIFIED');
   const distinct = field => new Set(rows.map(row => row[field])).size === 2;
