@@ -957,6 +957,7 @@ jobs:
       - name: Verify two independent Staging Owner task identities
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FQ_TASK25_DB_READ_TOKEN: ${{ inputs.owner_task_staging && secrets.FQ_TASK25_DB_READ_TOKEN || '' }}
           GH_TOKEN: ${{ inputs.owner_task_staging && github.token || '' }}
           FQ_STAGING_TASK_DISPATCH_DIGESTS: ${{ inputs.task_dispatch_digests }}
         shell: bash
