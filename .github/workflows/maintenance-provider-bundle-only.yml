@@ -14,6 +14,7 @@ on:
           - compile-only
           - staging-only
           - staging-scale
+          - shared-staging-bundle
         default: compile-only
 permissions:
   contents: read
@@ -42,6 +43,20 @@ jobs:
           assert 'ref: a2d79dbcb13eb63966f88354361a46d2432a54ac' in protected
           assert 'node "$GITHUB_WORKSPACE/provider-source/scripts/release/check-maintenance-provider-bundles.mjs"' in protected
           assert 'actions/deploy-pages' not in protected and 'id-token: write' not in protected
+          shared = protected.split('\n  provider-shared-staging-bundle:\n',1)[1]
+          assert "inputs.mode == 'shared-staging-bundle'" in shared
+          assert "github.triggering_actor == 'hakaru4i-afk'" in shared
+          assert "github.repository == 'hakaru4i-afk/freight-quotes-web'" in shared
+          assert "github.actor_id == '349383214'" in shared
+          assert 'github.ref_protected' in shared and "github.run_attempt == '1'" in shared
+          import re
+          sha = re.search(r'^          ref: ([0-9a-f]{40})$', shared, re.M)
+          assert sha and ("rev-parse HEAD)\" = " + sha.group(1)) in shared
+          assert 'name: isolated-qa' in shared and 'deployment: false' in shared
+          assert "vars.FREIGHT_QA_BROKER_WINDOW == ''" in shared
+          assert 'BACKEND_QA_READ_TOKEN' in shared and 'BACKEND_RELEASE_TOKEN_V2' not in shared
+          assert 'shared-staging-maintenance-provider.mjs" compile-only' in shared
+          assert ' --apply' not in shared and 'github-pages' not in shared
           PY
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
@@ -115,3 +130,39 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           QA_PROVIDER_PROBE_COUNT: ${{ inputs.mode == 'staging-scale' && '17' || '2' }}
         run: node scripts/release/maintenance-provider-staging.mjs
+
+  provider-shared-staging-bundle:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk' && github.run_attempt == '1' && vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.mode == 'shared-staging-bundle'
+    environment:
+      name: isolated-qa
+      deployment: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          ref: 81d48180367b4c1aa6a8a7bbc0d64c5311149669
+          path: provider-source
+          token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify exact backend and pinned provider CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C "$GITHUB_WORKSPACE/provider-source" rev-parse HEAD)" = 81d48180367b4c1aa6a8a7bbc0d64c5311149669
+          (cd "$GITHUB_WORKSPACE/provider-source"; node --test tests/shared-staging-maintenance.test.mjs tests/shared-staging-maintenance-provider.test.mjs; git diff --exit-code; git diff --cached --exit-code)
+          umask 077
+          mkdir -p "$RUNNER_TEMP/fq-shared-staging-cli"
+          cd "$RUNNER_TEMP/fq-shared-staging-cli"
+          curl --proto '=https' -fLsS --max-time 60 'https://github.com/supabase/cli/releases/download/v2.122.0/supabase_2.122.0_linux_amd64.tar.gz' -o cli.tgz
+          echo '59ed066847b98d7461c60e9109d40cab6b9756177ce06ebb05b51338519f5136  cli.tgz' | sha256sum --check
+          tar -xzf cli.tgz --no-same-owner supabase
+      - name: Compile exact shared Staging candidate and rollback without publishing
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node "$GITHUB_WORKSPACE/provider-source/scripts/release/shared-staging-maintenance-provider.mjs" compile-only "$RUNNER_TEMP/fq-shared-staging-cli/supabase"
