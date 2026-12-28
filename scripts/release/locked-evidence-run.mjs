@@ -26,7 +26,8 @@ export function runReceipt(lock, kind, env = process.env) {
   if (candidate) requireCheck(candidate.lock.frontendSha === lock.frontendSha &&
     candidate.lock.backendSha === lock.backendSha, 'ISOLATED_CANDIDATE_EVIDENCE_PAIR_MISMATCH');
   return {...lock, kind, runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, workflowSha: env.GITHUB_SHA,
-    ...(candidate ? {scope: 'isolated-candidate', taskIdentity: candidate.taskIdentity, productionAuthorized: false} : {})};
+    ...(candidate ? {scope: 'isolated-candidate', taskIdentity: candidate.taskIdentity,
+      dispatchDigest: candidate.dispatchDigest, productionAuthorized: false} : {})};
 }
 
  

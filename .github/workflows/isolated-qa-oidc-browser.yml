@@ -457,7 +457,7 @@ jobs:
         run: node tests/qa-task25-probe-evidence.mjs --receipt
       - name: Select required retry groups from verified full-run receipt
         id: select_retry
-        if: env.RETRY_SOURCE_RUN_ID != '' || (env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.CABINET_ONLY != 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '')
+        if: env.FREIGHT_ISOLATED_CANDIDATE_LOCK != 'true' && (env.RETRY_SOURCE_RUN_ID != '' || (env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && env.REMAINING_ONLY != 'true' && env.CLEANUP_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.CABINET_ONLY != 'true' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == ''))
         env:
           QA_REQUEST: ${{ inputs.qa_request }}
           GH_TOKEN: ${{ github.token }}
@@ -899,7 +899,7 @@ jobs:
           node --input-type=module -e 'import assert from "node:assert/strict"; import {readFileSync} from "node:fs";const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};assert.deepEqual(read(process.argv[1]),read(process.argv[2]));' "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/after.json"
       - name: Record exact full-run retry source
         id: record_retry_source
-        if: env.TASK25_RETRY_FROM == '' && env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (always() && env.LOCKED_QA_DIR != '' && steps.qa_auth.outcome == 'success' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.RETRY_SOURCE_RUN_ID == '') && env.CABINET_ONLY != 'true'
+        if: env.FREIGHT_ISOLATED_CANDIDATE_LOCK != 'true' && env.TASK25_RETRY_FROM == '' && env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (always() && env.LOCKED_QA_DIR != '' && steps.qa_auth.outcome == 'success' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.RETRY_SOURCE_RUN_ID == '') && env.CABINET_ONLY != 'true'
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           QA_RESULT_CARRIER_PREFLIGHT: ${{ steps.carrier_preflight.outcome }}

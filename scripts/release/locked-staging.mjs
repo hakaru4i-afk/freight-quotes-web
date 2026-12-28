@@ -145,7 +145,8 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
   const expected=recovery||process.env.GITHUB_RUN_ID;
   requireCheck(origin.runId===expected&&origin.kind==='qa-staging'&&
    origin.frontendSha===lock.frontendSha&&origin.backendSha===lock.backendSha&&
-   origin.scope===active.scope&&origin.taskIdentity===active.taskIdentity,'QA_RECOVERY_ORIGIN_MISMATCH');
+   origin.scope===active.scope&&origin.taskIdentity===active.taskIdentity&&
+   origin.dispatchDigest===active.dispatchDigest,'QA_RECOVERY_ORIGIN_MISMATCH');
   if(recovery){
    requireCheck(origin.attempt===process.env.QA_RECOVERY_SOURCE_ATTEMPT,'QA_RECOVERY_ATTEMPT_MISMATCH');
    const run=ghJson('repos/hakaru4i-afk/freight-quotes-web/actions/runs/'+recovery+'/attempts/'+origin.attempt,process.env.GH_TOKEN);

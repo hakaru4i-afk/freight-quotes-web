@@ -21,7 +21,8 @@ test('candidate dispatch needs a separate protected pin and cannot authorize pro
   t.after(() => rmSync(directory, {recursive: true, force: true}));
   const original = {frontendSha: 'e'.repeat(40), backendSha: 'f'.repeat(40)};
   writeFileSync(join(directory, 'release-lock.json'), JSON.stringify(original));
-  const configPath = join(directory, 'isolated-candidate-lock.json');
+  mkdirSync(join(directory, 'release'));
+  const configPath = join(directory, 'release', 'isolated-candidate-lock.json');
   const moduleUrl = new URL('../scripts/release/locked-qa-owner-staging-lock.mjs', import.meta.url);
   const evidenceUrl = new URL('../scripts/release/locked-evidence-run.mjs', import.meta.url);
   const releaseUrl = new URL('../scripts/release/locked-release.mjs', import.meta.url);
@@ -42,11 +43,12 @@ test('candidate dispatch needs a separate protected pin and cannot authorize pro
     GITHUB_WORKFLOW_REF: web + '/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main',
     GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1', FREIGHT_ISOLATED_CANDIDATE_LOCK: 'true', ...overrides}});
   assert.throws(() => run(), /isolated-candidate-lock\.json/);
-  writeFileSync(configPath, JSON.stringify({...lock, taskIdentity: 'GH-FE-1'}));
+  writeFileSync(configPath, JSON.stringify({...lock, taskIdentity: 'GH-FE-1', dispatchDigest: input}));
   const receipt = JSON.parse(run());
   assert.equal(receipt.frontendSha, lock.frontendSha);
   assert.equal(receipt.backendSha, lock.backendSha);
   assert.equal(receipt.taskIdentity, 'GH-FE-1');
+  assert.equal(receipt.dispatchDigest, input);
   assert.equal(receipt.productionAuthorized, false);
   assert.equal(receipt.rejected, 'ISOLATED_CANDIDATE_CANNOT_AUTHORIZE_RELEASE');
   assert.throws(() => run({GITHUB_REF_PROTECTED: 'false'}), /ISOLATED_CANDIDATE_LOCK_REQUIRES_PROTECTED_WORKFLOW/);

@@ -75,7 +75,8 @@ export function findStagingProof(lock, inputSha256, token, {requireFrontend = tr
     verifyStagingRun(run, ghJson(base + '/attempts/' + run.run_attempt + '/jobs?per_page=100', token), matches[0], now);
     const proof = verifyStagingProof(downloadStagingProof(run.id, name, token), run);
     if (candidate ? proof.scope !== 'isolated-candidate' || proof.taskIdentity !== candidate.taskIdentity ||
-        proof.productionAuthorized !== false : proof.scope === 'isolated-candidate') continue;
+        proof.dispatchDigest !== candidate.dispatchDigest || proof.productionAuthorized !== false :
+        proof.scope === 'isolated-candidate') continue;
     if (proof.backendSha !== lock.backendSha || proof.package.qaInputSha256 !== inputSha256 ||
         (requireFrontend && proof.frontendSha !== lock.frontendSha)) continue;
     verifyQaPackageProof(proof.package, lock, inputSha256);
