@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const source=new URL('../test/manual-transport.js',import.meta.url);
 const script=readFileSync(source,'utf8');
 function install(path='/freight-quotes-web/test/manual/'){
- const calls=[],origin='https://hakaru4i-afk.github.io',location={pathname:path,origin},document={baseURI:origin+'/freight-quotes-web/test/'};
+ const calls=[],origin='https://hakaru4i-afk.github.io',location={pathname:path,origin},document={baseURI:origin+path};
  const window={fetch:async(url,options)=>{calls.push({url,options});return {ok:true};}};
  vm.runInNewContext(script,{URL,Request,Headers,Promise,Error,window,location,document});
  return {window,calls};
@@ -40,11 +40,27 @@ test('never send credentials to automated QA, Production, or untrusted hosts',as
 });
 test('manual HTML references separate scripts, never the QA transport; personal token namespace differs',()=>{
  const html=readFileSync(new URL('../test/manual/index.html',import.meta.url),'utf8');
- assert.match(html,/<base href="\.\.\/"/);assert.match(html,/manual-transport\.js/);assert.match(html,/manual-app\.js/);assert.match(html,/manual-chat\.js/);
+ assert.doesNotMatch(html,/<base\b/i);assert.match(html,/src="\.\.\/manual-transport\.js/);assert.match(html,/href="\.\.\/style\.css/);assert.match(html,/manual-transport\.js/);assert.match(html,/manual-app\.js/);assert.match(html,/manual-chat\.js/);
  assert.doesNotMatch(html,/staging-transport-20261111\.js|portal-release-status-20261117\.js/);
  const app=readFileSync(new URL('../test/manual-app.js',import.meta.url),'utf8');
  for(const key of ['session','preview','bootstrap'])assert.ok(app.includes('freight-manual-staging-ibclzdkxiozbzmniiygv-'+key));
  assert.ok(!app.includes('freight-staging-ibclzdkxiozbzmniiygv-'));
  const chat=readFileSync(new URL('../test/manual-chat.js',import.meta.url),'utf8');
  assert.ok(!chat.includes('freight-production-ooclsrndeygojtofuyte-preview'));assert.ok(chat.includes('freight-manual-staging-ibclzdkxiozbzmniiygv-preview'));
+});
+
+test('manual navigation stays manual; only explicit GET/HEAD assets resolve from parent',async()=>{
+ const {window,calls}=install();
+ const origin='https://hakaru4i-afk.github.io',page=origin+'/freight-quotes-web/test/manual/';
+ for(const fragment of ['#request-registry','?page=help','?ownerView=tasks#overview']){
+  assert.equal(new URL(fragment,page).pathname,'/freight-quotes-web/test/manual/');
+ }
+ await window.fetch('./alignment-role-help.json?x=1');
+ await window.fetch(page+'site-status.json',{cache:'no-store'});
+ await window.fetch(new URL('protocol-font.ttf',page));
+ assert.deepEqual(calls.map(c=>c.url),[origin+'/freight-quotes-web/test/alignment-role-help.json?x=1',origin+'/freight-quotes-web/test/site-status.json',origin+'/freight-quotes-web/test/protocol-font.ttf']);
+ await assert.rejects(window.fetch('./site-status.json',{method:'POST'}),/MANUAL_STAGE_STATIC_METHOD_BLOCKED/);
+ await assert.rejects(window.fetch('./site-status.json',{headers:{Authorization:'Bearer mock'}}),/MANUAL_STAGE_AUTH_DESTINATION_BLOCKED/);
+ await window.fetch('./unknown.json');
+ assert.equal(calls.at(-1).url,'./unknown.json');
 });
