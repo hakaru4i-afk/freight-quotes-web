@@ -52,7 +52,25 @@ const stage12Fixtures=Object.freeze({
  "tests/task12-role-robots.test.mjs":["931557323206b690a8fc5a0f5defd1b905fec8cf","845f4f0b7704c78824eca0673ff35c86ac4c1adf"],
  "tests/task2-execution-robots.test.mjs":["a538d90dfaf0b93cc1ded4daf6be4a18ab6a6c2e","c27e1ee951311b41b49c2f0c5d760c4323812a8f"]
 });
-const repairFor=sha=>sha===stage12SourceFrontend?{revision:stage12FixtureRevision,files:stage12Fixtures}:sha===sh90StartupFrontend?{revision:sh90StartupRevision,files:sh90StartupFixtures}:sha===repairedFrontend?{revision:fixtureRevision,files:fixtures}:sha===ownerEditorFrontend?{revision:ownerEditorRevision,files:ownerEditorFixtures}:sha===fqR01Frontend?{revision:fqR01Revision,files:fqR01Fixtures}:null;
+// Exact #467 isolated candidate on v97: historical tests match the reviewed SH91 fixture
+// preimages. Only the nine actually failed fixture files plus the VED VM schedule hook
+// are repaired. Served Staging byte assertions remain exact and are NOT overlaid.
+export const isolated467Frontend='bf27f883c64f3594d1f1ce7545e181a0116e80a1';
+// Native material commit: reviewed previous SH91 fixtures plus only the new VED VM fixture.
+const isolated467FixtureRevision='1e896aa1710a62a477cd51b5812a169c3a28fcae';
+const isolated467Fixtures=Object.freeze({
+ "tests/feedback-deadline-issue173.test.mjs":["4d21fc495ed599cb8ed7a8971bbe07878a80968b","72b5dfb373dd87f4d12ff0e6654d3bd7b4ed2fa0","scripts/release/fixtures/stage12-sh91/feedback-deadline-issue173.test.mjs"],
+ "tests/issue49-staging-check.test.mjs":["8a552e6748bd6a3c63d426eecf990e9f23b1dab0","e557e34e55abd0870340473be67d6077f75127ed","scripts/release/fixtures/stage12-sh91/issue49-staging-check.test.mjs"],
+ "tests/lw-carrier-winner-only-sh71.test.mjs":["7a518ced5a965a9a503f7e7cf6eda6dd2638c110","98ae8de47f528cec4f675bbd7c44f3ab06d44b4d","scripts/release/fixtures/stage12-sh91/lw-carrier-winner-only-sh71.test.mjs"],
+ "tests/owner-offer-scoring-r3.test.mjs":["a2b143be8f41f447068cafc1a541414047715168","b2e94aab4a0e2737d442aec70cb08685a9f71277","scripts/release/fixtures/stage12-sh91/owner-offer-scoring-r3.test.mjs"],
+ "tests/owner-offer-status-clarity-sh70.test.mjs":["6e44ff6b4073fe3df4be7312b7800e166d9b7480","b7cca8933b2381b2fab86ba43b92755507ed14c3","scripts/release/fixtures/stage12-sh91/owner-offer-status-clarity-sh70.test.mjs"],
+ "tests/portal-contrast-accessibility-browser.test.mjs":["f01f5a5dd65a030be2db194a6e48851585b904ab","96551cd80738b7d76411b5dc73076b4f8d879360"],
+ "tests/qa011-role-ui.test.mjs":["75c0a1fc358f94be18c2f3eb5957f6094116759b","8a5b8dd92c16d8e92a0d2c144a7853084d11cf7d","scripts/release/fixtures/stage12-sh91/qa011-role-ui.test.mjs"],
+ "tests/task1-create-form-browser.test.mjs":["f9279c4e7005da16ff2d5fdcca9fb87c7e4affb6","39d16be17684bd2225d3b0626a83e1382fb8be31"],
+ "tests/task12-role-robots.test.mjs":["931557323206b690a8fc5a0f5defd1b905fec8cf","845f4f0b7704c78824eca0673ff35c86ac4c1adf"],
+ "tests/ved-chat-list-reuse.test.mjs":["6aec5db541267c280a1a3c1693559c63391f3141","f58574d7a01ce8e82564464038aa6b8a94244339","scripts/release/fixtures/stage12-sh97/ved-chat-list-reuse.test.mjs"]
+});
+const repairFor=sha=>sha===isolated467Frontend?{revision:isolated467FixtureRevision,files:isolated467Fixtures}:sha===stage12SourceFrontend?{revision:stage12FixtureRevision,files:stage12Fixtures}:sha===sh90StartupFrontend?{revision:sh90StartupRevision,files:sh90StartupFixtures}:sha===repairedFrontend?{revision:fixtureRevision,files:fixtures}:sha===ownerEditorFrontend?{revision:ownerEditorRevision,files:ownerEditorFixtures}:sha===fqR01Frontend?{revision:fqR01Revision,files:fqR01Fixtures}:null;
 // The task 2.5 complete suite also checks the historical Owner handoff.
 const task25Frontend='57fd98d54f3962551cfa94e00d4089b8187a9ce5';
 const task25HistoricalHandoff=Object.freeze({
@@ -90,7 +108,8 @@ export function fixtureRepair(mode,candidate,frontendSha,trusted='.',scope='regr
    const target=resolve(candidate,path);
    check(lstatSync(target).isFile()&&!lstatSync(target).isSymbolicLink(),'INVALID_FIXTURE_PATH');
    check(git(candidate,'rev-parse','HEAD:'+path)===oldSha,'ORIGINAL_FIXTURE_MISMATCH');
-   check(sourcePath===path||(frontendSha===stage12SourceFrontend&&sourcePath==='scripts/release/fixtures/stage12-sh91/'+path.slice('tests/'.length)),'UNAPPROVED_FIXTURE_SOURCE_PATH');
+   check(sourcePath===path||((frontendSha===stage12SourceFrontend||frontendSha===isolated467Frontend)&&sourcePath==='scripts/release/fixtures/stage12-sh91/'+path.slice('tests/'.length))||
+    (frontendSha===isolated467Frontend&&path==='tests/ved-chat-list-reuse.test.mjs'&&sourcePath==='scripts/release/fixtures/stage12-sh97/ved-chat-list-reuse.test.mjs'),'UNAPPROVED_FIXTURE_SOURCE_PATH');
    check(git(trusted,'rev-parse',repair.revision+':'+sourcePath)===newSha,'REVIEWED_FIXTURE_MISMATCH');
    const bytes=execFileSync('git',['-C',trusted,'show',repair.revision+':'+sourcePath]);
    writeFileSync(target,bytes);

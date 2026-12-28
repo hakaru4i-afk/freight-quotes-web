@@ -264,7 +264,7 @@ jobs:
         run: |
           set -euo pipefail
           git diff --name-only "$BASE_SHA...$HEAD_SHA" > /tmp/fixture-diff.txt
-          if grep -Fxq 'scripts/release/locked-browser-fixtures.mjs' /tmp/fixture-diff.txt; then
+          if grep -Eq '^(scripts/release/(locked-browser-fixtures|pr-fixture-targets)\.mjs|tests/pr-fixture-targets\.test\.mjs)$' /tmp/fixture-diff.txt; then
             echo "locked_fixture=true" >> "$GITHUB_OUTPUT"
           else
             echo "locked_fixture=false" >> "$GITHUB_OUTPUT"
@@ -309,25 +309,40 @@ jobs:
         run: |
           npm install --no-save --ignore-scripts playwright@1.56.1
           npx playwright install --with-deps chromium
+      - name: Verify PR-only fixture target selection fails closed
+        if: steps.changed.outputs.locked_fixture == 'true'
+        run: node --test tests/pr-fixture-targets.test.mjs
       - name: Verify reviewed fixture corrections on the exact locked candidate
         if: steps.changed.outputs.locked_fixture == 'true'
         shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           trusted="$PWD"
-          frontend=$(node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; console.log(readLock().frontendSha)')
-          git merge-base --is-ancestor "$frontend" HEAD
-          dir=$(mktemp -d)
-          candidate="$dir/source"
-          trap 'git -C "$trusted" worktree remove --force "$candidate" 2>/dev/null || true; rm -rf "$dir"' EXIT
-          git worktree add --detach "$candidate" "$frontend"
-          ln -s "$trusted/node_modules" "$candidate/node_modules"
-          node scripts/release/locked-browser-fixtures.mjs apply "$candidate" "$frontend" "$trusted" complete-regression > "$dir/proof.json"
-          mapfile -t files < <(node -e 'const p=require(process.argv[1]); if(!p || !Object.keys(p.files).length) process.exit(1); for(const f of Object.keys(p.files)) console.log(f)' "$dir/proof.json")
-          test "${#files[@]}" -gt 0
-          for path in "${files[@]}"; do [[ "$path" =~ ^tests/[A-Za-z0-9._-]+\.test\.mjs$ ]]; done
-          (cd "$candidate"; mkdir -p reports; node --test --test-concurrency=2 "${files[@]}")
-          node scripts/release/locked-browser-fixtures.mjs verify "$candidate" "$frontend" "$trusted" complete-regression
+          targets=$(node scripts/release/pr-fixture-targets.mjs "$BASE_SHA")
+          test -n "$targets"
+          validate_target() (
+            local frontend="$1"
+            [[ "$frontend" =~ ^[a-f0-9]{40}$ ]]
+            git merge-base --is-ancestor "$frontend" HEAD
+            local dir candidate manifest
+            dir=$(mktemp -d)
+            candidate="$dir/source"
+            trap 'git -C "$trusted" worktree remove --force "$candidate" 2>/dev/null || true; rm -rf "$dir"' EXIT
+            git worktree add --detach "$candidate" "$frontend"
+            test "$(git -C "$candidate" rev-parse HEAD)" = "$frontend"
+            ln -s "$trusted/node_modules" "$candidate/node_modules"
+            node scripts/release/locked-browser-fixtures.mjs apply "$candidate" "$frontend" "$trusted" complete-regression > "$dir/proof.json"
+            manifest=$(node -e 'const p=require(process.argv[1]); if(!p || !Object.keys(p.files).length) process.exit(1); for(const f of Object.keys(p.files)) console.log(f)' "$dir/proof.json")
+            test -n "$manifest"
+            mapfile -t files <<< "$manifest"
+            test "${#files[@]}" -gt 0
+            for path in "${files[@]}"; do [[ "$path" =~ ^tests/[A-Za-z0-9._-]+\.test\.mjs$ ]]; done
+            (cd "$candidate"; mkdir -p reports; node --test --test-concurrency=2 "${files[@]}")
+            node scripts/release/locked-browser-fixtures.mjs verify "$candidate" "$frontend" "$trusted" complete-regression
+          )
+          while IFS= read -r frontend; do validate_target "$frontend"; done <<< "$targets"
       - name: Run three affected browser files with unchanged assertions
         if: steps.changed.outputs.run == 'true'
         run: |
