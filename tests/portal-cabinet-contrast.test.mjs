@@ -507,7 +507,10 @@ test("real Owner password-reset request and form contrast without submission",{t
 });
 
 test("anonymous public entry and Support dialog contrast",{timeout:60000},async()=>{
- const browser=await chromium.launch(launchOptions);
+ // Native address autofill requires newer full Chromium. The pinned CI shell
+ // measures the populated field as part of the same contrast assertions.
+ const nativeAutofill=process.env.CONTRAST_NATIVE_ADDRESS_AUTOFILL==="1";
+ const browser=await chromium.launch(nativeAutofill?{...launchOptions,channel:"chromium"}:launchOptions);
  const protocol=[];
  const supportTitle={ru:"Поддержка",en:"Support",zh:"支持"}[auditLanguage];
  try {
@@ -580,22 +583,25 @@ test("anonymous public entry and Support dialog contrast",{timeout:60000},async(
     }
     assert.ok(requests.every(({method})=>method==="GET"),"Viewing public Support must never submit data");
     const nameSelector='dialog.public-support input[name="name"]';
-    const devtools=await page.context().newCDPSession(page);
-    try{
-     await devtools.send("Autofill.enable");
-     await page.locator(nameSelector).click();
-     const {root}=await devtools.send("DOM.getDocument");
-     const {nodeId}=await devtools.send("DOM.querySelector",{nodeId:root.nodeId,selector:nameSelector});
-     const {node}=await devtools.send("DOM.describeNode",{nodeId});
-     const {frameTree}=await devtools.send("Page.getFrameTree");
-     await devtools.send("Autofill.trigger",{fieldId:node.backendNodeId,frameId:frameTree.frame.id,address:{fields:[
-      {name:"NAME_FIRST",value:"QA"},{name:"NAME_LAST",value:"Contrast Fixture"},{name:"NAME_FULL",value:"QA Contrast Fixture"},
-     ]}});
-     await page.locator(`${nameSelector}:autofill`).waitFor({state:"visible"});
-     assert.equal(await page.locator(nameSelector).inputValue(),"QA Contrast Fixture");
-     await page.locator(nameSelector).scrollIntoViewIfNeeded();
-     samples.push(...await readable(page,[nameSelector],true));
-    }finally{await devtools.detach();}
+    const name=page.locator(nameSelector);
+    if(nativeAutofill){
+     const devtools=await page.context().newCDPSession(page);
+     try{
+      await devtools.send("Autofill.enable");
+      await name.click();
+      const {root}=await devtools.send("DOM.getDocument");
+      const {nodeId}=await devtools.send("DOM.querySelector",{nodeId:root.nodeId,selector:nameSelector});
+      const {node}=await devtools.send("DOM.describeNode",{nodeId});
+      const {frameTree}=await devtools.send("Page.getFrameTree");
+      await devtools.send("Autofill.trigger",{fieldId:node.backendNodeId,frameId:frameTree.frame.id,address:{fields:[
+       {name:"NAME_FIRST",value:"QA"},{name:"NAME_LAST",value:"Contrast Fixture"},{name:"NAME_FULL",value:"QA Contrast Fixture"},
+      ]}});
+      await page.locator(`${nameSelector}:autofill`).waitFor({state:"visible"});
+     }finally{await devtools.detach();}
+    }else await name.fill("QA Contrast Fixture");
+    assert.equal(await name.inputValue(),"QA Contrast Fixture");
+    await name.scrollIntoViewIfNeeded();
+    samples.push(...await readable(page,[nameSelector],true));
     await form.locator('[name="contact"]').fill("qa-contrast@example.invalid");
     await form.locator('[name="subject"]').fill("Synthetic contrast request");
     for(const field of ["contact","subject"]){
@@ -625,7 +631,7 @@ test("anonymous public entry and Support dialog contrast",{timeout:60000},async(
     await dialog.locator(".support-close").click();
     await dialog.waitFor({state:"hidden"});
     assert.equal(await support.evaluate(button=>document.activeElement===button),true,"Dialog dismissal restores keyboard focus");
-    protocol.push({viewport,samples,controlBoundaries});
+    protocol.push({viewport,samples,controlBoundaries,nativeAutofill});
     assert.deepEqual(controlBoundaries.filter(({ratio})=>ratio<3),[],"Field boundaries need 3:1 against the surrounding surface");
    } finally { await page.close(); }
   }
