@@ -1,6 +1,14 @@
 name: Locked API regression
 on:
   workflow_dispatch:
+    inputs:
+      isolated_candidate:
+        description: "Verify the reviewed isolated candidate pin"
+        type: boolean
+        default: false
+run-name: ${{ inputs.isolated_candidate && 'Isolated Owner candidate QA' || github.workflow }}
+env:
+  FREIGHT_ISOLATED_CANDIDATE_LOCK: ${{ inputs.isolated_candidate && 'true' || 'false' }}
 permissions:
   contents: read
 concurrency:
@@ -34,7 +42,7 @@ jobs:
       - id: lock
         working-directory: .
         run: |
-          backend=$(node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; console.log(readLock().backendSha)')
+          backend=$(node --input-type=module -e 'import {readQaStagingLock} from "./scripts/release/locked-qa-owner-staging-lock.mjs"; console.log(readQaStagingLock().backendSha)')
           echo "backend=$backend" >> "$GITHUB_OUTPUT"
       - name: Verify main-only QA environment before private checkout
         env:
@@ -163,7 +171,7 @@ jobs:
       - id: lock
         working-directory: .
         run: |
-          backend=$(node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; console.log(readLock().backendSha)')
+          backend=$(node --input-type=module -e 'import {readQaStagingLock} from "./scripts/release/locked-qa-owner-staging-lock.mjs"; console.log(readQaStagingLock().backendSha)')
           echo "backend=$backend" >> "$GITHUB_OUTPUT"
       - name: Verify main-only QA environment before private checkout
         env:
@@ -300,7 +308,7 @@ jobs:
       - id: lock
         working-directory: .
         run: |
-          backend=$(node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; console.log(readLock().backendSha)')
+          backend=$(node --input-type=module -e 'import {readQaStagingLock} from "./scripts/release/locked-qa-owner-staging-lock.mjs"; console.log(readQaStagingLock().backendSha)')
           echo "backend=$backend" >> "$GITHUB_OUTPUT"
       - name: Verify main-only QA environment before private checkout
         env:
@@ -417,7 +425,7 @@ jobs:
           echo "LOCKED_EVIDENCE_DIR=$output/evidence" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: locked-backend-regression-attempt-${{ github.run_attempt }}
+          name: ${{ inputs.isolated_candidate && 'isolated-candidate-backend' || 'locked-backend-regression' }}-attempt-${{ github.run_attempt }}
           path: ${{ env.LOCKED_EVIDENCE_DIR }}/*.json
           if-no-files-found: error
           retention-days: 2

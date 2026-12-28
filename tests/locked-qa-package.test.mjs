@@ -16,6 +16,46 @@ const config = '{"nodeModulesDir":"none"}';
 const proof = {sourceCommit: lock.backendSha, qaInputSha256: input, entrySha256: digest(entry), configSha256: digest(config)};
 const deployment = {project: qaProject, function: qaFunction, id: '498a5488-0363-4920-87ad-91f348ba6481', version: 48, bundle: 'd'.repeat(64)};
 
+test('candidate dispatch needs a separate protected pin and cannot authorize production', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'isolated-candidate-'));
+  t.after(() => rmSync(directory, {recursive: true, force: true}));
+  const original = {frontendSha: 'e'.repeat(40), backendSha: 'f'.repeat(40)};
+  writeFileSync(join(directory, 'release-lock.json'), JSON.stringify(original));
+  const configPath = join(directory, 'isolated-candidate-lock.json');
+  const moduleUrl = new URL('../scripts/release/locked-qa-owner-staging-lock.mjs', import.meta.url);
+  const evidenceUrl = new URL('../scripts/release/locked-evidence-run.mjs', import.meta.url);
+  const releaseUrl = new URL('../scripts/release/locked-release.mjs', import.meta.url);
+  const run = overrides => execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import {readQaStagingLock} from '${moduleUrl}';
+    import {runReceipt} from '${evidenceUrl}';
+    import {verifyRunReceipt} from '${releaseUrl}';
+    const lock = readQaStagingLock();
+    const receipt = runReceipt(lock, 'e2e');
+    if (receipt.scope) {
+      try { verifyRunReceipt(lock, 'e2e', receipt, {}); } catch(error) { receipt.rejected = error.message; }
+    }
+    console.log(JSON.stringify(receipt));
+  `], {cwd: directory, stdio: 'pipe', encoding: 'utf8', env: {...process.env,
+    GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: web, GITHUB_REF: 'refs/heads/main',
+    GITHUB_REF_PROTECTED: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_ACTOR: 'hakaru4i-afk',
+    GITHUB_TRIGGERING_ACTOR: 'hakaru4i-afk', GITHUB_ACTOR_ID: '349383214', GITHUB_SHA: 'c'.repeat(40),
+    GITHUB_WORKFLOW_REF: web + '/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main',
+    GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1', FREIGHT_ISOLATED_CANDIDATE_LOCK: 'true', ...overrides}});
+  assert.throws(() => run(), /isolated-candidate-lock\.json/);
+  writeFileSync(configPath, JSON.stringify({...lock, taskIdentity: 'GH-FE-1'}));
+  const receipt = JSON.parse(run());
+  assert.equal(receipt.frontendSha, lock.frontendSha);
+  assert.equal(receipt.backendSha, lock.backendSha);
+  assert.equal(receipt.taskIdentity, 'GH-FE-1');
+  assert.equal(receipt.productionAuthorized, false);
+  assert.equal(receipt.rejected, 'ISOLATED_CANDIDATE_CANNOT_AUTHORIZE_RELEASE');
+  assert.throws(() => run({GITHUB_REF_PROTECTED: 'false'}), /ISOLATED_CANDIDATE_LOCK_REQUIRES_PROTECTED_WORKFLOW/);
+  assert.throws(() => run({FREIGHT_OWNER_TASK_STAGING_LOCK: 'true'}), /ISOLATED_CANDIDATE_LOCK_REQUIRES_PROTECTED_WORKFLOW/);
+  const ordinary = JSON.parse(run({FREIGHT_ISOLATED_CANDIDATE_LOCK: 'false'}));
+  assert.equal(ordinary.frontendSha, original.frontendSha);
+  assert.equal(ordinary.scope, undefined);
+});
+
 test('fingerprint binds immutable private source, build recipe and isolation, independently of frontend changes', t => {
   const work = mkdtempSync(join(tmpdir(), 'qa-input-test-'));
   t.after(() => rmSync(work, {recursive: true, force: true}));

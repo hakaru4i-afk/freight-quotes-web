@@ -4,12 +4,12 @@ import {execFileSync} from 'node:child_process';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {readJson, runReceipt, weeklyDiagnosticIdentity} from './locked-evidence-run.mjs';
+import {readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
 import {matrixRetryActors} from './retry-cabinet-matrix.mjs';
 import {
   digest,
   qaFunction,
   qaProject,
-  readLock,
   requireFreshTime,
   sha64,
   stagingUrl,
@@ -681,6 +681,7 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
       apiFunction: runtime.function,
       apiVersion: runtime.version,
       apiBundleSha256: runtime.bundle,
+      ...(run.scope === 'isolated-candidate' ? {apiDeploymentId: runtime.activeRuntimePair.apiDeploymentId} : {}),
       qaEntrySha256: runtime.qaEntrySha256,
       ...(runtime.qaInputSha256 === undefined ? {} : {qaInputSha256: runtime.qaInputSha256}),
       servedIndexSha256: runtime.servedHashes['index.html'],
@@ -692,7 +693,7 @@ export function compileE2e(lock, runtime, after, reports, run, startedAt, now = 
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {
   const [before, after, reports, output] = process.argv.slice(2);
-  const lock = readLock();
+  const lock = readQaStagingLock();
   const weekly=process.env.GITHUB_EVENT_NAME==='schedule';
   const run=weekly?weeklyDiagnosticIdentity(lock):runReceipt(lock,'e2e');
   const runtime = readJson(before);

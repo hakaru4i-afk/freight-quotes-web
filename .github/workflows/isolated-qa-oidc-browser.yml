@@ -1,5 +1,5 @@
 name: Isolated QA browser with GitHub OIDC
-run-name: ${{ inputs.diagnostic_mode == 'owner_task_intake' && 'Isolated Owner task intake' || (inputs.diagnostic_mode == 'hosted_read_load' || inputs.diagnostic_mode == 'hosted_sustained_read_load') && 'Isolated hosted read-load diagnostic' || inputs.diagnostic_mode == 'task25_full' && 'Isolated task 2.5 / full' || inputs.diagnostic_mode == 'task25_probe' && 'Isolated task 2.5 / probe' || inputs.diagnostic_mode == 'task25_readback' && 'Isolated task 2.5 / readback' || inputs.qa_request != '' && format('Locked QA {0}', inputs.qa_request) || 'Isolated QA browser with GitHub OIDC' }}
+run-name: ${{ inputs.diagnostic_mode == 'owner_candidate' && 'Isolated Owner candidate QA' || inputs.diagnostic_mode == 'owner_task_intake' && 'Isolated Owner task intake' || (inputs.diagnostic_mode == 'hosted_read_load' || inputs.diagnostic_mode == 'hosted_sustained_read_load') && 'Isolated hosted read-load diagnostic' || inputs.diagnostic_mode == 'task25_full' && 'Isolated task 2.5 / full' || inputs.diagnostic_mode == 'task25_probe' && 'Isolated task 2.5 / probe' || inputs.diagnostic_mode == 'task25_readback' && 'Isolated task 2.5 / readback' || inputs.qa_request != '' && format('Locked QA {0}', inputs.qa_request) || 'Isolated QA browser with GitHub OIDC' }}
 on:
   schedule:
     - cron: '0 6 1,15 * *' # 1st and 15th at 09:00 Minsk (06:00 UTC); diagnostic only
@@ -25,6 +25,7 @@ on:
           - legacy_retry
           - maintenance
           - owner_task_intake
+          - owner_candidate
           - broker_probe
           - task25_probe
           - task25_readback
@@ -234,7 +235,8 @@ jobs:
           inputs.diagnostic_mode != 'task25_full' && inputs.diagnostic_mode != 'task25_cleanup' &&
           inputs.diagnostic_mode != 'task25_readback' &&
           inputs.broker_proof == '' &&
-          github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk') ||
+          github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' &&
+          (inputs.diagnostic_mode != 'owner_candidate' || (github.ref_protected && github.actor_id == '349383214'))) ||
          github.event_name == 'schedule')))
     environment: isolated-qa
     # The isolated credentials broker requires a GitHub-hosted OIDC identity.
@@ -242,6 +244,7 @@ jobs:
     # Allow remaining evidence and cleanup steps to complete; credential broker lease is unchanged.
     timeout-minutes: 65
     env:
+      FREIGHT_ISOLATED_CANDIDATE_LOCK: ${{ inputs.diagnostic_mode == 'owner_candidate' && 'true' || 'false' }}
       QA_STANDARD_OWNER_INIT: ${{ github.event_name == 'workflow_dispatch' && inputs.initialize_standard_owner }}
       QA_SESSIONS_FILE: /tmp/freight-ci-qa/sessions.json
       QA_BROWSER_PUBLISHED: 'true'
@@ -305,7 +308,11 @@ jobs:
           import assert from 'node:assert/strict';
           const mode=process.env.DIAGNOSTIC_MODE||'none';
           const first=process.env.SOURCE_RUN_ID||'',second=process.env.SECOND_RUN_ID||'';
-          assert.ok(['none','cleanup','security','remaining','legacy_retry','maintenance','cabinets','published_root','task25_full','retry','cumulative','performance','hosted_read_load','hosted_sustained_read_load'].includes(mode),'UNKNOWN_QA_DIAGNOSTIC_MODE');
+          assert.ok(['none','cleanup','security','remaining','legacy_retry','maintenance','cabinets','published_root','task25_full','retry','cumulative','performance','hosted_read_load','hosted_sustained_read_load','owner_candidate'].includes(mode),'UNKNOWN_QA_DIAGNOSTIC_MODE');
+          if(mode==='owner_candidate'){
+            assert.equal(process.env.OWNER_QA_REQUEST||'','','ISOLATED_CANDIDATE_STANDALONE');
+            assert.equal(process.env.QA_STANDARD_OWNER_INIT,'false','ISOLATED_CANDIDATE_OWNER_INIT_FORBIDDEN');
+          }
           if(mode==='task25_full')assert.equal(process.env.OWNER_QA_REQUEST||'','','TASK25_FULL_REQUIRES_STANDALONE_DISPATCH');
           if(['hosted_read_load','hosted_sustained_read_load'].includes(mode)){
             assert.equal(process.env.OWNER_QA_REQUEST||'','','HOSTED_LOAD_STANDALONE');
@@ -352,12 +359,12 @@ jobs:
         id: lock
         run: |
           node --input-type=module <<'JS' >> "$GITHUB_OUTPUT"
-          import {readLock} from './scripts/release/locked-release.mjs';
-          const lock = readLock();
+          import {readQaStagingLock} from './scripts/release/locked-qa-owner-staging-lock.mjs';
+          const lock = readQaStagingLock();
           console.log('frontend=' + lock.frontendSha);
           console.log('backend=' + lock.backendSha);
           JS
-          frontend=$(node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; console.log(readLock().frontendSha)')
+          frontend=$(node --input-type=module -e 'import {readQaStagingLock} from "./scripts/release/locked-qa-owner-staging-lock.mjs"; console.log(readQaStagingLock().frontendSha)')
           git merge-base --is-ancestor "$frontend" "$GITHUB_SHA"
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -396,12 +403,13 @@ jobs:
         if: env.HOSTED_READ_LOAD != 'true'
         run: |
           node --input-type=module <<'JS'
-          import {readCurrentSite,readLock} from './scripts/release/locked-release.mjs';
+          import {readCurrentSite} from './scripts/release/locked-release.mjs';
+          import {readQaStagingLock} from './scripts/release/locked-qa-owner-staging-lock.mjs';
           import {planProtectedScope,planLiveQaGroups} from './scripts/release/qa-impact-plan.mjs';
           import {appendFileSync} from 'node:fs';
           let manifest;
           try{manifest=await readCurrentSite();}catch{console.log('QA_SCOPE_PRODUCTION_BASELINE_UNAVAILABLE');}
-          const plan=planProtectedScope({manifest,lock:readLock(),frontendDir:'candidate-web',backendDir:'candidate-backend',weekly:process.env.WEEKLY_REGRESSION==='true'});
+          const plan=planProtectedScope({manifest,lock:readQaStagingLock(),frontendDir:'candidate-web',backendDir:'candidate-backend',weekly:process.env.WEEKLY_REGRESSION==='true'});
           const graph=planLiveQaGroups();
           console.log('QA_AUTOMATIC_SCOPE',JSON.stringify(plan));
           console.log('QA_DEPENDENCY_PLAN',JSON.stringify(graph));
@@ -1125,9 +1133,16 @@ jobs:
             "$LOCKED_QA_DIR/staging-proof.json" "$LOCKED_QA_DIR/after.json"
           node scripts/release/locked-e2e-evidence.mjs "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/after.json" reports "$LOCKED_QA_DIR/evidence"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        if: env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && steps.qa_acceptance.outputs.complete == 'true' && env.RETRY_FAILED_CHAIN != 'true') && env.RETRY_SOURCE_RUN_ID == '' && env.CABINET_ONLY != 'true' && env.QA_TASK25_ROUTE != 'true'
+        if: env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && steps.qa_acceptance.outputs.complete == 'true' && env.RETRY_FAILED_CHAIN != 'true') && env.RETRY_SOURCE_RUN_ID == '' && env.CABINET_ONLY != 'true' && env.QA_TASK25_ROUTE != 'true' && env.FREIGHT_ISOLATED_CANDIDATE_LOCK != 'true'
         with:
           name: locked-release-evidence-attempt-${{ github.run_attempt }}
+          path: ${{ env.LOCKED_QA_DIR }}/evidence/*.json
+          if-no-files-found: error
+          retention-days: 2
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: env.FREIGHT_ISOLATED_CANDIDATE_LOCK == 'true' && steps.qa_acceptance.outputs.complete == 'true'
+        with:
+          name: isolated-candidate-e2e-attempt-${{ github.run_attempt }}
           path: ${{ env.LOCKED_QA_DIR }}/evidence/*.json
           if-no-files-found: error
           retention-days: 2

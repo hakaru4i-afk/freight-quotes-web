@@ -59,8 +59,13 @@ on:
         description: "STAGING ONLY or RECOVER STAGING: use the isolated Owner task source pair"
         type: boolean
         default: false
+      isolated_candidate:
+        description: "STAGING ONLY or RECOVER STAGING: use the reviewed isolated candidate pin"
+        type: boolean
+        default: false
 
 env:
+  FREIGHT_ISOLATED_CANDIDATE_LOCK: ${{ (inputs.confirmation == 'STAGING ONLY' || inputs.confirmation == 'RECOVER STAGING') && inputs.isolated_candidate && 'true' || 'false' }}
   FREIGHT_OWNER_TASK_STAGING_LOCK: ${{ (inputs.confirmation == 'STAGING ONLY' || inputs.confirmation == 'RECOVER STAGING') && inputs.owner_task_staging && 'true' || 'false' }}
 permissions:
   contents: read

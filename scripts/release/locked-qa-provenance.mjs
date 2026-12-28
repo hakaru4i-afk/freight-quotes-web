@@ -3,6 +3,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {gh, ghJson, qaFunction, qaProject, requireCheck, requireFreshTime, sha40, sha64, validId, web} from './locked-release.mjs';
 import {verifyQaPackageProof} from './locked-qa-package.mjs';
+import {readIsolatedCandidate} from './locked-qa-owner-staging-lock.mjs';
 
 const stagingWorkflow = 'locked-qa-staging.yml';
 export const stagingArtifact = attempt => 'locked-staging-attestation-attempt-' + attempt;
@@ -55,6 +56,7 @@ function downloadStagingProof(runId, name, token) {
 }
 
 export function findStagingProof(lock, inputSha256, token, {requireFrontend = true} = {}) {
+  const candidate = readIsolatedCandidate();
   const now = Date.now();
   const list = ghJson(repository + 'workflows/' + stagingWorkflow +
     '/runs?branch=main&event=workflow_dispatch&status=success&per_page=30', token);
@@ -72,6 +74,8 @@ export function findStagingProof(lock, inputSha256, token, {requireFrontend = tr
     requireCheck(run.id === item.id && run.run_attempt === item.run_attempt, 'QA_STAGING_ATTEMPT_CHANGED');
     verifyStagingRun(run, ghJson(base + '/attempts/' + run.run_attempt + '/jobs?per_page=100', token), matches[0], now);
     const proof = verifyStagingProof(downloadStagingProof(run.id, name, token), run);
+    if (candidate ? proof.scope !== 'isolated-candidate' || proof.taskIdentity !== candidate.taskIdentity ||
+        proof.productionAuthorized !== false : proof.scope === 'isolated-candidate') continue;
     if (proof.backendSha !== lock.backendSha || proof.package.qaInputSha256 !== inputSha256 ||
         (requireFrontend && proof.frontendSha !== lock.frontendSha)) continue;
     verifyQaPackageProof(proof.package, lock, inputSha256);
