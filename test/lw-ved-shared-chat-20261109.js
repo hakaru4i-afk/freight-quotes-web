@@ -128,15 +128,22 @@ const chatTitle=()=>/^zh/i.test(document.documentElement.lang)?"询价聊天":
  /^en/i.test(document.documentElement.lang)?"Shipment chats":"Чаты по заявкам";
 function vedCabinet(){
  if(document.querySelector('.cabinet-app[data-addressed-logistic="true"]'))return null;
- return [...document.querySelectorAll(".cabinet-app")].find(c=>
-  c.dataset.cabinetRole==="ved"||c.dataset.vedHomeScope==="true"||
-  (c.dataset.cabinetRole==="logistic"&&/ВЭД/.test(c.querySelector(".cabinet-role")?.textContent||""))||
-  /Кабинет ВЭД/.test(c.querySelector(".cabinet-role")?.textContent||"")
- )||null;
+ const cabinet=document.querySelector('.cabinet-app[data-cabinet-role="ved"],.cabinet-app[data-cabinet-role="logistic"],.cabinet-app:not([data-cabinet-role])[data-ved-home-scope="true"]');
+ if(cabinet?.dataset.cabinetRole!=="logistic")return cabinet;
+ const access=window.freightAccess;
+ return access?.role==="logistic"&&access.addressedOnly===false&&Array.isArray(access.permissions)&&
+  access.permissions.includes("execution.review")&&access.permissions.includes("chats.read")?cabinet:null;
 }
 let pageListLoaded=0,pageBusy=false;
 function setupPage(){
- const cabinet=vedCabinet();if(!cabinet)return;
+ const cabinet=vedCabinet();
+ if(!cabinet){
+  const previous=document.getElementById(PAGE_ID);
+  previous?.closest(".cabinet-app")?.classList.remove("lw-ved-chat-active");
+  previous?.remove();
+  document.querySelector(".lw-ved-chat-menu-link")?.remove();
+  return;
+ }
  const nav=cabinet.querySelector(".cabinet-sidebar nav");
  if(nav&&!nav.querySelector('a[href="#chats"]')){
   const link=document.createElement("a");link.href="#chats";link.textContent=chatTitle();link.className="lw-ved-chat-menu-link";
@@ -191,8 +198,14 @@ async function loadPageChats(page,prefer=""){
    void init(mount,id?{id,order:chosen,scope}:null);
   }
   pageListLoaded=Date.now();
- }catch(e){if(list)list.textContent="Не удалось получить список чатов: "+e.message;}
- finally{pageBusy=false;}
+ }catch(e){if(page.isConnected&&(!scope||sameChatListScope(scope))&&list)list.textContent="Не удалось получить список чатов: "+e.message;}
+ finally{
+  pageBusy=false;
+  // Revocation/restoration can replace the page while an older list GET is pending.
+  // Discard the old result and re-evaluate the *current* authorized page after release of the busy flag.
+  // setupPage still gates the new read on the current scope and #chats route.
+  if(!page.isConnected||scope&&!sameChatListScope(scope)){pageListLoaded=0;schedule();}
+ }
 }
 document.addEventListener("click",event=>{
  const order=event.target.closest("#"+PAGE_ID+" [data-vc-order]");
@@ -257,5 +270,7 @@ new MutationObserver(schedule).observe(document.getElementById("root")||document
 new MutationObserver(schedule).observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
 document.addEventListener("DOMContentLoaded",schedule);
 window.addEventListener("hashchange",()=>{pageListLoaded=0;schedule();});
+window.addEventListener("freight-access-updated",()=>{pageListLoaded=0;schedule();});
+window.addEventListener("lw-addressed-logistic-ready",()=>{pageListLoaded=0;schedule();});
 schedule();
 })();
