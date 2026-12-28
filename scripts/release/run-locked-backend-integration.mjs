@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {resolve} from 'node:path';
-import {readLock} from './locked-release.mjs';
+import {readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
 const approved=new Set(['final-settlement-integration.mjs','shipment-list-read-integration.mjs']);
 const retired='b19d1d0a358ddc0ff5b2ab7f672830c863c2555c';
 export function integrationCommand(candidate,name,expected){
@@ -16,6 +16,7 @@ export function integrationCommand(candidate,name,expected){
 if(process.argv[1]&&resolve(process.argv[1])===resolve(import.meta.filename)){
   const [dir,name,...extra]=process.argv.slice(2);
   assert.ok(dir&&name&&extra.length===0);
-  const {cwd,args}=integrationCommand(dir,name,readLock(resolve(import.meta.dirname,'../../release-lock.json')).backendSha);
+  const lock=readQaStagingLock(process.env,resolve(import.meta.dirname,'../..'));
+  const {cwd,args}=integrationCommand(dir,name,lock.backendSha);
   execFileSync(process.execPath,args,{cwd,stdio:'inherit'});
 }

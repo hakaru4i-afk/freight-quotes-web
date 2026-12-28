@@ -170,6 +170,7 @@ export function requireFreshTime(value, start, end) {
 }
 
 export function verifyRunReceipt(lock, kind, receipt, run) {
+  requireCheck(receipt?.scope !== 'isolated-candidate', 'ISOLATED_CANDIDATE_CANNOT_AUTHORIZE_RELEASE');
   requireCheck(receipt?.kind === kind && receipt.frontendSha === lock.frontendSha &&
     receipt.backendSha === lock.backendSha && receipt.runId === String(run.id) &&
     receipt.attempt === String(run.run_attempt) && receipt.workflowSha === run.head_sha,
@@ -236,6 +237,7 @@ export function findEvidenceRun(lock, runs, readRunLock, now = Date.now()) {
   // Keep the newest exact ordinary dispatch (even a failed one) fail-closed; exclude only this distinct diagnostic.
   const recent = runs.filter(run => !(run.path === '.github/workflows/isolated-qa-oidc-browser.yml' &&
     ['Isolated hosted read-load diagnostic', 'Isolated Owner task intake'].includes(run.display_title)) &&
+    run.display_title !== 'Isolated Owner candidate QA' &&
     run.head_branch === 'main' && run.event === 'workflow_dispatch' &&
     run.actor?.login === 'hakaru4i-afk' && sha40.test(run.head_sha) && validId(run.id) &&
     Date.parse(run.run_started_at) >= now - maxEvidenceAge && Date.parse(run.run_started_at) <= now);

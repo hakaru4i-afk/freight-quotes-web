@@ -2,7 +2,8 @@ import {execFileSync} from 'node:child_process';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fixtureRepair} from './locked-browser-fixtures.mjs';
-import {digest, readLock, requireCheck, sha40, validId, web} from './locked-release.mjs';
+import {digest, requireCheck, sha40, validId, web} from './locked-release.mjs';
+import {readIsolatedCandidate, readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
 
 export const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
 
@@ -21,7 +22,12 @@ export function runReceipt(lock, kind, env = process.env) {
     env.GITHUB_ACTOR === 'hakaru4i-afk' && env.GITHUB_TRIGGERING_ACTOR === 'hakaru4i-afk' &&
     validId(env.GITHUB_RUN_ID) && validId(env.GITHUB_RUN_ATTEMPT) && sha40.test(env.GITHUB_SHA),
   'PROTECTED_MAIN_EVIDENCE_REQUIRED');
-  return {...lock, kind, runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, workflowSha: env.GITHUB_SHA};
+  const candidate = readIsolatedCandidate(env);
+  if (candidate) requireCheck(candidate.lock.frontendSha === lock.frontendSha &&
+    candidate.lock.backendSha === lock.backendSha, 'ISOLATED_CANDIDATE_EVIDENCE_PAIR_MISMATCH');
+  return {...lock, kind, runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, workflowSha: env.GITHUB_SHA,
+    ...(candidate ? {scope: 'isolated-candidate', taskIdentity: candidate.taskIdentity,
+      dispatchDigest: candidate.dispatchDigest, productionAuthorized: false} : {})};
 }
 
  
@@ -44,7 +50,7 @@ export function weeklyDiagnosticIdentity(lock, env=process.env, event=readJson(e
 // Do not await the CLI at module scope: locked-qa-package imports checkoutSha from this module.
 async function main() {
   const [kind, candidate, reportPath, outputPath] = process.argv.slice(2);
-  const lock = readLock();
+  const lock = readQaStagingLock();
   const field = {frontend: 'frontendSha', backend: 'backendSha'}[kind];
   requireCheck(field, 'UNKNOWN_REGRESSION_KIND');
   const sourceSha = checkoutSha(candidate, lock[field], {ancestor: kind === 'backend'});
