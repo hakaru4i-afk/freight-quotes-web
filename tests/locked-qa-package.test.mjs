@@ -41,7 +41,7 @@ test('candidate dispatch needs a separate protected pin and cannot authorize pro
     GITHUB_REF_PROTECTED: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_ACTOR: 'hakaru4i-afk',
     GITHUB_TRIGGERING_ACTOR: 'hakaru4i-afk', GITHUB_ACTOR_ID: '349383214', GITHUB_SHA: 'c'.repeat(40),
     GITHUB_WORKFLOW_REF: web + '/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main',
-    GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1', FREIGHT_ISOLATED_CANDIDATE_LOCK: 'true', ...overrides}});
+    GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1', FREIGHT_ISOLATED_CANDIDATE_LOCK: 'true', FREIGHT_OWNER_TASK_STAGING_LOCK: 'false', ...overrides}});
   assert.throws(() => run(), /isolated-candidate-lock\.json/);
   writeFileSync(configPath, JSON.stringify({...lock, taskIdentity: 'GH-FE-1', dispatchDigest: input}));
   const receipt = JSON.parse(run());
@@ -182,9 +182,14 @@ test('backend receipt CLI terminates successfully and binds a fresh report witho
   writeFileSync(join(work, 'release-lock.json'), JSON.stringify(pair));
   const report = join(work, 'report.json'), output = join(work, 'receipt.json');
   writeFileSync(report, '{"status":"PASS"}');
-  const env = {...process.env, GITHUB_ACTIONS:'true', GITHUB_REPOSITORY:web, GITHUB_REF:'refs/heads/main', GITHUB_EVENT_NAME:'workflow_dispatch', GITHUB_ACTOR:'hakaru4i-afk', GITHUB_TRIGGERING_ACTOR:'hakaru4i-afk', GITHUB_RUN_ID:'123', GITHUB_RUN_ATTEMPT:'1', GITHUB_SHA:'e'.repeat(40)};
+  // The receipt fixture creates only a canonical lock: never inherit the real staging mode.
+  const env = {...process.env, FREIGHT_ISOLATED_CANDIDATE_LOCK:'false', FREIGHT_OWNER_TASK_STAGING_LOCK:'false', GITHUB_ACTIONS:'true', GITHUB_REPOSITORY:web, GITHUB_REF:'refs/heads/main', GITHUB_EVENT_NAME:'workflow_dispatch', GITHUB_ACTOR:'hakaru4i-afk', GITHUB_TRIGGERING_ACTOR:'hakaru4i-afk', GITHUB_RUN_ID:'123', GITHUB_RUN_ATTEMPT:'1', GITHUB_SHA:'e'.repeat(40)};
   execFileSync(process.execPath, [new URL('../scripts/release/locked-evidence-run.mjs', import.meta.url).pathname, 'backend', candidate, report, output], {cwd:work, env, timeout:15000, stdio:'pipe'});
   const receipt = JSON.parse(readFileSync(output,'utf8'));
+  assert.equal(receipt.frontendSha, pair.frontendSha);
+  assert.equal(receipt.backendSha, pair.backendSha);
+  assert.equal(receipt.scope, undefined);
+  assert.equal(receipt.productionAuthorized, undefined);
   assert.equal(receipt.qaInputSha256, qaInputSha256(candidate,pair));
   assert.equal(receipt.reportSha256, digest(readFileSync(report)));
   assert.equal(receipt.sourceSha, backendSha);
