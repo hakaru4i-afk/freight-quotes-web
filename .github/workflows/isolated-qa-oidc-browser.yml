@@ -1140,7 +1140,7 @@ jobs:
           if-no-files-found: error
           retention-days: 2
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        if: env.FREIGHT_ISOLATED_CANDIDATE_LOCK == 'true' && steps.qa_acceptance.outputs.complete == 'true'
+        if: env.FREIGHT_ISOLATED_CANDIDATE_LOCK == 'true' && env.RETRY_SOURCE_RUN_ID == '' && env.QA_TASK25_ROUTE != 'true' && steps.qa_acceptance.outputs.complete == 'true'
         with:
           name: isolated-candidate-e2e-attempt-${{ github.run_attempt }}
           path: ${{ env.LOCKED_QA_DIR }}/evidence/*.json
