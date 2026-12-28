@@ -338,6 +338,7 @@ jobs:
       - name: Read-only isolated QA schema compatibility preflight before build or deployment
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FQ_TASK25_DB_READ_TOKEN: ${{ inputs.isolated_candidate && secrets.FQ_TASK25_DB_READ_TOKEN || '' }}
         shell: bash
         run: |
           set -euo pipefail

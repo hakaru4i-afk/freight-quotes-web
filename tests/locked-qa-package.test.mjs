@@ -370,6 +370,20 @@ test('staging preflight stops incompatible legacy schema before any deployment; 
    return Response.json([row]);
  };
  assert.deepEqual(await preflightQaSchema(work,'synthetic',{read:read({}),post}),{mode:'legacy',rfq:false,productionAuthorized:false});
+ const separatedRead=async(url,headers)=>{
+   if(!new URL(url).pathname.endsWith('/health'))assert.equal(headers.Authorization,'Bearer edge-read');
+   return read({})(url);
+ };
+ const separatedPost=async(url,options)=>{
+   assert.equal(options.headers.Authorization,'Bearer catalog-read');
+   return post(url,options);
+ };
+ assert.deepEqual(await preflightQaSchema(work,'edge-read',{
+   read:separatedRead,post:separatedPost,catalogToken:'catalog-read'
+ }),{mode:'legacy',rfq:false,productionAuthorized:false});
+ await assert.rejects(preflightQaSchema(work,'edge-read',{
+   read:separatedRead,post:noPost,catalogToken:''
+ }),/QA_SCHEMA_PREFLIGHT_DATABASE_READ_CREDENTIAL_REQUIRED/);
  await assert.rejects(preflightQaSchema(work,'synthetic',{
    read:read({qaDataSchema:'freight_qa_task25dec10',legacyQaSchemaReady:false}),post:noPost
  }),/QA_SCHEMA_PREFLIGHT_TARGET_MISMATCH/);

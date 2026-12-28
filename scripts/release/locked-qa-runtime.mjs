@@ -89,7 +89,7 @@ const preflightFields = {
  legacy: ['keys_ready','legacy_columns','container_ready','no_fq_r01_indexes','legacy_guard','legacy_booking_guard','legacy_booking_index','private_ready'],
  fqR01: ['keys_ready','columns_ready','indexes_ready','old_key_absent','guard_ready','private_ready','booking_ready']
 };
-export async function preflightQaSchema(source, token, {read=request, post=fetch, lock}={}) {
+export async function preflightQaSchema(source, token, {read=request, post=fetch, lock, catalogToken=token}={}) {
  requireCheck(token,'QA_PROVIDER_READBACK_CREDENTIAL_REQUIRED');
  const fq=requiresFqR01Schema(source), rfq=requiresRfqSchema(source);
  const schema='freight_qa_'+qaRun, role=schema+'_runner';
@@ -110,7 +110,8 @@ export async function preflightQaSchema(source, token, {read=request, post=fetch
  // If the prior candidate has no applicable probe, use only the fixed catalog SELECT on the
  // provider's read-only endpoint; missing permission blocks rather than expanding credentials.
  const catalog=async query=>{
-   const response=await post(management+'/database/query/read-only',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({query}),redirect:'error',signal:AbortSignal.timeout(30000)});
+   requireCheck(catalogToken,'QA_SCHEMA_PREFLIGHT_DATABASE_READ_CREDENTIAL_REQUIRED');
+   const response=await post(management+'/database/query/read-only',{method:'POST',headers:{Authorization:'Bearer '+catalogToken,'Content-Type':'application/json'},body:JSON.stringify({query}),redirect:'error',signal:AbortSignal.timeout(30000)});
    requireCheck(response.ok,'QA_SCHEMA_PREFLIGHT_READ_ONLY_HTTP_'+response.status);
    const rows=await response.json();
    requireCheck(Array.isArray(rows)&&rows.length===1,'QA_SCHEMA_PREFLIGHT_CATALOG_INVALID');
