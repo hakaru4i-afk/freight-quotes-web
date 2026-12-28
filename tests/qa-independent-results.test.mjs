@@ -217,7 +217,7 @@ test('manual diagnostics use one exclusive choice and preserve ordinary and Owne
  assert.ok(source.includes('k==="diagnostic_mode"&&v==="maintenance"'));
  assert.doesNotMatch(source,/FQ_R01_ONLY|carrier_history|fq-r01-acceptance/);
  assert.ok(source.includes('UNKNOWN_QA_DIAGNOSTIC_MODE'));
- assert.deepEqual([...header.matchAll(/^      ([a-z0-9_]+):/gm)].map(x=>x[1]),['initialize_standard_owner','qa_request','diagnostic_mode','source_run_id','second_run_id','broker_proof']);
+ assert.deepEqual([...header.matchAll(/^      ([a-z0-9_]+):/gm)].map(x=>x[1]),['initialize_standard_owner','qa_request','diagnostic_mode','source_run_id','second_run_id','broker_proof','owner_task_specs','owner_task_deadline']);
  assert.match(header,/initialize_standard_owner:\n[^\n]*\n\s*type: boolean\n\s*default: false/);
  assert.ok(protectedQa.includes("if: env.QA_STANDARD_OWNER_INIT == 'true'"));
  assert.ok(protectedQa.indexOf('Validate exact one-time standard Owner initialization before credentials')<protectedQa.indexOf('Issue scoped synthetic QA credentials through GitHub OIDC'));
@@ -231,6 +231,7 @@ test('manual diagnostics use one exclusive choice and preserve ordinary and Owne
  assert.ok(realCondition,'read the complete folded real-qa condition');
  const [dedicated,ordinary]=realCondition.split("|| (vars.FREIGHT_QA_BROKER_WINDOW == ''");
  assert.ok(ordinary?.includes("inputs.diagnostic_mode != 'broker_probe'"));
+ assert.ok(ordinary.includes("inputs.diagnostic_mode != 'owner_task_intake'"));
  assert.ok(ordinary.includes("inputs.diagnostic_mode != 'task25_full'"));
  assert.ok(ordinary.includes("inputs.broker_proof == ''"));
  assert.ok(dedicated.includes("vars.FREIGHT_QA_BROKER_WINDOW == 'task25-full'"));

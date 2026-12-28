@@ -37,7 +37,7 @@ test('protected job reserves 10 minutes and never wraps evidence or session clea
 test('fresh exact ordinary QA inventory matches every declared job, all diagnostic jobs skipped',()=>{
  const workflow=readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
  const declared=[...workflow.slice(workflow.indexOf('\njobs:\n')).matchAll(/^  ([a-z][a-z0-9-]*):\s*$/gm)].map(m=>m[1]).sort();
- const expected=['broker-probe','maintenance-rehearsal','real-qa','task25-probe','task25-readback-diagnostic'];
+ const expected=['broker-probe','isolated-owner-task-handoff','isolated-owner-task-intake','maintenance-rehearsal','real-qa','task25-probe','task25-readback-diagnostic'];
  assert.deepEqual(declared,expected);
  const c='c'.repeat(40),d='d'.repeat(40),repo='hakaru4i-afk/freight-quotes-web';
  const run={id:12345,run_attempt:1,head_sha:c,head_branch:'main',event:'workflow_dispatch',repository:{full_name:repo},head_repository:{full_name:repo},path:'.github/workflows/isolated-qa-oidc-browser.yml',actor:{login:'hakaru4i-afk'},triggering_actor:{login:'hakaru4i-afk'},status:'completed',conclusion:'failure'};
@@ -48,6 +48,9 @@ test('fresh exact ordinary QA inventory matches every declared job, all diagnost
  assert.equal(selectRealQaJob(inv(jobs),identity),real);
  assert.throws(()=>selectRealQaJob(inv(jobs)),/RETRY_UNEXPECTED_AUXILIARY_JOB/);
  assert.throws(()=>selectRealQaJob(inv(jobs),{run,workflowSha:d}),/RETRY_UNEXPECTED_AUXILIARY_JOB/);
+ for(const name of ['isolated-owner-task-handoff','isolated-owner-task-intake']){
+  assert.throws(()=>selectRealQaJob(inv(jobs.map(j=>j.name===name?{...j,conclusion:'success'}:j)),identity),/RETRY_UNEXPECTED_AUXILIARY_JOB/);
+ }
  for(const bad of [jobs.slice(0,-1),[...jobs,auxiliary[0]],[...jobs,{...auxiliary[0],name:'fast-release'}],...['success','failure','cancelled'].map(conclusion=>[real,{...auxiliary[0],conclusion},...auxiliary.slice(1)]),[real,{...auxiliary[0],run_attempt:2},...auxiliary.slice(1)],[real,{...auxiliary[0],head_sha:d},...auxiliary.slice(1)],[real,{...auxiliary[0],run_id:999},...auxiliary.slice(1)]])assert.throws(()=>selectRealQaJob(inv(bad),identity));
  assert.throws(()=>selectRealQaJob(inv(jobs),{run:{...run,conclusion:'cancelled'},workflowSha:c}),/RETRY_SOURCE_NOT_COMPLETED/);
  assert.throws(()=>selectRealQaJob(inv(jobs),{run:{...run,actor:{login:'other'}},workflowSha:c}));

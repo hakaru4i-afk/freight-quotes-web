@@ -1,5 +1,5 @@
 name: Isolated QA browser with GitHub OIDC
-run-name: ${{ (inputs.diagnostic_mode == 'hosted_read_load' || inputs.diagnostic_mode == 'hosted_sustained_read_load') && 'Isolated hosted read-load diagnostic' || inputs.diagnostic_mode == 'task25_full' && 'Isolated task 2.5 / full' || inputs.diagnostic_mode == 'task25_probe' && 'Isolated task 2.5 / probe' || inputs.diagnostic_mode == 'task25_readback' && 'Isolated task 2.5 / readback' || inputs.qa_request != '' && format('Locked QA {0}', inputs.qa_request) || 'Isolated QA browser with GitHub OIDC' }}
+run-name: ${{ inputs.diagnostic_mode == 'owner_task_intake' && 'Isolated Owner task intake' || (inputs.diagnostic_mode == 'hosted_read_load' || inputs.diagnostic_mode == 'hosted_sustained_read_load') && 'Isolated hosted read-load diagnostic' || inputs.diagnostic_mode == 'task25_full' && 'Isolated task 2.5 / full' || inputs.diagnostic_mode == 'task25_probe' && 'Isolated task 2.5 / probe' || inputs.diagnostic_mode == 'task25_readback' && 'Isolated task 2.5 / readback' || inputs.qa_request != '' && format('Locked QA {0}', inputs.qa_request) || 'Isolated QA browser with GitHub OIDC' }}
 on:
   schedule:
     - cron: '0 6 1,15 * *' # 1st and 15th at 09:00 Minsk (06:00 UTC); diagnostic only
@@ -24,6 +24,7 @@ on:
           - remaining
           - legacy_retry
           - maintenance
+          - owner_task_intake
           - broker_probe
           - task25_probe
           - task25_readback
@@ -46,6 +47,14 @@ on:
         default: ''
       broker_proof:
         description: "Только broker_probe: версия:SHA256:normal или версия:SHA256:blocked"
+        type: string
+        default: ''
+      owner_task_specs:
+        description: "Только owner_task_intake: два открытых issue Владельца в формате 552:F:P0,467:D:P1"
+        type: string
+        default: ''
+      owner_task_deadline:
+        description: "Только owner_task_intake: дата для двух записей в изолированном Staging в формате YYYY-MM-DD"
         type: string
         default: ''
 concurrency:
@@ -220,7 +229,7 @@ jobs:
         inputs.qa_request == '' && (inputs.second_run_id == '' || inputs.second_run_id == '49020144603' || inputs.second_run_id == '49160711296') && inputs.broker_proof == '' &&
         github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk') ||
        (vars.FREIGHT_QA_BROKER_WINDOW == '' &&
-        ((github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode != 'maintenance' &&
+        ((github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode != 'maintenance' && inputs.diagnostic_mode != 'owner_task_intake' &&
           inputs.diagnostic_mode != 'broker_probe' && inputs.diagnostic_mode != 'task25_probe' &&
           inputs.diagnostic_mode != 'task25_full' && inputs.diagnostic_mode != 'task25_cleanup' &&
           inputs.diagnostic_mode != 'task25_readback' &&
@@ -1430,3 +1439,137 @@ jobs:
         env:
           QA_EXPECT_ALL_SESSIONS: ${{ steps.qa_auth.outcome == 'success' }}
         run: node tests/task12-ci-auth.mjs --verify-revoked
+
+  isolated-owner-task-intake:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && inputs.diagnostic_mode == 'owner_task_intake' && inputs.initialize_standard_owner != true && inputs.qa_request == '' && inputs.source_run_id == '' && inputs.second_run_id == '' && inputs.broker_proof == '' && vars.FREIGHT_QA_BROKER_WINDOW == ''
+    environment: isolated-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      issues: read
+    env:
+      QA_SESSIONS_FILE: /tmp/freight-ci-qa/sessions.json
+      QA_BROWSER_BACKEND_PROOF_FILE: /tmp/freight-ci-owner-task-runtime.json
+    outputs:
+      receipt_sha256: ${{ steps.started.outputs.receipt_sha256 }}
+      issues: ${{ steps.started.outputs.issues }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify protected intake and the exact approved lock
+        id: lock
+        env:
+          OWNER_TASK_SPECS: ${{ inputs.owner_task_specs }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --input-type=module <<'JS'
+          import {appendFileSync} from 'node:fs';
+          import {parseTaskSpecs,requireIntakeJob} from './scripts/release/isolated-owner-task-handoff.mjs';
+          import {readLock} from './scripts/release/locked-release.mjs';
+          requireIntakeJob(process.env);
+          parseTaskSpecs(process.env.OWNER_TASK_SPECS);
+          const lock = readLock();
+          appendFileSync(process.env.GITHUB_OUTPUT, 'frontend=' + lock.frontendSha + '\nbackend=' + lock.backendSha + '\n');
+          JS
+          frontend="$(node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; console.log(readLock().frontendSha)')"
+          git merge-base --is-ancestor "$frontend" "$GITHUB_SHA"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ steps.lock.outputs.frontend }}
+          path: candidate-web
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          ref: ${{ steps.lock.outputs.backend }}
+          path: candidate-backend
+          token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the currently deployed isolated API and assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          node tests/task12-ci-environment-policy.mjs
+          node scripts/release/locked-qa-runtime.mjs select-and-attest candidate-web candidate-backend "$RUNNER_TEMP/owner-task-staging-proof.json" "$QA_BROWSER_BACKEND_PROOF_FILE"
+      - name: Issue only the existing isolated Owner fixture
+        run: node tests/task12-ci-oidc-bindings.mjs --owner-only
+      - name: Verify the isolated Owner session
+        id: qa_auth
+        run: node tests/task12-ci-auth.mjs --owner-only
+      - name: Start two existing issues as native isolated Owner tasks
+        id: started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER_TASK_SPECS: ${{ inputs.owner_task_specs }}
+          OWNER_TASK_DEADLINE: ${{ inputs.owner_task_deadline }}
+        run: node scripts/release/isolated-owner-task-handoff.mjs start "$RUNNER_TEMP/isolated-owner-task-intake.json"
+      - name: Log out the isolated Owner session
+        if: always()
+        run: node tests/task12-ci-auth.mjs --owner-only --logout --defer-cleanup
+      - name: Close only the issued isolated Owner fixture
+        if: always()
+        run: node tests/task12-ci-oidc-bindings.mjs --owner-only --finish
+      - name: Verify isolated revocation before releasing the handoff
+        if: always()
+        env:
+          QA_EXPECT_ALL_SESSIONS: ${{ steps.qa_auth.outcome == 'success' }}
+        run: node tests/task12-ci-auth.mjs --owner-only --verify-revoked
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: isolated-owner-task-intake-${{ github.run_id }}
+          path: ${{ runner.temp }}/isolated-owner-task-intake.json
+          retention-days: 7
+          if-no-files-found: error
+
+  isolated-owner-task-handoff:
+    needs: isolated-owner-task-intake
+    if: needs.isolated-owner-task-intake.result == 'success' && inputs.diagnostic_mode == 'owner_task_intake'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      actions: read
+      contents: write
+      issues: read
+    strategy:
+      fail-fast: false
+      matrix:
+        issue: ${{ fromJSON(needs.isolated-owner-task-intake.outputs.issues) }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: isolated-owner-task-intake-${{ github.run_id }}
+          path: ${{ runner.temp }}/verified-owner-task-intake
+      - name: Create and verify the work ref for the existing issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER_TASK_ISSUE: ${{ matrix.issue }}
+          OWNER_TASK_RECEIPT_SHA: ${{ needs.isolated-owner-task-intake.outputs.receipt_sha256 }}
+          OWNER_TASK_BRANCH_PROOF_FILE: ${{ runner.temp }}/isolated-owner-task-handoff.json
+        run: node scripts/release/isolated-owner-task-handoff.mjs handoff "$RUNNER_TEMP/verified-owner-task-intake/isolated-owner-task-intake.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: isolated-owner-task-handoff-${{ matrix.issue }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/isolated-owner-task-handoff.json
+          retention-days: 7
+          if-no-files-found: error

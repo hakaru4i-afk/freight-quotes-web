@@ -313,7 +313,7 @@ test('task25 auth gate occurs after proof and before OIDC; AFTER is checked on n
  assert.ok(mint.indexOf('--require')<mint.indexOf('node tests/task12-ci-oidc-bindings.mjs'));
  assert.match(final,/qa-task25-auth-gate\.mjs --require/);
  const auth=readFileSync(new URL('./task12-ci-auth.mjs',import.meta.url),'utf8');
- assert.match(auth,/report\.task25AuthPrecheck=requireTask25AuthEvidence\(\);[\s\S]+?\}else\{\n\s+report\.malformedLogin=await verifyMalformedQaLogin/);
+ assert.match(auth,/report\.task25AuthPrecheck=requireTask25AuthEvidence\(\);[\s\S]+?\}else if\(!ownerOnly\)\{\n\s+report\.malformedLogin=await verifyMalformedQaLogin/);
 });
 
 test('ordinary staging accepts only the single known edge cookie and no credential', async()=>{

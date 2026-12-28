@@ -4,6 +4,7 @@ import {protectedQaEvent} from './helpers/protected-qa-event.mjs';
 import {appendFileSync,readFileSync,renameSync,rmSync,writeFileSync} from 'node:fs';
 import {weeklyDiagnosticIdentity} from '../scripts/release/locked-evidence-run.mjs';
 import {readLock} from '../scripts/release/locked-release.mjs';
+import {requireIntakeJob} from '../scripts/release/isolated-owner-task-handoff.mjs';
 import {task25FullRequested} from '../scripts/release/locked-qa-task25-mode.mjs';
 import {assertTask25Health,task25DeploymentFromReceipt,task25FunctionUrl,task25} from '../scripts/release/locked-qa-task25.mjs';
 
@@ -14,6 +15,7 @@ const actors={owner:'OWNER',carrierA:'CARRIER_A',carrierB:'CARRIER_B',ved:'VED',
 const legacyEndpoint='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-qa-credential-broker';
 const state='/tmp/freight-oidc-issued-actors.json';
 const finish=process.argv.includes('--finish');
+const ownerOnly=process.argv.includes('--owner-only');
 function loadState() {
   try {return JSON.parse(readFileSync(state,'utf8'));}
   catch(error){if(error.code==='ENOENT')return null;throw error;}
@@ -24,10 +26,12 @@ function saveState(value) {
 }
 
 try {
+  if(ownerOnly)requireIntakeJob(process.env);
   if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!=='hakaru4i-afk/freight-quotes-web'||
     process.env.GITHUB_REF!=='refs/heads/main'||!protectedQaEvent(process.env))throw Error('PROTECTED_MAIN_JOB_REQUIRED');
   const lock=readLock();
   const dedicated=task25FullRequested(lock);
+  if(ownerOnly&&dedicated)throw Error('OWNER_INTAKE_REQUIRES_STANDARD_QA');
   const saved=loadState();
   if(finish&&!saved){
     console.log('QA_OIDC_CLEANUP_NOT_NEEDED');
@@ -57,7 +61,8 @@ try {
   }else if(saved&&!Array.isArray(saved))throw Error('QA_OIDC_INTENT_MISMATCH');
   const issued=dedicated?saved?.actors??[]:saved??[];
   if(issued.some(actor=>!Object.hasOwn(actors,actor)))throw Error('QA_OIDC_INTENT_INVALID');
-  const target=finish?[...issued]:Object.keys(actors);
+  if(ownerOnly&&issued.some(actor=>actor!=='owner'))throw Error('OWNER_INTAKE_ACTOR_SCOPE_MISMATCH');
+  const target=finish?[...issued]:ownerOnly?['owner']:Object.keys(actors);
   const endpoint=dedicated?task25FunctionUrl(task25.broker):legacyEndpoint;
   const persist=()=>saveState(dedicated?{deploymentId,brokerDeploymentId,workflowSha:process.env.GITHUB_SHA,runId:process.env.GITHUB_RUN_ID,
     attempt:process.env.GITHUB_RUN_ATTEMPT,actors:issued}:issued);
@@ -66,7 +71,7 @@ try {
   let failure,drifted=false,recoveryReadback;
   for(const actor of target){
     try {
-      if(dedicated&&!finish&&!issued.includes(actor)){
+      if((dedicated||ownerOnly)&&!finish&&!issued.includes(actor)){
         issued.push(actor);
         persist();
       }

@@ -9,13 +9,12 @@ import {downloadVerifiedArtifact,verifyRuntime} from './locked-cumulative-eviden
 import {planGroupRetry,qaGroupDependencies} from './qa-impact-plan.mjs';
 import {verifyReuseGit,verifyReuseRuntime,verifyReviewedBackendSource} from './qa-reuse-policy.mjs';
 const names=Object.keys(qaGroupDependencies);
-// Ordinary protected QA must have exactly one real job. The current workflow
-// still declares four mutually exclusive diagnostic jobs. For a *fresh same
-// revision* source, GitHub must report all four as completed/skipped, bound to
-// the same run, attempt and SHA. Older inventories keep the existing strict
-// policy; this is not permission to reuse retired or cancelled evidence.
+// Ordinary protected QA must have exactly one real job. All other jobs must be
+// skipped and bound to the same run, attempt and SHA. Reviewed historical runs
+// retain the exact inventory of their original workflow.
 const legacyRetryAuxiliaryJobs=new Set(['maintenance-rehearsal']);
-const currentRetryAuxiliaryJobs=Object.freeze(['broker-probe','maintenance-rehearsal','task25-probe','task25-readback-diagnostic']);
+const reviewedRetryAuxiliaryJobs=Object.freeze(['broker-probe','maintenance-rehearsal','task25-probe','task25-readback-diagnostic']);
+const currentRetryAuxiliaryJobs=Object.freeze(['broker-probe','isolated-owner-task-handoff','isolated-owner-task-intake','maintenance-rehearsal','task25-probe','task25-readback-diagnostic']);
 // The only reviewed cross-revision source with this exact five-job inventory.
 // All run metadata and every job are still bound below; verifyReuseGit,
 // runtime, receipt validation and freshness remain mandatory afterward.
@@ -29,7 +28,8 @@ export function selectRealQaJob(inventory,{run,workflowSha}={}){
  const real=inventory.jobs.filter(j=>j.name==='real-qa');
  const auxiliary=inventory.jobs.filter(j=>j.name!=='real-qa');
  assert.equal(real.length,1,'RETRY_REAL_JOB_NOT_UNIQUE');
- if(run&&(run.head_sha===workflowSha||reviewedLogisticSource(run)||reviewedStage12BudgetSource(run))){
+ const reviewedSource=reviewedLogisticSource(run)||reviewedStage12BudgetSource(run);
+ if(run&&(run.head_sha===workflowSha||reviewedSource)){
   assert.match(workflowSha,/^[a-f0-9]{40}$/,'RETRY_SOURCE_WORKFLOW_INVALID');
   assert.ok(validId(run.id)&&validId(run.run_attempt));
   assert.equal(run.repository?.full_name,web);assert.equal(run.head_repository?.full_name,web);
@@ -37,7 +37,7 @@ export function selectRealQaJob(inventory,{run,workflowSha}={}){
   assert.equal(run.path,'.github/workflows/isolated-qa-oidc-browser.yml');
   assert.equal(run.actor?.login,'hakaru4i-afk');assert.equal(run.triggering_actor?.login,'hakaru4i-afk');
   assert.equal(run.status,'completed');assert.ok(['success','failure'].includes(run.conclusion),'RETRY_SOURCE_NOT_COMPLETED');
-  assert.deepEqual(auxiliary.map(j=>j.name).sort(),[...currentRetryAuxiliaryJobs],'RETRY_CURRENT_JOB_INVENTORY_MISMATCH');
+  assert.deepEqual(auxiliary.map(j=>j.name).sort(),reviewedSource?reviewedRetryAuxiliaryJobs:currentRetryAuxiliaryJobs,'RETRY_CURRENT_JOB_INVENTORY_MISMATCH');
   for(const j of inventory.jobs){
    assert.equal(j.run_id,run.id);assert.equal(j.run_attempt,run.run_attempt);assert.equal(j.head_sha,run.head_sha);
    assert.equal(j.status,'completed');assert.equal(j.conclusion,j.name==='real-qa'?run.conclusion:'skipped','RETRY_UNEXPECTED_AUXILIARY_JOB');

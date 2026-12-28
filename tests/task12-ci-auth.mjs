@@ -2,12 +2,16 @@ import{ensureAddressedLogistic}from'./qa-addressed-logistic-profile.mjs';
 import{classifyQaResponseCookies,verifyMalformedQaLogin}from'./helpers/qa-malformed-login.mjs';
 import {requireTask25AuthEvidence} from './qa-task25-auth-gate.mjs';
 import {readLock} from '../scripts/release/locked-release.mjs';
+import {requireIntakeJob} from '../scripts/release/isolated-owner-task-handoff.mjs';
 import {task25FullRequested} from '../scripts/release/locked-qa-task25-mode.mjs';
 import {assertTask25Health,task25DeploymentFromReceipt,task25} from '../scripts/release/locked-qa-task25.mjs';
 import {mkdir,readFile,writeFile,rm} from 'node:fs/promises';
 const path='/tmp/freight-ci-qa/sessions.json',base='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-api-qa-rc20261110';
-const actors={owner:['OWNER','owner'],carrierA:['CARRIER_A','carrier'],carrierB:['CARRIER_B','carrier'],ved:['VED','logistic'],logistic:['LOGISTIC','logistic'],supplier:['SUPPLIER','supplier'],supplierB:['SUPPLIER_B','supplier'],designer:['DESIGNER','designer'],content:['CONTENT','content'],purchasing:['PURCHASING','purchasing'],certification:['CERTIFICATION','certification']};
+const ownerOnly=process.argv.includes('--owner-only');
+if(ownerOnly)requireIntakeJob(process.env);
+const actors=ownerOnly?{owner:['OWNER','owner']}:{owner:['OWNER','owner'],carrierA:['CARRIER_A','carrier'],carrierB:['CARRIER_B','carrier'],ved:['VED','logistic'],logistic:['LOGISTIC','logistic'],supplier:['SUPPLIER','supplier'],supplierB:['SUPPLIER_B','supplier'],designer:['DESIGNER','designer'],content:['CONTENT','content'],purchasing:['PURCHASING','purchasing'],certification:['CERTIFICATION','certification']};
 const dedicated=task25FullRequested(readLock());
+if(ownerOnly&&dedicated)throw Error('OWNER_INTAKE_REQUIRES_STANDARD_QA');
 async function request(route,body,token,{redirect}={}){const url=new URL(base+route);if(dedicated)url.searchParams.set('forceFunctionRegion',task25.region);const r=await fetch(url.href,{method:body?'POST':'GET',headers:{Origin:'https://hakaru4i-afk.github.io','Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(45000),redirect});return{status:r.status,data:await r.json(),requestId:r.headers.get('x-freight-request-id'),setCookiePresent:r.headers.has('set-cookie'),cookieEvidence:classifyQaResponseCookies(r.headers)};}
 async function verifyTask25Transport(proof) {
  const id=task25DeploymentFromReceipt(proof);
@@ -64,7 +68,7 @@ if(process.argv.includes('--logout')||process.argv.includes('--verify-revoked'))
   if(dedicated){
    report.task25AuthPrecheck=requireTask25AuthEvidence();
    report.malformedLogin={result:'PASS',status:400,sessionCredentialIssued:false};
-  }else{
+  }else if(!ownerOnly){
    report.malformedLogin=await verifyMalformedQaLogin(request,flags=>{
     report.malformedLoginChecks=flags;
     console.log('QA_MALFORMED_LOGIN_CONTRACT_FLAGS',JSON.stringify(flags));
@@ -79,7 +83,7 @@ if(process.argv.includes('--logout')||process.argv.includes('--verify-revoked'))
    const profile=await request('/api/session',null,sessions[id]);if(profile.status!==200||profile.data.role!==role)throw Error('QA_ROLE_MISMATCH:'+id);
    report.checks.push({actor:id,result:'PASS',profileStatus:profile.status,loginRequestId:auth.requestId});console.log('QA_REAL_AUTH_PASS',id);
   }
-  await ensureAddressedLogistic(request,process.env.QA_LOGISTIC_LOGIN,sessions.owner);
+  if(!ownerOnly)await ensureAddressedLogistic(request,process.env.QA_LOGISTIC_LOGIN,sessions.owner);
   report.result='PASS';
  }catch(e){report.reason=String(e.message).replace(/[^A-Za-z0-9_:,-]/g,'').slice(0,250);console.log('QA_AUTH_BLOCKED',report.reason);process.exitCode=1;}
  report.completedAt=new Date().toISOString();
