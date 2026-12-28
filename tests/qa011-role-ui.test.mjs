@@ -12,7 +12,7 @@ test('QA-011: late-draft Owner notice is only mounted in offer comparison',()=>{
   assert.match(s,/const host=ownerOfferPanel\(\)/);
   assert.doesNotMatch(s,/const host=document\.querySelector\("main"\)/);
   assert.match(s,/document\.querySelectorAll\("#late-bid-controls-owner"\)\.forEach/);
-  assert.match(s,/window\.addEventListener\("hashchange",refresh\)/);
+  assert.match(s,/window\.addEventListener\("hashchange",\(\)=>\{initialRefreshAttempted\s*=\s*false;\s*refresh\(\);\s*\}\)/);
 });
 test('QA-011: Owner winner controls scoped to comparison and active draft',()=>{
   const s=read('late-bid-staging-3ff2c9ab03f5.js');
