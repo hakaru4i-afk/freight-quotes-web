@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {prepareStagingOwnerHandoff} from '../scripts/release/locked-qa-task-handoff.mjs';
+import {qaFunction, qaProject, readLock, stagingUrl} from '../scripts/release/locked-release.mjs';
 
 const repository = 'hakaru4i-afk/freight-quotes-web';
 const tasks = ['1', '2'].map(n => {
@@ -30,7 +31,8 @@ test('protected Owner uses one bounded Staging SQL read and emits only digest ev
     assert.equal(url, 'https://api.supabase.com/v1/projects/ibclzdkxiozbzmniiygv/database/query/read-only');
     assert.equal(options.redirect, 'error');
     assert.equal(options.method, 'POST');
-    const {query, parameters} = JSON.parse(options.body);
+    const {query, parameters, disable_statement_timeout} = JSON.parse(options.body);
+    assert.equal(disable_statement_timeout, false);
     assert.deepEqual(parameters, pins);
     assert.match(query, /WHERE t\.dispatch_digest IN \(\$1, \$2\)/);
     assert.match(query, /freight\.engineering_register_entries/);
@@ -83,6 +85,99 @@ test('absent, mismatched and aliased native rows cannot produce a receipt', asyn
     /STAGING_TASK_HANDOFF_READBACK_DENIED/);
 });
 
+const isolatedEnv = {...validEnv, GITHUB_ACTIONS: 'true', FREIGHT_OWNER_TASK_STAGING_LOCK: 'true'};
+const lock = readLock('owner-task-staging-lock.json');
+const stageUrl = new URL('active-runtime-pair.json', stagingUrl).href;
+const providerUrl = `https://api.supabase.com/v1/projects/${qaProject}/functions/${qaFunction}`;
+const readOnlySql = `https://api.supabase.com/v1/projects/${qaProject}/database/query/read-only`;
+const runtime = version => {
+  const id = '12345678-abcd-4321-8765-123456789abc';
+  const bundle = 'b'.repeat(64);
+  return {
+    pair: {schemaVersion: 1, environment: 'staging', productionAuthorized: false, ...lock, apiProject: qaProject,
+      apiFunction: qaFunction, apiVersion: version, apiDeploymentId: `${qaProject}_${id}_${version}`, apiBundleSha256: bundle},
+    metadata: {id, version, slug: qaFunction, status: 'ACTIVE', verify_jwt: false, ezbr_sha256: bundle}
+  };
+};
+
+test('isolated handoff confirms the exact runtime around one read-only snapshot', async () => {
+  const calls = [];
+  const {pair, metadata} = runtime(97);
+  const receipt = await prepareStagingOwnerHandoff(isolatedEnv, async (url, options) => {
+    calls.push([url, options.method]);
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.cache, 'no-store');
+    if (url === stageUrl) {
+      assert.equal(options.headers.authorization, undefined);
+      return Response.json(pair);
+    }
+    assert.equal(options.headers.authorization, 'Bearer ' + isolatedEnv.SUPABASE_ACCESS_TOKEN);
+    if (url === providerUrl) return Response.json(metadata);
+    assert.equal(url, readOnlySql);
+    const {query, parameters, disable_statement_timeout} = JSON.parse(options.body);
+    assert.equal(disable_statement_timeout, false);
+    assert.deepEqual(parameters, pins);
+    assert.doesNotMatch(query, /\bfreight\./);
+    for (const table of ['owner_register_execution', 'portal_feedback_requests', 'engineering_register_entries', 'accounts', 'settings']) {
+      assert.ok(query.includes(`freight_qa_rc20261110.${table}`));
+    }
+    assert.match(query, /t\.review_sha IS NULL AND t\.checks_passed IS FALSE/);
+    assert.match(query, /ORDER BY t\.dispatch_digest\s+LIMIT 3\s*$/);
+    return Response.json(tasks);
+  });
+  assert.deepEqual(calls, [[stageUrl, 'GET'], [providerUrl, 'GET'], [readOnlySql, 'POST'], [stageUrl, 'GET'], [providerUrl, 'GET']]);
+  assert.equal(receipt.state, 'ISOLATED_STAGING_OWNER_IDENTITIES_VERIFIED');
+  assert.equal(receipt.scope, 'isolated-staging');
+  assert.equal(receipt.schema, 'freight_qa_rc20261110');
+  assert.equal(receipt.frontendSha, lock.frontendSha);
+  assert.equal(receipt.backendSha, lock.backendSha);
+  assert.equal(receipt.apiDeploymentId, pair.apiDeploymentId);
+  assert.equal(receipt.apiBundleSha256, pair.apiBundleSha256);
+  assert.equal(receipt.apiVersion, 97);
+  assert.equal(receipt.workflowRunAttempt, '1');
+  assert.equal(receipt.verifiedTasks, 2);
+  assert.equal(receipt.dispatchStatus, 'pending');
+  assert.equal(receipt.adoptionVerified, false);
+  assert.equal(receipt.dispatched, false);
+  assert.equal(receipt.productionAuthorized, false);
+  assert.deepEqual(receipt.intakeIdentityDigests, tasks.map(({record_id, source_key, feedback_id, github_branch}) =>
+    createHash('sha256').update(JSON.stringify([record_id, source_key, feedback_id, github_branch])).digest('hex')));
+  for (const {source_key, record_id, feedback_id, github_branch} of tasks) {
+    for (const privateField of [source_key, record_id, feedback_id, github_branch]) {
+      assert.ok(!JSON.stringify(receipt).includes(privateField));
+    }
+  }
+});
+
+test('isolated handoff fails before SQL on untrusted context, provider or lock', async () => {
+  await assert.rejects(prepareStagingOwnerHandoff({...isolatedEnv, GITHUB_ACTIONS: 'false'},
+    () => assert.fail('unexpected network request')), /OWNER_TASK_STAGING_LOCK_REQUIRES_PROTECTED_WORKFLOW/);
+  for (const fields of [{backendSha: 'c'.repeat(40)}, {productionAuthorized: true}, {apiVersion: 96}]) {
+    const {pair, metadata} = runtime(97);
+    await assert.rejects(prepareStagingOwnerHandoff(isolatedEnv, async url => {
+      if (url === stageUrl) return Response.json({...pair, ...fields});
+      assert.equal(url, providerUrl);
+      return Response.json(metadata);
+    }), /STAGING_TASK_HANDOFF_RUNTIME_PAIR_MISMATCH/);
+  }
+  await assert.rejects(prepareStagingOwnerHandoff(isolatedEnv, async url => {
+    if (url === stageUrl) return Response.json(runtime(97).pair);
+    assert.equal(url, providerUrl);
+    return Response.json({...runtime(97).metadata, status: 'INACTIVE'});
+  }), /STAGING_TASK_HANDOFF_RUNTIME_PROVIDER_INVALID/);
+});
+
+test('isolated handoff refuses a runtime change after the SQL snapshot', async () => {
+  let version = 97;
+  await assert.rejects(prepareStagingOwnerHandoff(isolatedEnv, async url => {
+    if (url === stageUrl) return Response.json(runtime(version).pair);
+    if (url === providerUrl) return Response.json(runtime(version).metadata);
+    assert.equal(url, readOnlySql);
+    version = 98;
+    return Response.json(tasks);
+  }), /STAGING_TASK_HANDOFF_RUNTIME_CHANGED/);
+});
+
 test('preflight workflow job uses the isolated environment and has no write grant', () => {
   const yaml = readFileSync('.github/workflows/locked-qa-staging.yml', 'utf8');
   assert.match(yaml, /inputs\.confirmation == 'PREPARE STAGING TASK HANDOFF' && format\('staging-owner-task-handoff-\{0\}', github\.run_id\)/);
@@ -90,6 +185,8 @@ test('preflight workflow job uses the isolated environment and has no write gran
   assert.match(job, /github\.ref_protected/);
   assert.match(job, /inputs\.confirmation == 'PREPARE STAGING TASK HANDOFF'/);
   assert.match(job, /environment: isolated-qa/);
+  assert.match(yaml, /inputs\.confirmation == 'PREPARE STAGING TASK HANDOFF' && inputs\.owner_task_staging && 'owner-portal-production-release'/);
+  assert.match(job, /inputs\.owner_task_staging && format\('isolated-staging-owner-task-identities-\{0\}'/);
   assert.match(job, /permissions:\s+contents: read/);
   assert.doesNotMatch(job, /:\s*write\b/);
   assert.match(job, /path: \$\{\{ runner\.temp \}\}\/staging-owner-task-identities\.json/);

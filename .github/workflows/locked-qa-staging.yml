@@ -56,7 +56,7 @@ on:
         type: string
         default: ''
       owner_task_staging:
-        description: "STAGING ONLY or RECOVER STAGING: use the isolated Owner task source pair"
+        description: "Use the isolated Owner task pair in STAGING ONLY, RECOVER STAGING or PREPARE STAGING TASK HANDOFF"
         type: boolean
         default: false
       isolated_candidate:
@@ -66,11 +66,11 @@ on:
 
 env:
   FREIGHT_ISOLATED_CANDIDATE_LOCK: ${{ (inputs.confirmation == 'STAGING ONLY' || inputs.confirmation == 'RECOVER STAGING') && inputs.isolated_candidate && 'true' || 'false' }}
-  FREIGHT_OWNER_TASK_STAGING_LOCK: ${{ (inputs.confirmation == 'STAGING ONLY' || inputs.confirmation == 'RECOVER STAGING') && inputs.owner_task_staging && 'true' || 'false' }}
+  FREIGHT_OWNER_TASK_STAGING_LOCK: ${{ (inputs.confirmation == 'STAGING ONLY' || inputs.confirmation == 'RECOVER STAGING' || inputs.confirmation == 'PREPARE STAGING TASK HANDOFF') && inputs.owner_task_staging && 'true' || 'false' }}
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('locked-staging-pr-{0}', github.event.pull_request.number) || inputs.confirmation == 'PREPARE SELECTION' && format('locked-source-preparation-{0}', github.run_id) || inputs.confirmation == 'PREPARE STAGING TASK HANDOFF' && format('staging-owner-task-handoff-{0}', github.run_id) || inputs.confirmation == 'VERIFY MANUAL STAGING' && format('manual-staging-readback-{0}', github.run_id) || 'owner-portal-production-release' }}
+  group: ${{ github.event_name == 'pull_request' && format('locked-staging-pr-{0}', github.event.pull_request.number) || inputs.confirmation == 'PREPARE SELECTION' && format('locked-source-preparation-{0}', github.run_id) || inputs.confirmation == 'PREPARE STAGING TASK HANDOFF' && inputs.owner_task_staging && 'owner-portal-production-release' || inputs.confirmation == 'PREPARE STAGING TASK HANDOFF' && format('staging-owner-task-handoff-{0}', github.run_id) || inputs.confirmation == 'VERIFY MANUAL STAGING' && format('manual-staging-readback-{0}', github.run_id) || 'owner-portal-production-release' }}
   cancel-in-progress: false
 jobs:
   source-tests:
@@ -964,7 +964,7 @@ jobs:
           node scripts/release/locked-qa-task-handoff.mjs > "$RUNNER_TEMP/staging-owner-task-identities.json"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: staging-owner-task-identities-${{ github.run_id }}
+          name: ${{ inputs.owner_task_staging && format('isolated-staging-owner-task-identities-{0}', github.run_id) || format('staging-owner-task-identities-{0}', github.run_id) }}
           path: ${{ runner.temp }}/staging-owner-task-identities.json
           retention-days: 7
           if-no-files-found: error
