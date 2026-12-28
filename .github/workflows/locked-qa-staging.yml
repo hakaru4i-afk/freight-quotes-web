@@ -15,13 +15,14 @@ on:
       - 'tests/locked-staging.test.mjs'
       - 'tests/locked-qa-package.test.mjs'
       - 'tests/locked-qa-storage-readback.test.mjs'
+      - 'tests/locked-qa-task-handoff.test.mjs'
       - 'test/staging-transport-20261111.js'
   workflow_dispatch:
     inputs:
       confirmation:
         description: "Выбрать STAGING ONLY для подготовки теста; Production не разрешается"
         type: choice
-        options: ['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION', 'RECOVER STAGING', 'PREPARE ISOLATED 2.5', 'RECONCILE QA CHECKPOINT', 'PROBE QA LOCK SESSION', 'PROBE OWNER INIT LOCK', 'VERIFY STAGING STORAGE BYTES']
+        options: ['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION', 'RECOVER STAGING', 'PREPARE ISOLATED 2.5', 'RECONCILE QA CHECKPOINT', 'PROBE QA LOCK SESSION', 'PROBE OWNER INIT LOCK', 'VERIFY STAGING STORAGE BYTES', 'PREPARE STAGING TASK HANDOFF']
         default: 'CANCEL'
         required: true
       selection_commit:
@@ -48,10 +49,14 @@ on:
         description: "VERIFY STAGING STORAGE BYTES only: independent native SQL inventory SHA-256"
         type: string
         default: ''
+      task_dispatch_digests:
+        description: "PREPARE STAGING TASK HANDOFF only: SHA-256 of two server-issued Staging dispatch UUIDs, comma-separated"
+        type: string
+        default: ''
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('locked-staging-pr-{0}', github.event.pull_request.number) || (inputs.confirmation == 'PREPARE SELECTION' && format('locked-source-preparation-{0}', github.run_id) || 'owner-portal-production-release') }}
+  group: ${{ github.event_name == 'pull_request' && format('locked-staging-pr-{0}', github.event.pull_request.number) || inputs.confirmation == 'PREPARE SELECTION' && format('locked-source-preparation-{0}', github.run_id) || inputs.confirmation == 'PREPARE STAGING TASK HANDOFF' && format('staging-owner-task-handoff-{0}', github.run_id) || 'owner-portal-production-release' }}
   cancel-in-progress: false
 jobs:
   source-tests:
@@ -71,7 +76,7 @@ jobs:
           set -euo pipefail
           git sparse-checkout disable
           git restore --source=HEAD --worktree -- .
-          node --test tests/locked-staging.test.mjs tests/locked-qa-package.test.mjs tests/locked-qa-rollback.test.mjs tests/locked-qa-pages-rollback.test.mjs tests/task25-qa-transport.test.mjs tests/locked-qa-task25-route.test.mjs tests/compose-release-tree.test.mjs tests/locked-qa-checkpoint-lease.test.mjs tests/locked-qa-owner-init.test.mjs tests/locked-qa-storage-readback.test.mjs
+          node --test tests/locked-staging.test.mjs tests/locked-qa-package.test.mjs tests/locked-qa-rollback.test.mjs tests/locked-qa-pages-rollback.test.mjs tests/task25-qa-transport.test.mjs tests/locked-qa-task25-route.test.mjs tests/compose-release-tree.test.mjs tests/locked-qa-checkpoint-lease.test.mjs tests/locked-qa-owner-init.test.mjs tests/locked-qa-storage-readback.test.mjs tests/locked-qa-task-handoff.test.mjs
       - name: Read-only complete live production inventory preflight (no credentials or deployment)
         run: node --input-type=module -e 'import {captureRoot} from "./scripts/release/locked-staging.mjs"; console.log("LIVE_ROOT_INVENTORY_PASS",(await captureRoot()).size)'
       - name: Verify staging pooler TLS before manual QA probe (no credentials)
@@ -883,3 +888,36 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           FQ_STORAGE_INVENTORY_SHA256: ${{ inputs.storage_inventory_sha256 }}
         run: node scripts/release/locked-qa-storage-readback.mjs
+
+  qa-prepare-owner-task-handoff:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && inputs.confirmation == 'PREPARE STAGING TASK HANDOFF' && inputs.selection_commit == '' && inputs.selection_sha256 == '' && inputs.adopted_pair == '' && inputs.recovery_run == '' && inputs.recovery_attempt == '' && inputs.storage_inventory_sha256 == '' && vars.FREIGHT_QA_BROKER_WINDOW == ''
+    environment: isolated-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - name: Verify two independent Staging Owner task identities
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FQ_STAGING_TASK_DISPATCH_DIGESTS: ${{ inputs.task_dispatch_digests }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node scripts/release/locked-qa-task-handoff.mjs > "$RUNNER_TEMP/staging-owner-task-identities.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: staging-owner-task-identities-${{ github.run_id }}
+          path: ${{ runner.temp }}/staging-owner-task-identities.json
+          retention-days: 7
+          if-no-files-found: error

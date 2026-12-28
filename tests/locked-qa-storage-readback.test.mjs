@@ -90,7 +90,7 @@ test('unexpected bucket, traversal, duplicates, unsupported ETag, oversize, miss
 });
 test('workflow is protected owner-only; diagnostic input not interpolated into shell and no DB credential',()=>{
   const wf=readFileSync(new URL('../.github/workflows/locked-qa-staging.yml',import.meta.url),'utf8');
-  const section=wf.split('\n  qa-storage-physical-readback:')[1];assert.ok(section);
+  const section=wf.match(/^  qa-storage-physical-readback:\n([\s\S]*?)(?=^  [a-z0-9-]+:|(?![\s\S]))/m)?.[1];assert.ok(section);
   for(const clause of ["github.event_name == 'workflow_dispatch'","github.ref == 'refs/heads/main'","github.ref_protected","github.actor == 'hakaru4i-afk'","github.actor_id == '349383214'","github.triggering_actor == github.actor","github.run_attempt == 1","inputs.confirmation == 'VERIFY STAGING STORAGE BYTES'","inputs.selection_commit == ''","inputs.selection_sha256 == ''","inputs.adopted_pair == ''","inputs.recovery_run == ''","inputs.recovery_attempt == ''","vars.FREIGHT_QA_BROKER_WINDOW == ''"])assert.ok(section.includes(clause),clause);
   assert.match(section,/environment: isolated-qa/);assert.match(section,/persist-credentials: false/);assert.match(section,/SUPABASE_ACCESS_TOKEN: \$\{\{ secrets\.SUPABASE_ACCESS_TOKEN \}\}/);
   assert.match(section,/FQ_STORAGE_INVENTORY_SHA256: \$\{\{ inputs\.storage_inventory_sha256 \}\}/);assert.doesNotMatch(section,/FQ_TASK25_DB_READ_TOKEN|deploy|upload-artifact|permissions:\s*write|id-token:|contents: write/i);assert.match(wf,/node --test .*locked-qa-storage-readback\.test\.mjs/);
