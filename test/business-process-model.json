@@ -776,7 +776,7 @@
     "test/offer-score-methodology-20261117.js": "f9c6988fabd6b11f75094e565f9b1b5c029e4e4afa69c61e52f83eac4db3bb48",
     "test/owner-answer-filters-20261124.js": "5234bd9adf517aff091d86f9de8b673024f371c05ea16ed0a7191bfa12150df6",
     "test/index.html": "ce788780ec16bf0f323f3729a0743cabc936fea37a5534a1afefd4c090c6e9ae",
-    "test/offer-scoring.mjs": "d9ce418884b1372b1b863752f1e336ff48f90f7b614adbeb5424189d3d92867d",
+    "test/offer-scoring.mjs": "c9303b00e3b7bd66de6a374b3e3f4cb93b8767381f293725948e09e61d7f73a6",
     "test/process-model-graph.mjs": "be1ccfe508afbdd452e0f21757d2a170a533cb0e80e58b62246b82203b592e35",
     "test/process-model-diff.mjs": "293721b103336738b0da88d4fb01def7d0766f38589702a52c250fb64afd6621",
     "test/task2-panel.js": "939cd5cfddbd12d2cd7b6e1cddfd81483c73018dc1eda70ea42713fc5d4b13ff",
