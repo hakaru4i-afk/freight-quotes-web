@@ -1449,6 +1449,7 @@ jobs:
       actions: read
       contents: read
       id-token: write
+      issues: read
     env:
       QA_SESSIONS_FILE: /tmp/freight-ci-qa/sessions.json
       QA_BROWSER_BACKEND_PROOF_FILE: /tmp/freight-ci-owner-task-runtime.json
@@ -1541,6 +1542,7 @@ jobs:
     permissions:
       actions: read
       contents: write
+      issues: read
     strategy:
       fail-fast: false
       matrix:
