@@ -1,0 +1,34 @@
+name: Owner dispatch receiver claim (isolated QA)
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  claim:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      # Use a full-SHA `uses` reference when wiring the caller and pin that SHA on the receiver.
+      # The caller must wait for the sender's accepted journal ACK before starting this job.
+      # The workflow result authorizes only the first claim. Each effect job must require success.
+      - name: Claim the exact acknowledged Owner dispatch once
+        env:
+          FREIGHT_OWNER_DISPATCH_RECEIVER_URL: ${{ vars.FREIGHT_OWNER_DISPATCH_RECEIVER_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf '%s\n' '200353e3fed558cd7f3a22bade8fa2eaa3ebc876b759aa08ceef053b54e8d89a  scripts/release/owner-dispatch-receiver-claim.mjs' | sha256sum --check --status
+          node scripts/release/owner-dispatch-receiver-claim.mjs
