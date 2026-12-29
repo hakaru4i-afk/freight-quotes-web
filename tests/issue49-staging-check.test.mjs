@@ -35,33 +35,16 @@ test('bounded session request and cleanup are present', () => {
   assert.match(reader,/removeEventListener\("abort",cancel\)/);
   assert.match(reader,/path!=="\/api\/access"&&path!=="\/api\/session"/);
 });
-test('initial access read is non-overlapping, preserves 403 and never polls', () => {
-  const idx=app.indexOf('function Dy({children:i})'),end=app.indexOf('function bf()',idx);
+test('initial access read preserves 403 and later credential checks are local', () => {
+  const idx=app.indexOf('function fqAccessMonitor('),end=app.indexOf('function bf()',idx);
   assert.ok(idx>0&&end>idx);
   const s=app.slice(idx,end);
-  assert.match(s,/if\(!g\|\|u\|\|\(document\.hidden&&N!==null&&event\?\.type!=="focus"\)\)return;/);
-  // Preserve the actual mounted/in-flight guard; no focus or interval initiates another read.
-  const predicate=s.match(/async function w\(event\)\{if\((.*?)\)return;/)?.[1];
-  assert.ok(predicate);
-  const blocked=new Function('g','u','document','N','event','return '+predicate);
-  for(const [mounted,busy,hidden,prior,event,expected] of [
-    [true,false,true,'verified',undefined,true],
-    [true,false,true,'verified',{type:'visibilitychange'},true],
-    [true,false,true,'verified',{type:'focus'},false],
-    [true,true,true,'verified',{type:'focus'},true],
-    [false,false,false,'verified',{type:'focus'},true],
-    [true,false,false,'verified',undefined,false],
-    [true,false,true,null,undefined,false],
-  ])assert.equal(Boolean(blocked(mounted,busy,{hidden},prior,event)),expected);
-  assert.match(s,/fqStartupRead\("\/api\/access",\{signal:/);
+  assert.match(s,/read\(\{signal:controller\.signal,maxAttempts:2\}\)/);
   assert.match(app,/path==="\/api\/access"&&response.status===403\)return \{denied:true\}/);
-  assert.match(s,/R.denied/);
-  assert.match(s,/let revoked=N==="REVOKED"\|\|\(N!==null&&N!=="DENIED"\)/);
-  assert.match(s,/N=revoked\?"REVOKED":"DENIED",window\.freightAccess=null,h\(null\),d\(revoked\?fqStartupMessage\(\{code:"DENIED"\},dn\):""\)/);
-  assert.match(s,/window.freightAccess=null/);
-  assert.match(s,/T!==N/);
-  assert.match(s,/w\(\);return\(\)=>\{g=!1,y&&y\.abort\(\)\}/);
-  assert.doesNotMatch(s,/setInterval|addEventListener\("(?:visibilitychange|focus|online)"/);
-  assert.match(s,/\.abort\(\)/);
+  assert.match(s,/!sameIdentity\(\)\|\|result\.denied/);
+  assert.match(s,/window\.freightAccess=null/);
+  assert.match(s,/controller\.abort\(\)/);
+  assert.match(s,/window\.addEventListener\("storage",storage\)/);
+  assert.doesNotMatch(s,/setInterval|setTimeout|addEventListener\("(?:visibilitychange|focus|online)"/);
   assert.match(s,/accessDenied:c===null,key:c===null\?"anonymous":"verified"/);
 });

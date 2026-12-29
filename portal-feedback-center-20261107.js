@@ -79,7 +79,7 @@ const deadlineState=(item,execution)=>{
  return labels.working;
 };
 const categories=()=>({improvement:t().category==="Request type"?"Improvement":t().category==="申请类型"?"改进":categoryLabels.improvement,fix:byLang==="en"?"Fix":byLang==="zh"?"修复":categoryLabels.fix,development:byLang==="en"?"Development":byLang==="zh"?"开发":categoryLabels.development});
-function root(){return document.getElementById(rootId);}
+function root(){const view=document.getElementById(rootId);return view?.closest("[hidden]")?null:view;}
 function notices(){return (error?'<div class="pf-error" role="alert">'+esc(error)+'</div>':"")+(message?'<div class="pf-success" role="status">'+esc(message)+'</div>':"");}
 function form(){
  if(!showForm)return '<button type="button" class="pf-primary" data-pf="new">'+esc(t().new)+'</button>';
@@ -212,10 +212,23 @@ async function fetchExecutions(){
  }
  executionByFeedback=next;
 }
+let loadingView=null;
 async function load(){
- if(busy)return;
- try{const json=await apiCall("load");data=json;loaded=true;error="";await Promise.all([fetchExecutions(),fetchPublishedReceipt()]);if(selected&&!data.items.some(i=>i.id===selected))selected="";render();void refreshReleaseReadiness();void refreshReleaseProgress();}
- catch(e){loaded=true;data={...data,items:[],events:[]};error=t().noAccess+": "+e.message;render();}
+ const view=root();
+ if(!view||busy||loadingView===view)return;
+ loadingView=view;
+ try{
+  const json=await apiCall("load");
+  if(root()!==view)return;
+  data=json;loaded=true;error="";
+  await Promise.all([fetchExecutions(),fetchPublishedReceipt()]);
+  if(root()!==view)return;
+  if(selected&&!data.items.some(i=>i.id===selected))selected="";
+  render();void refreshReleaseReadiness();void refreshReleaseProgress();
+ }catch(e){
+  if(root()!==view)return;
+  loaded=true;data={...data,items:[],events:[]};error=t().noAccess+": "+e.message;render();
+ }finally{if(loadingView===view)loadingView=null;}
 }
 async function refreshReleaseReadiness(){
  const item=data.items.find(i=>i.id===selected);
@@ -344,14 +357,17 @@ document.addEventListener("submit",ev=>{
   if(item)void runGithubHandoff(item,form.elements.deadline.value);
  }
 });
-let pending=false;
-const obs=new MutationObserver(()=>{
- if(pending)return;
+function hydrateView(){
  const r=root();
  if(!r||r===lastRoot)return;
- pending=true;requestAnimationFrame(()=>{pending=false;lastRoot=r;loaded=false;render();void load();});
+ loaded=false;render();void load();
+}
+let pending=false;
+const obs=new MutationObserver(()=>{
+ const r=root();
+ if(pending||!r||r===lastRoot)return;
+ pending=true;requestAnimationFrame(()=>{pending=false;hydrateView();});
 });
-obs.observe(document.documentElement,{childList:true,subtree:true});
-setInterval(()=>{if(document.visibilityState==='visible'&&data.owner&&selected){void fetchExecutions().then(()=>render()).catch(()=>{error='GitHub status is temporarily unavailable';render();});void refreshReleaseReadiness();void refreshReleaseProgress();}},30000);
-if(root()){render();void load();}
+obs.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:["hidden"]});
+hydrateView();
 })();

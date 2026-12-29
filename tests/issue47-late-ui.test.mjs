@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 const js=readFileSync("test/app.js","utf8");
-const panel=readFileSync("test/late-bid-staging.js","utf8");
 const html=readFileSync("test/index.html","utf8");
 const info=JSON.parse(readFileSync("test/build-info.json","utf8"));
+const panel=readFileSync("test/"+info.lateBidUiScript,"utf8");
 test("assigned carrier late offer has enabled submit and starts the verified preparation before POST",()=>{
  assert.match(js,/disabled:V\\?\\.carrierPolicy\\?\\.blocked\\|\\|x\\|\\|_\\|\\|!u\\|\\|\\(V\\?\\.role!=="carrier"&&\\(!i\\|\\|!K\\)\\)/);
  assert.doesNotMatch(js,/disabled:[^,]*re&&!window\\.freightLateDraftActive/);
@@ -71,6 +71,5 @@ test("carrier late-bid CTA mounts in My Requests and disappears for ineligible r
  assert.match(panel,/Подать позднюю ставку/);
  assert.match(panel,/deadlineMs\(i\.deadline\)/);
  assert.match(panel,/!i\.has_winner&&!i\.declined&&!i\.has_bid/);
- const served=readFileSync("test/"+info.lateBidUiScript,"utf8");
- assert.equal(served,panel,"the tested source must be the exact script served to staging");
+ assert.ok(html.includes(info.lateBidUiScript+"?v="+info.lateBidUiSha.slice(0,12)));
 });

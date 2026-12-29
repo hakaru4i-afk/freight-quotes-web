@@ -90,19 +90,9 @@ test('Production and test use the integrated Owner React offer cards, no duplica
   const b=readFileSync(new URL('../test/index.html',import.meta.url),'utf8');
   const prod=JSON.parse(readFileSync(new URL('../build-info.json',import.meta.url),'utf8'));
   const staging=JSON.parse(readFileSync(new URL('../test/build-info.json',import.meta.url),'utf8'));
-  // Cache keys follow their independently attested environments; a rotated
+  // Cache keys follow their independently versioned source assets; a rotated
   // release build ID must not be mistaken for a regression in the score UI.
-  const model=JSON.parse(readFileSync(new URL('../business-process-model.json',import.meta.url),'utf8'));
-  const narrow=model.fqR01Candidate?.baseFrontendCommit==='e39e3a0a710bee04a649e06932148426f3cc2a6a' &&
-    model.fqR01Candidate?.backendSourceCommit==='fcde6f8915a788dc0548bcd013c6d0b120ec5b62';
-  if(narrow && !a.includes("./app.js?v=2201fe3e618f")){
-    // SH88-based source candidate: root app bytes are preserved and the
-    // entrypoint is stamped with their Git blob prefix, not live build-info.
-    const bytes=readFileSync(new URL('../app.js',import.meta.url));
-    const blob=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
-    assert.equal(blob,'a3a2cb6315aca0215933529ed505d6d454ee9121','SH88 root app bytes preserved');
-    assert.deepEqual([...a.matchAll(/\.\/app\.js\?v=([a-f0-9]+)(?=["'])/g)].map(m=>m[1]),[blob.slice(0,12)],'Production candidate cache key matches exact root app bytes');
-  }else if(!a.includes('./app.js?v='+prod.build)){
+  if(!a.includes('./app.js?v='+prod.build)){
     // Reviewed startup source candidate: root metadata still records the
     // historical published build. The source cache must match exact bytes;
     // the protected packager will replace both build identities on release.

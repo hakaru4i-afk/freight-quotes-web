@@ -55,7 +55,7 @@ test('in-progress version is not a published upgrade',async()=>{
  assert.doesNotMatch(r.innerHTML,/data-release-reload/);
 });
 
-test('staging banner refuses stale or divergent metadata and preserves separate notices',async()=>{
+test('manual Staging version check rejects divergent metadata and preserves separate notices',async()=>{
  const stageSource=readFileSync(new URL('../test/portal-release-status-20261117.js',import.meta.url),'utf8');
  const project='ibclzdkxiozbzmniiygv',api='freight-api-qa-rc20261110',id=project+'_aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa_54',key='f'.repeat(12);
  const meta=n=>{const v=version(n);return {status:{version:v,status:'released',changes:[]},
@@ -63,11 +63,20 @@ test('staging banner refuses stale or divergent metadata and preserves separate 
   stage:{environment:'staging',primaryBusinessVersion:v},receipt:{schemaVersion:1,environment:'staging',productionAuthorized:false,frontendSha:fe,backendSha:be,frontendAssetBuild:hash,sourceBusinessVersion:v,apiProject:project,apiFunction:api,apiVersion:54,apiDeploymentId:id,apiBundleSha256:'a'.repeat(64)},
   health:{ok:true,environment:'staging',projectRef:project,qaRun:'rc20261110',backendSha:be,deploymentId:id}};};
  async function renderStage(m,loaded='',appKey=key){
-  const roots=[];const make=()=>({hidden:true,innerHTML:'',dataset:{},classList:{toggle(){}},setAttribute(){},addEventListener(){},replaceChildren(){this.innerHTML=''}});
+  const roots=[],requests=[];
+  const make=()=>({hidden:true,innerHTML:'',dataset:{},classList:{toggle(){}},setAttribute(){},
+   addEventListener(name,handler){if(name==='click')this.click=handler},replaceChildren(){this.innerHTML=''}});
+
   const document={currentScript:{src:'https://example.com/freight-quotes-web/test/portal-release-status-20261117.js?v='+encodeURIComponent(loaded||'hash')},documentElement:{lang:'ru'},readyState:'complete',body:{append(...x){roots.push(...x)}},createElement:make,querySelector(s){return s.startsWith('script[')?{src:'https://example.com/freight-quotes-web/test/app.js?v='+appKey}:true},addEventListener(){}};
-  const fetch=async url=>{const path=new URL(url,'https://example.com').pathname;const body=path.endsWith('/release-status.json')?m.status:path.endsWith('/build-info.json')?m.build:path.endsWith('/staging-manifest.json')?m.stage:path.endsWith('/active-runtime-pair.json')?m.receipt:path.endsWith('/health')?m.health:{ok:true,items:[]};return {ok:true,json:async()=>body};};
+  const fetch=async url=>{const path=new URL(url,'https://example.com').pathname;requests.push(path);const body=path.endsWith('/release-status.json')?m.status:path.endsWith('/build-info.json')?m.build:path.endsWith('/staging-manifest.json')?m.stage:path.endsWith('/active-runtime-pair.json')?m.receipt:path.endsWith('/health')?m.health:{ok:true,items:[]};return {ok:true,json:async()=>body};};
   vm.runInNewContext(stageSource,{window:{},document,URL,fetch,MutationObserver:class{observe(){}},setInterval(){},requestAnimationFrame(){},location:{reload(){throw Error('unexpected reload')}}});
-  await new Promise(resolve=>setImmediate(resolve));assert.equal(roots.length,2);return roots[0];
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(roots.length,2);
+  assert.deepEqual(requests,[],'no initial network request on the mounted banner');
+  roots[0].click({target:{closest:selector=>selector==='[data-release-check]'}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests.length,5,'one user check reads four static files and one health endpoint');
+  return roots[0];
  }
  assert.equal((await renderStage(meta(75))).hidden,true);
  const old=await renderStage(meta(74),version(75));assert.match(old.innerHTML,/Сведения о тестовой версии проверяются/);assert.doesNotMatch(old.innerHTML,/data-release-reload/);

@@ -14,9 +14,10 @@ const modules = [
   'lw-pending-tasks-all-roles-20261109.js'
 ];
 const read = (dir, file) => readFileSync(resolve(root, dir, file), 'utf8');
-for (const dir of ['test']) {
+for (const dir of ['.', 'test']) {
   test(dir + ': app timers remain local, not network polling', () => {
     const source = read(dir, 'app.js');
+    assert.doesNotMatch(source, /\/api\/site-events/);
     assert.deepEqual([...source.matchAll(/\bsetInterval\(([^;]+)/g)].map(m => m[1].split('return')[0].split(';')[0]), [
       '()=>setClockNow(Date.now()),1000)',
       '()=>_(b=>b+1),1e4)',
@@ -32,12 +33,12 @@ for (const dir of ['test']) {
       assert.doesNotMatch(source, /addEventListener\(["'](?:visibilitychange|focus|online)["']/);
     });
   }
-  test(dir + ': transport badge loads once, ignores focus, refreshes on explicit action, and cleans up', async () => {
+  test(dir + ': transport badge uses the opened workspace snapshot without its own request', () => {
     const source = read(dir, 'app.js');
     const start = source.indexOf('function Xy({role:i})');
     const end = source.indexOf('function fd(', start);
     assert.ok(start >= 0 && end > start);
-    const listeners = new Map(), requests = [], counts = [];
+    const listeners = new Map(), counts = [];
     let cleanup;
     const window = {
       addEventListener(event, handler) { listeners.set(event, handler); },
@@ -47,29 +48,25 @@ for (const dir of ['test']) {
       useState: () => [0, value => counts.push(value)],
       useEffect: effect => { cleanup = effect(); }
     };
-    const Ze = async path => { requests.push(path); return { items: [{ execution: { stage: 'claim' } }] }; };
-    const component = vm.runInNewContext('(' + source.slice(start, end) + ')', { ee, window, Ze });
+    const component = vm.runInNewContext('(' + source.slice(start, end) + ')', { ee, window });
     component({ role: 'carrier' });
-    await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(requests, ['/api/transport-applications?view=compact']);
+    assert.deepEqual([...listeners.keys()], ['freight-transport-summary']);
+    const emit = (role, count) => listeners.get('freight-transport-summary')?.({ detail: { role, count } });
+    emit('owner', 4);
+    emit('carrier', 1);
     assert.deepEqual(counts, [1]);
-    for (const event of ['focus', 'visibilitychange', 'online']) await listeners.get(event)?.();
-    assert.equal(requests.length, 1);
-    await listeners.get('transport-updated')();
-    assert.equal(requests.length, 2);
     cleanup();
+    emit('carrier', 3);
+    assert.deepEqual(counts, [1]);
     assert.equal(listeners.size, 0);
-    await listeners.get('transport-updated')?.();
-    assert.equal(requests.length, 2);
   });
 }
 
-// The two deployed copies of this specific module must remain byte-identical
-// until a protected dual-environment promotion. Do not count it as optimized.
-test('Owner register polling removal remains blocked by exact production/staging parity', () => {
-  const published = read('.', 'owner-registers-20261111.js');
-  assert.equal(read('test', 'owner-registers-20261111.js'), published);
-  assert.match(published, /setInterval\(/, 'known remaining polling, not a manual-refresh PASS');
+test('Owner registers share a manual refresh implementation in Production and Staging source', () => {
+  const production = read('.', 'owner-registers-20261111.js');
+  assert.equal(read('test', 'owner-registers-20261111.js'), production);
+  assert.doesNotMatch(production, /setInterval\(|addEventListener\(["'](?:visibilitychange|focus|online)["']/);
+  assert.match(production, /refresh\.onclick=\(\)=>void load\(id,host\)/);
 });
 
 // Legacy smoke tests retain their real denials, but cannot spend Staging quota on push.

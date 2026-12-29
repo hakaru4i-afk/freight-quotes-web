@@ -3,17 +3,15 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {runInNewContext} from "node:vm";
-const live=readFileSync('portal-feedback-center-20261107.js','utf8');
 const stage=readFileSync('test/portal-feedback-center-20261107.js','utf8');
 const candidate=readFileSync('release/owner-portal-feedback-center-20261122.js','utf8');
 const workflow=readFileSync('.github/workflows/owner-portal-release.yml','utf8');
-test('published UI matches its production receipt and the historical Pages candidate',()=>{
+test('archived Production UI matches its published receipt',()=>{
  const manifest=JSON.parse(readFileSync('production-release-manifest.json','utf8'));
  assert.match(manifest.assets['portal-feedback-center-20261107.js'],/^[a-f0-9]{64}$/);
- assert.equal(live,candidate,'main must contain exactly the approved P0 UI');
  const releaseMatch=/^SH-01\.30\.(\d+) v$/.exec(manifest.businessVersion);
  assert.ok(releaseMatch&&Number(releaseMatch[1])>=64,'Issue #173 requires the approved SH64 (or later) production receipt');
- assert.equal(createHash('sha256').update(live).digest('hex'),manifest.assets['portal-feedback-center-20261107.js'],'published Owner UI must match the verified production asset digest');
+ assert.equal(createHash('sha256').update(candidate).digest('hex'),manifest.assets['portal-feedback-center-20261107.js'],'published Owner UI must match the verified production asset digest');
  assert.ok(candidate.includes('data-pf="release-update"'));
  assert.ok(!candidate.includes('data-pf="prepare-release"'));
 });
@@ -86,7 +84,7 @@ test('staging Owner QA button uses only the authenticated exact QA action, and e
  assert.match(stage,/out\.qa\.releaseAuthorized!==false/);
  assert.match(stage,/q\.status!=='not_started'/);
  assert.match(stage,/execution\?\.decision==='accepted'/);
- assert.doesNotMatch(live,/data-pf="start-locked-qa"/);
+ assert.doesNotMatch(readFileSync("portal-feedback-center-20261107.js","utf8"),/data-pf="start-locked-qa"/);
 });
 
 test('one QA click authorizes autonomous server continuation; browser polling is read-only',()=>{

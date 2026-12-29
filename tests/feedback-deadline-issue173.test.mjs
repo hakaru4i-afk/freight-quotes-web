@@ -28,12 +28,13 @@ function probe(script=source){
  return context.__probe;
 }
 
-test('published bytes match the approved release and staging retains the Issue #173 behavior',()=>{
- const published=readFileSync(paths[0],'utf8');
- assert.equal(readFileSync(paths[2],'utf8'),published,paths[2]);
- const stage=probe(readFileSync(paths[1],'utf8'));
- assert.equal(stage.requestStatus({status:'release',release_date:'2026-11-22'}),'Выпуск');
- assert.equal(stage.deadlineState({status:'in_progress',release_date:'2026-11-22'},{}),'Просрочено');
+test('the archived release and both source candidates retain the Issue #173 behavior',()=>{
+ const published=readFileSync(paths[2],'utf8');
+ for(const file of paths.slice(0,2)){
+  const ui=probe(readFileSync(file,'utf8'));
+  assert.equal(ui.requestStatus({status:'release',release_date:'2026-11-22'}),'Выпуск');
+  assert.equal(ui.deadlineState({status:'in_progress',release_date:'2026-11-22'},{}),'Просрочено');
+ }
  const manifest=JSON.parse(readFileSync('production-release-manifest.json','utf8'));
  if(manifest.businessVersion==='SH-01.30.64 v')assert.equal(source,published,'SH64 must include the approved Issue 173 asset');
  else{

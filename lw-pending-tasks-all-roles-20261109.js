@@ -470,13 +470,16 @@ document.addEventListener("click",event=>{
   window.dispatchEvent(new CustomEvent("carrier-flow-open-execution",{detail:{order:jump.dataset.lwOrder}}));
  }
 });
-document.addEventListener("DOMContentLoaded",()=>{refresh(true);queue();});
-window.addEventListener("hashchange",()=>{refresh(!location.hash||location.hash==="#overview");queue();});
-window.addEventListener("lw-tasks-changed",()=>refresh(true));
-window.addEventListener("focus",()=>{if(Date.now()-state.updated>60000)refresh();});
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh();});
-document.addEventListener("freight-access-updated",()=>refresh(true));
+function refreshOverview(force=false){
+ if(!window.freightAccess?.role)return;
+ if(location.hash&&location.hash!=="#overview")return;
+ void refresh(force);
+}
+document.addEventListener("DOMContentLoaded",()=>{refreshOverview();queue();});
+window.addEventListener("hashchange",()=>{refreshOverview();queue();});
+window.addEventListener("lw-tasks-changed",()=>refreshOverview(true));
+window.addEventListener("freight-access-updated",()=>refreshOverview(true));
 new MutationObserver(queue).observe(document.getElementById("root")||document.documentElement,{childList:true,subtree:true});
-refresh(true);
+refreshOverview();
 queue();
 })();

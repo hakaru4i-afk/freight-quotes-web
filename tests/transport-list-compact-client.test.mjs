@@ -12,12 +12,13 @@ for(const file of ['test/app.js']){
  const i=source.indexOf('function fd({role:i,claims'),j=source.indexOf('function Ky({ item: i',i);
  const workspace=source.slice(i,j);
  const k=source.indexOf('}function ',j)+1,detail=source.slice(j,k);
- test(file+' both list consumers use the same compact URL; detail passes only immutable identity',()=>{
-  assert.equal((source.match(/Ze\("\/api\/transport-applications\?view=compact"\)/g)||[]).length,2);
-  assert.ok(badge.includes('Ze("'+list+'")'));assert.ok(workspace.includes('Ze("'+list+'")'));
+ test(file+' workspace reads the compact URL, badge uses its summary and detail uses immutable identity',()=>{
+  assert.equal((source.match(/Ze\("\/api\/transport-applications\?view=compact"\)/g)||[]).length,1);
+  assert.doesNotMatch(badge,/Ze\(|fetch\(/);assert.ok(workspace.includes('Ze("'+list+'")'));
+  assert.match(badge,/freight-transport-summary/);assert.match(workspace,/freight-transport-summary/);
   assert.ok(detail.includes('Ze("/api/transport-applications?" + _f(i))'));
   assert.deepEqual([...new Set([...detail.matchAll(/(?<![\w.])i\??\.([\w]+)/g)].map(m=>m[1]))].sort(),['award_id','source_id','source_kind']);
-  assert.ok(workspace.includes('E.items||[]'));assert.ok(badge.includes('u.items||[]'));
+  assert.ok(workspace.includes('E.items||[]'));
   assert.ok(workspace.includes('Array.isArray(E.approvalTasks)'));
   const sha=createHash('sha1').update('blob '+raw.length+'\0').update(raw).digest('hex');
   assert.ok(html.includes('app.js?v='+sha.slice(0,12)));
