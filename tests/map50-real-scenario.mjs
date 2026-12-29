@@ -6,20 +6,7 @@ export async function map50Scenario({page,actor,base,sessions,rec,report,evidenc
  const detail=async who=>api(who,'/api/task2?order='+encodeURIComponent(order));let d=(await detail(actor)).data;
  await page.locator('.cabinet-sidebar nav a[href="#approved-shipments"]').first().evaluate(el=>el.click());await page.locator('#t2-select').selectOption(order,{timeout:60000});const map=page.locator('global-route-view').first();await map.waitFor({state:'visible',timeout:60000});
  if(actor==='owner'){
-  async function retryPoint(point){
-   const form=page.locator('.gv-geocode-form[data-geo-id="'+point.id+'"]');
-   const details=form.locator('..');
-   if(!await details.evaluate(el=>el.open))await details.locator('summary').click();
-   const response=page.waitForResponse(r=>{
-    if(!r.url().includes('/api/task2')||r.request().method()!=='POST')return false;
-    const body=r.request().postDataJSON();
-    return body?.action==='geocode_retry'&&body.pointId===point.id&&!body.queryText&&!body.candidateId;
-   },{timeout:60000});
-   await form.getByRole('button',{name:'Повторить геокодирование',exact:true}).click();
-   assert.equal((await response).status(),200);
-   await page.waitForTimeout(400);
-  }
-  for(const p of d.plannedGeocodes.owner.filter(p=>p.status!=='resolved'))await retryPoint(p);
+  for(const p of d.plannedGeocodes.owner.filter(p=>p.status!=='resolved')){const response=page.waitForResponse(r=>r.url().includes('/api/task2')&&r.request().method()==='POST'&&r.request().postDataJSON()?.action==='geocode_retry',{timeout:60000});const form=page.locator('.gv-geocode-form[data-geo-id="'+p.id+'"]');await form.locator('..').locator('summary').click();await form.getByRole('button',{name:'Повторить геокодирование',exact:true}).click();assert.equal((await response).status(),200);await page.waitForTimeout(400);}
   d=(await detail(actor)).data;
   for(const p of d.plannedGeocodes.owner.filter(p=>p.status==='ambiguous')){
    const candidate=p.candidates.find(c=>c.objectType==='station')||p.candidates[0];assert.ok(candidate);
@@ -32,7 +19,17 @@ export async function map50Scenario({page,actor,base,sessions,rec,report,evidenc
     unresolved.point_role==='origin'&&unresolved.status==='unavailable'&&unresolved.reason==='PROVIDER_CIRCUIT_OPEN'){
    const cooldownMs=30000;
    await page.waitForTimeout(cooldownMs);
-   await retryPoint(unresolved);
+   const form=page.locator('.gv-geocode-form[data-geo-id="'+unresolved.id+'"]');
+   const details=form.locator('..');
+   if(!await details.evaluate(el=>el.open))await details.locator('summary').click();
+   const response=page.waitForResponse(r=>{
+    if(!r.url().includes('/api/task2')||r.request().method()!=='POST')return false;
+    const body=r.request().postDataJSON();
+    return body?.action==='geocode_retry'&&body.pointId===unresolved.id&&!body.queryText&&!body.candidateId;
+   },{timeout:60000});
+   await form.getByRole('button',{name:'Повторить геокодирование',exact:true}).click();
+   assert.equal((await response).status(),200);
+   await page.waitForTimeout(400);
    d=(await detail(actor)).data;
    const observed=d.plannedGeocodes.owner.find(p=>p.id===unresolved.id);
    assert.ok(observed,'The retried Owner origin must remain present in server readback');
