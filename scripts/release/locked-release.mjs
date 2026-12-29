@@ -41,6 +41,20 @@ export function readLock(path = 'release-lock.json') {
   return validateLock(JSON.parse(readFileSync(path, 'utf8')));
 }
 
+export function protectedBackupSafetySource(lock) {
+  const {frontendSha, backendSha} = validateLock(lock);
+  if (frontendSha === 'fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a' &&
+      backendSha === '6cddebe066eebe6d1c07876d7349eae9acf023d2') {
+    return '855aaf4081d3e00a620459d747901369214b80f2';
+  }
+  return null;
+}
+
+export function assertTestedBackupSource(lock, workflowSha) {
+  const testedSource = protectedBackupSafetySource(lock);
+  requireCheck(!testedSource || workflowSha === testedSource, 'PROTECTED_BACKUP_SOURCE_CHANGED_SINCE_QA');
+}
+
 export const targetFunction = lock => 'freight-api-release-' + digest(validateLock(lock).frontendSha + lock.backendSha).slice(0, 32);
 
 export function nextVersion(current) {
@@ -573,7 +587,7 @@ export function backupRunnerPolicy(value) {
   return {initial: mode === 'mac' ? 'mac' : 'github', fallback: false};
 }
 
-async function dispatchBackup(env) {
+async function dispatchBackup(env, lock) {
   const parent = env.GITHUB_RUN_ID;
   const token = env.BACKEND_RELEASE_TOKEN;
   requireCheck(validId(parent), 'INVALID_PARENT_RELEASE_RUN');
@@ -582,6 +596,7 @@ async function dispatchBackup(env) {
   // Match the current main source, including the protected workflow with the automatic input.
   const trustedWorkflowSha = backupGithubJson('MAIN_REF', repository + '/git/ref/heads/main', token)?.object?.sha;
   requireCheck(sha40.test(trustedWorkflowSha), 'BACKUP_WORKFLOW_SHA_UNAVAILABLE');
+  assertTestedBackupSource(lock, trustedWorkflowSha);
   const pause = () => new Promise(done => setTimeout(done, 15000));
   const deadline = Date.now() + 85 * 60 * 1000;
   const launch = runner => {
@@ -643,7 +658,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
       case 'publication-backup':
       case 'backup': {
         if (process.argv[2] === 'publication-backup') verifyPublicationBackupSource(lock, env.BACKEND_RELEASE_TOKEN);
-        const receipt = JSON.stringify(await dispatchBackup(env));
+        const receipt = JSON.stringify(await dispatchBackup(env, lock));
         if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, 'receipt=' + receipt + '\n');
         console.log(receipt);
         break;
