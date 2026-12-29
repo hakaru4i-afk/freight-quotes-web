@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {contrastBlock, contrastFollowingStyle} from './production-paired-source-promotion.mjs';
+import {contrastBlock, contrastFollowingStyle, reviewedVedChatBlobs, vedChat} from './production-paired-source-promotion.mjs';
 
 const divergence = 'DIVERGENT_ENVIRONMENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW';
 const eligibleFiles = new Map([['test/app.js', 'app.js'], ['test/index.html', 'index.html']]);
@@ -10,6 +10,14 @@ const cacheTokenSource = '(?:[a-zA-Z0-9._~-]|%[a-fA-F0-9]{2}){1,96}';
 const cacheToken = new RegExp(`^${cacheTokenSource}$`);
 const gitCacheKey = /^[a-f0-9]{12,40}$/;
 const feedbackScript = 'portal-feedback-center-20261107.js';
+const vedWorkspace = 'ved-single-workspace-20261108.js';
+const vedWorkspaceOldBlob = '8a65e947688b25857ea9f7a13626329df955aa92';
+const vedWorkspaceNewBlob = '04c213e1c51adce1b805b8ca3a9b1cea5a529dca';
+const vedAccessAssets = [
+  ...reviewedVedChatBlobs.map(([path, oldBlob, newBlob]) => [path, oldBlob, newBlob, path.startsWith('test/') ? 12 : 16]),
+  [vedWorkspace, vedWorkspaceOldBlob, vedWorkspaceNewBlob, 20, 'e0e602c130b51fb75897'],
+  ['test/' + vedWorkspace, vedWorkspaceOldBlob, vedWorkspaceNewBlob, 12],
+];
 // Exact reviewed CSS source blobs from d72a1fc8 to 1f1e84b9. Only the
 // bundle and the seven loaded Staging styles have entrypoint cache keys.
 const contrastStyles = [
@@ -40,7 +48,7 @@ function exactKeys(value, keys) {
 
 function validateDeclaration(declaration) {
   const keys = ['schemaVersion', 'replacements', 'caches'];
-  for (const key of ['rootCaches', 'legacyRootCacheTokens', 'reviewedFeedbackCache', 'reviewedContrastStyles']) {
+  for (const key of ['rootCaches', 'legacyRootCacheTokens', 'reviewedFeedbackCache', 'reviewedContrastStyles', 'reviewedVedAccessAssets']) {
     if (declaration && Object.hasOwn(declaration, key)) keys.push(key);
   }
   assert.ok(exactKeys(declaration, keys) &&
@@ -81,6 +89,10 @@ function validateDeclaration(declaration) {
   if (Object.hasOwn(declaration, 'reviewedContrastStyles')) {
     assert.ok(declaration.reviewedContrastStyles === true &&
       !contrastStyles.some(([path]) => allCaches.includes(path)), 'PAIRED_APP_INVALID_CONTRAST_STYLES');
+  }
+  if (Object.hasOwn(declaration, 'reviewedVedAccessAssets')) {
+    assert.ok(declaration.reviewedVedAccessAssets === true && !allCaches.includes(vedChat) && !allCaches.includes(vedWorkspace),
+      'PAIRED_APP_INVALID_VED_ACCESS_ASSETS');
   }
 }
 
@@ -202,6 +214,17 @@ function verifyCaches(oldBytes, newBytes, assets, useContrastStyles) {
   assert.ok(applyEdits(html, edits) === next, 'PAIRED_APP_UNDECLARED_HTML_DELTA');
 }
 
+function verifyReviewedAssets(before, after, readBlob, pins, caches, mismatch) {
+  for (const [path, oldBlob, newBlob, keyLength, legacyOldToken] of pins) {
+    assert.ok(before.get(path) === '100644:' + oldBlob && after.get(path) === '100644:' + newBlob, mismatch);
+    readGitFile(before, path, readBlob);
+    readGitFile(after, path, readBlob);
+    if (keyLength === undefined) continue;
+    const stage = path.startsWith('test/');
+    caches.get(stage ? 'test/' : '').set(stage ? path.slice(5) : path, {oldBlob, newBlob, keyLength, legacyOldToken});
+  }
+}
+
 // Invoke only after the immutable workflow review has verified its whole source
 // inventory. This proof applies to the two exact divergent runtime findings.
 export function reviewProtectedPairedApplication(before, after, readBlob, report, declaration) {
@@ -210,6 +233,7 @@ export function reviewProtectedPairedApplication(before, after, readBlob, report
   const sidecars = new Map();
   const rootSidecars = new Map();
   const stageSidecars = new Map();
+  const environmentCaches = new Map([['', rootSidecars], ['test/', stageSidecars]]);
   const legacyRootTokens = new Map(Object.entries(declaration.legacyRootCacheTokens ?? {}));
   for (const asset of declaration.caches) {
     if (asset === 'app.js') continue;
@@ -238,29 +262,26 @@ export function reviewProtectedPairedApplication(before, after, readBlob, report
     stageSidecars.set(feedbackScript, {oldBlob, newBlob});
   }
   if (declaration.reviewedContrastStyles) {
-    for (const [path, oldBlob, newBlob, keyLength] of contrastStyles) {
-      assert.ok(before.get(path) === '100644:' + oldBlob && after.get(path) === '100644:' + newBlob,
-        'PAIRED_APP_CONTRAST_STYLE_BLOB_MISMATCH');
-      readGitFile(before, path, readBlob);
-      readGitFile(after, path, readBlob);
-      if (keyLength === undefined) continue;
-      const stage = path.startsWith('test/');
-      const assets = stage ? stageSidecars : rootSidecars;
-      assets.set(stage ? path.slice(5) : path, {oldBlob, newBlob, keyLength});
-    }
+    verifyReviewedAssets(before, after, readBlob, contrastStyles, environmentCaches, 'PAIRED_APP_CONTRAST_STYLE_BLOB_MISMATCH');
+  }
+  if (declaration.reviewedVedAccessAssets) {
+    verifyReviewedAssets(before, after, readBlob, vedAccessAssets, environmentCaches, 'PAIRED_APP_VED_ACCESS_BLOB_MISMATCH');
   }
   for (const prefix of ['', 'test/']) {
     const oldApp = readGitFile(before, prefix + 'app.js', readBlob);
     const newApp = readGitFile(after, prefix + 'app.js', readBlob);
     verifyReplacements(oldApp.bytes, newApp.bytes, declaration.replacements);
     const assets = new Map(sidecars).set('app.js', {oldBlob: oldApp.blobSha, newBlob: newApp.blobSha});
-    for (const [asset, identity] of (prefix ? stageSidecars : rootSidecars)) assets.set(asset, identity);
+    for (const [asset, identity] of environmentCaches.get(prefix)) assets.set(asset, identity);
     verifyCaches(readGitFile(before, prefix + 'index.html', readBlob).bytes,
       readGitFile(after, prefix + 'index.html', readBlob).bytes, assets, declaration.reviewedContrastStyles);
   }
-  const eligible = ({path, root, reason}) => eligibleFiles.has(path) && eligibleFiles.get(path) === root && reason === divergence;
+  const eligible = ({path, root, reason}) => reason === divergence &&
+    (eligibleFiles.has(path) && eligibleFiles.get(path) === root || declaration.reviewedVedAccessAssets && path === 'test/' + vedChat && root === vedChat);
   const review = report.review.filter(row => !eligible(row));
-  const promoted = report.review.filter(eligible).map(({path, root}) => ({path, root, mode: 'verified-paired-application-replacements'}));
+  const promoted = report.review.filter(eligible).map(({path, root}) => ({
+    path, root, mode: root === vedChat ? 'verified-exact-ved-access-assets' : 'verified-paired-application-replacements',
+  }));
   const status = report.failures.length ? 'FAIL' : review.length ? 'BLOCKED_DIVERGENT_RUNTIME' : 'PASS_STALE_OR_MISSING_GUARD_ONLY';
   return {...report, review, status, promoted: [...report.promoted, ...promoted]};
 }

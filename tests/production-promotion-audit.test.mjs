@@ -319,6 +319,48 @@ test('protected paired app proof permits only the reviewed contrast styles, cach
  assert.throws(()=>check(reindex(before,'index.html',html=>html.replace(marker,marker+marker)),after),/PAIRED_APP_CONTRAST_INSERTION_SCOPE_MISMATCH/);
 });
 
+test('protected paired app proof binds both reviewed VED scripts and clears only the divergent shared chat',()=>{
+ const baseline = tree('.', 'd72a1fc828068b02ffc4f900c50a2cc4fad2d862');
+ const reviewed = tree('.', '1f1e84b959ddef51684f522e80f081692888a70b');
+ const chat = 'lw-ved-shared-chat-20261109.js';
+ const workspace = 'ved-single-workspace-20261108.js';
+ const {before,after} = pairedAppFixture();
+ const verifiedBlobs = new Map();
+ const read = id => {
+  const cached = readBlob(id);
+  if(cached) return cached;
+  if(!verifiedBlobs.has(id)) verifiedBlobs.set(id,execFileSync('git',['cat-file','blob',id],{maxBuffer:32*1024*1024}));
+  return verifiedBlobs.get(id);
+ };
+ const reindex = (source,path,change) => new Map(source).set(path,blob(change(read(source.get(path).slice(7)).toString('utf8'))));
+ for(const [source,reference] of [[before,baseline],[after,reviewed]]){
+  for(const [prefix,chatLength,workspaceLength] of [['',16,20],['test/',12,12]]){
+   source.set(prefix+chat,reference.get(prefix+chat));
+   source.set(prefix+workspace,reference.get(prefix+workspace));
+   const chatKey = source.get(prefix+chat).slice(7,7+chatLength);
+   const workspaceKey = source===before && !prefix ? 'e0e602c130b51fb75897' : source.get(prefix+workspace).slice(7,7+workspaceLength);
+   const tags = `<script src="./${chat}?v=${chatKey}" defer></script><script src="./${workspace}?v=${workspaceKey}" defer></script>`;
+   const path = prefix+'index.html';
+   source.set(path,blob(tags+read(source.get(path).slice(7)).toString('utf8')));
+  }
+ }
+ const ordinary = auditPromotion(before,after,{readBlob:read});
+ const other = {path:'test/other.js',root:'other.js',reason:'DIVERGENT_ENVIRONMENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW'};
+ const report = {...ordinary,review:[...ordinary.review,other]};
+ const declaration = {...pairedDeclaration,reviewedVedAccessAssets:true};
+ const check = (oldTree,newTree,doc=declaration) => reviewProtectedPairedApplication(oldTree,newTree,read,report,doc);
+
+ const result = check(before,after);
+ assert.deepEqual(result.review,[other]);
+ assert.deepEqual(result.promoted.filter(row=>row.mode==='verified-exact-ved-access-assets').map(row=>row.path),['test/'+chat]);
+ assert.throws(()=>check(before,after,pairedDeclaration),/PAIRED_APP_UNDECLARED_HTML_DELTA/);
+ assert.throws(()=>check(before,after,{...declaration,rootCaches:[chat]}),/PAIRED_APP_INVALID_VED_ACCESS_ASSETS/);
+ assert.throws(()=>check(before,new Map(after).set('test/'+workspace,baseline.get('test/'+workspace))),/PAIRED_APP_VED_ACCESS_BLOB_MISMATCH/);
+ assert.throws(()=>check(before,new Map(after).set('test/'+chat,after.get(chat))),/PAIRED_APP_VED_ACCESS_BLOB_MISMATCH/);
+ assert.throws(()=>check(reindex(before,'index.html',html=>html.replace('e0e602c130b51fb75897','8a65e947688b25857ea9f')),after),/PAIRED_APP_CACHE_BLOB_MISMATCH/);
+ assert.throws(()=>check(before,reindex(after,'test/index.html',html=>html.replace('c556d5ce5efd','81451ff9ec5e'))),/PAIRED_APP_CACHE_BLOB_MISMATCH/);
+});
+
 test('build marker correction accepts exact bytes only and does not exempt unrelated runtime',()=>{
  const a='const info={currentVersion:"'+'a'.repeat(20)+'"}; function authorize(){return false;}';
  const b=a.replace('a'.repeat(20),'b'.repeat(20));
