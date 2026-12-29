@@ -46,11 +46,46 @@ const stage12ContrastSource={
   "test/offer-scoring.mjs":"c9303b00e3b7bd66de6a374b3e3f4cb93b8767381f293725948e09e61d7f73a6",
  },
 };
+// Exact SH91-based quota candidate. It preserves the existing cabinet route
+// inventory, Manual Staging assets and legacy scoring contract.
+const sh91QuotaContrastSource={
+ frontendSha:"fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a",
+ tree:"92c0c8b1c39762292488cfe532e35167a0940c37",
+ buildId:"c386e762adb6491d66c0",
+ assetManifest:"11c7d0446484e5843d5a6ebf074fc203b06e61b5677cf79bcfa156695e168467",
+ visualManifest:"8735a0bfb04bca7609f18337cf375528566c54c6e7987dd71915eab41835420a",
+ files:{
+  "test/build-info.json":"4373450386840dd26f3da609ac489fa88e8470dd2415aa4bb469354ecccab027",
+  "test/staging-manifest.json":"3b9650fc9908b49d4c28e2c333d365d16bf9ac3e77f489c8d995374f4e241d2a",
+  "test/app.js":"ed0f30d6a1a20380f0bb24df5a49a47f0e498f3c134331d8abb2bdb967db7375",
+  "test/index.html":"845858f1e5969e8a3519dae7136ffb90f5d235eaf91d4886ac8f9ba6ed325ee5",
+  "test/manual/index.html":"1a13852fffd658fe2fb2cccd6370c810203211c313b30ad3a5310acc605c94bc",
+  "test/manual-app.js":"562b4548171379bf7101142968414d5b80600fa29a6bf3d8a3925a10eb71f2c5",
+  "test/manual-chat.js":"9f79b583fe591697f116450f157323a111f247236b1814f6c6819435c945f20b",
+  "test/manual-transport.js":"33002c5bb652cc24ce2f494de7dc5917016bd87fda0e0ccc4ecb67b17dd13d87",
+  "app.js":"b559f4962a2d8b6ba2f88bf9727c4d1f4efb7fbf329d360ec24b1ee649205a42",
+  "index.html":"17ca3d09d033b19112a92b9c6e6bba7e8e706aa813fb5d0f7cff403e784be274",
+  "bundle.css":"84f962d65cd6ff349f610e7a96192b87d46c6b791b8342a6b0ab31916f24415b",
+  "lw-ved-shared-chat-20261109.js":"df057706ae3256e2b417cf653010166b9bd9b2d46209e05aa298dcab9bed235b",
+  "test/lw-ved-shared-chat-20261109.js":"1093645ed54b531ac95a09a590478eab9aaca4bfd57fcd0ed4ecf4158f5826ec",
+  "ved-single-workspace-20261108.js":"dfe78639db2d69e9521bcb5bb0c6928c2d2524faae7f71d152b06181e8965163",
+  "test/ved-single-workspace-20261108.js":"dfe78639db2d69e9521bcb5bb0c6928c2d2524faae7f71d152b06181e8965163",
+  "tests/ved-navigation-dom.test.mjs":"8c0a1bcdc7683a7fa702460c23a573e64940b9e05ed3bb305eebda05238c24f0",
+  "tests/sh91-quota-access-startup-browser.test.mjs":"bd44ba1e527605c670a20c8b20c06fb776be05104f340c5ff5f0b3cf0cb622a6",
+  "test/portal-feedback-center-20261107.js":"4416e0a408f2cf66eabb2973e2e61ee966ee3722194025558456c74930f52f96",
+  "offer-scoring.mjs":"d9ce418884b1372b1b863752f1e336ff48f90f7b614adbeb5424189d3d92867d",
+  "test/offer-scoring.mjs":"d9ce418884b1372b1b863752f1e336ff48f90f7b614adbeb5424189d3d92867d",
+ },
+};
 const stage12Review467=process.env.LOCKED_FRONTEND_SHA===stage12ContrastSource.frontendSha||
  candidateMeta.stagingAssetBuildId===stage12ContrastSource.buildId;
-const minimal467=historical467||stage12Review467;
-const scopeProfile=stage12Review467?"stage12-sh91-467-contrast-review":
+const sh91QuotaReview=process.env.LOCKED_FRONTEND_SHA===sh91QuotaContrastSource.frontendSha||
+ candidateMeta.stagingAssetBuildId===sh91QuotaContrastSource.buildId||
+ candidateMeta.version===sh91QuotaContrastSource.buildId;
+const noRfqInventory=historical467||stage12Review467||sh91QuotaReview;
+const scopeProfile=sh91QuotaReview?"sh91-quota-contrast-review":stage12Review467?"stage12-sh91-467-contrast-review":
  historical467?"v97-plus-467-contrast-only":"full-current-route-inventory";
+assert.ok(!(sh91QuotaReview&&(stage12Review467||historical467)),"CONTRAST_PROFILE_CONFLICT");
 if(historical467){
  const digest=bytes=>createHash("sha256").update(bytes).digest("hex");
  const exactAssets=Object.fromEntries(Object.keys(candidateMeta.currentAssetSha256).sort().map(name=>[name,candidateMeta.currentAssetSha256[name]]));
@@ -64,37 +99,49 @@ if(historical467){
  assert.equal(digest(JSON.stringify(exactVisuals)),"8735a0bfb04bca7609f18337cf375528566c54c6e7987dd71915eab41835420a","MINIMAL_467_VISUAL_INVENTORY_MISMATCH");
  for(const [name,sha] of Object.entries(exactVisuals))assert.equal(digest(readFileSync("test/"+name)),sha,"MINIMAL_467_VISUAL_MISMATCH:"+name);
 }
-if(stage12Review467){
+if(stage12Review467||sh91QuotaReview){
+ const source=sh91QuotaReview?sh91QuotaContrastSource:stage12ContrastSource;
+ const scope=sh91QuotaReview?"SH91_QUOTA":"STAGE12_467";
  const digest=bytes=>createHash("sha256").update(bytes).digest("hex");
- assert.equal(process.env.LOCKED_FRONTEND_SHA,stage12ContrastSource.frontendSha,"STAGE12_467_LOCK_MISMATCH");
- assert.equal(execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),stage12ContrastSource.frontendSha,"STAGE12_467_CHECKOUT_MISMATCH");
- assert.equal(candidateMeta.stagingAssetBuildId,stage12ContrastSource.buildId,"STAGE12_467_BUILD_ID_MISMATCH");
- assert.equal(candidateMeta.version,stage12ContrastSource.buildId,"STAGE12_467_VERSION_MISMATCH");
- for(const [field,expected] of [["currentAssetSha256",stage12ContrastSource.assetManifest],["visualAssetSha256",stage12ContrastSource.visualManifest]]){
+ assert.equal(process.env.LOCKED_FRONTEND_SHA,source.frontendSha,scope+"_LOCK_MISMATCH");
+ assert.equal(execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),source.frontendSha,scope+"_CHECKOUT_MISMATCH");
+ if(source.tree)assert.equal(execFileSync("git",["rev-parse","HEAD^{tree}"],{encoding:"utf8"}).trim(),source.tree,scope+"_TREE_MISMATCH");
+ assert.equal(candidateMeta.stagingAssetBuildId,source.buildId,scope+"_BUILD_ID_MISMATCH");
+ assert.equal(candidateMeta.version,source.buildId,scope+"_VERSION_MISMATCH");
+ for(const [field,expected] of [["currentAssetSha256",source.assetManifest],["visualAssetSha256",source.visualManifest]]){
   const manifest=candidateMeta[field];
   const exact=Object.fromEntries(Object.keys(manifest).sort().map(name=>[name,manifest[name]]));
-  assert.equal(digest(JSON.stringify(exact)),expected,"STAGE12_467_MANIFEST_MISMATCH:"+field);
-  for(const [path,sha] of Object.entries(exact))assert.equal(digest(readFileSync("test/"+path)),sha,"STAGE12_467_ASSET_MISMATCH:"+path);
+  assert.equal(digest(JSON.stringify(exact)),expected,scope+"_MANIFEST_MISMATCH:"+field);
+  for(const [path,sha] of Object.entries(exact))assert.equal(digest(readFileSync("test/"+path)),sha,scope+"_ASSET_MISMATCH:"+path);
  }
- for(const [path,sha] of Object.entries(stage12ContrastSource.files))assert.equal(digest(readFileSync(path)),sha,"STAGE12_467_SOURCE_MISMATCH:"+path);
- for(const path of ["app.js","test/app.js"])assert.doesNotMatch(readFileSync(path,"utf8"),/(?:#|\/api\/)procurement-rfq/,"STAGE12_467_RFQ_SOURCE_PRESENT:"+path);
+ for(const [path,sha] of Object.entries(source.files))assert.equal(digest(readFileSync(path)),sha,scope+"_SOURCE_MISMATCH:"+path);
+ for(const path of ["app.js","test/app.js"])assert.doesNotMatch(readFileSync(path,"utf8"),/(?:#|\/api\/)procurement-rfq/,scope+"_RFQ_SOURCE_PRESENT:"+path);
 }
-const stage12RfqRequests=[];
-if(stage12Review467)test.after(()=>assert.deepEqual(stage12RfqRequests,[],"STAGE12_467_RFQ_REQUESTED"));
+const exactSourceRfqRequests=[];
+if(stage12Review467||sh91QuotaReview)test.after(()=>assert.deepEqual(exactSourceRfqRequests,[],
+ sh91QuotaReview?"SH91_QUOTA_RFQ_REQUESTED":"STAGE12_467_RFQ_REQUESTED"));
 const menuInventory={
  owner:{count:27,links:["#overview","#management-reports","#procurement-rfq","#supplier-orders","#content-tasks","#create-request","#request-registry","#offers","#answers","#approved-shipments","#winner-chats","#tender-hub","#incident-journal","#carrier-service","#sla","#team","#help","#transport-claims","#access-levels","#site-monitor","#portal-feedback","updates","remarks","developments","acceptance","cooperation","process"]},
  carrier:{count:5,links:["#overview","#carrier-orders","#carrier-offers","#help","#portal-feedback"]},
  logistic:{count:5,links:["#overview","#approved-shipments","#chats","#help","#portal-feedback"]},
  supplier:{count:4},designer:{count:3},content:{count:2},purchasing:{count:5},certification:{count:2},
 };
-if(minimal467){
- // The exact v97 app contains no procurement-RFQ route and keeps the purchasing
- // account at its existing feedback/help shell. All actual eligible routes
- // are still traversed, contrast-measured, and required to render successfully.
+if(noRfqInventory){
+ // The reviewed pre-RFQ inventories retain the purchasing feedback/help shell.
+ // Every actual route is traversed, measured and required to render.
  menuInventory.owner={count:26,links:menuInventory.owner.links.filter(link=>link!=="#procurement-rfq")};
  menuInventory.supplier={count:3};
  menuInventory.purchasing={count:2};
 }
+const sh91QuotaButtonLabels={
+ ru:{orders:"Мои заказы",tasks:"Мои задачи",feedback:"Предложения",help:"FAQ и инструкции по кабинетам"},
+ en:{orders:"My orders",tasks:"My tasks",feedback:"Offers",help:"FAQ & role instructions"},
+ zh:{orders:"我的订单",tasks:"我的任务",feedback:"报价",help:"常见问题与岗位说明"},
+};
+const sh91QuotaButtonRoutes={
+ supplier:["orders","feedback","help"],designer:["tasks","feedback","help"],
+ content:["feedback","help"],purchasing:["feedback","help"],certification:["feedback","help"],
+};
 
 // The hidden-text raster supplies the actual composited background, including
 // role gradients and translucent ancestors. Browser CSS supplies text fill,
@@ -210,8 +257,8 @@ const types={html:"text/html",js:"text/javascript",mjs:"text/javascript",css:"te
 async function serveContrastFixture(page,role,requests,{resetRequests=[],supportFixture,chatFixture}={}) {
  await page.route("**/*",async route=>{
   const url=new URL(route.request().url());
-  if(stage12Review467&&/\/api\/procurement-rfq(?:\/|$)/.test(url.pathname)){
-   stage12RfqRequests.push(route.request().method());
+  if((stage12Review467||sh91QuotaReview)&&/\/api\/procurement-rfq(?:\/|$)/.test(url.pathname)){
+   exactSourceRfqRequests.push(route.request().method());
    return route.abort();
   }
   if(url.origin===origin&&url.pathname.startsWith("/test/")){
@@ -359,8 +406,19 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
      const expected=menuInventory[role];
      assert.ok(entries.length>=expected.count,`Missing ${role} menu entries: expected at least ${expected.count}, got ${entries.length}`);
      const observedLinks=new Set(entries.map(entry=>entry.register||entry.href));
-     if(minimal467)assert.ok(!observedLinks.has("#procurement-rfq"),"MINIMAL_467_UNREVIEWED_ROUTE");
+     if(noRfqInventory)assert.ok(!observedLinks.has("#procurement-rfq"),
+      sh91QuotaReview?"SH91_QUOTA_UNREVIEWED_RFQ_ROUTE":"MINIMAL_467_UNREVIEWED_ROUTE");
      if(stage12Review467)assert.equal(await page.locator('a[href="#procurement-rfq"]').count(),0,"STAGE12_467_RFQ_LINK_PRESENT");
+     if(sh91QuotaReview){
+      assert.equal(await page.locator('a[href="#procurement-rfq"]').count(),0,"SH91_QUOTA_RFQ_LINK_PRESENT");
+      assert.equal(entries.length,expected.count,"SH91_QUOTA_MENU_COUNT_MISMATCH:"+role);
+      if(expected.links){
+       assert.deepEqual([...observedLinks].sort(),[...expected.links].sort(),"SH91_QUOTA_MENU_INVENTORY_MISMATCH:"+role);
+      }else{
+       const labels=sh91QuotaButtonRoutes[role].map(route=>sh91QuotaButtonLabels[auditLanguage][route]);
+       assert.deepEqual(entries.map(entry=>entry.label),labels,"SH91_QUOTA_MENU_INVENTORY_MISMATCH:"+role);
+      }
+     }
      if(stage12Review467&&role==="owner"){
       assert.equal(entries.length,expected.count,"STAGE12_467_OWNER_MENU_COUNT_MISMATCH");
       assert.deepEqual([...observedLinks].sort(),[...expected.links].sort(),"STAGE12_467_OWNER_MENU_INVENTORY_MISMATCH");
@@ -465,7 +523,8 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
      assert.equal(sections.length+sectionFailures.length,entries.length,"Incomplete navigation traversal");
      if(!sectionFailures.length)assert.deepEqual(pageErrors,[],"Uncaught cabinet JavaScript errors");
      const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
-     if(minimal467)assert.ok(requests.every(request=>!request.path.endsWith("/api/procurement-rfq")),"MINIMAL_467_UNREVIEWED_API");
+     if(noRfqInventory)assert.ok(requests.every(request=>!request.path.endsWith("/api/procurement-rfq")),
+      sh91QuotaReview?"SH91_QUOTA_UNREVIEWED_RFQ_API":"MINIMAL_467_UNREVIEWED_API");
      protocol.push({role,viewport,actualRole,samples,sections,overflow,complete:sectionFailures.length===0,sectionFailures});
      if(["owner","logistic"].includes(role))
       await page.screenshot({path:`${reportPrefix}-${role}-${viewport.width}.png`,fullPage:true});
