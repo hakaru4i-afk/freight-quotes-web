@@ -9,7 +9,10 @@ const schema='freight_qa_ownerdispatch20261229';
 const sourceCommit='1e35220558013c1ce7da702bdf89033aaa4cc850';
 const claimWorkflowSha='4c7512690ca14c9d992a12a60a8c2afb6890f86b';
 const entrySha256='3344920d86a424addc3262edd666b0427d2d65e5d9fdabb865c803dccb5486ff';
-const catalogueProofSha256='c4b7591c08ec07da80ab63ae04dcb25b877f9c19a1b32a2682f1ecf5a11f0d75';
+// Installation reads the newer two-role schema contract independently of
+// the runtime package already compiled and reviewed by the QA provider.
+const catalogueProofSourceCommit='5e4c5ab862160aad1576a689dd7e041247f0ecf0';
+const catalogueProofSha256='831e5207de1a5cc11603bc8392928148038938e737ea458c6c2dc5769e5ad90c';
 const reviewedBundle='e1c19d4485329f1ef137424df2fc56faa3020e106954e7213902e4b36afe7f26';
 const compileRunId=52583265794;
 const provider='https://api.supabase.com/v1/projects/'+project;
@@ -100,16 +103,16 @@ function authorizeInstall(env,event) {
     Number.isSafeInteger(runId)&&sha40.test(env.GITHUB_SHA??'')&&['main','refs/heads/main'].includes(event?.ref)&&
     event.inputs?.mode==='install'&&Object.keys(event.inputs).length===1,'INSTALL_CONTEXT_REQUIRED');
   return Object.freeze({project,slug,schema,sourceCommit,claimWorkflowSha,compileRunId,entrySha256,bundle:reviewedBundle,
-    runId,workflowSha:env.GITHUB_SHA,attempt:1});
+    catalogueProofSourceCommit,catalogueProofSha256,runId,workflowSha:env.GITHUB_SHA,attempt:1});
 }
 
 function fixtureCatalogueQuery(sql) {
   check(Buffer.isBuffer(sql)&&digest(sql)===catalogueProofSha256,'FIXTURE_PROOF_SOURCE_MISMATCH');
   const reviewed=sql.toString('utf8').trimEnd().slice(0,-1);
-  // The Backend proof covers grants, RLS and role isolation. Also exclude
-  // trigger effects and table redirection through rules or inheritance.
+  // The Backend proof covers both restricted roles and their RLS policies.
+  // Also exclude trigger effects and table redirection through rules or inheritance.
   return `WITH reviewed AS (${reviewed})
-SELECT reviewed.*, n.oid::text AS schema_oid, t.oid::text AS table_oid, r.oid::text AS role_oid,
+SELECT reviewed.*, n.oid::text AS schema_oid, t.oid::text AS table_oid, r.oid::text AS runner_oid, s.oid::text AS seed_oid,
  t.relpersistence='p'
  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger x WHERE x.tgrelid=t.oid)
  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_rewrite x WHERE x.ev_class=t.oid)
@@ -117,12 +120,13 @@ SELECT reviewed.*, n.oid::text AS schema_oid, t.oid::text AS table_oid, r.oid::t
 FROM reviewed CROSS JOIN pg_catalog.pg_namespace n
 JOIN pg_catalog.pg_class t ON t.relnamespace=n.oid AND t.relname='settings' AND t.relkind='r'
 JOIN pg_catalog.pg_roles r ON r.rolname='${schema}_runner'
+JOIN pg_catalog.pg_roles s ON s.rolname='${schema}_seed'
 WHERE n.nspname='${schema}'`;
 }
 
 function schemaIdentity(rows) {
-  const flags=['owner','isolated_policies','restricted_runner','narrow_grants','private_schema','single_table','plain_table'];
-  const oids=['schema_oid','table_oid','role_oid'];
+  const flags=['owner','isolated_policies','restricted_runner','restricted_seed','narrow_grants','private_schema','single_table','plain_table'];
+  const oids=['schema_oid','table_oid','runner_oid','seed_oid'];
   const row=rows?.[0];
   check(Array.isArray(rows)&&rows.length===1&&row&&Object.keys(row).length===flags.length+oids.length&&
     flags.every(field=>row[field]===true)&&oids.every(field=>typeof row[field]==='string'&&/^[1-9][0-9]{0,9}$/.test(row[field])),
@@ -141,7 +145,7 @@ function verifyCreated(row) {
 // Draft runner only. The protected isolated QA job and provider-wide exclusion
 // adapter are intentionally unwired. GitHub concurrency does not fence manual
 // provider changes, and /functions/deploy is an upsert. A reviewed adapter must
-// prevent concurrent deployment of this slug and changes to its schema or role
+// prevent concurrent deployment of this slug and changes to its schema or roles
 // for the entire callback.
 export async function installOwnerDispatchFixture({proof,entry,catalogueProofSql,env,event,withProviderExclusion,fetcher=fetch}) {
   const scope=authorizeInstall(env,event);
