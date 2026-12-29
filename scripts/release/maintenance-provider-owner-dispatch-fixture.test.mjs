@@ -10,24 +10,30 @@ const slug='freight-owner-dispatch-receiver-fixture-qa';
 const project='ibclzdkxiozbzmniiygv';
 const existing={slug:'freight-api-qa-rc20261110',id:'existing',version:98,status:'ACTIVE'};
 const bundle='e1c19d4485329f1ef137424df2fc56faa3020e106954e7213902e4b36afe7f26';
-const catalogueProofSourceCommit='5e4c5ab862160aad1576a689dd7e041247f0ecf0';
-const catalogueProofSha256='831e5207de1a5cc11603bc8392928148038938e737ea458c6c2dc5769e5ad90c';
+const catalogueProofSourceCommit='0d9edb44a83b2b18838f48675320ff4685601497';
+const catalogueProofSha256='3f4f32647db41167c4d732d7f1aa981ac87df4c3b47fc57236f7f26843095bd5';
 const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'hakaru4i-afk/freight-quotes-web',GITHUB_REPOSITORY_ID:'1437417858',
   GITHUB_WORKFLOW_REF:'hakaru4i-afk/freight-quotes-web/.github/workflows/isolated-owner-receiver-fixture.yml@refs/heads/main',
   GITHUB_JOB:'provider-owner-receiver-fixture-install',GITHUB_REF:'refs/heads/main',GITHUB_REF_PROTECTED:'true',
   GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR:'hakaru4i-afk',GITHUB_ACTOR_ID:'349383214',
   GITHUB_TRIGGERING_ACTOR:'hakaru4i-afk',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_RUN_ATTEMPT:'1',
-  GITHUB_SHA:'a'.repeat(40),GITHUB_RUN_ID:'52583265795',SUPABASE_ACCESS_TOKEN:'synthetic-management-token'};
+  GITHUB_SHA:'a'.repeat(40),GITHUB_RUN_ID:'52583265795',SUPABASE_ACCESS_TOKEN:'synthetic-management-token',
+  FQ_TASK25_DB_READ_TOKEN:'synthetic-catalogue-token'};
 const event={ref:'main',inputs:{mode:'install'}};
 const schemaRow={owner:true,isolated_policies:true,restricted_runner:true,restricted_seed:true,narrow_grants:true,
-  private_schema:true,single_table:true,plain_table:true,schema_oid:'123',table_oid:'124',runner_oid:'125',seed_oid:'126'};
+  private_schema:true,single_table:true,plain_table:true,initial_markers:true,database_oid:'5',
+  schema_oid:'123',table_oid:'124',runner_oid:'125',seed_oid:'126'};
+const schema='freight_qa_ownerdispatch20261229';
+const provisioningReceipt={status:'OWNER_DISPATCH_FIXTURE_PROVISION_CONFIRMED',edgeInstalled:false,productionAuthorized:false,
+  project,schema,initialMarkers:true,migrationName:'qa_owner_dispatch_receiver_fixture_20261229',migrationVersion:'20261229192205',
+  databaseOid:'5',plan:{databaseOid:'5'},oids:{schema_oid:'123',table_oid:'124',runner_oid:'125',seed_oid:'126'}};
 const created={slug,name:slug,id:'aa08ed8d-4c12-4aa3-8db9-4c613aad359e',version:7,status:'ACTIVE',
   verify_jwt:false,import_map:false,entrypoint_path:'index.ts',import_map_path:null};
 
 async function installInputs() {
   return {proof:JSON.parse(await readFile(join(directory,'package-proof.json'),'utf8')),
     entry:await readFile(join(directory,'index.ts')),
-    catalogueProofSql:await readFile(catalogueProofFile),env,event};
+    catalogueProofSql:await readFile(catalogueProofFile),provisioningReceipt,env,event};
 }
 
 test('invalid packages never reach the provider',async()=>{
@@ -100,21 +106,28 @@ function installationProvider(entry,{scenario='success'}={}) {
     assert.equal(target.host,'api.supabase.com');
     assert.equal(request.redirect,'error');
     assert.equal(request.cache,'no-store');
-    assert.equal(request.headers.Authorization,'Bearer synthetic-management-token');
-    if(target.pathname===root+'/database/query'){
+    if(target.pathname===root+'/database/query/read-only'){
+      assert.equal(request.headers.Authorization,'Bearer synthetic-catalogue-token');
       assert.equal(request.method,'POST');
       const body=JSON.parse(request.body);
-      assert.equal(body.read_only,true);
+      assert.deepEqual(Object.keys(body),['query','disable_statement_timeout']);
+      assert.equal(body.disable_statement_timeout,false);
       assert.match(body.query,/^WITH reviewed AS \(/);
       assert.match(body.query,/pg_catalog\.pg_trigger/);
+      assert.match(body.query,/FROM pg_catalog\.pg_roles/);
       assert.match(body.query,/AS restricted_seed/);
       assert.match(body.query,/s\.oid::text AS seed_oid/);
+      assert.match(body.query,/owner-dispatch-receiver-epoch:v1.*value='1'/);
+      assert.match(body.query,/AS initial_markers/);
       assert.match(body.query,/WHERE n.nspname = 'freight_qa_ownerdispatch20261229'/);
       return Response.json([{...schemaRow,...(scenario==='schema-not-proven'?{restricted_runner:false}:{}),
         ...(scenario==='seed-not-proven'?{restricted_seed:false}:{}),
+        ...(scenario==='markers-not-proven'?{initial_markers:false}:{}),
+        ...(scenario==='wrong-provisioned-schema'?{schema_oid:'221'}:{}),
         ...(written&&scenario==='runner-replaced'?{runner_oid:'127'}:{}),
         ...(written&&scenario==='seed-replaced'?{seed_oid:'127'}:{})}]);
     }
+    assert.equal(request.headers.Authorization,'Bearer synthetic-management-token');
     if(target.pathname===root+'/functions'&&request.method==='POST'){
       assert.equal(target.search,'');
       assert.equal(request.headers['Content-Type'],'application/json');
@@ -168,14 +181,15 @@ test('one legacy create and independent source verification attest a single scop
       assert.equal(result.compileRunId,52583265794);
       assert.equal(result.catalogueProofSha256,catalogueProofSha256);
       assert.equal(result.sourceReadbackSha256,inputs.proof.entrySha256);
+      assert.equal(result.provisionedOids,'5/123/124/125/126');
       assert.equal(result.productionAuthorized,false);
       assert.deepEqual(result.createOnlyProof,{status:'OWNER_RECEIVER_CREATE_ONLY_CONFIRMED',project,
         runId:52589425456,workflowSha:'987e01c5cd3824b5432cbed4ca5499bbf5319cc1',jobId:162726746509,attempt:1,
         collisionStatus:400,existingFunctions:19,probeSlug:'fq-owner-create-proof-9abc95f9c1f0c84386e98d9b',
         probeId:'3fcb9a8c-38e2-40f5-a7d7-533f3add33be',probeRemoved:true,productionAuthorized:false});
       assert.deepEqual(writes,['https://api.supabase.com/v1/projects/'+project+'/functions']);
-      assert.deepEqual(calls,['/functions','/functions/'+slug,'/database/query','/functions',
-        '/functions/'+slug,'/functions/'+slug+'/body','/functions/'+slug,'/functions','/database/query']);
+      assert.deepEqual(calls,['/functions','/functions/'+slug,'/database/query/read-only','/functions',
+        '/functions/'+slug,'/functions/'+slug+'/body','/functions/'+slug,'/functions','/database/query/read-only']);
     }
   });
 
@@ -188,8 +202,13 @@ test('changed bytes, role drift, collisions or unknown create block installation
       fetcher:unexpected}),/PACKAGE_MISMATCH/);
     await assert.rejects(installOwnerDispatchFixture({...inputs,catalogueProofSql:Buffer.from('SELECT true'),
       fetcher:unexpected}),/FIXTURE_PROOF_SOURCE_MISMATCH/);
+    await assert.rejects(installOwnerDispatchFixture({...inputs,provisioningReceipt:null,
+      fetcher:unexpected}),/PROVISIONING_RECEIPT_REQUIRED/);
+    await assert.rejects(installOwnerDispatchFixture({...inputs,env:{...env,FQ_TASK25_DB_READ_TOKEN:env.SUPABASE_ACCESS_TOKEN},
+      fetcher:unexpected}),/FIXTURE_SCHEMA_READ_TOKEN_REQUIRED/);
     for(const [scenario,error,creates] of [
       ['schema-not-proven',/FIXTURE_SCHEMA_NOT_PROVEN/,0],['seed-not-proven',/FIXTURE_SCHEMA_NOT_PROVEN/,0],
+      ['markers-not-proven',/FIXTURE_SCHEMA_NOT_PROVEN/,0],['wrong-provisioned-schema',/INSTALL_SCHEMA_NOT_PROVISIONED/,0],
       ['reserved-target',/SLUG_ALREADY_EXISTS/,0],['listed-target',/SLUG_ALREADY_EXISTS/,0],
       ['ambiguous',/INSTALL_CREATE_OUTCOME_UNKNOWN/,1],['concurrent-target',/INSTALL_CREATE_OUTCOME_UNKNOWN/,1],
       ['unknown-return',/INSTALL_IDENTITY_UNPROVEN/,1],['jwt-enabled',/INSTALL_IDENTITY_UNPROVEN/,1],

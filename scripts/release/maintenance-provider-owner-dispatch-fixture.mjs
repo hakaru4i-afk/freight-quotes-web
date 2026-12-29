@@ -12,8 +12,8 @@ const claimWorkflowSha='4c7512690ca14c9d992a12a60a8c2afb6890f86b';
 const entrySha256='3344920d86a424addc3262edd666b0427d2d65e5d9fdabb865c803dccb5486ff';
 // Installation reads the newer two-role schema contract independently of
 // the runtime package already compiled and reviewed by the QA provider.
-const catalogueProofSourceCommit='5e4c5ab862160aad1576a689dd7e041247f0ecf0';
-const catalogueProofSha256='831e5207de1a5cc11603bc8392928148038938e737ea458c6c2dc5769e5ad90c';
+const catalogueProofSourceCommit='0d9edb44a83b2b18838f48675320ff4685601497';
+const catalogueProofSha256='3f4f32647db41167c4d732d7f1aa981ac87df4c3b47fc57236f7f26843095bd5';
 const reviewedBundle='e1c19d4485329f1ef137424df2fc56faa3020e106954e7213902e4b36afe7f26';
 const compileRunId=52583265794;
 // First-attempt protected native probe. The duplicate request left the owned
@@ -100,7 +100,7 @@ export async function compileOwnerDispatchFixture({proof,entry,token,fetcher=fet
     entrySha256,bundle:compiled.ezbr_sha256,existingFunctions:before.length,productionAuthorized:false};
 }
 
-function authorizeInstall(env,event) {
+export function authorizeInstall(env,event) {
   const runId=Number(env?.GITHUB_RUN_ID);
   check(env?.GITHUB_ACTIONS==='true'&&env.GITHUB_REPOSITORY===web&&env.GITHUB_REPOSITORY_ID==='1437417858'&&
     env.GITHUB_WORKFLOW_REF===web+'/.github/workflows/isolated-owner-receiver-fixture.yml@refs/heads/main'&&
@@ -121,10 +121,15 @@ function fixtureCatalogueQuery(sql) {
   // Also exclude trigger effects and table redirection through rules or inheritance.
   return `WITH reviewed AS (${reviewed})
 SELECT reviewed.*, n.oid::text AS schema_oid, t.oid::text AS table_oid, r.oid::text AS runner_oid, s.oid::text AS seed_oid,
+ (SELECT oid::text FROM pg_catalog.pg_database WHERE datname=pg_catalog.current_database()) AS database_oid,
  t.relpersistence='p'
  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger x WHERE x.tgrelid=t.oid)
  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_rewrite x WHERE x.ev_class=t.oid)
- AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_inherits x WHERE t.oid IN (x.inhparent,x.inhrelid)) AS plain_table
+ AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_inherits x WHERE t.oid IN (x.inhparent,x.inhrelid)) AS plain_table,
+ (SELECT pg_catalog.count(*)=2
+  AND pg_catalog.count(*) FILTER (WHERE key='task-classification-storage-version' AND value='1')=1
+  AND pg_catalog.count(*) FILTER (WHERE key='owner-dispatch-receiver-epoch:v1' AND value='1')=1
+  FROM ${schema}.settings) AS initial_markers
 FROM reviewed CROSS JOIN pg_catalog.pg_namespace n
 JOIN pg_catalog.pg_class t ON t.relnamespace=n.oid AND t.relname='settings' AND t.relkind='r'
 JOIN pg_catalog.pg_roles r ON r.rolname='${schema}_runner'
@@ -132,14 +137,26 @@ JOIN pg_catalog.pg_roles s ON s.rolname='${schema}_seed'
 WHERE n.nspname='${schema}'`;
 }
 
+const oidFields=['schema_oid','table_oid','runner_oid','seed_oid'];
+const validOid=value=>typeof value==='string'&&/^[1-9][0-9]{0,9}$/.test(value)&&Number(value)<=4294967295;
+
+export function provisioningOids(receipt) {
+  check(receipt?.status==='OWNER_DISPATCH_FIXTURE_PROVISION_CONFIRMED'&&receipt.edgeInstalled===false&&receipt.productionAuthorized===false&&
+    receipt.project===project&&receipt.schema===schema&&receipt.initialMarkers===true&&
+    receipt.migrationName==='qa_owner_dispatch_receiver_fixture_20261229'&&/^\d{14}$/.test(receipt.migrationVersion??'')&&
+    validOid(receipt.databaseOid)&&receipt.plan?.databaseOid===receipt.databaseOid&&
+    receipt.oids&&Object.keys(receipt.oids).length===oidFields.length&&oidFields.every(field=>validOid(receipt.oids[field])),
+    'PROVISIONING_RECEIPT_REQUIRED');
+  return [receipt.databaseOid,...oidFields.map(field=>receipt.oids[field])].join('/');
+}
+
 function schemaIdentity(rows) {
-  const flags=['owner','isolated_policies','restricted_runner','restricted_seed','narrow_grants','private_schema','single_table','plain_table'];
-  const oids=['schema_oid','table_oid','runner_oid','seed_oid'];
+  const flags=['owner','isolated_policies','restricted_runner','restricted_seed','narrow_grants','private_schema','single_table','plain_table','initial_markers'];
   const row=rows?.[0];
-  check(Array.isArray(rows)&&rows.length===1&&row&&Object.keys(row).length===flags.length+oids.length&&
-    flags.every(field=>row[field]===true)&&oids.every(field=>typeof row[field]==='string'&&/^[1-9][0-9]{0,9}$/.test(row[field])),
+  check(Array.isArray(rows)&&rows.length===1&&row&&Object.keys(row).length===flags.length+oidFields.length+1&&validOid(row.database_oid)&&
+    flags.every(field=>row[field]===true)&&oidFields.every(field=>validOid(row[field])),
     'FIXTURE_SCHEMA_NOT_PROVEN');
-  return oids.map(field=>row[field]).join('/');
+  return [row.database_oid,...oidFields.map(field=>row[field])].join('/');
 }
 
 function verifyCreated(row,{active=false}={}) {
@@ -180,22 +197,27 @@ async function verifyActiveSource(request,current,entry) {
 
 // Draft runner only. A protected job serializes QA operations it controls.
 // The provider rejects a duplicate create. Readbacks deny proof on drift.
-export async function installOwnerDispatchFixture({proof,entry,catalogueProofSql,env,event,fetcher=fetch}) {
+export async function installOwnerDispatchFixture({proof,entry,catalogueProofSql,provisioningReceipt,env,event,fetcher=fetch}) {
   const scope=authorizeInstall(env,event);
   verifyPackage(proof,entry);
   const packageEntry=Buffer.from(entry);
   const source=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(packageEntry);
   check(Buffer.from(source,'utf8').equals(packageEntry),'INSTALL_SOURCE_ENCODING_INVALID');
   const query=fixtureCatalogueQuery(catalogueProofSql);
+  const provisionedOids=provisioningOids(provisioningReceipt);
   const request=providerRequest(env.SUPABASE_ACCESS_TOKEN,fetcher);
+  check(typeof env.FQ_TASK25_DB_READ_TOKEN==='string'&&env.FQ_TASK25_DB_READ_TOKEN.length>0&&
+    env.FQ_TASK25_DB_READ_TOKEN!==env.SUPABASE_ACCESS_TOKEN,'FIXTURE_SCHEMA_READ_TOKEN_REQUIRED');
+  const schemaRequest=providerRequest(env.FQ_TASK25_DB_READ_TOKEN,fetcher);
   const list=async phase=>functionRows(await request(management,'GET',phase));
   const readTarget=async phase=>request(management+'/'+slug,'GET',phase,undefined,true);
-  const readSchema=async phase=>schemaIdentity(await request(provider+'/database/query','POST',phase,
-    JSON.stringify({query,read_only:true})));
+  const readSchema=async phase=>schemaIdentity(await schemaRequest(provider+'/database/query/read-only','POST',phase,
+    JSON.stringify({query,disable_statement_timeout:false})));
 
   const before=await list('INSTALL_BEFORE');
   check(!before.some(row=>row.slug===slug)&&await readTarget('INSTALL_TARGET_BEFORE')===null,'SLUG_ALREADY_EXISTS');
   const schemaBefore=await readSchema('INSTALL_SCHEMA_BEFORE');
+  check(schemaBefore===provisionedOids,'INSTALL_SCHEMA_NOT_PROVISIONED');
   let created;
   try { created=await request(management,'POST','INSTALL_CREATE',JSON.stringify({slug,name:slug,body:source,verify_jwt:false})); }
   catch { throw Error('OWNER_RECEIVER_FIXTURE_INSTALL_CREATE_OUTCOME_UNKNOWN'); }
@@ -210,7 +232,7 @@ export async function installOwnerDispatchFixture({proof,entry,catalogueProofSql
   check(verifyCreated(after.find(row=>row.slug===slug),{active:true})===expected,'INSTALL_READBACK_MISMATCH');
   check(await readSchema('INSTALL_SCHEMA_AFTER')===schemaBefore,'INSTALL_SCHEMA_CHANGED');
   return {status:'OWNER_RECEIVER_FIXTURE_INSTALLED',...scope,id:current.id,version:current.version,
-    sourceReadbackSha256:entrySha256,existingFunctions:before.length,productionAuthorized:false};
+    sourceReadbackSha256:entrySha256,provisionedOids,existingFunctions:before.length,productionAuthorized:false};
 }
 
 if (process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url) {

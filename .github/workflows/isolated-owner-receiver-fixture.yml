@@ -1,0 +1,95 @@
+name: Isolated Owner receiver fixture install
+run-name: Isolated Owner receiver fixture install / ${{ github.run_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Install the isolated QA receiver fixture
+        required: true
+        type: choice
+        options:
+          - install
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: owner-portal-production-release
+  cancel-in-progress: false
+
+jobs:
+  provider-owner-receiver-fixture-install:
+    name: provider-owner-receiver-fixture-install
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && inputs.mode == 'install'
+    environment:
+      name: isolated-qa
+      deployment: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          ref: 1e35220558013c1ce7da702bdf89033aaa4cc850
+          path: fixture-backend-runtime
+          token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          ref: 0d9edb44a83b2b18838f48675320ff4685601497
+          path: fixture-backend-proof
+          token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build and verify the exact isolated receiver package
+        env:
+          OWNER_RECEIVER_FIXTURE_PACKAGE_DIR: ${{ runner.temp }}/fixture-install/package
+          OWNER_RECEIVER_FIXTURE_CATALOGUE_PROOF: ${{ github.workspace }}/fixture-backend-proof/scripts/qa/owner-dispatch-receiver-fixture-hosted-proof.sql
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          install -d -m 0700 "$RUNNER_TEMP/fixture-install"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C fixture-backend-runtime rev-parse HEAD)" = 1e35220558013c1ce7da702bdf89033aaa4cc850
+          test "$(git -C fixture-backend-proof rev-parse HEAD)" = 0d9edb44a83b2b18838f48675320ff4685601497
+          (
+            cd fixture-backend-runtime
+            EDGE_PACKAGE_DIR="$RUNNER_TEMP/fixture-install/package" node scripts/release/build-edge-package.mjs --owner-dispatch-receiver-fixture-qa
+          )
+          node --test scripts/release/maintenance-provider-owner-dispatch-fixture.test.mjs scripts/release/isolated-owner-receiver-fixture-install.test.mjs
+      - name: Verify the isolated QA provisioning evidence and install history
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          node scripts/release/isolated-owner-receiver-fixture-install.mjs verify "$RUNNER_TEMP/fixture-install/evidence.json"
+      - name: Install and independently verify the isolated QA receiver
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          node scripts/release/isolated-owner-receiver-fixture-install.mjs install "$RUNNER_TEMP/fixture-install/evidence.json" "$RUNNER_TEMP/fixture-install/package" "$GITHUB_WORKSPACE/fixture-backend-proof/scripts/qa/owner-dispatch-receiver-fixture-hosted-proof.sql" "$RUNNER_TEMP/fixture-install/install-receipt.json"
+      - name: Upload the isolated QA installation receipt
+        if: success()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: owner-receiver-fixture-install-receipt-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fixture-install/install-receipt.json
+          if-no-files-found: error
