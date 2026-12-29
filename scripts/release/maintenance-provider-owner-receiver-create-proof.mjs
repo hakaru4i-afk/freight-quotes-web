@@ -79,6 +79,15 @@ export async function rehearseOwnerReceiverCreate({token,fetcher=fetch,wait=dela
       ', {headers: {"Cache-Control":"no-store"}}));\n';
     return provider(management,'POST',JSON.stringify({name:slug,slug,body,verify_jwt:false}));
   }
+  async function requireCollision(response) {
+    if(response.status===409){await response.body?.cancel();return;}
+    // The deprecated endpoint does not document a collision status. Accept an
+    // explicit duplicate-function rejection, never a generic failure or throttle.
+    const raw=await response.text();
+    check([400,422,500].includes(response.status)&&raw.length<=8192&&
+      /(?:function|slug).{0,80}(?:already exists|already in use|duplicate)|duplicate key.{0,80}(?:function|slug)/i.test(raw),
+      'COLLISION_HTTP_'+response.status);
+  }
 
   const before=await list();
   check(!before.some(row=>row.slug===slug)&&!await current(),'PROBE_ALREADY_EXISTS');
@@ -92,8 +101,7 @@ export async function rehearseOwnerReceiverCreate({token,fetcher=fetch,wait=dela
     await observe(marker);
     const collision=await create(marker+'-replacement');
     collisionStatus=collision.status;
-    await collision.body?.cancel();
-    check(collisionStatus===409,'COLLISION_HTTP_'+collisionStatus);
+    await requireCollision(collision);
     const after=await current();
     check(after&&JSON.stringify(identity(after))===JSON.stringify(identity(first)),'COLLISION_CHANGED_PROBE');
     await observe(marker);

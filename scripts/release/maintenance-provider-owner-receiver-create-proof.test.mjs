@@ -31,6 +31,8 @@ function provider(mode='collision') {
       assert.equal(request.verify_jwt,false);
       assert.ok(request.body.includes(JSON.stringify(posts===1?marker:marker+'-replacement')));
       if(posts===2&&['collision','legacy-metadata'].includes(mode))return new Response(null,{status:409});
+      if(posts===2&&mode==='reported-duplicate')return Response.json({message:'Function with this slug already exists'},{status:422});
+      if(posts===2&&mode==='unexpected-server-error')return Response.json({message:'Function service error'},{status:500});
       if(posts===2&&mode==='drift'){
         probe={...probe,version:2};
         return new Response(null,{status:409});
@@ -83,6 +85,15 @@ test('waits for the created identity and verifies the marker when optional legac
   const result=await mock.run();
   assert.equal(result.status,'OWNER_RECEIVER_CREATE_ONLY_CONFIRMED');
   assert.deepEqual(mock.state(),{posts:2,deletes:1,probe:undefined});
+});
+
+test('requires a conflict response or an explicit duplicate, and verifies the intact owned function',async()=>{
+  const duplicate=provider('reported-duplicate');
+  assert.equal((await duplicate.run()).collisionStatus,422);
+  assert.deepEqual(duplicate.state(),{posts:2,deletes:1,probe:undefined});
+  const unknown=provider('unexpected-server-error');
+  await assert.rejects(unknown.run(),/COLLISION_HTTP_500/);
+  assert.deepEqual(unknown.state(),{posts:2,deletes:1,probe:undefined});
 });
 
 test('an upsert or same-id content drift fails the check and still removes its owned probe',async()=>{
