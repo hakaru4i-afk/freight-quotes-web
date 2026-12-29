@@ -67,7 +67,7 @@ test('canonical digests preserve the exact nine event fields and reject transpor
 test('proves the exact Owner run with prior reservation, archive and zero external effects',async()=>{
   const f=fixture();
   assert.deepEqual(await verify(f),{status:'NATIVE_OWNER_EXTERNAL_DISPATCH_READBACK_VERIFIED',project:f.intent.project,
-    schema:f.intent.schema,runId,attempt:1,workflowSha:head,baseSha:head,nonce,requestDigest:f.intent.requestDigest,
+    schema:f.intent.schema,runId,runCreatedMs:Date.parse(at(2)),attempt:1,workflowSha:head,baseSha:head,nonce,requestDigest:f.intent.requestDigest,
     phase:'1',epoch:'9',dispatchKey,issueId:6864729242,artifactId:14,artifactDigest:f.artifactInventory.artifacts[0].digest,
     dispatchFinalized:false,productionAuthorized:false});
 });
@@ -79,6 +79,7 @@ test('rejects unknown sends, changes of scope, unbound legacy receipts and dupli
     [f=>{f.current.generation.epoch='10';},/RESERVATION_CHANGED/],
     [f=>{f.reservation.nonce='44444444-4444-4444-8444-444444444444';},/RESERVATION_CHANGED/],
     [f=>{f.current.execution.github_base_sha=head;},/EXECUTION_CHANGED/],
+    [f=>{f.intent.reservedMs=Date.parse(at(2))+1;},/RUN_UNVERIFIED/],
     [f=>{f.run.created_at=at(61);},/RUN_UNVERIFIED/],
     [f=>{f.runInventory.workflow_runs.push({...f.run,id:99});f.runInventory.total_count++;},/RUN_INVENTORY_UNVERIFIED/],
     [f=>{f.jobs.jobs[2].conclusion='success';},/NATIVE_JOB_UNVERIFIED/],

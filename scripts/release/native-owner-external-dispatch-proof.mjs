@@ -57,7 +57,7 @@ function verifyRun(run,inventory,ack,context,now){
     run.status==='completed'&&run.conclusion==='success'&&owner(run.actor)&&owner(run.triggering_actor)&&
     repository(run.repository)&&repository(run.head_repository)&&Number.isFinite(created)&&Number.isFinite(started)&&Number.isFinite(end)&&
     context.reservedMs<=created&&created<=context.expiresMs&&created<=started&&started<=end&&end<=now,'RUN_UNVERIFIED');
-  return {id,started,end};
+  return {id,created,started,end};
 }
 
 function checkJobs(inventory,run,workflowSha){
@@ -124,7 +124,7 @@ export async function verifyNativeExternalDispatch({intent,reservation,current,a
     receipt.branch===identity.branch&&receipt.branchHead===branch.object.sha&&receipt.issueUpdatedAt===issue.updated_at&&
     receipt.baseSha===context.body.inputs.base_sha&&receipt.dispatchRequestDigest===context.requestDigest&&
     receipt.identityDigest===hash(JSON.stringify([identity.record,identity.source,identity.feedback,identity.branch])),'RECEIPT_MISMATCH');
-  return Object.freeze({status:'NATIVE_OWNER_EXTERNAL_DISPATCH_READBACK_VERIFIED',project,schema,runId:verified.id,attempt:1,
+  return Object.freeze({status:'NATIVE_OWNER_EXTERNAL_DISPATCH_READBACK_VERIFIED',project,schema,runId:verified.id,runCreatedMs:verified.created,attempt:1,
     workflowSha:context.workflowSha,baseSha:context.body.inputs.base_sha,nonce:context.nonce,requestDigest:context.requestDigest,
     phase:context.generation.phase,epoch:context.generation.epoch,dispatchKey:identity.dispatch,issueId,artifactId:artifact.id,
     artifactDigest:artifact.digest,dispatchFinalized:false,productionAuthorized:false});
