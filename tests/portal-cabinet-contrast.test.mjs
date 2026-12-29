@@ -25,14 +25,14 @@ const historical467=candidateMeta.stagingAssetBuildId==="68777ffe6388790376e6";
 // 26 Owner routes; it does not add procurement RFQ. A matching build marker
 // without the trusted checkout identity must fail, as must a changed asset.
 const stage12ContrastSource={
- frontendSha:"e9434ca54b86007ca99ed14ee00fd2ff1e32a4ab",
- buildId:"5f61c8c7a1b04943a118",
- assetManifest:"0b23ead6fd74621a2b4227f7d24ab86d039f714c3f0850b14912fc42cecf8ca6",
+ frontendSha:"1f1e84b959ddef51684f522e80f081692888a70b",
+ buildId:"1a74e4f6521de611cd29",
+ assetManifest:"ed2e756446640f3b685c8fffcb63cddd88de1a1ee020fa83e7bd60378ee1dedf",
  visualManifest:"8735a0bfb04bca7609f18337cf375528566c54c6e7987dd71915eab41835420a",
  files:{
-  "test/app.js":"3111f8ceadcbe7b59fdeef49dbb5d1194c9b208a6787531a7905df487ef0243d",
-  "test/index.html":"3cfb0f1f8680eebd1acc696b6de8cf4c7585f2e72450fc609de074204e78972e",
-  "test/manual/index.html":"38b31da82f9cfd435ce0d5fc8fed61db3937971eff1defd4d6f3a4667bf142ea",
+  "test/app.js":"38e8a3641c3799b25ed38c9321ab81d4710c2cf549be13f36167a89bf21c7d08",
+  "test/index.html":"51d1b93f278bbaa814875b04d54290a19a638ac80e39c0eb4c80d6ebc32265dc",
+  "test/manual/index.html":"1a13852fffd658fe2fb2cccd6370c810203211c313b30ad3a5310acc605c94bc",
   "test/manual-app.js":"562b4548171379bf7101142968414d5b80600fa29a6bf3d8a3925a10eb71f2c5",
   "test/manual-chat.js":"9f79b583fe591697f116450f157323a111f247236b1814f6c6819435c945f20b",
   "test/manual-transport.js":"33002c5bb652cc24ce2f494de7dc5917016bd87fda0e0ccc4ecb67b17dd13d87",
@@ -41,6 +41,9 @@ const stage12ContrastSource={
   "bundle.css":"84f962d65cd6ff349f610e7a96192b87d46c6b791b8342a6b0ab31916f24415b",
   "lw-ved-shared-chat-20261109.js":"df057706ae3256e2b417cf653010166b9bd9b2d46209e05aa298dcab9bed235b",
   "ved-single-workspace-20261108.js":"dfe78639db2d69e9521bcb5bb0c6928c2d2524faae7f71d152b06181e8965163",
+  "test/portal-feedback-center-20261107.js":"94f635babc7f9a9054879a8caefd88b07fb8da8255276ee9b9b69e2b474e70b4",
+  "offer-scoring.mjs":"c9303b00e3b7bd66de6a374b3e3f4cb93b8767381f293725948e09e61d7f73a6",
+  "test/offer-scoring.mjs":"c9303b00e3b7bd66de6a374b3e3f4cb93b8767381f293725948e09e61d7f73a6",
  },
 };
 const stage12Review467=process.env.LOCKED_FRONTEND_SHA===stage12ContrastSource.frontendSha||

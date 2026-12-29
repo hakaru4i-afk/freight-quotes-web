@@ -11,6 +11,7 @@ import {auditPackage} from './a04-inventory.mjs';
 import {requireReviewedBuilderInput,verifyBuilderInput,manifestIdentity} from './a04-release-contract.mjs';
 import {tree} from './production-promotion-audit.mjs';
 import {readFiles} from './locked-pages-assets.mjs';
+import {verifyManualReleaseAssets} from './locked-qa-manual-staging.mjs';
 import {isP0} from './p0-carrier-promotion.mjs';
 import {isA04ProcessCarry,isA04InheritedProcessCarry,needsReviewedProcessCarry} from './a04-process-carry.mjs';
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -70,7 +71,9 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
   bindAttestedStagingReceipt(expected,lock,runtime,readFileSync(join(env.RELEASE_ROLLBACK_PATH,stageReceipt)));
   const publication=publicationRecord(proof,{runId:env.GITHUB_RUN_ID,attempt:env.GITHUB_RUN_ATTEMPT,workflowSha:env.GITHUB_SHA},JSON.parse(env.RELEASE_EVIDENCE),JSON.parse(env.RELEASE_BACKUP));
   bindPages(expected,lock,proof,baseline,JSON.parse(historyBytes),publication,frozenBuildTime(env.RELEASE_PACKAGE_TIME),readReleaseNotes(),p=>readFileSync(join(env.RELEASE_ROLLBACK_PATH,p)),p=>execFileSync('git',['-C',source,'show',baseline.frontendSourceCommit+':'+p],{maxBuffer:32*1024*1024}));
-  const report=verifyPackageReference(pristine,expected,readPackage(out),{p0:isP0(lock),a04:isA04ProcessCarry(lock)||isA04InheritedProcessCarry(lock,baseline)||(!isP0(lock)&&needsReviewedProcessCarry(pristine,baseline))});
+  const actual=readPackage(out);
+  verifyManualReleaseAssets(actual,runtime.manualStaging);
+  const report=verifyPackageReference(pristine,expected,actual,{p0:isP0(lock),a04:isA04ProcessCarry(lock)||isA04InheritedProcessCarry(lock,baseline)||(!isP0(lock)&&needsReviewedProcessCarry(pristine,baseline))});
   console.log('A04_FINAL_PACKAGE_PASS',JSON.stringify({frontendSha:lock.frontendSha,backendSha:lock.backendSha,...report}));
  }catch(error){if(error.report)console.error(JSON.stringify(error.report));console.error(error.message);process.exitCode=1;}
 }

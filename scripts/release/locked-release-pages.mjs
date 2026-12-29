@@ -9,6 +9,7 @@ import {isA04ProcessCarry,carryA04ProcessRoot,isA04InheritedProcessCarry,carryA0
 import {readReleaseNotes, releaseNotesFor, restoreReleaseHistory} from './locked-release-notes.mjs';
 import {readFiles, captureRoot, rootInventory, stagingFiles, verifyStagingInventory, live} from './locked-pages-assets.mjs';
 import {createStagingPair, stagingPairBytes, stagingPairFile} from './locked-qa-runtime.mjs';
+import {verifyManualReleaseAssets, verifyServedAttestedManualAssets} from './locked-qa-manual-staging.mjs';
 export {readFiles} from './locked-pages-assets.mjs';
 
 const legacyApi = 'https://' + project + '.supabase.co/functions/v1/freight-api';
@@ -28,6 +29,7 @@ export function bindAttestedStagingReceipt(files, lock, runtime, bytes) {
   requireCheck(stagingPairBytes(runtime.activeRuntimePair).equals(stagingPairBytes(expected)), 'RELEASE_STAGING_PAIR_MISMATCH');
   requireCheck(Buffer.isBuffer(bytes) && bytes.equals(stagingPairBytes(expected)), 'RELEASE_STAGING_RECEIPT_MISSING_OR_DRIFTED');
   requireCheck(!files.has(stageReceiptPath) || files.get(stageReceiptPath).equals(bytes), 'RELEASE_STAGING_SOURCE_RECEIPT_CONFLICT');
+  verifyManualReleaseAssets(files, runtime.manualStaging);
   files.set(stageReceiptPath, bytes);
   return bytes;
 }
@@ -235,6 +237,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
         const preserved = readFileSync(join(process.env.RELEASE_ROLLBACK_PATH, stageReceiptPath));
         requireCheck((await live(stageReceiptPath)).equals(preserved), 'RELEASE_STAGING_CHANGED_AFTER_SNAPSHOT');
         bindAttestedStagingReceipt(files, lock, stageRuntime, preserved);
+        await verifyServedAttestedManualAssets(stageRuntime.manualStaging);
         const actions = {runId: process.env.GITHUB_RUN_ID, attempt: process.env.GITHUB_RUN_ATTEMPT, workflowSha: process.env.GITHUB_SHA};
         const publication = publicationRecord(proof, actions, JSON.parse(process.env.RELEASE_EVIDENCE), JSON.parse(process.env.RELEASE_BACKUP));
         const packageTime=process.env.RELEASE_PACKAGE_TIME===undefined?new Date():new Date(process.env.RELEASE_PACKAGE_TIME);
@@ -247,6 +250,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
         const stage = stagingFiles(source);
         const runtime = JSON.parse(readFileSync(proofPath, 'utf8'));
         bindAttestedStagingReceipt(stage, lock, runtime, await live(stageReceiptPath));
+        await verifyServedAttestedManualAssets(runtime.manualStaging);
         writePages(out, [...await captureRoot(), ...stage, ['.nojekyll', Buffer.alloc(0)]]);
       } else if (mode === 'snapshot') {
         // Historical SH88 emergency recovery only; ordinary releases use snapshot-attested.

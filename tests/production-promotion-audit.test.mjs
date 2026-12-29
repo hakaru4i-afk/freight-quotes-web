@@ -4,6 +4,122 @@ import {auditPromotion,tree} from '../scripts/release/production-promotion-audit
 const map=obj=>new Map(Object.entries(obj));
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
+import {reviewPairedSourcePromotion} from '../scripts/release/production-paired-source-promotion.mjs';
+
+const promotedContrastMarkup = `
+
+<style id="staging-input-contrast">
+#root .cycle-login .auth-card input:not([type="hidden"]) {
+  border-color:#8997ad!important;
+}
+#root .cabinet-app[data-cabinet-role="owner"] .cabinet-panel[data-section="team"]
+  article.notice form.section input[type="password"],
+#root .cabinet-app[data-cabinet-role="logistic"] #lw-ved-chat-page
+  form.lw-ved-chat-composer textarea[name="body"]:not(:disabled) {
+  border-color:#526e89!important;
+}
+body dialog.public-support :is(input,textarea):not([type="checkbox"]):not([type="radio"]):not(.support-trap) {
+  color-scheme:light;
+  color:#13283e!important;
+  -webkit-text-fill-color:#13283e!important;
+  caret-color:#13283e!important;
+}
+</style>`;
+
+function contrastPromotionFixture(change) {
+  const blobs = new Map();
+  const file = (text) => {
+    const bytes = Buffer.from(text);
+    const id = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+    blobs.set(id, bytes);
+    return '100644:' + id;
+  };
+  const css = (prefix, color) => `/* ${prefix} environment */\n.scope {\n  display:block;\n  padding:0;\n  color:${color};\n  font-size:1rem;\n  line-height:1.5;\n}\n`;
+  const makeTree = (candidate, before) => {
+    const tree = new Map();
+    for (const prefix of ['', 'test/']) {
+      const path = prefix ? 'app.js' : 'bundle.css';
+      const keyLength = prefix ? 12 : 16;
+      const asset = file(`${candidate ? 'updated' : 'previous'} ${prefix} ${path}`);
+      tree.set(prefix + path, asset);
+      const cachedAsset = candidate && prefix && change === 'unchanged-cache-key' ? before.get(prefix + path) : asset;
+      const key = candidate && prefix && change === 'stale-cache-key' ? 'f'.repeat(keyLength) : cachedAsset.slice(7, 7 + keyLength);
+      const tag = prefix ? `<script src="./${path}?v=${key}"></script>` : `<link href="./${path}?v=${key}">`;
+      const markup = prefix && change === 'markup' ? promotedContrastMarkup.replace('#526e89', '#aabbcc') : promotedContrastMarkup;
+      const route = prefix && candidate && change === 'route' ? '/other' : `/${prefix}`;
+      const index = `<!doctype html><html><head>${tag}${candidate ? markup : ''}\n\n<style id="qa011-owner-winner-actions"></style></head><body><a href="${route}">Route</a></body></html>`;
+      tree.set(prefix + 'index.html', file(index));
+      const color = candidate ? prefix && change === 'css' ? 'red' : 'navy' : 'black';
+      for (const filename of ['style.css', 'owner-command-center-20261108.css']) {
+        tree.set(prefix + filename, file(css(prefix, color)));
+      }
+    }
+    return tree;
+  };
+  const before = makeTree(false);
+  const after = makeTree(true, before);
+  return {before, after, readBlob: id => blobs.get(id)};
+}
+
+test('paired contrast proof preserves inherited entrypoints and CSS while leaving other promotion findings open', () => {
+  const {before, after, readBlob} = contrastPromotionFixture();
+  const ordinary = auditPromotion(before, after, {readBlob});
+  const ved = {path:'test/lw-ved-shared-chat-20261109.js', root:'lw-ved-shared-chat-20261109.js', reason:'DIVERGENT_ENVIRONMENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW'};
+  const report = reviewPairedSourcePromotion(before, after, readBlob, {...ordinary, review:[...ordinary.review, ved]});
+  assert.deepEqual(report.promoted.filter(row => row.mode === 'verified-paired-contrast-source-delta').map(row => row.path).sort(), [
+    'test/index.html', 'test/owner-command-center-20261108.css', 'test/style.css',
+  ]);
+  assert.ok(report.review.includes(ved));
+  assert.deepEqual(report.failures, ordinary.failures);
+});
+
+test('paired contrast proof retains the finding on route, markup, stylesheet, or stale cache-key drift', () => {
+  const cases = [
+    ['route', 'test/index.html'], ['markup', 'test/index.html'], ['stale-cache-key', 'test/index.html'],
+    ['unchanged-cache-key', 'test/index.html'], ['css', 'test/style.css'], ['css', 'test/owner-command-center-20261108.css'],
+  ];
+  for (const [change, path] of cases) {
+    const {before, after, readBlob} = contrastPromotionFixture(change);
+    const ordinary = auditPromotion(before, after, {readBlob});
+    assert.ok(ordinary.review.some(row => row.path === path), change);
+    const report = reviewPairedSourcePromotion(before, after, readBlob, ordinary);
+    assert.ok(report.review.some(row => row.path === path), change);
+  }
+});
+
+test('one drifted VED blob, a different source revision, or a corrupt blob read retains the finding', () => {
+  const root = 'lw-ved-shared-chat-20261109.js';
+  const stage = 'test/' + root;
+  const baseline = new Map([
+    [root, '100644:578827cdb6bc106921375fac8cb174e8fbfcdd2b'],
+    [stage, '100644:81451ff9ec5e9cf8229041d946145461134d41c0'],
+  ]);
+  const candidate = new Map([
+    [root, '100644:034dee864a6b0797c775fb5b9f626c959cea6354'],
+    [stage, '100644:c556d5ce5efd020426a63ab215991ace8cc365f5'],
+  ]);
+  const sourceRevisions = {
+    baselineFrontendSha: 'd72a1fc828068b02ffc4f900c50a2cc4fad2d862',
+    candidateFrontendSha: '1f1e84b959ddef51684f522e80f081692888a70b',
+  };
+  const ordinary = auditPromotion(baseline, candidate);
+  const reads = [];
+  const readCorruptBlob = id => {
+    reads.push(id);
+    return Buffer.from('different source bytes');
+  };
+  const drifted = new Map(candidate).set(stage, '100644:' + 'a'.repeat(40));
+  const wrongRevision = {...sourceRevisions, candidateFrontendSha: 'a'.repeat(40)};
+
+  for (const [tree, revisions] of [[drifted, sourceRevisions], [candidate, wrongRevision]]) {
+    const report = reviewPairedSourcePromotion(baseline, tree, readCorruptBlob, ordinary, revisions);
+    assert.deepEqual(report.review, ordinary.review);
+  }
+  assert.deepEqual(reads, []);
+  const corrupt = reviewPairedSourcePromotion(baseline, candidate, readCorruptBlob, ordinary, sourceRevisions);
+  assert.deepEqual(corrupt.review, ordinary.review);
+  assert.deepEqual(reads, [baseline.get(root).slice(7)]);
+});
 const blobs=new Map();
 const blob=s=>{const b=Buffer.isBuffer(s)?s:Buffer.from(s);const h=createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');blobs.set(h,b);return '100644:'+h;};
 const readBlob=h=>blobs.get(h);

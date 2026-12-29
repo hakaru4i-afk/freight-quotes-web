@@ -24,6 +24,7 @@ on:
       - .github/workflows/isolated-qa-oidc-browser.yml
       - tests/locked-release.test.mjs
       - tests/locked-classification-cutover-admission.test.mjs
+      - tests/manual-staging-owner-access.test.mjs
       - tests/owner-portal-one-click-release.test.mjs
       - tests/production-promotion-audit.test.mjs
       - tests/production-review-inventory.test.mjs
@@ -90,7 +91,7 @@ jobs:
           node-version: '24'
       - run: node --test tests/locked-release.test.mjs tests/locked-classification-cutover-admission.test.mjs tests/production-versioned-api-routing.test.mjs tests/package-owner-approval.test.mjs tests/package-owner-passkey.test.mjs tests/package-owner-popup.test.mjs tests/await-package-approval.test.mjs tests/a04-inherited-review.test.mjs tests/a04-process-carry.test.mjs tests/a04-package-gate.test.mjs tests/a04-release-contract.test.mjs
       - run: node --test tests/owner-ci-release-control.test.mjs tests/owner-portal-one-click-release.test.mjs
-      - run: node --test tests/production-review-inventory.test.mjs
+      - run: node --test tests/production-review-inventory.test.mjs tests/manual-staging-owner-access.test.mjs
       - name: Inventory the locked Production sources
         if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk'
         run: |

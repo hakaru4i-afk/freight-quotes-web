@@ -956,6 +956,17 @@ test('release and rollback package preserve the exact attested generated staging
  assert.throws(()=>bindAttestedStagingReceipt(drift,lock,runtime,bytes),/RELEASE_STAGING_PAIR_MISMATCH/);
  const conflicting=stage();conflicting.set('test/active-runtime-pair.json',Buffer.from('{}'));
  assert.throws(()=>bindAttestedStagingReceipt(conflicting,lock,runtime,bytes),/RELEASE_STAGING_SOURCE_RECEIPT_CONFLICT/);
+
+ const manualFiles=['test/manual/index.html','test/manual-transport.js','test/manual-app.js','test/manual-chat.js'];
+ const withManual=new Map([...stage(),...manualFiles.map(name=>[name,readFileSync(new URL('../'+name,import.meta.url))])]);
+ const manualStaging={schemaVersion:1,scope:'manual-staging-publication',url:new URL('manual/',stagingUrl).href,
+  productionAuthorized:false,verifiedAssets:4,assets:Object.fromEntries(manualFiles.map(name=>[name,digest(withManual.get(name))])),
+  api:{project:qaProject,function:'freight-api',id:apiId,version:51,bundleSha256:bundle,verifyJwt:false,importMap:true}};
+ assert.throws(()=>bindAttestedStagingReceipt(withManual,lock,runtime,bytes),/MANUAL_STAGING_PUBLICATION_PROOF_MISSING/);
+ bindAttestedStagingReceipt(withManual,lock,{...runtime,manualStaging},bytes);
+ assert.deepEqual(withManual.get('test/active-runtime-pair.json'),bytes);
+ withManual.set('test/manual-chat.js',Buffer.from('drift'));
+ assert.throws(()=>bindAttestedStagingReceipt(withManual,lock,{...runtime,manualStaging},bytes),/MANUAL_STAGING_RELEASE_ASSET_DRIFT/);
 });
 
 

@@ -9,9 +9,11 @@ import {fileURLToPath} from 'node:url';
 import {readCurrentSite,readLock,sha40} from './locked-release.mjs';
 import {isP0,reviewP0Source} from './p0-carrier-promotion.mjs';
 import {requireReviewedBuilderInput,manifestIdentity} from './a04-release-contract.mjs';
+import {reviewPairedSourcePromotion} from './production-paired-source-promotion.mjs';
 import {readFiles,captureRoot} from './locked-pages-assets.mjs';
 import {reviewStagingHistoryDelta} from './a04-archive-proof.mjs';
 import {reviewFilterEntrypoints} from './a04-entrypoint-proof.mjs';
+import {reviewManualStagingPromotion} from './locked-qa-manual-staging.mjs';
 import {isA04ProcessCarry,reviewA04ProcessSource,needsReviewedProcessCarry,carryReviewedProcessRoot,reviewCarriedStageProcessMetadata} from './a04-process-carry.mjs';
 // Match the publishable asset extensions in locked-pages-assets.mjs.
 const runtime=/\.(?:js|mjs|css|html|json|svg|webp|png|jpe?g|gif|ico|wasm|gz|woff2?|ttf|otf|txt)$/i;
@@ -225,10 +227,14 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
         reviewed=reviewEquivalentPromotion(before,after,readBlob,ordinary);
         reviewed=reviewCarriedStageProcessMetadata(before,after,readBlob,reviewed,manifest,files);
       }
+      reviewed=reviewManualStagingPromotion(after,files,reviewed);
     }
     // A root-only delta is eligible only after the independently reviewed full
     // source contract above proves its exact before/after identities. Keep the
     // existing narrower staging-promotion requirements as an additional gate.
+    reviewed=reviewPairedSourcePromotion(before,after,readBlob,reviewed,{
+      baselineFrontendSha:manifest.frontendSourceCommit,candidateFrontendSha:lock.frontendSha,
+    });
     const report={...reviewed,fullSource,reviewedRootOnlyChanges:rootOnlyFailures};
     console.log(JSON.stringify({live:manifest.businessVersion,baseline:manifest.frontendSourceCommit,candidate:lock.frontendSha,...report},null,2));
     if(report.failures.length)throw Error('PRODUCTION_PROMOTION_INCOMPLETE');
