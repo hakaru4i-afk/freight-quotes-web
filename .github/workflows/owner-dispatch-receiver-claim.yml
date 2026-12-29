@@ -30,5 +30,12 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          printf '%s\n' '200353e3fed558cd7f3a22bade8fa2eaa3ebc876b759aa08ceef053b54e8d89a  scripts/release/owner-dispatch-receiver-claim.mjs' | sha256sum --check --status
+          printf '%s\n' '72a580c66f91a69af2e61a1d7765b8f56fb5a69623b9f2999f0d67978a26a1ed  scripts/release/owner-dispatch-receiver-claim.mjs' | sha256sum --check --status
           node scripts/release/owner-dispatch-receiver-claim.mjs
+      - name: Record isolated QA receiver claim
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: owner-dispatch-receiver-qa-claim-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/owner-dispatch-receiver-qa-claim.json
+          if-no-files-found: error
+          retention-days: 7

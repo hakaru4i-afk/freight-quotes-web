@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const repository = 'hakaru4i-afk/freight-quotes-web';
 const main = 'refs/heads/main';
 const audience = 'freight-owner-dispatch-receiver';
 const receiver = 'https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-owner-dispatch-receiver-qa/claim';
+export const claimArtifactMember = 'owner-dispatch-receiver-qa-claim.json';
 const callers = new Map([
   [repository + '/.github/workflows/owner-register-task-dispatch.yml@' + main, 'dispatch'],
   [repository + '/.github/workflows/owner-register-codex-exec.yml@' + main, 'codex']
@@ -99,11 +101,19 @@ export async function claimOwnerDispatch(env, event, request = fetch) {
       receipt.dispatchKey !== dispatchKey.toLowerCase() || receipt.requestDigest !== requestDigest ||
       !['legacy', '1'].includes(receipt.phase) || typeof receipt.epoch !== 'string' || !/^[1-9][0-9]{0,15}$/.test(receipt.epoch))
     fail('ACK_UNCERTAIN');
+  return Object.freeze(receipt);
+}
+
+export async function collectOwnerDispatchQaClaim(env, event, request = fetch) {
+  if (!/^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? '')) fail('CONTEXT_INVALID');
+  const receipt = await claimOwnerDispatch(env, event, request);
+  return { schemaVersion: 1, scope: 'isolated-qa', workflowHead: env.GITHUB_SHA, receipt };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    await claimOwnerDispatch(process.env, JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')));
+    const evidence = await collectOwnerDispatchQaClaim(process.env, JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')));
+    writeFileSync(join(process.env.RUNNER_TEMP, claimArtifactMember), JSON.stringify(evidence) + '\n', { flag: 'wx', mode: 0o600 });
     console.log('OWNER_DISPATCH_RECEIVER_CLAIM_ACKNOWLEDGED');
   } catch (error) {
     const safe = /^OWNER_DISPATCH_RECEIVER_[A-Z_]+$/;

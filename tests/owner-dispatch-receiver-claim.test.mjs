@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { claimFromEvent, claimOwnerDispatch } from '../scripts/release/owner-dispatch-receiver-claim.mjs';
+import { claimArtifactMember, claimFromEvent, claimOwnerDispatch, collectOwnerDispatchQaClaim } from '../scripts/release/owner-dispatch-receiver-claim.mjs';
 
 const endpoint = 'https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-owner-dispatch-receiver-qa/claim';
 const env = {
+  GITHUB_SHA: '0123456789abcdef0123456789abcdef01234567',
   GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REPOSITORY: 'hakaru4i-afk/freight-quotes-web',
   GITHUB_REPOSITORY_ID: '1437417858', GITHUB_REF: 'refs/heads/main', GITHUB_REF_PROTECTED: 'true',
   GITHUB_WORKFLOW_REF: 'hakaru4i-afk/freight-quotes-web/.github/workflows/owner-register-task-dispatch.yml@refs/heads/main',
@@ -45,7 +46,7 @@ test('receiver client preserves both sender digest vectors and ignores only the 
 
 test('claim requests the exact audience, sends only the event digest and key, and requires a bound ACK', async () => {
   const requests = [];
-  await claimOwnerDispatch(env, event, async (url, options) => {
+  const recorded = await collectOwnerDispatchQaClaim(env, event, async (url, options) => {
     requests.push({ url: new URL(url), options });
     return requests.length === 1 ? identity() : Response.json({ admitted: true, receipt });
   });
@@ -60,6 +61,7 @@ test('claim requests the exact audience, sends only the event digest and key, an
   assert.equal(receiver.options.redirect, 'error');
   assert.equal(receiver.options.headers.Authorization, 'Bearer synthetic.receiver.oidc');
   assert.deepEqual(JSON.parse(receiver.options.body), { dispatchKey: inputs.dispatch_key, requestDigest: dispatchDigest });
+  assert.deepEqual(recorded, { schemaVersion: 1, scope: 'isolated-qa', workflowHead: env.GITHUB_SHA, receipt });
 });
 
 test('untrusted caller, changed inputs or receiver URL stop before any credential request', async () => {
@@ -75,6 +77,7 @@ test('untrusted caller, changed inputs or receiver URL stop before any credentia
   await assert.rejects(claimOwnerDispatch(env, { ...event, ref: 'refs/tags/main' }, noRequest), /EVENT_INVALID/);
   await assert.rejects(claimOwnerDispatch({ ...env, FREIGHT_OWNER_DISPATCH_RECEIVER_URL: endpoint + '?changed' }, event, noRequest), /ENDPOINT_UNCONFIGURED/);
   await assert.rejects(claimOwnerDispatch({ ...env, ACTIONS_ID_TOKEN_REQUEST_URL: 'https://actions.githubusercontent.com.evil.invalid/token' }, event, noRequest), /OIDC_URL_INVALID/);
+  await assert.rejects(collectOwnerDispatchQaClaim({ ...env, GITHUB_SHA: 'refs/heads/main' }, event, noRequest), /CONTEXT_INVALID/);
 });
 
 test('deferred sender ACK, replay, incomplete receipt or transport loss fail with one receiver POST', async () => {
@@ -114,5 +117,7 @@ test('the hosted reusable job pins the client bytes and exposes no direct or eff
   assert.match(workflow, /^on:\n  workflow_call:\n\n/mi);
   assert.match(workflow, /runs-on: ubuntu-24\.04/);
   assert.match(workflow, /id-token: write/);
+  assert.ok(workflow.includes('path: ${{ runner.temp }}/' + claimArtifactMember));
+  assert.ok(workflow.includes('name: owner-dispatch-receiver-qa-claim-attempt-${{ github.run_attempt }}'));
   assert.doesNotMatch(workflow, /workflow_dispatch:|issues: write|contents: write|pull-requests: write/);
 });
