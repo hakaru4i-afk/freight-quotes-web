@@ -93,8 +93,9 @@ export async function rehearseOwnerReceiverCreate({token,fetcher=fetch,wait=dela
     check(typeof message==='string','COLLISION_RESPONSE_INVALID');
     const text=message.trim().toLowerCase().replace(/["'`]/g,'').replace(/[.!]$/,'');
     const namedProbe=new Set(['function '+slug+' already exists','function with slug '+slug+' already exists',
-      'function with slug '+slug+' already exists in this project']);
-    const duplicateSlug=/^(?:a |an )?(?:edge )?function (?:with (?:this|the same) slug )?already exists(?: in this project)?$|^function slug already exists$|^duplicate function slug$/;
+      'function with slug '+slug+' already exists in this project','duplicated function slug: '+slug]);
+    // The pinned Supabase CLI also recognizes this exact legacy create message.
+    const duplicateSlug=/^(?:a |an )?(?:edge )?function (?:with (?:this|the same) slug )?already exists(?: in this project)?$|^function slug already exists$|^duplicated? function slug$/;
     const duplicateConstraint=/^duplicate key value violates unique constraint (?=[a-z0-9_]*function)(?=[a-z0-9_]*slug)[a-z0-9_]+$/;
     check(namedProbe.has(text)||duplicateSlug.test(text)||duplicateConstraint.test(text),'COLLISION_HTTP_'+response.status);
   }
