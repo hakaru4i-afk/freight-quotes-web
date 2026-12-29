@@ -1,6 +1,7 @@
 import {writeFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {verifyExistingNativeOwnerHandoff} from './native-owner-dispatch.mjs';
+import {nativeDispatchRequestDigest} from './native-owner-dispatch-request.mjs';
 const repo='hakaru4i-afk/freight-quotes-web';
 const workflow=repo+'/.github/workflows/owner-register-task-dispatch.yml@refs/heads/main';
 const sha=/^[a-f0-9]{40}$/;
@@ -28,7 +29,10 @@ export async function verifyNativeDispatchJob(env,fetcher=fetch){
   const proof=await verifyExistingNativeOwnerHandoff({register_name:env.TASK_REGISTER,record_id:env.TASK_RECORD_ID,
     source_key:env.TASK_SOURCE,feedback_id:env.TASK_FEEDBACK_ID,dispatch_key:env.TASK_UUID,github_branch:'owner-task/'+env.TASK_UUID},
     {gh,baseSha:env.TASK_BASE_SHA});
-  return {...proof,workflowRunId:env.GITHUB_RUN_ID,workflowHead:env.GITHUB_SHA,attempt:1};
+  const dispatchRequestDigest=nativeDispatchRequestDigest({ref:'main',inputs:{base_sha:env.TASK_BASE_SHA,
+    deadline:env.TASK_DEADLINE,dispatch_key:env.TASK_UUID,feedback_id:env.TASK_FEEDBACK_ID,record_id:env.TASK_RECORD_ID,
+    register:env.TASK_REGISTER,source_key:env.TASK_SOURCE,task_description:env.TASK_DESCRIPTION,task_title:env.TASK_TITLE}});
+  return {...proof,workflowRunId:env.GITHUB_RUN_ID,workflowHead:env.GITHUB_SHA,attempt:1,dispatchRequestDigest};
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   try{const receipt=await verifyNativeDispatchJob(process.env);writeFileSync(process.argv[2],JSON.stringify(receipt)+'\n',{flag:'wx',mode:0o600});

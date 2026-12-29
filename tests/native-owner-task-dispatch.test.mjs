@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {readFileSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -27,6 +28,12 @@ function makeFetch({issueValue=issue,refValue=branch}={}){const calls=[];return 
 }};}
 test('native existing dispatch workflow command performs only scoped GETs, output is no production or actual-adoption grant',async()=>{
  const {fetcher,calls}=makeFetch();const proof=await verifyNativeDispatchJob(env,fetcher);assert.equal(calls.length,6);assert.equal(proof.githubWrites,0);assert.equal(proof.workflowRunId,env.GITHUB_RUN_ID);assert.equal(proof.issueId,923456);assert.equal(proof.actualAdoptionVerified,false);assert.equal(proof.productionAuthorized,false);
+ const exactJson=JSON.stringify({inputs:{base_sha:env.TASK_BASE_SHA,deadline:env.TASK_DEADLINE,dispatch_key:env.TASK_UUID,
+  feedback_id:env.TASK_FEEDBACK_ID,record_id:env.TASK_RECORD_ID,register:env.TASK_REGISTER,source_key:env.TASK_SOURCE,
+  task_description:env.TASK_DESCRIPTION,task_title:env.TASK_TITLE},ref:'main'});
+ assert.equal(proof.dispatchRequestDigest,createHash('sha256').update(exactJson).digest('hex'));
+ const changed=await verifyNativeDispatchJob({...env,TASK_DESCRIPTION:env.TASK_DESCRIPTION+' '},fetcher);
+ assert.notEqual(changed.dispatchRequestDigest,proof.dispatchRequestDigest);
 });
 for(const key of ['GITHUB_REF_PROTECTED','GITHUB_ACTOR_ID','GITHUB_REPOSITORY_ID','GITHUB_WORKFLOW_REF','GITHUB_TRIGGERING_ACTOR','GITHUB_RUN_ATTEMPT'])test('untrusted '+key+' rejected before GET',async()=>{
  let calls=0;await assert.rejects(verifyNativeDispatchJob({...env,[key]:'wrong'},async()=>{calls++;throw Error('network called')}),/UNTRUSTED_CONTEXT/);assert.equal(calls,0);
