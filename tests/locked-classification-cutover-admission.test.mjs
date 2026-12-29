@@ -37,6 +37,13 @@ test('readiness and unrelated lock retain existing behaviour; publish gate prece
   assert.match(wf,/Reject classification transition without continuous cutover before backup\n        if: inputs.publish\n/);
   assert.match(wf,/node --test tests\/locked-release.test.mjs tests\/locked-classification-cutover-admission.test.mjs/);
 });
+test('ordinary publication uses the source-checked backup command and rollback keeps its backup route',()=>{
+  const workflow=readFileSync(new URL('../.github/workflows/owner-portal-release.yml',import.meta.url),'utf8');
+  const backupJob=workflow.split('\n  backup:\n')[1].split('\n  attest-staging:')[0];
+  assert.match(backupJob,/run: node scripts\/release\/locked-release\.mjs publication-backup/);
+  const rollback=readFileSync(new URL('../.github/workflows/owner-sh88-rollback.yml',import.meta.url),'utf8');
+  assert.match(rollback,/run: node scripts\/release\/locked-release\.mjs backup\s*$/m);
+});
 test('direct API publish also denies transition before schema or provider effects; prepare unchanged',()=>{
   const source=readFileSync(new URL('../scripts/release/locked-release-api.mjs',import.meta.url),'utf8');
   assert.match(source,/async function publishApi\(source, work, resultPath, lock, releaseVersion, token\) \{\n  assertOrdinaryProductionCutover\(lock,source\);/);

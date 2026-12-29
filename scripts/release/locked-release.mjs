@@ -6,6 +6,7 @@ import {appendFileSync, mkdtempSync, readFileSync, readdirSync, rmSync} from 'no
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {verifyFixtureRepair} from './locked-browser-fixtures.mjs';
+import {assertOrdinaryProductionCutover, assertSupportedClassificationHandler, classificationHandler} from './locked-classification-cutover-admission.mjs';
 
 export const web = 'hakaru4i-afk/freight-quotes-web';
 export const backend = 'hakaru4i-afk/freight-quotes';
@@ -490,6 +491,19 @@ function backupGithubJson(phase, path, token, opts = {}) {
   }
 }
 
+function verifyPublicationBackupSource(lock, token) {
+  assertOrdinaryProductionCutover(lock);
+  const file = backupGithubJson('CUTOVER_SOURCE',
+    'repos/' + backend + '/contents/' + classificationHandler + '?ref=' + lock.backendSha, token);
+  requireCheck(file?.type === 'file' && file.path === classificationHandler && file.encoding === 'base64' &&
+    typeof file.content === 'string' && Number.isSafeInteger(file.size) && file.size > 0,
+  'BACKUP_CUTOVER_SOURCE_INVALID');
+  const encoded = file.content.replace(/\s/g, '');
+  const source = Buffer.from(encoded, 'base64');
+  requireCheck(source.length === file.size && source.toString('base64') === encoded, 'BACKUP_CUTOVER_SOURCE_INVALID');
+  assertSupportedClassificationHandler(source.toString('utf8'));
+}
+
 // Job logs are a short-lived signed HTTPS redirect, not a JSON API response.
 export async function downloadBackupJobLog(jobId, token, fetcher = fetch, pause = ms => new Promise(done => setTimeout(done, ms))) {
   requireCheck(validId(jobId), 'BACKUP_CAPTURE_JOB_MISSING');
@@ -626,7 +640,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
       case 'readiness':
         console.log(JSON.stringify(fetchEvidence(lock, env, {report: item => console.error('RELEASE_EVIDENCE_STATUS ' + JSON.stringify(item))})));
         break;
+      case 'publication-backup':
       case 'backup': {
+        if (process.argv[2] === 'publication-backup') verifyPublicationBackupSource(lock, env.BACKEND_RELEASE_TOKEN);
         const receipt = JSON.stringify(await dispatchBackup(env));
         if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, 'receipt=' + receipt + '\n');
         console.log(receipt);
