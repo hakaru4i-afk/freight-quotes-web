@@ -200,3 +200,103 @@ export function carryReviewedProcessRoot(files,baseline,readSnapshot,readBaselin
  files.set(manifestPath,json({...oldManifest,version:next.version,modelSnapshot:next,modelSha256:digest(JSON.stringify(next)),files:names}));
  return files;
 }
+
+// Match the normalizations in the process map builder without loading the candidate generator.
+function stagedProcessSourceDigest(path, source) {
+  if (path === 'test/app.js') {
+    const marker = /currentVersion:"[a-f0-9]{20}"/g;
+    assert.equal([...source.matchAll(marker)].length, 1, 'A04_PROCESS_METADATA_APP_BUILD_MARKER');
+    return digest(source.replace(marker, 'currentVersion:"BUILD_ID"'));
+  }
+  if (path === 'test/index.html') {
+    return digest(source.replace(/(\.(?:js|mjs|css))\?v=[a-zA-Z0-9-]+/g, '$1?v=ASSET'));
+  }
+  if (path === 'test/process-editor-20261111.mjs' || path === 'test/global-view/view.mjs') {
+    return digest(source.replace(/\?v=[a-f0-9]+/g, '?v=ASSET'));
+  }
+  return digest(source);
+}
+
+// Used after exact protected source review and the normal process-root carry.
+// A fingerprint refresh is eligible only when the published process root is
+// unchanged and each generated Staging document follows the new fingerprints.
+export function reviewCarriedStageProcessMetadata(before, after, readBlob, report, baseline, carried) {
+  const expected = new Map([
+    [modelPath, 'STALE_PRODUCTION_RUNTIME'],
+    [mapPath, 'STALE_PRODUCTION_RUNTIME'],
+    [manifestPath, 'MISSING_PRODUCTION_RUNTIME'],
+  ]);
+  const resolved = report.failures.filter(({path, root, reason}) =>
+    expected.has(root) && path === 'test/' + root && expected.get(root) === reason);
+  if (resolved.length !== expected.size || new Set(resolved.map(({root}) => root)).size !== expected.size) return report;
+
+  try {
+    const text = (tree, path) => {
+      const id = tree.get(path);
+      assert.match(id ?? '', /^100644:[a-f0-9]{40}$/, 'A04_PROCESS_METADATA_SOURCE_IDENTITY');
+      const bytes = readBlob(id.slice(7));
+      assert.ok(Buffer.isBuffer(bytes) && blob(bytes) === id.slice(7), 'A04_PROCESS_METADATA_SOURCE_BLOB');
+      const source = bytes.toString('utf8');
+      assert.ok(Buffer.from(source).equals(bytes), 'A04_PROCESS_METADATA_SOURCE_ENCODING');
+      return source;
+    };
+    for (const path of [modelPath, mapPath]) {
+      assert.ok(before.has(path) && before.get(path) === after.get(path), 'A04_PROCESS_METADATA_ROOT_SOURCE_CHANGED');
+    }
+    assert.ok(!before.has(manifestPath) && !after.has(manifestPath), 'A04_PROCESS_METADATA_ROOT_MANIFEST_SOURCE');
+    const publicManifest = JSON.parse(carried.get(manifestPath));
+    for (const path of [...roots, ...publicManifest.files]) {
+      const bytes = carried.get(path);
+      assert.ok(Buffer.isBuffer(bytes) && digest(bytes) === baseline.assets[path], 'A04_PROCESS_METADATA_ROOT_OUTPUT_CHANGED');
+    }
+
+    const stage = path => 'test/' + path;
+    const previousModel = JSON.parse(text(before, stage(modelPath)));
+    const nextModel = JSON.parse(text(after, stage(modelPath)));
+    const {reviewedSourceSignatures: previousSignatures, ...previousBusiness} = previousModel;
+    const {reviewedSourceSignatures: nextSignatures, ...nextBusiness} = nextModel;
+    assert.deepEqual(nextBusiness, previousBusiness, 'A04_PROCESS_METADATA_BUSINESS_CHANGED');
+    const watched = Object.keys(previousSignatures).sort();
+    assert.deepEqual(Object.keys(nextSignatures).sort(), watched, 'A04_PROCESS_METADATA_WATCHED_SOURCES_CHANGED');
+    const entrypointSources = tree => [...new Set([...text(tree, 'test/index.html')
+      .matchAll(/(?:src|href)="\.\/([^"?]+\.(?:js|mjs|css))(?:\?[^"\s]*)?"/g)].map(([, path]) => 'test/' + path))].sort();
+    const previousEntrypointSources = entrypointSources(before);
+    assert.deepEqual(entrypointSources(after), previousEntrypointSources, 'A04_PROCESS_METADATA_ENTRYPOINT_SOURCES_CHANGED');
+    assert.ok(previousEntrypointSources.every(path => Object.hasOwn(previousSignatures, path)), 'A04_PROCESS_METADATA_ENTRYPOINT_SOURCE_UNWATCHED');
+    assert.ok(watched.some(path => previousSignatures[path] !== nextSignatures[path]), 'A04_PROCESS_METADATA_FINGERPRINTS_UNCHANGED');
+    for (const path of watched) {
+      if (before.get(path) === after.get(path) && previousSignatures[path] === nextSignatures[path]) continue;
+      assert.match(path, /^test\/(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:js|mjs|css|html)$/, 'A04_PROCESS_METADATA_WATCHED_PATH');
+      assert.ok(path.split('/').every(part => !part.startsWith('.')), 'A04_PROCESS_METADATA_WATCHED_PATH');
+      for (const [tree, signature] of [[before, previousSignatures[path]], [after, nextSignatures[path]]]) {
+        assert.equal(stagedProcessSourceDigest(path, text(tree, path)), signature, 'A04_PROCESS_METADATA_FINGERPRINT_MISMATCH');
+      }
+    }
+
+    const previousMap = text(before, stage(mapPath));
+    const nextMap = text(after, stage(mapPath));
+    assert.equal(nextMap, exactReplace(previousMap, modelMarker(previousModel), modelMarker(nextModel)), 'A04_PROCESS_METADATA_MAP_CHANGED');
+    const previousManifest = JSON.parse(text(before, stage(manifestPath)));
+    const nextManifest = JSON.parse(text(after, stage(manifestPath)));
+    assert.equal(previousManifest.version, previousModel.version, 'A04_PROCESS_METADATA_MANIFEST_VERSION');
+    assert.deepEqual(previousManifest.modelSnapshot, previousModel, 'A04_PROCESS_METADATA_MANIFEST_SNAPSHOT');
+    assert.equal(previousManifest.modelSha256, digest(JSON.stringify(previousModel)), 'A04_PROCESS_METADATA_MANIFEST_DIGEST');
+    assert.deepEqual(nextManifest, {
+      ...previousManifest, modelSnapshot: nextModel, modelSha256: digest(JSON.stringify(nextModel)),
+    }, 'A04_PROCESS_METADATA_MANIFEST_CHANGED');
+    for (const path of roots.map(stage)) {
+      assert.ok(carried.get(path)?.equals(Buffer.from(text(after, path))), 'A04_PROCESS_METADATA_STAGE_BUILD_INPUT_CHANGED');
+    }
+  } catch (error) {
+    const message = String(error?.message ?? '').split('\n', 1)[0];
+    const diagnostic = /^A04_PROCESS_[A-Z_]+$/.test(message) ? message : 'A04_PROCESS_METADATA_PROOF_FAILED';
+    return {...report, stageProcessMetadataDiagnostic: diagnostic};
+  }
+
+  const failures = report.failures.filter(finding => !resolved.includes(finding));
+  const status = failures.length ? 'FAIL' : report.review.length ? 'BLOCKED_DIVERGENT_RUNTIME' : 'PASS_STALE_OR_MISSING_GUARD_ONLY';
+  return {
+    ...report, status, failures,
+    promoted: [...report.promoted, ...resolved.map(({path, root}) => ({path, root, mode: 'verified-stage-fingerprints-unchanged-production-process-root'}))],
+  };
+}
