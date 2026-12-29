@@ -10,7 +10,7 @@ import {readCurrentSite,readLock,sha40} from './locked-release.mjs';
 import {isP0,reviewP0Source} from './p0-carrier-promotion.mjs';
 import {requireReviewedBuilderInput,manifestIdentity} from './a04-release-contract.mjs';
 import {reviewPairedSourcePromotion} from './production-paired-source-promotion.mjs';
-import {reviewProtectedPairedApplication} from './protected-paired-application.mjs';
+import {reviewProtectedPairedApplication} from './production-paired-application.mjs';
 import {readFiles,captureRoot} from './locked-pages-assets.mjs';
 import {reviewStagingHistoryDelta} from './a04-archive-proof.mjs';
 import {reviewFilterEntrypoints} from './a04-entrypoint-proof.mjs';

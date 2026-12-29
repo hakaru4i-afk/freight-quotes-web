@@ -5,7 +5,7 @@ const map=obj=>new Map(Object.entries(obj));
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {reviewPairedSourcePromotion} from '../scripts/release/production-paired-source-promotion.mjs';
-import {reviewProtectedPairedApplication} from '../scripts/release/protected-paired-application.mjs';
+import {reviewProtectedPairedApplication} from '../scripts/release/production-paired-application.mjs';
 
 const promotedContrastMarkup = `
 
