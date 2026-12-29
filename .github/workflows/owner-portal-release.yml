@@ -16,15 +16,17 @@ on:
       - test/portal-feedback-center-20261107.js
       - test/index.html
       - tests/await-package-approval.test.mjs
-      - scripts/release/a04-inherited-review.mjs
-      - tests/a04-inherited-review.test.mjs
-      - release/a04-production-contract-review-draft.json
+      - scripts/release/a04-*.mjs
+      - tests/a04-*.test.mjs
+      - release/production-reviews/**
       - .github/workflows/release-stabilization.yml
       - .github/workflows/locked-backend-regression.yml
       - .github/workflows/isolated-qa-oidc-browser.yml
       - tests/locked-release.test.mjs
       - tests/locked-classification-cutover-admission.test.mjs
       - tests/owner-portal-one-click-release.test.mjs
+      - tests/production-promotion-audit.test.mjs
+      - tests/production-review-inventory.test.mjs
       - tests/production-versioned-api-routing.test.mjs
       - scripts/release/production-*.mjs
       - staging-api-region.mjs
@@ -88,82 +90,107 @@ jobs:
           node-version: '24'
       - run: node --test tests/locked-release.test.mjs tests/locked-classification-cutover-admission.test.mjs tests/production-versioned-api-routing.test.mjs tests/package-owner-approval.test.mjs tests/package-owner-passkey.test.mjs tests/package-owner-popup.test.mjs tests/await-package-approval.test.mjs tests/a04-inherited-review.test.mjs tests/a04-process-carry.test.mjs tests/a04-package-gate.test.mjs tests/a04-release-contract.test.mjs
       - run: node --test tests/owner-ci-release-control.test.mjs tests/owner-portal-one-click-release.test.mjs
-      - name: A-04 Read-only exact source review preflight
+      - run: node --test tests/production-review-inventory.test.mjs
+      - name: Inventory the locked Production sources
         if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk'
         run: |
           node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {execFileSync} from 'node:child_process';
+          import {appendFileSync,writeFileSync} from 'node:fs';
+          import {join} from 'node:path';
           import {readCurrentSite,readLock} from './scripts/release/locked-release.mjs';
-          import {manifestIdentity} from './scripts/release/a04-release-contract.mjs';
+          import {manifestIdentity,productionReviewPaths,readProtectedReview,verifyReviewedSource,verifyBuilderInput} from './scripts/release/a04-release-contract.mjs';
+          import {inspectProductionSources} from './scripts/release/production-review-inventory.mjs';
           import {tree} from './scripts/release/production-promotion-audit.mjs';
-          import {sourceInventory,isUnclassifiedSource} from './scripts/release/a04-inventory.mjs';
-          import {readFileSync} from 'node:fs';
-          const live=await readCurrentSite(),lock=readLock(),previous=JSON.parse(readFileSync('release/a04-production-contract.json','utf8'));
-          const before=tree('.',live.frontendSourceCommit),after=tree('.',lock.frontendSha),a=sourceInventory(before),b=sourceInventory(after);
-          const delta=(x,y)=>[...new Set([...x.keys(),...y.keys()])].filter(p=>x.get(p)!==y.get(p)).sort();
-          const changes=delta(before,after);
-          const samePublic=delta(a,b).length===0;
-          const sameExcluded=changes.every(p=>!isUnclassifiedSource(p));
-          const report={baseline:{frontendSha:live.frontendSourceCommit,backendSha:live.backendSourceCommit,manifestSha256:manifestIdentity(live)},candidate:lock,publicSources:{baseline:a.size,candidate:b.size,changed:delta(a,b)},changedPaths:changes,sameExcluded,previousReviewCandidate:previous.candidate,generatedProcessManifest:!!live.assets?.['processes/manifest.json']&&!b.has('processes/manifest.json'),samePublic};
-          if(manifestIdentity(await readCurrentSite())!==report.baseline.manifestSha256)throw Error('A04_LIVE_BASELINE_CHANGED');
-          console.log('A04_SOURCE_REVIEW_PREFLIGHT',JSON.stringify(report));
-          import {verifyReviewedSource,verifyBuilderInput} from './scripts/release/a04-release-contract.mjs';
           import {captureRoot,readFiles} from './scripts/release/locked-pages-assets.mjs';
           import {carryA04InheritedProcessRoot,isA04InheritedProcessCarry} from './scripts/release/a04-process-carry.mjs';
-          import {execFileSync} from 'node:child_process';
-          if(isA04InheritedProcessCarry(lock,live)){
-            const candidateDir=process.env.RUNNER_TEMP+'/p0-453-review';
-            execFileSync('git',['worktree','add','--detach',candidateDir,lock.frontendSha],{stdio:'inherit'});
-            try{
-              const verified=verifyReviewedSource(before,after,previous,live,lock);
-              const input=readFiles(candidateDir);verifyBuilderInput(after,input);
-              const snapshot=await captureRoot();
-              if(manifestIdentity(JSON.parse(snapshot.get('production-release-manifest.json')))!==report.baseline.manifestSha256)throw Error('A04_LIVE_BASELINE_CHANGED');
-              carryA04InheritedProcessRoot(input,lock,live,p=>snapshot.get(p));
-              const generated=new Set(['app.js','index.html','portal-feedback-center-20261107.js','build-info.json','release-status.json','site-status.json','production-release-manifest.json']);
-              const differences=[...snapshot].filter(([p,b])=>!generated.has(p)&&!input.get(p)?.equals(b)).map(([p])=>p);
-              if(differences.length)throw Error('A04_UNPRESERVED_ROOT:'+differences.join(','));
-              console.log('A04_SOURCE_AND_ROOT_CARRY_PASS',JSON.stringify({checked:verified.checked,root:snapshot.size-1,processFiles:3}));
-            }finally{execFileSync('git',['worktree','remove',candidateDir],{stdio:'inherit'});}
-          }
 
+          const env=process.env,lock=readLock(),report=await inspectProductionSources({source:'.',lock});
+          const {contract,evidence}=productionReviewPaths(lock);
+          const reviewFiles=execFileSync('git',['ls-tree','--name-only',env.GITHUB_SHA,'--',contract,evidence],{encoding:'utf8'}).trim();
+          const payload={...report,workflowSha:env.GITHUB_SHA,runId:env.GITHUB_RUN_ID,attempt:env.GITHUB_RUN_ATTEMPT};
+          writeFileSync(join(env.RUNNER_TEMP,'production-source-inventory.json'),JSON.stringify(payload,null,2)+'\n');
+          const findings=Object.fromEntries([...new Set(report.findings.map(row=>row.reason))].map(reason=>[reason,report.findings.filter(row=>row.reason===reason).length]));
+          console.log('PRODUCTION_SOURCE_INVENTORY',JSON.stringify({baseline:report.baseline,candidate:report.candidate,checked:report.checked,findings}));
+          if(env.GITHUB_STEP_SUMMARY)appendFileSync(env.GITHUB_STEP_SUMMARY,[
+            '### Production source inventory',
+            `Published baseline ${report.liveVersion} · \`${report.baseline.manifestSha256}\``,
+            `Locked Frontend \`${lock.frontendSha}\` · Backend \`${lock.backendSha}\``,
+            `Published source paths checked · ${report.checked}`,
+            `Inventory findings · ${report.findings.length}`,
+            `Promotion findings · ${report.promotion.failures.length} failures, ${report.promotion.review.length} reviews`,
+            ''
+          ].join('\n\n'));
+
+          if(!reviewFiles){
+            console.log('PRODUCTION_SOURCE_REVIEW_PENDING');
+            if(env.GITHUB_STEP_SUMMARY)appendFileSync(env.GITHUB_STEP_SUMMARY,'The exact pair is awaiting independent source review.\n');
+          }else{
+            const review=readProtectedReview('.',env.GITHUB_SHA,lock);
+            const live=await readCurrentSite();
+            assert.equal(manifestIdentity(live),report.baseline.manifestSha256,'A04_LIVE_BASELINE_CHANGED');
+            const before=tree('.',report.baseline.frontendSha),after=tree('.',lock.frontendSha);
+            const verified=verifyReviewedSource(before,after,review,live,lock);
+            if(isA04InheritedProcessCarry(lock,live)){
+              const candidateDir=join(env.RUNNER_TEMP,'production-source-candidate');
+              execFileSync('git',['worktree','add','--detach',candidateDir,lock.frontendSha],{stdio:'inherit'});
+              try{
+                const input=readFiles(candidateDir);verifyBuilderInput(after,input);
+                const snapshot=await captureRoot();
+                assert.equal(manifestIdentity(JSON.parse(snapshot.get('production-release-manifest.json'))),report.baseline.manifestSha256,'A04_LIVE_BASELINE_CHANGED');
+                carryA04InheritedProcessRoot(input,lock,live,p=>snapshot.get(p));
+                const generated=new Set(['app.js','index.html','portal-feedback-center-20261107.js','build-info.json','release-status.json','site-status.json','production-release-manifest.json']);
+                const differences=[...snapshot].filter(([p,b])=>!generated.has(p)&&!input.get(p)?.equals(b)).map(([p])=>p);
+                if(differences.length)throw Error('A04_UNPRESERVED_ROOT:'+differences.join(','));
+                console.log('PRODUCTION_SOURCE_ROOT_CARRY_VERIFIED',JSON.stringify({checked:verified.checked,root:snapshot.size-1,processFiles:3}));
+              }finally{execFileSync('git',['worktree','remove',candidateDir],{stdio:'inherit'});}
+            }
+            assert.equal(manifestIdentity(await readCurrentSite()),report.baseline.manifestSha256,'A04_LIVE_BASELINE_CHANGED');
+            console.log('PRODUCTION_SOURCE_REVIEW_VERIFIED',JSON.stringify({checked:verified.checked,reviewRef:review.reviewRef}));
+            if(env.GITHUB_STEP_SUMMARY)appendFileSync(env.GITHUB_STEP_SUMMARY,'The exact source review passed validation.\n');
+          }
           JS
-      - name: A-04 Verify inherited bytes against the live baseline and locked Staging
+      - name: Verify inherited bytes against live Production and locked Staging
         if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk'
         shell: bash
         run: |
           set -euo pipefail
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
-          import {existsSync,readFileSync,writeFileSync,appendFileSync} from 'node:fs';
+          import {writeFileSync,appendFileSync} from 'node:fs';
           import {execFileSync} from 'node:child_process';
           import {join} from 'node:path';
           import {inspectInherited} from './scripts/release/a04-inherited-review.mjs';
           import {readCurrentSite,readLock} from './scripts/release/locked-release.mjs';
-          import {manifestIdentity} from './scripts/release/a04-release-contract.mjs';
+          import {manifestIdentity,productionReviewPaths} from './scripts/release/a04-release-contract.mjs';
           import {live} from './scripts/release/locked-pages-assets.mjs';
           import {tree} from './scripts/release/production-promotion-audit.mjs';
-          const path='release/a04-production-contract-review-draft.json';
-          if(!existsSync(path)){console.log('A04_INHERITED_REVIEW_NOT_APPLICABLE_NO_DRAFT');process.exit(0);}
-          const draft=JSON.parse(readFileSync(path,'utf8')),lock=readLock();
-          if(lock.frontendSha!==draft.candidate.frontendSha||lock.backendSha!==draft.candidate.backendSha){console.log('A04_INHERITED_REVIEW_NOT_APPLICABLE_NEW_LOCK');process.exit(0);}
+          const env=process.env,lock=readLock(),{draft:path}=productionReviewPaths(lock);
+          const git=(...args)=>execFileSync('git',args,{encoding:'utf8',maxBuffer:32*1024*1024});
+          if(!git('ls-tree','--name-only',env.GITHUB_SHA,'--',path).trim()){console.log('PRODUCTION_INHERITED_REVIEW_NO_DRAFT');process.exit(0);}
+          const draft=JSON.parse(git('show',`${env.GITHUB_SHA}:${path}`));
+          assert.deepEqual(draft.candidate,lock,'A04_INHERITED_DRAFT_CANDIDATE_CHANGED');
           const manifest=await readCurrentSite();
-          if(manifest.frontendSourceCommit===lock.frontendSha&&manifest.backendSourceCommit===lock.backendSha){console.log('A04_INHERITED_REVIEW_ALREADY_PUBLISHED');process.exit(0);}
+          if(manifest.frontendSourceCommit===lock.frontendSha&&manifest.backendSourceCommit===lock.backendSha){console.log('PRODUCTION_INHERITED_REVIEW_ALREADY_PUBLISHED');process.exit(0);}
           const report=await inspectInherited({draft,before:tree('.',draft.baseline.frontendSha),after:tree('.',lock.frontendSha),manifest,manifestSha256:manifestIdentity(manifest),readBlob:id=>execFileSync('git',['cat-file','blob',id],{maxBuffer:128*1024*1024}),readLive:live});
           assert.equal(manifestIdentity(await readCurrentSite()),manifestIdentity(manifest),'A04_INHERITED_LIVE_BASELINE_CHANGED');
-          const payload={...report,baseline:draft.baseline,candidate:draft.candidate,workflowSha:process.env.GITHUB_SHA,runId:process.env.GITHUB_RUN_ID,attempt:process.env.GITHUB_RUN_ATTEMPT};
-          writeFileSync(join(process.env.RUNNER_TEMP,'a04-inherited-review.json'),JSON.stringify(payload,null,2)+'\n');
+          const payload={...report,baseline:draft.baseline,candidate:draft.candidate,workflowSha:env.GITHUB_SHA,runId:env.GITHUB_RUN_ID,attempt:env.GITHUB_RUN_ATTEMPT};
+          writeFileSync(join(env.RUNNER_TEMP,'production-inherited-evidence.json'),JSON.stringify(payload,null,2)+'\n');
           const groups=Object.fromEntries(['ARCHIVE','ACTIVE_OR_SUPPORT'].map(scope=>{const rows=report.rows.filter(x=>x.scope===scope);return [scope,{checked:rows.length,passed:rows.filter(x=>!x.problems.length).length,failed:rows.filter(x=>x.problems.length).length}];}));
           const summary=JSON.stringify({status:report.status,checked:report.checked,passed:report.passed,failed:report.failed,groups,failures:report.rows.filter(x=>x.problems.length)});
-          console.log('A04_INHERITED_REVIEW_RESULT',summary);
-          if(process.env.GITHUB_STEP_SUMMARY)appendFileSync(process.env.GITHUB_STEP_SUMMARY,'A-04 inherited evidence (not approval):\n'+summary+'\n');
+          console.log('PRODUCTION_INHERITED_REVIEW_RESULT',summary);
+          if(env.GITHUB_STEP_SUMMARY)appendFileSync(env.GITHUB_STEP_SUMMARY,'\n### Production inherited byte evidence\n\n'+summary+'\n');
           assert.equal(report.status,'INHERITED_BYTE_EVIDENCE_COMPLETE');
           JS
-      - name: Retain the A-04 engineering evidence report
-        if: always() && hashFiles('release/a04-production-contract-review-draft.json') != ''
+      - name: Retain the Production source review reports
+        if: always() && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: a04-inherited-review-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/a04-inherited-review.json
+          name: production-source-review-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/production-source-inventory.json
+            ${{ runner.temp }}/production-inherited-evidence.json
           if-no-files-found: ignore
           retention-days: 7
 
@@ -514,7 +541,7 @@ jobs:
           SMOKE_OWNER_LOGIN: ${{ secrets.SMOKE_OWNER_LOGIN || secrets.SMOKE_OWNER_EMAIL }}
           SMOKE_OWNER_PASSWORD: ${{ secrets.SMOKE_OWNER_PASSWORD }}
         run: node scripts/release/production-authenticated-browser.mjs candidate .release-pages
-      - name: A-04 Require the exact final package before Pages upload
+      - name: Require the exact Production package before Pages upload
         env:
           RELEASE_EVIDENCE: ${{ needs.verify.outputs.evidence }}
           RELEASE_BACKUP: ${{ needs.backup.outputs.receipt }}
