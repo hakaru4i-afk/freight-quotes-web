@@ -339,7 +339,7 @@ jobs:
             mapfile -t files <<< "$manifest"
             test "${#files[@]}" -gt 0
             for path in "${files[@]}"; do [[ "$path" =~ ^tests/[A-Za-z0-9._-]+\.test\.mjs$ ]]; done
-            (cd "$candidate"; mkdir -p reports; node --test --test-concurrency=2 "${files[@]}")
+            (cd "$candidate"; mkdir -p reports; LOCKED_FRONTEND_SHA="$frontend" node --test --test-concurrency=2 "${files[@]}")
             node scripts/release/locked-browser-fixtures.mjs verify "$candidate" "$frontend" "$trusted" complete-regression
           )
           while IFS= read -r frontend; do validate_target "$frontend"; done <<< "$targets"
