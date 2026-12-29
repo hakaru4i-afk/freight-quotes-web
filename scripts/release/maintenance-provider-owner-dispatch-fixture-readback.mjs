@@ -27,20 +27,26 @@ function authorize(env,event){
     Number.isSafeInteger(runId)&&sha40.test(env.GITHUB_SHA??'')&&['main','refs/heads/main'].includes(event?.ref)&&
     event.inputs?.mode===mode&&Object.keys(event.inputs).length===1,'CONTEXT_DENIED');
   check(typeof env.SUPABASE_ACCESS_TOKEN==='string'&&env.SUPABASE_ACCESS_TOKEN.length>0,'TOKEN_DENIED');
+  check(typeof env.FQ_TASK25_DB_READ_TOKEN==='string'&&env.FQ_TASK25_DB_READ_TOKEN.length>0,'DATABASE_READ_TOKEN_DENIED');
   return {runId,attempt:1,workflowSha:env.GITHUB_SHA};
 }
 
 function readQuery(ownershipSql){
   check(Buffer.isBuffer(ownershipSql)&&digest(ownershipSql)===ownershipDigest,'SOURCE_MISMATCH');
-  return `WITH ownership AS (${ownershipSql.toString('utf8').trimEnd().slice(0,-1)})
-SELECT (extract(epoch FROM clock_timestamp()) * 1000)::bigint::text AS observed_ms,
- (SELECT oid::text FROM pg_catalog.pg_database WHERE datname=current_database()) AS database_oid,
- current_database() AS database_name,
- to_regnamespace('${schema}')::oid::text AS schema_oid,
- to_regclass('${schema}.settings')::oid::text AS table_oid,
- to_regrole('${schema}_runner')::oid::text AS runner_oid,
- to_regrole('${schema}_seed')::oid::text AS seed_oid,
- (SELECT to_jsonb(ownership) FROM ownership) AS ownership_proof`;
+  // The read-only endpoint requires schema-qualified references to database objects.
+  const proof=ownershipSql.toString('utf8').trimEnd().slice(0,-1)
+    .replace(/\b(FROM|JOIN) (pg_roles|pg_auth_members|pg_policy|pg_class|pg_proc|pg_namespace)\b/g,'$1 pg_catalog.$2')
+    .replace(/\b(aclexplode|pg_get_userbyid|pg_get_expr|has_schema_privilege|has_table_privilege|has_column_privilege|has_any_column_privilege)\(/g,'pg_catalog.$1(')
+    .replace(/::regrole\b/g,'::pg_catalog.regrole');
+  return `WITH ownership AS (${proof})
+SELECT (extract(epoch FROM pg_catalog.clock_timestamp()) * 1000)::bigint::text AS observed_ms,
+ (SELECT oid::text FROM pg_catalog.pg_database WHERE datname=pg_catalog.current_database()) AS database_oid,
+ pg_catalog.current_database() AS database_name,
+ pg_catalog.to_regnamespace('${schema}')::pg_catalog.oid::text AS schema_oid,
+ pg_catalog.to_regclass('${schema}.settings')::pg_catalog.oid::text AS table_oid,
+ pg_catalog.to_regrole('${schema}_runner')::pg_catalog.oid::text AS runner_oid,
+ pg_catalog.to_regrole('${schema}_seed')::pg_catalog.oid::text AS seed_oid,
+ (SELECT pg_catalog.to_jsonb(ownership) FROM ownership) AS ownership_proof`;
 }
 
 function summarize(rows,now){
@@ -62,12 +68,11 @@ function summarize(rows,now){
 export async function collectOwnerReceiverFixtureProvisionReadback({env,event,ownershipSql,proof,entry,fetcher=fetch,now=Date.now}){
   const run=authorize(env,event);
   const query=readQuery(ownershipSql);
-  const token=env.SUPABASE_ACCESS_TOKEN;
-  const compile=await compileOwnerDispatchFixture({proof,entry,token,fetcher});
+  const compile=await compileOwnerDispatchFixture({proof,entry,token:env.SUPABASE_ACCESS_TOKEN,fetcher});
   check(compile.status==='OWNER_RECEIVER_FIXTURE_COMPILE_ONLY'&&compile.bundle===approvedBundle,'COMPILE_DRIFT');
-  const response=await fetcher(provider+'/database/query',{
-    method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-    body:JSON.stringify({query,read_only:true}),redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)
+  const response=await fetcher(provider+'/database/query/read-only',{
+    method:'POST',headers:{Authorization:'Bearer '+env.FQ_TASK25_DB_READ_TOKEN,'Content-Type':'application/json'},
+    body:JSON.stringify({query,disable_statement_timeout:false}),redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)
   });
   // Supabase documents 201 for a completed Management query. Accept the
   // conventional 200 as well, but never accept an asynchronous response.
