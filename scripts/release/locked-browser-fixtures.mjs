@@ -89,9 +89,27 @@ const stage12CompleteFixtures=Object.freeze({
   'tests/portal-cabinet-contrast.test.mjs':['7a7061b07f3fef9c90e6f6727179cdd8133eb02a','45763c2357da3be25efce9bb9f821b55ea59dde9']
  })
 });
+// Reuse the reviewed session/access mocks for the immutable quota candidate.
+// Its complete suite also uses the protected no-polling and contrast assertions.
+const sh91QuotaFrontend='fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a';
+const sh91QuotaFixtureRevision='8041700cdacd3be14e13423c2e93ac19e8158aa0';
+const sh91QuotaBrowserFixtures=Object.freeze({
+ 'tests/task1-create-form-browser.test.mjs':['f9279c4e7005da16ff2d5fdcca9fb87c7e4affb6','39d16be17684bd2225d3b0626a83e1382fb8be31'],
+ 'tests/task12-role-robots.test.mjs':['931557323206b690a8fc5a0f5defd1b905fec8cf','845f4f0b7704c78824eca0673ff35c86ac4c1adf']
+});
+const sh91QuotaRegressionFixtures=Object.freeze({revision:sh91QuotaFixtureRevision,files:sh91QuotaBrowserFixtures});
+const sh91QuotaCompleteFixtures=Object.freeze({
+ revision:sh91QuotaFixtureRevision,
+ files:Object.freeze({
+  ...sh91QuotaBrowserFixtures,
+  'tests/issue49-staging-check.test.mjs':['8a552e6748bd6a3c63d426eecf990e9f23b1dab0','796ebc11befd7e2d037cc8f495a4802621358ca7'],
+  'tests/portal-cabinet-contrast.test.mjs':['45763c2357da3be25efce9bb9f821b55ea59dde9','ca2c0d7bcc85f36ef50bb7265f8f62de417745c8']
+ })
+});
 function scopedRepair(frontendSha,scope){
  if(scope==='complete-regression'&&frontendSha===task25Frontend)return task25HistoricalHandoff;
  if(scope==='complete-regression'&&frontendSha===stage12CompleteFrontend)return stage12CompleteFixtures;
+ if(frontendSha===sh91QuotaFrontend)return scope==='complete-regression'?sh91QuotaCompleteFixtures:sh91QuotaRegressionFixtures;
  return repairFor(frontendSha);
 }
 export function expectedFixtureRepair(frontendSha,scope='regression'){
