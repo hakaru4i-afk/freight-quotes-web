@@ -19,6 +19,8 @@ on:
           - shared-staging-bundle
           - owner-receiver-fixture-bundle
           - owner-receiver-fixture-provision-readback
+          - owner-receiver-fixture-provision
+          - owner-receiver-fixture-migration-readback
           - owner-receiver-create-proof
         default: compile-only
 permissions:
@@ -47,7 +49,8 @@ jobs:
           assert 'deployment: false' in protected
           assert 'ref: a2d79dbcb13eb63966f88354361a46d2432a54ac' in protected
           assert 'node "$GITHUB_WORKSPACE/provider-source/scripts/release/check-maintenance-provider-bundles.mjs"' in protected
-          assert 'actions/deploy-pages' not in protected and 'id-token: write' not in protected
+          assert 'actions/deploy-pages' not in protected
+          assert 'id-token: write' not in protected.split('\n  provider-owner-receiver-fixture-provision:\n',1)[0]
           shared = protected.split('\n  provider-shared-staging-bundle:\n',1)[1]
           assert "inputs.mode == 'shared-staging-bundle'" in shared
           assert "github.triggering_actor == 'hakaru4i-afk'" in shared
@@ -62,7 +65,7 @@ jobs:
           assert 'BACKEND_QA_READ_TOKEN' in shared and 'BACKEND_RELEASE_TOKEN_V2' not in shared
           assert 'shared-staging-maintenance-provider.mjs" compile-only' in shared
           assert ' --apply' not in shared and 'github-pages' not in shared
-          fixture = protected.split('\n  provider-owner-receiver-fixture-bundle:\n',1)[1]
+          fixture = protected.split('\n  provider-owner-receiver-fixture-bundle:\n',1)[1].split('\n  provider-owner-receiver-create-proof:\n',1)[0]
           assert "inputs.mode == 'owner-receiver-fixture-bundle'" in fixture
           assert "github.ref == 'refs/heads/main'" in fixture and 'github.ref_protected' in fixture
           assert "github.triggering_actor == github.actor" in fixture
@@ -74,19 +77,28 @@ jobs:
           assert "inputs.mode == 'owner-receiver-fixture-provision-readback'" in fixture
           assert 'ref: 5e4c5ab862160aad1576a689dd7e041247f0ecf0' in fixture
           assert 'maintenance-provider-owner-dispatch-fixture-readback.mjs' in fixture
-          create = protected.split('\n  provider-owner-receiver-create-proof:\n',1)[1]
+          create = protected.split('\n  provider-owner-receiver-create-proof:\n',1)[1].split('\n  provider-owner-receiver-fixture-provision:\n',1)[0]
           assert "inputs.mode == 'owner-receiver-create-proof'" in create
           assert "github.ref == 'refs/heads/main'" in create and 'github.ref_protected' in create
           assert "github.triggering_actor == github.actor" in create
           assert 'name: isolated-qa' in create and 'deployment: false' in create
           assert 'run: node scripts/release/maintenance-provider-owner-receiver-create-proof.mjs' in create
           assert 'BACKEND_RELEASE_TOKEN_V2' not in create and 'id-token: write' not in create
+          provision = protected.split('\n  provider-owner-receiver-fixture-provision:\n',1)[1]
+          assert "inputs.mode == 'owner-receiver-fixture-provision'" in provision
+          assert 'name: isolated-qa' in provision and 'deployment: false' in provision
+          assert 'actions: read' in provision and 'contents: read' in provision and 'id-token: write' in provision
+          assert 'ref: 0d9edb44a83b2b18838f48675320ff4685601497' in provision
+          assert "inputs.mode == 'owner-receiver-fixture-migration-readback'" in provision
+          assert ' prepare ' in provision and ' readback ' in provision
+          assert 'FQ_TASK25_DB_READ_TOKEN' in provision and ' execute ' not in provision
+          assert 'BACKEND_RELEASE_TOKEN_V2' not in provision and 'actions/deploy-pages' not in provision
           PY
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: '24'
           package-manager-cache: false
-      - run: node --test scripts/release/maintenance-provider-staging.test.mjs scripts/release/maintenance-provider-owner-dispatch-fixture.test.mjs scripts/release/maintenance-provider-owner-dispatch-fixture-readback.test.mjs scripts/release/maintenance-provider-owner-receiver-create-proof.test.mjs
+      - run: node --test scripts/release/maintenance-provider-staging.test.mjs scripts/release/maintenance-provider-owner-dispatch-fixture.test.mjs scripts/release/maintenance-provider-owner-dispatch-fixture-readback.test.mjs scripts/release/maintenance-provider-owner-dispatch-fixture-provision.test.mjs scripts/release/maintenance-provider-owner-receiver-create-proof.test.mjs
 
   provider-bundle-only:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && inputs.mode == 'compile-only'
@@ -286,3 +298,86 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: node scripts/release/maintenance-provider-owner-receiver-create-proof.mjs
+
+  provider-owner-receiver-fixture-provision:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && vars.FREIGHT_QA_BROKER_WINDOW == '' && (inputs.mode == 'owner-receiver-fixture-provision' || inputs.mode == 'owner-receiver-fixture-migration-readback')
+    environment:
+      name: isolated-qa
+      deployment: false
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          ref: 0d9edb44a83b2b18838f48675320ff4685601497
+          path: fixture-provision-source
+          token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify the exact sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C fixture-provision-source rev-parse HEAD)" = 0d9edb44a83b2b18838f48675320ff4685601497
+          mkdir -m 700 "$RUNNER_TEMP/fixture-provision"
+      - name: Verify the pinned JWT library and test the plan and readback
+        if: inputs.mode == 'owner-receiver-fixture-provision'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -m 700 "$RUNNER_TEMP/fixture-provision-jose"
+          (
+            cd "$RUNNER_TEMP/fixture-provision-jose"
+            curl --proto '=https' -fsS --max-time 40 https://registry.npmjs.org/jose/-/jose-6.1.0.tgz -o jose.tgz
+            printf '%s\n' '4d3409ca812829c0b596c729543092b15818cd40e0ff406ddd613ffd68933caeae382402d8a652e0ca6e81b316b7fcf28e4a29819a17859b828b4d202ee75f50  jose.tgz' | sha512sum --check --status
+            tar --extract --gzip --file jose.tgz --no-same-owner
+          )
+          FIXTURE_PROVISION_PLANNER="$GITHUB_WORKSPACE/fixture-provision-source/scripts/qa/owner-dispatch-receiver-fixture-provision.mjs" \
+          FIXTURE_PROVISION_JOSE="$RUNNER_TEMP/fixture-provision-jose/package/dist/webapi/index.js" \
+            node --test scripts/release/maintenance-provider-owner-dispatch-fixture-provision.test.mjs
+      - name: Verify the first protected QA plan and prepare the exact SQL
+        if: inputs.mode == 'owner-receiver-fixture-provision'
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
+        run: node scripts/release/maintenance-provider-owner-dispatch-fixture-provision.mjs prepare fixture-provision-source "$RUNNER_TEMP/fixture-provision-jose/package/dist/webapi/index.js" "$RUNNER_TEMP/fixture-provision"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: inputs.mode == 'owner-receiver-fixture-provision'
+        with:
+          name: ${{ steps.prepare.outputs.artifact_name }}
+          path: |
+            ${{ runner.temp }}/fixture-provision/plan.json
+            ${{ runner.temp }}/fixture-provision/migration.sql
+          if-no-files-found: error
+          retention-days: 7
+      - name: Read back the isolated migration record and schema
+        if: inputs.mode == 'owner-receiver-fixture-migration-readback'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
+        run: node scripts/release/maintenance-provider-owner-dispatch-fixture-provision.mjs readback fixture-provision-source - "$RUNNER_TEMP/fixture-provision"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: inputs.mode == 'owner-receiver-fixture-migration-readback'
+        with:
+          name: owner-receiver-fixture-provision-proof-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fixture-provision/proof.json
+          if-no-files-found: error
+          retention-days: 7
