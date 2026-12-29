@@ -32,7 +32,8 @@ function context(env,event){
     env.GITHUB_WORKFLOW_REF===web+'/'+workflow+'@refs/heads/main'&&env.GITHUB_JOB==='restore-owner-467-branch'&&
     env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_REF_PROTECTED==='true'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&
     env.GITHUB_ACTOR==='hakaru4i-afk'&&env.GITHUB_ACTOR_ID==='349383214'&&env.GITHUB_TRIGGERING_ACTOR===env.GITHUB_ACTOR&&
-    env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_RUN_ATTEMPT==='1'&&positive(runId)&&sha40.test(env.GITHUB_SHA??'')&&
+    env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_RUN_ATTEMPT==='1'&&/^[1-9][0-9]{0,15}$/.test(env.GITHUB_RUN_ID??'')&&
+    positive(runId)&&sha40.test(env.GITHUB_SHA??'')&&
     ['main','refs/heads/main'].includes(event?.ref)&&event.inputs?.confirmation==='RESTORE OWNER 467 BRANCH'&&
     Object.keys(event.inputs).length===1&&env.GH_TOKEN&&env.FQ_TASK25_DB_READ_TOKEN,'CONTEXT_DENIED');
   return {runId,base:env.GITHUB_SHA};
@@ -111,7 +112,7 @@ export async function restoreOwner467Branch({env,event,lock,fetcher=fetch,loadAr
     read('/actions/runs/'+runId,'ACTIVE_RUN'),read('/actions/runs/'+original.run,'INTAKE_RUN'),
     read('/actions/runs/'+original.run+'/attempts/1/jobs?per_page=100','INTAKE_JOBS'),
     read('/actions/runs/'+original.run+'/artifacts?per_page=100','INTAKE_ARTIFACTS'),
-    read('/pulls/'+previous.pr,'PREVIOUS_PR'),read('/compare/'+previous.merge+'...'+base,'MAIN_ANCESTRY')
+    read('/pulls/'+previous.pr,'PREVIOUS_PR'),read('/compare/'+previous.merge+'...'+base+'?per_page=1','MAIN_ANCESTRY')
   ]);
   check(matchesRun(active,runId,workflow,base)&&active.status==='in_progress'&&active.conclusion===null,'ACTIVE_RUN_CHANGED');
   check(matchesRun(prior,original.run,'.github/workflows/isolated-qa-oidc-browser.yml',original.base)&&
