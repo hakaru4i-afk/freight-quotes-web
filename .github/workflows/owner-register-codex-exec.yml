@@ -46,13 +46,49 @@ jobs:
     timeout-minutes: 2
     permissions: {}
     steps:
-      - name: Reject dispatch outside canonical main
+      - name: Reject untrusted dispatch context
         shell: bash
         run: |
-          echo '::error::OWNER_DISPATCH_UNTRUSTED_REF'
+          echo '::error::OWNER_CODEX_DISPATCH_UNTRUSTED_REF_OR_NATIVE_SOURCE'
           exit 1
-  codex:
+  classify-owner-source:
     if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk' && github.run_attempt == 1
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      kind: ${{ steps.classify.outputs.kind }}
+    env:
+      TASK_SOURCE: ${{ inputs.source_key }}
+      TASK_RECORD_ID: ${{ inputs.record_id }}
+      TASK_REGISTER: ${{ inputs.register }}
+    steps:
+      - name: Classify canonical Owner source
+        id: classify
+        shell: bash
+        run: |
+          set -euo pipefail
+          kind="$(python3 - <<'PYSOURCE'
+          import os,re
+          value=os.environ["TASK_SOURCE"]
+          record=os.environ["TASK_RECORD_ID"]
+          if not (3<=len(value)<=240 and value==value.strip().strip("\ufeff") and value.lower() not in ("undefined","null")) or any(ord(ch)<32 or ord(ch)==127 or ch in "[]" for ch in value):
+              raise SystemExit("OWNER_SOURCE_INVALID")
+          if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,120}", record):
+              raise SystemExit("OWNER_RECORD_INVALID")
+          legacy=re.fullmatch(r"github:(?:freight-quotes-web|freight-quotes):([1-9][0-9]{0,15})", value)
+          legacy_safe=bool(legacy and int(legacy[1])<=9007199254740991)
+          reserved=bool(re.match(r"^[\s\uFEFF]*gh[\s\uFEFF]*-", record.lower()) or (re.match(r"^[\s\uFEFF]*github[\s\uFEFF]*:", value.lower()) and not legacy_safe))
+          if reserved:
+              raise SystemExit("NATIVE_OWNER_ADOPTION_REQUIRED")
+          print("synthetic")
+          PYSOURCE
+          )"
+          case "$kind" in synthetic) ;; *) exit 1 ;; esac
+          printf 'kind=%s\n' "$kind" >> "$GITHUB_OUTPUT"
+  codex:
+    needs: classify-owner-source
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk' && github.run_attempt == 1 && needs.classify-owner-source.result == 'success' && needs.classify-owner-source.outputs.kind == 'synthetic'
     permissions:
       contents: write
       issues: write
@@ -117,10 +153,18 @@ jobs:
           [[ "$TASK_REGISTER" =~ ^(developments|remarks|updates)$ ]]
           [[ "$TASK_RECORD_ID" =~ ^[A-Za-z0-9_.:-]{1,120}$ ]]
           python3 - <<'PYGUARD'
-          import os
+          import os,re
           value=os.environ["TASK_SOURCE"]
-          assert 3<=len(value)<=240 and value==value.strip() and value.lower() not in ("undefined","null")
-          assert not any(ord(ch)<32 or ord(ch)==127 or ch in "[]" for ch in value)
+          record=os.environ["TASK_RECORD_ID"]
+          if not (3<=len(value)<=240 and value==value.strip().strip("\ufeff") and value.lower() not in ("undefined","null")) or any(ord(ch)<32 or ord(ch)==127 or ch in "[]" for ch in value):
+              raise SystemExit("OWNER_SOURCE_INVALID")
+          if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,120}", record):
+              raise SystemExit("OWNER_RECORD_INVALID")
+          legacy=re.fullmatch(r"github:(?:freight-quotes-web|freight-quotes):([1-9][0-9]{0,15})", value)
+          legacy_safe=bool(legacy and int(legacy[1])<=9007199254740991)
+          reserved=bool(re.match(r"^[\s\uFEFF]*gh[\s\uFEFF]*-", record.lower()) or (re.match(r"^[\s\uFEFF]*github[\s\uFEFF]*:", value.lower()) and not legacy_safe))
+          if reserved:
+              raise SystemExit("NATIVE_OWNER_ADOPTION_REQUIRED")
           PYGUARD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test -n "$TASK_TITLE" && test -n "$TASK_DESCRIPTION"
