@@ -148,7 +148,14 @@
 /* State is not removed from disabled controls. */
 .cabinet-app[data-cabinet-role] .cabinet-panel button:focus-visible,
 .cabinet-app[data-cabinet-role] .cabinet-sidebar nav a:focus-visible {
-  outline:2px solid #87d8ff !important;outline-offset:3px !important;
+  outline:2px solid var(--surface-focus,var(--lw-contrast-focus-dark)) !important;outline-offset:3px !important;
+}
+@media(max-width:760px){
+  /* The fixed release panel must not cover the open Owner menu. */
+  .staff-portal[data-cabinet-role="owner"] .cabinet-sidebar.mobile-open {
+    position:relative;
+    z-index:2147481001;
+  }
 }
 @media(max-width:480px){
   .cabinet-app[data-cabinet-role] .cabinet-panel .tablewrap {

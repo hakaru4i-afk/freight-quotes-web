@@ -170,7 +170,7 @@ test('visible Owner cabinet polls every 30 seconds, but not during editing, hidd
  ctx.document.activeElement={closest:()=>true};callback();assert.equal(reads,3);
 });
 test('progress counts reject incomplete totals instead of falsely displaying 100 percent',()=>{
- const source=stage.slice(stage.indexOf('function verifiedCountsMarkup'),stage.indexOf('function fastReleaseQueueOrder'));
+ const source=stage.slice(stage.indexOf('function verifiedCountsMarkup'),stage.indexOf('function taskPriorityQueueOrder'));
  const ctx={esc:x=>String(x)};
  runInNewContext(source+'globalThis.markup=verifiedCountsMarkup;',ctx);
  const base={pass:5,fail:1,skip:2,blocked:1,running:2,pending:1,cancelled:0,total:12};

@@ -46,15 +46,15 @@ test('Published handoff script matches its approved historical release',()=>{
  const handoffMarkup=source=>source.slice(source.indexOf(' const handoffPanel='),source.indexOf(' const ev=data.events.'));
  assert.ok(handoffMarkup(ui));
  assert.ok(handoffMarkup(stage));
- // Fast Release #339 adds exactly two Owner-selected fields in staging.
+ // Task classification adds exactly two Owner-selected fields in staging.
  // Preserve strict comparison of all historical receipt and handoff controls.
  const historical=handoffMarkup(ui), candidate=handoffMarkup(stage);
- const fields="'+fastReleaseFields(execution)+'";
+ const fields="'+taskClassificationFields(execution)+'";
  if(!historical.includes(fields) && candidate.includes(fields)){
-  assert.equal(candidate.split(fields).length,2,'one Fast Release field group only');
-  assert.match(stage,/function fastReleaseFields\(e\)/);
-  assert.match(stage,/<select name="fastReleaseCategory" required>/);
-  assert.match(stage,/<select name="fastReleasePriority" required>/);
+  assert.equal(candidate.split(fields).length,2,'one task classification field group only');
+  assert.match(stage,/function taskClassificationFields\(e\)/);
+  assert.match(stage,/<select name="taskCategory" required>/);
+  assert.match(stage,/<select name="taskPriority" required>/);
   assert.equal(candidate.replace(fields,''),historical);
  }else{
   assert.equal(candidate,historical);

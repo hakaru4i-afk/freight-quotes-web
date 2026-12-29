@@ -49,4 +49,45 @@ test('Owner candidate advanced actions and existing integration diagnostics',()=
  }
 });
 
+test('Owner feedback sends the current classification contract for editing and development handoff',async()=>{
+ const source=readFileSync('test/portal-feedback-center-20261107.js','utf8');
+ const select=source.indexOf('const classificationSelection=');
+ const edit=source.indexOf('async function saveTaskClassification(');
+ const handoff=source.indexOf('async function runGithubHandoff(');
+ assert.ok(select>=0&&edit>=0&&handoff>=0);
+ const requests=[];
+ const item={id:'feedback-test'};
+ const execution={register:'remarks',recordId:'record-test'};
+ const context={
+  busy:false,handoffBusy:false,error:'',message:'',byLang:'en',data:{owner:true},
+  executionByFeedback:new Map([[item.id,execution]]),render(){},classificationText:()=>[],
+  fetchExecutions:async()=>{},load:async()=>{},
+  fetch:async(path,options)=>{
+   assert.equal(path,'/api/owner-register-execution');
+   assert.equal(options.method,'POST');
+   requests.push(JSON.parse(options.body));
+   return {ok:true,json:async()=>({ok:true})};
+  },
+ };
+ runInNewContext([
+  source.slice(select,source.indexOf('function verifiedCountsMarkup',select)),
+  source.slice(edit,source.indexOf('function visibleFeedbackItems',edit)),
+  source.slice(handoff,source.indexOf('function developmentChatPrompt',handoff)),
+  'globalThis.readClassification=classificationSelection;',
+ ].join('\n'),context);
+ const fields=context.readClassification({elements:{taskCategory:{value:'C'},taskPriority:{value:'P2'}}});
+ const taskClassification={category:'C',priority:'P2'},deadline='2027-01-05';
+ await context.saveTaskClassification(item,fields);
+ await context.runGithubHandoff(item,deadline,fields);
+ assert.deepEqual(requests,[
+  {action:'configure_task_classification',...execution,taskClassification},
+  {action:'start',...execution,deadline,taskClassification},
+  {action:'dispatch',...execution},
+ ]);
+ context.data.owner=false;
+ await context.saveTaskClassification(item,fields);
+ await context.runGithubHandoff(item,deadline,fields);
+ assert.equal(requests.length,3);
+});
+
 test('Owner production snapshot is preserved until protected promotion',()=>assert.equal(readFileSync('portal-feedback-center-20261107.js','utf8'),readFileSync('release/owner-portal-feedback-center-20261122.js','utf8')));
