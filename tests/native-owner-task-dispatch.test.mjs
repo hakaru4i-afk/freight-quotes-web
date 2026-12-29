@@ -101,18 +101,25 @@ test('manual existing Codex workflow rejects native-shaped inputs before privile
  assert.ok(main.indexOf('PYGUARD')<main.indexOf('gh api --paginate'));
  classifier(codexWorkflow);
 });
-test('only an explicitly enabled exact fixture can call the pinned read-only receiver and never the task writers',()=>{
+test('only an exact fixture with verified seed readback can call the pinned receiver',()=>{
  const receiverJob=job(registerWorkflow,'claim-isolated-receiver');
- assert.match(receiverJob,/github\.ref_protected.*github\.run_attempt == 1.*vars\.FREIGHT_OWNER_DISPATCH_RECEIVER_FIXTURE == 'enabled'/);
+ const seedJob=job(registerWorkflow,'prepare-isolated-receiver-fixture');
+ assert.match(receiverJob,/github\.ref_protected.*github\.run_attempt == 1.*vars\.FREIGHT_QA_BROKER_WINDOW == ''/);
  assert.match(receiverJob,/needs\.classify-owner-source\.result == 'success' && needs\.classify-owner-source\.outputs\.kind == 'receiver-qa-probe'/);
+ assert.match(receiverJob,/needs\.prepare-isolated-receiver-fixture\.result == 'success'/);
+ assert.match(seedJob,/environment:\n      name: isolated-qa/);
+ assert.match(seedJob,/FQ_TASK25_DB_READ_TOKEN:/);
+ assert.doesNotMatch(seedJob,/SUPABASE_ACCESS_TOKEN|contents: write|issues: write|pull-requests: write/);
+ assert.ok(seedJob.indexOf('Prepare the exact one-shot synthetic fixture seed')<seedJob.indexOf('Upload the exact isolated QA connector handoff'));
+ assert.ok(seedJob.indexOf('Upload the exact isolated QA connector handoff')<seedJob.indexOf('Wait for independently read back synthetic fixture seed'));
  assert.match(receiverJob,/permissions:\n      contents: read\n      id-token: write/);
  assert.doesNotMatch(receiverJob,/environment:|secrets:|issues: write|contents: write|pull-requests: write/);
  assert.match(receiverJob,/uses: hakaru4i-afk\/freight-quotes-web\/\.github\/workflows\/owner-dispatch-receiver-claim\.yml@[a-f0-9]{40}$/m);
- const allowed=runClassifier(registerWorkflow,fixture,'enabled');
+ const allowed=runClassifier(registerWorkflow,fixture);
  assert.equal(allowed.status,0,allowed.stderr);
  assert.equal(allowed.output,'kind=receiver-qa-probe\n');
  for(const [w,row,enabled] of [
-  [registerWorkflow,fixture,''],[registerWorkflow,fixture,'true'],[codexWorkflow,fixture,'enabled'],
+  [codexWorkflow,fixture,'enabled'],
   [registerWorkflow,[fixture[0],native[1],fixture[2]],'enabled'],
   [registerWorkflow,[native[0],fixture[1],fixture[2]],'enabled'],
   [registerWorkflow,[fixture[0],fixture[1],'updates'],'enabled'],
