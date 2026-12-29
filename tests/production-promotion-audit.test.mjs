@@ -5,6 +5,7 @@ const map=obj=>new Map(Object.entries(obj));
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {reviewPairedSourcePromotion} from '../scripts/release/production-paired-source-promotion.mjs';
+import {reviewProtectedPairedApplication} from '../scripts/release/production-paired-application.mjs';
 
 const promotedContrastMarkup = `
 
@@ -123,6 +124,157 @@ test('one drifted VED blob, a different source revision, or a corrupt blob read 
 const blobs=new Map();
 const blob=s=>{const b=Buffer.isBuffer(s)?s:Buffer.from(s);const h=createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');blobs.set(h,b);return '100644:'+h;};
 const readBlob=h=>blobs.get(h);
+
+const sharedScript = 'owner-refresh.js';
+const feedbackScript = 'portal-feedback-center-20261107.js';
+const pairedDeclaration = {
+ schemaVersion:1,
+ replacements:[{before:'load("active")',after:'refresh("active")'},{before:'schedule("inbox")',after:'render("inbox")'}],
+ caches:['app.js',sharedScript],
+};
+function pairedAppFixture(change) {
+ const makeTree = candidate => {
+  const source = new Map();
+  for (const prefix of ['', 'test/']) {
+   const environment = prefix ? 'qa' : 'production';
+   const stageChange = candidate && prefix && change;
+   const version = (candidate ? 'b' : 'a').repeat(20);
+   let app = `const info={currentVersion:"${version}"}; load("active"); endpoint("${environment}"); schedule("inbox");`;
+   if(candidate){
+    for (const edit of pairedDeclaration.replacements) app = app.replace(edit.before, edit.after);
+   }
+   if(stageChange==='source') app += ' schedule("hidden");';
+   if(stageChange==='duplicate-marker') app += ' const another={currentVersion:"c1234567890123456789"};';
+   source.set(prefix+'app.js',blob(app));
+   source.set(prefix+sharedScript,blob(candidate ? stageChange==='sidecar' ? 'different refresh' : 'refresh only' : 'old Owner script'));
+  const rootCacheCandidate = candidate && change?.startsWith('root-cache') && !prefix;
+  source.set(prefix+'extra.js',blob(rootCacheCandidate || stageChange==='root-cache-stage-source' ? 'changed extra' : 'old extra'));
+   const assetKey = name => source.get(prefix+name).slice(7,19);
+   const appKey = stageChange==='cache' ? 'f'.repeat(12) : assetKey('app.js');
+  let extraKey = stageChange==='extra-asset' || stageChange==='root-cache-stage-html' ? 'b'.repeat(12) : assetKey('extra.js');
+  let extraTag = `<script src="./extra.js?v=${extraKey}"></script>`;
+  if(!prefix && change?.startsWith('root-cache-legacy')){
+   if(!candidate) extraKey = 'SH-01.30.71%20v';
+   const suffix = candidate && change==='root-cache-legacy-suffix' ? 'different' : 'unified';
+   extraTag = `<script defer src="./extra.js?v=${extraKey}&rev=${suffix}"></script>`;
+  }
+   const appTag = `<script type="module" src="./app.js?v=${appKey}"></script>`;
+  let feedbackTag = '';
+  if(change?.startsWith('feedback-cache')){
+   const feedbackChanged = candidate && (prefix || change==='feedback-cache-root-source');
+   const previousFeedback = blob(`original feedback ${environment}`);
+   source.set(prefix+feedbackScript,feedbackChanged ? blob(`updated feedback ${environment}`) : previousFeedback);
+   const feedbackKey = stageChange==='feedback-cache-bad-key' ? previousFeedback.slice(7,19) : assetKey(feedbackScript);
+   feedbackTag = `<script src="./${feedbackScript}?v=${feedbackKey}" defer></script>`;
+  }
+  let html = `<body data-env="${environment}">${appTag}<script src="./${sharedScript}?v=${assetKey(sharedScript)}" defer></script>${extraTag}${feedbackTag}</body>`;
+   if(stageChange==='markup') html = html.replace('data-env','data-site');
+   if(stageChange==='comment-cache') html = html.replace(appTag,`<!-- ${appTag} -->`);
+   if(stageChange==='template-cache') html = html.replace(appTag,`<template>${appTag}</template>`);
+   if(stageChange==='raw-cache') html = html.replace(appTag,
+    `<script>const markup='${appTag.split('</script>')[0]}';</script 	 data-example="quoted > literal">`);
+   if(change==='after-raw-end') html = html.replace(appTag,
+    `<script>let flag = true;</script 	 data-example="quoted > literal">${appTag}`);
+   source.set(prefix+'index.html',blob(html));
+  }
+  return source;
+ };
+ const before = makeTree(false);
+ const after = makeTree(true);
+ return {before,after,report:auditPromotion(before,after,{readBlob})};
+}
+
+test('protected paired app proof reconstructs both apps and entrypoints, preserving unrelated findings',()=>{
+ const {before,after,report} = pairedAppFixture();
+ assert.deepEqual(report.review.map(row=>row.path),['test/app.js','test/index.html']);
+ assert.equal(reviewProtectedPairedApplication(before,after,readBlob,report),report);
+ const other = {path:'test/other.js',root:'other.js',reason:'DIVERGENT_ENVIRONMENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW'};
+ const unattributed = {path:'test/unattributed.js',reason:other.reason};
+ const failure = {path:'test/app.js',root:'app.js',reason:'STALE_PRODUCTION_RUNTIME'};
+ const result = reviewProtectedPairedApplication(before,after,readBlob,
+  {...report,failures:[failure],review:[...report.review,other,unattributed]},pairedDeclaration);
+ assert.deepEqual(result.review,[other,unattributed]);
+ assert.deepEqual(result.failures,[failure]);
+ assert.equal(result.status,'FAIL');
+ assert.deepEqual(result.promoted.filter(row=>row.mode==='verified-paired-application-replacements').map(row=>row.path),
+  ['test/app.js','test/index.html']);
+});
+
+test('protected paired app proof resumes after a browser-recognized raw-text end tag',()=>{
+ const {before,after,report} = pairedAppFixture('after-raw-end');
+ assert.equal(reviewProtectedPairedApplication(before,after,readBlob,report,pairedDeclaration).review.length,0);
+});
+
+test('protected paired app proof fails closed on unlisted bytes, unlisted cache, bad cache or unshared source',()=>{
+ const cases = [
+  ['source','UNDECLARED_SOURCE_DELTA'], ['extra-asset','UNDECLARED_HTML_DELTA'],
+  ['cache','CACHE_BLOB_MISMATCH'], ['markup','UNDECLARED_HTML_DELTA'],
+  ['sidecar','SIDECAR_NOT_IDENTICAL'], ['comment-cache','CACHE_REFERENCE_MISSING'],
+  ['template-cache','CACHE_REFERENCE_MISSING'], ['raw-cache','CACHE_REFERENCE_MISSING'],
+  ['duplicate-marker','INVALID_BUILD_MARKER'],
+ ];
+ for(const [change,code] of cases){
+  const {before,after,report} = pairedAppFixture(change);
+  assert.throws(()=>reviewProtectedPairedApplication(before,after,readBlob,report,pairedDeclaration),
+   new RegExp('PAIRED_APP_'+code),change);
+ }
+ const {before,after,report} = pairedAppFixture();
+ const originalSidecar = before.get(sharedScript).slice(7);
+ assert.throws(()=>reviewProtectedPairedApplication(before,after,
+  id=>id===originalSidecar?Buffer.from('forged bytes'):readBlob(id),report,pairedDeclaration),/PAIRED_APP_BLOB_MISMATCH/);
+ assert.throws(()=>reviewProtectedPairedApplication(before,after,readBlob,report,
+  {...pairedDeclaration,caches:['app.js','../owner-refresh.js']}),/PAIRED_APP_INVALID_CACHES/);
+});
+
+test('protected paired app proof rejects reordered, overlapping and repeated source hunks',()=>{
+ const {before,after,report} = pairedAppFixture();
+ const [first,second] = pairedDeclaration.replacements;
+ const check = replacements => reviewProtectedPairedApplication(before,after,readBlob,report,{...pairedDeclaration,replacements});
+ assert.throws(()=>check([second,first]),/PAIRED_APP_REPLACEMENT_ORDER_OR_OVERLAP/);
+ assert.throws(()=>check([first,{before:'"active"); endpoint',after:'replacement'},second]),/PAIRED_APP_REPLACEMENT_ORDER_OR_OVERLAP/);
+ assert.throws(()=>check([{before:'("',after:'replacement'}]),/PAIRED_APP_NON_UNIQUE_REPLACEMENT/);
+});
+
+test('protected paired app proof accepts a declared root-only cache, with the Staging asset unchanged',()=>{
+ const rootDeclaration = {...pairedDeclaration,rootCaches:['extra.js']};
+ const {before,after,report} = pairedAppFixture('root-cache');
+ assert.deepEqual(reviewProtectedPairedApplication(before,after,readBlob,report,rootDeclaration).review,[]);
+ assert.throws(()=>reviewProtectedPairedApplication(before,after,readBlob,report,pairedDeclaration),
+  /PAIRED_APP_UNDECLARED_HTML_DELTA/);
+ assert.throws(()=>reviewProtectedPairedApplication(before,after,readBlob,report,{...rootDeclaration,rootCaches:[sharedScript]}),
+  /PAIRED_APP_INVALID_CACHES/);
+ for(const [change,code] of [['root-cache-stage-source','ROOT_SIDECAR_SCOPE_MISMATCH'],['root-cache-stage-html','UNDECLARED_HTML_DELTA']]){
+  const fixture = pairedAppFixture(change);
+  assert.throws(()=>reviewProtectedPairedApplication(fixture.before,fixture.after,readBlob,fixture.report,rootDeclaration),
+   new RegExp('PAIRED_APP_'+code),change);
+ }
+});
+
+test('protected paired app proof requires the exact declared old root cache token and preserves its query suffix',()=>{
+ const fixture = pairedAppFixture('root-cache-legacy');
+ const rootDeclaration = {...pairedDeclaration,rootCaches:['extra.js'],legacyRootCacheTokens:{'extra.js':'SH-01.30.71%20v'}};
+ const check = ({before,after,report},declaration) => reviewProtectedPairedApplication(before,after,readBlob,report,declaration);
+ assert.deepEqual(check(fixture,rootDeclaration).review,[]);
+ assert.throws(()=>check(fixture,{...rootDeclaration,legacyRootCacheTokens:{'extra.js':'SH-01.30.72%20v'}}),
+  /PAIRED_APP_CACHE_BLOB_MISMATCH/);
+ assert.throws(()=>check(fixture,{...rootDeclaration,legacyRootCacheTokens:{'extra.js':'SH-01.30.71%20v&rev=other'}}),
+  /PAIRED_APP_INVALID_LEGACY_CACHE/);
+ assert.throws(()=>check(fixture,{...rootDeclaration,legacyRootCacheTokens:{'app.js':'SH-01.30.71%20v'}}),
+  /PAIRED_APP_INVALID_LEGACY_CACHE/);
+ assert.throws(()=>check(pairedAppFixture('root-cache-legacy-suffix'),rootDeclaration),/PAIRED_APP_UNDECLARED_HTML_DELTA/);
+});
+
+test('protected paired app proof checks the Stage cache for the existing reviewed feedback package copy',()=>{
+ const fixture = pairedAppFixture('feedback-cache');
+ const declaration = {...pairedDeclaration,reviewedFeedbackCache:true};
+ const check = ({before,after,report}) => reviewProtectedPairedApplication(before,after,readBlob,report,declaration);
+ assert.deepEqual(check(fixture).review,[]);
+ assert.throws(()=>check(pairedAppFixture('feedback-cache-bad-key')),/PAIRED_APP_CACHE_BLOB_MISMATCH/);
+ assert.throws(()=>check(pairedAppFixture('feedback-cache-root-source')),/PAIRED_APP_FEEDBACK_CACHE_SCOPE_MISMATCH/);
+ const report = {...fixture.report,promoted:fixture.report.promoted.filter(row=>row.root!==feedbackScript)};
+ assert.throws(()=>check({...fixture,report}),/PAIRED_APP_FEEDBACK_CACHE_SCOPE_MISMATCH/);
+});
+
 test('build marker correction accepts exact bytes only and does not exempt unrelated runtime',()=>{
  const a='const info={currentVersion:"'+'a'.repeat(20)+'"}; function authorize(){return false;}';
  const b=a.replace('a'.repeat(20),'b'.repeat(20));

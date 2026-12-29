@@ -75,5 +75,6 @@ export function requireReviewedBuilderInput({workflowRoot,workflowSha,source,bef
  assert.notEqual(realpathSync(workflowRoot),realpathSync(source),'A04_REVIEW_MUST_BE_OUTSIDE_CANDIDATE');
  const doc=readProtectedReview(workflowRoot,workflowSha,lock);
  const report=verifyReviewedSource(before,after,doc,manifest,lock);
- return {...report,builderAssets:verifyBuilderInput(after,readFiles(source)),reviewRef:doc.reviewRef};
+ return {...report,builderAssets:verifyBuilderInput(after,readFiles(source)),reviewRef:doc.reviewRef,
+  ...(Object.hasOwn(doc,'pairedApplication')?{pairedApplication:doc.pairedApplication}:{})};
 }
