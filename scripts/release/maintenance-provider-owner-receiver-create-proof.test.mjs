@@ -8,7 +8,7 @@ const marker='owner-receiver-create-'+nonce;
 const unrelated={slug:'freight-api-qa-rc20261110',id:'existing',version:98,status:'ACTIVE'};
 
 function provider(mode='collision') {
-  let probe,served,posts=0,deletes=0;
+  let probe,served,posts=0,deletes=0,delayedRead=false;
   const fetcher=async(url,{method,headers,body,redirect})=>{
     assert.equal(redirect,'error');
     const target=new URL(url);
@@ -30,7 +30,7 @@ function provider(mode='collision') {
       assert.equal(request.slug,slug);
       assert.equal(request.verify_jwt,false);
       assert.ok(request.body.includes(JSON.stringify(posts===1?marker:marker+'-replacement')));
-      if(posts===2&&mode==='collision')return new Response(null,{status:409});
+      if(posts===2&&['collision','legacy-metadata'].includes(mode))return new Response(null,{status:409});
       if(posts===2&&mode==='drift'){
         probe={...probe,version:2};
         return new Response(null,{status:409});
@@ -40,6 +40,10 @@ function provider(mode='collision') {
         return new Response(null,{status:409});
       }
       probe={slug,name:slug,id:'fixture-id',version:posts,status:'ACTIVE',verify_jwt:false,ezbr_sha256:'a'.repeat(64)};
+      if(mode==='legacy-metadata'){
+        probe={slug,name:slug,id:'fixture-id',version:0,status:'ACTIVE'};
+        delayedRead=true;
+      }
       served=posts===1?marker:marker+'-replacement';
       if(mode==='ambiguous')throw Error('response lost');
       return Response.json(probe,{status:201});
@@ -54,6 +58,10 @@ function provider(mode='collision') {
     assert.equal(method,'GET');
     if(target.pathname===path)return Response.json(probe?[unrelated,probe]:[unrelated]);
     assert.equal(target.pathname,path+'/'+slug);
+    if(delayedRead){
+      delayedRead=false;
+      return new Response(null,{status:404});
+    }
     return probe?Response.json(probe):new Response(null,{status:404});
   };
   return {run:()=>rehearseOwnerReceiverCreate({token:'fixture',fetcher,wait:async()=>{},nonce}),
@@ -67,6 +75,13 @@ test('proves a collision is refused and removes only the owned temporary QA func
   assert.equal(result.probeSlug,slug);
   assert.equal(result.probeId,'fixture-id');
   assert.equal(result.productionAuthorized,false);
+  assert.deepEqual(mock.state(),{posts:2,deletes:1,probe:undefined});
+});
+
+test('waits for the created identity and verifies the marker when optional legacy metadata is absent',async()=>{
+  const mock=provider('legacy-metadata');
+  const result=await mock.run();
+  assert.equal(result.status,'OWNER_RECEIVER_CREATE_ONLY_CONFIRMED');
   assert.deepEqual(mock.state(),{posts:2,deletes:1,probe:undefined});
 });
 

@@ -5,7 +5,8 @@ import {requireCheck} from './locked-release.mjs';
 
 const project='ibclzdkxiozbzmniiygv';
 const management='https://api.supabase.com/v1/projects/'+project+'/functions';
-const identity=row=>[row.slug,row.name,row.id,row.version,row.status,row.ezbr_sha256,row.verify_jwt,row.import_map];
+const identity=row=>[row.slug,row.name,row.id,row.version,row.status,row.source_sha256,row.ezbr_sha256,
+  row.verify_jwt,row.import_map,row.created_at,row.updated_at];
 
 function check(condition,code) {
   requireCheck(condition,'OWNER_RECEIVER_CREATE_PROOF_'+code);
@@ -55,6 +56,24 @@ export async function rehearseOwnerReceiverCreate({token,fetcher=fetch,wait=dela
     }
     throw Error('OWNER_RECEIVER_CREATE_PROOF_RUNTIME_MISMATCH');
   }
+  async function observeCreated(created) {
+    for(let i=0;i<8;i++){
+      const row=await current();
+      if(row){
+        check(row.id===created.id&&row.version===created.version,'FIRST_READBACK_IDENTITY');
+        if(row.status==='ACTIVE'){
+          // Legacy API responses may omit digest/JWT metadata. The independent
+          // unauthenticated runtime read checks the exact harmless source marker.
+          check(row.verify_jwt==null||row.verify_jwt===false,'FIRST_READBACK_JWT');
+          check([row.ezbr_sha256,row.source_sha256].every(value=>value==null||/^[a-f0-9]{64}$/.test(value)),
+            'FIRST_READBACK_DIGEST');
+          return row;
+        }
+      }
+      if(i<7)await wait(1000);
+    }
+    throw Error('OWNER_RECEIVER_CREATE_PROOF_FIRST_READBACK_TIMEOUT');
+  }
   function create(value) {
     const body='Deno.serve(() => new Response('+JSON.stringify(value)+
       ', {headers: {"Cache-Control":"no-store"}}));\n';
@@ -68,9 +87,8 @@ export async function rehearseOwnerReceiverCreate({token,fetcher=fetch,wait=dela
     const created=await json(await create(marker),'CREATE');
     check(created.slug===slug&&created.name===slug&&typeof created.id==='string'&&created.id.length>0,'CREATE_IDENTITY');
     ownedId=created.id;
-    const first=await current();
-    check(first?.id===ownedId&&first.version===1&&first.status==='ACTIVE'&&first.verify_jwt===false&&
-      /^[0-9a-f]{64}$/.test(first.ezbr_sha256??''),'FIRST_READBACK');
+    check(Number.isSafeInteger(created.version)&&created.version>=0,'CREATE_VERSION_INVALID');
+    const first=await observeCreated(created);
     await observe(marker);
     const collision=await create(marker+'-replacement');
     collisionStatus=collision.status;
