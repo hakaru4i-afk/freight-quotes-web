@@ -89,9 +89,30 @@ const stage12CompleteFixtures=Object.freeze({
   'tests/portal-cabinet-contrast.test.mjs':['7a7061b07f3fef9c90e6f6727179cdd8133eb02a','45763c2357da3be25efce9bb9f821b55ea59dde9']
  })
 });
+// Reuse the reviewed session/access mocks for the immutable quota candidate.
+// Its complete suite also uses the protected no-polling and contrast assertions.
+const sh91QuotaFrontend='fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a';
+const sh91QuotaFixtureRevision='219620981f313aa09a5e41230f4d86043d5120d4';
+const sh91QuotaAuthTest='tests/sh91-quota-access-startup-browser.test.mjs';
+const sh91QuotaAuthFixture='scripts/release/fixtures/sh91-quota/sh91-quota-access-startup-browser.test.mjs';
+const sh91QuotaBrowserFixtures=Object.freeze({
+ 'tests/task1-create-form-browser.test.mjs':['f9279c4e7005da16ff2d5fdcca9fb87c7e4affb6','39d16be17684bd2225d3b0626a83e1382fb8be31'],
+ 'tests/task12-role-robots.test.mjs':['931557323206b690a8fc5a0f5defd1b905fec8cf','845f4f0b7704c78824eca0673ff35c86ac4c1adf']
+});
+const sh91QuotaRegressionFixtures=Object.freeze({revision:sh91QuotaFixtureRevision,files:sh91QuotaBrowserFixtures});
+const sh91QuotaCompleteFixtures=Object.freeze({
+ revision:sh91QuotaFixtureRevision,
+ files:Object.freeze({
+  ...sh91QuotaBrowserFixtures,
+  'tests/issue49-staging-check.test.mjs':['8a552e6748bd6a3c63d426eecf990e9f23b1dab0','796ebc11befd7e2d037cc8f495a4802621358ca7'],
+  'tests/portal-cabinet-contrast.test.mjs':['45763c2357da3be25efce9bb9f821b55ea59dde9','f199ba62091cac415134cedfa536db4721ad6a5f'],
+  [sh91QuotaAuthTest]:['4c63ebb19aea6bbda42177531e5d2e0e0dd83fec','498e9e4dedba025bf5337e6774e3631c64d80fd4',sh91QuotaAuthFixture]
+ })
+});
 function scopedRepair(frontendSha,scope){
  if(scope==='complete-regression'&&frontendSha===task25Frontend)return task25HistoricalHandoff;
  if(scope==='complete-regression'&&frontendSha===stage12CompleteFrontend)return stage12CompleteFixtures;
+ if(frontendSha===sh91QuotaFrontend)return scope==='complete-regression'?sh91QuotaCompleteFixtures:sh91QuotaRegressionFixtures;
  return repairFor(frontendSha);
 }
 export function expectedFixtureRepair(frontendSha,scope='regression'){
@@ -120,7 +141,8 @@ export function fixtureRepair(mode,candidate,frontendSha,trusted='.',scope='regr
    check(lstatSync(target).isFile()&&!lstatSync(target).isSymbolicLink(),'INVALID_FIXTURE_PATH');
    check(git(candidate,'rev-parse','HEAD:'+path)===oldSha,'ORIGINAL_FIXTURE_MISMATCH');
    check(sourcePath===path||((frontendSha===stage12SourceFrontend||frontendSha===isolated467Frontend)&&sourcePath==='scripts/release/fixtures/stage12-sh91/'+path.slice('tests/'.length))||
-    (frontendSha===isolated467Frontend&&path==='tests/ved-chat-list-reuse.test.mjs'&&sourcePath==='scripts/release/fixtures/stage12-sh97/ved-chat-list-reuse.test.mjs'),'UNAPPROVED_FIXTURE_SOURCE_PATH');
+    (frontendSha===isolated467Frontend&&path==='tests/ved-chat-list-reuse.test.mjs'&&sourcePath==='scripts/release/fixtures/stage12-sh97/ved-chat-list-reuse.test.mjs')||
+    (frontendSha===sh91QuotaFrontend&&path===sh91QuotaAuthTest&&sourcePath===sh91QuotaAuthFixture),'UNAPPROVED_FIXTURE_SOURCE_PATH');
    check(git(trusted,'rev-parse',repair.revision+':'+sourcePath)===newSha,'REVIEWED_FIXTURE_MISMATCH');
    const bytes=execFileSync('git',['-C',trusted,'show',repair.revision+':'+sourcePath]);
    writeFileSync(target,bytes);
