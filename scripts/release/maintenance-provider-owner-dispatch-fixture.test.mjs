@@ -21,7 +21,7 @@ const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'hakaru4i-afk/freight-quotes-
 const event={ref:'main',inputs:{mode:'install'}};
 const schemaRow={owner:true,isolated_policies:true,restricted_runner:true,restricted_seed:true,narrow_grants:true,
   private_schema:true,single_table:true,plain_table:true,schema_oid:'123',table_oid:'124',runner_oid:'125',seed_oid:'126'};
-const created={slug,name:slug,id:'aa08ed8d-4c12-4aa3-8db9-4c613aad359e',version:1,status:'ACTIVE',ezbr_sha256:bundle,
+const created={slug,name:slug,id:'aa08ed8d-4c12-4aa3-8db9-4c613aad359e',version:7,status:'ACTIVE',
   verify_jwt:false,import_map:false,entrypoint_path:'index.ts',import_map_path:null};
 
 async function installInputs() {
@@ -90,7 +90,9 @@ test('fixture installation refuses other jobs, reruns, callers, refs and modes b
 
 function installationProvider(entry,{scenario='success'}={}) {
   const calls=[];
-  let written=false;
+  const writes=[];
+  let written=false,sourceRead=false;
+  const live=scenario==='legacy-version-zero'?{slug,name:slug,id:created.id,version:0,status:'ACTIVE'}:created;
   const fetcher=async (url,request)=>{
     const target=new URL(url),root='/v1/projects/'+project;
     calls.push(target.pathname.replace(root,''));
@@ -113,74 +115,92 @@ function installationProvider(entry,{scenario='success'}={}) {
         ...(written&&scenario==='runner-replaced'?{runner_oid:'127'}:{}),
         ...(written&&scenario==='seed-replaced'?{seed_oid:'127'}:{})}]);
     }
-    if(target.pathname===root+'/functions/deploy'){
-      assert.equal(request.method,'POST');
-      assert.deepEqual([...target.searchParams],[['slug',slug]]);
-      assert.deepEqual(JSON.parse(request.body.get('metadata')),{name:slug,entrypoint_path:'index.ts',verify_jwt:false});
-      assert.deepEqual(Buffer.from(await request.body.get('file').arrayBuffer()),entry);
+    if(target.pathname===root+'/functions'&&request.method==='POST'){
+      assert.equal(target.search,'');
+      assert.equal(request.headers['Content-Type'],'application/json');
+      assert.deepEqual(JSON.parse(request.body),{slug,name:slug,body:entry.toString('utf8'),verify_jwt:false});
       assert.equal(written,false);
+      writes.push(url);
       written=true;
       if(scenario==='ambiguous')throw Error('response lost');
-      return Response.json({...created,...(scenario==='unknown-return'?{version:2}:{})});
+      if(scenario==='concurrent-target')return new Response('Function slug already exists',{status:400});
+      // The create acknowledgement need not include status or legacy hashes.
+      return Response.json({slug,name:slug,id:scenario==='unknown-return'?'bad-id':live.id,version:live.version},{status:201});
     }
     assert.equal(request.method,'GET');
     if(target.pathname===root+'/functions/'+slug){
       if(scenario==='reserved-target')return Response.json(created);
       if(!written)return new Response(null,{status:404});
-      return Response.json({...created,...(scenario==='target-drift'?{id:'40001998-c9bb-4a05-8d86-b9b84ec7cb22'}:{})});
+      return Response.json({...live,...(scenario==='target-drift'?{id:'40001998-c9bb-4a05-8d86-b9b84ec7cb22'}:{}),
+        ...(scenario==='target-drift-after-source'&&sourceRead?{version:live.version+1}:{}),
+        ...(scenario==='jwt-enabled'?{verify_jwt:true}:{})});
+    }
+    if(target.pathname===root+'/functions/'+slug+'/body'){
+      sourceRead=true;
+      assert.equal(request.headers.Accept,'multipart/form-data');
+      assert.equal(request.body,undefined);
+      if(scenario==='missing-source')return new Response(null,{status:404});
+      if(scenario==='unproved-source-format')return new Response(entry);
+      const body=new FormData();
+      body.append('metadata','{}');
+      const filename='/tmp/user_fn_'+[project,live.id,live.version].join('_')+'/source/index.ts';
+      body.append('file',new Blob([scenario==='wrong-source'?Buffer.alloc(entry.length):entry]),filename);
+      if(scenario==='extra-source')body.append('file',new Blob(['unexpected']),'deno.json');
+      return new Response(body);
     }
     assert.equal(target.pathname,root+'/functions');
-    return Response.json(written?[scenario==='catalogue-drift'?{...existing,version:99}:existing,created]:[existing]);
+    if(!written&&scenario==='listed-target')return Response.json([existing,live]);
+    return Response.json(written?[scenario==='catalogue-drift'?{...existing,version:99}:existing,live]:[existing]);
   };
-  return {calls,fetcher};
+  return {calls,fetcher,writes};
 }
 
-test('exact installation uses a fresh schema proof within exclusive scope and confirms only one added Edge function',
+test('one legacy create and independent source verification attest a single scoped Edge Function',
   {skip:!directory||!catalogueProofFile},async()=>{
     const inputs=await installInputs();
-    const {calls,fetcher}=installationProvider(inputs.entry);
-    let checks=0;
-    const result=await installOwnerDispatchFixture({...inputs,fetcher,withProviderExclusion:async(scope,run)=>{
-      assert.deepEqual(scope,{project,slug,schema:'freight_qa_ownerdispatch20261229',
-        sourceCommit:'1e35220558013c1ce7da702bdf89033aaa4cc850',claimWorkflowSha:'4c7512690ca14c9d992a12a60a8c2afb6890f86b',
-        compileRunId:52583265794,entrySha256:inputs.proof.entrySha256,bundle,catalogueProofSourceCommit,catalogueProofSha256,
-        runId:52583265795,workflowSha:env.GITHUB_SHA,attempt:1});
-      await run(()=>{checks++;return true;});
-    }});
-    assert.equal(checks,3);
-    assert.equal(result.status,'OWNER_RECEIVER_FIXTURE_INSTALLED');
-    assert.equal(result.id,created.id);
-    assert.equal(result.bundle,bundle);
-    assert.equal(result.productionAuthorized,false);
-    assert.deepEqual(calls,['/functions','/functions/'+slug,'/database/query','/functions/deploy',
-      '/functions','/functions/'+slug,'/database/query']);
+    for (const [scenario,version] of [['success',7],['legacy-version-zero',0]]) {
+      const {calls,fetcher,writes}=installationProvider(inputs.entry,{scenario});
+      const result=await installOwnerDispatchFixture({...inputs,fetcher});
+      assert.equal(result.status,'OWNER_RECEIVER_FIXTURE_INSTALLED');
+      assert.equal(result.id,created.id);
+      assert.equal(result.version,version);
+      assert.equal(result.bundle,bundle);
+      assert.equal(result.compileRunId,52583265794);
+      assert.equal(result.catalogueProofSha256,catalogueProofSha256);
+      assert.equal(result.sourceReadbackSha256,inputs.proof.entrySha256);
+      assert.equal(result.productionAuthorized,false);
+      assert.deepEqual(result.createOnlyProof,{status:'OWNER_RECEIVER_CREATE_ONLY_CONFIRMED',project,
+        runId:52589425456,workflowSha:'987e01c5cd3824b5432cbed4ca5499bbf5319cc1',jobId:162726746509,attempt:1,
+        collisionStatus:400,existingFunctions:19,probeSlug:'fq-owner-create-proof-9abc95f9c1f0c84386e98d9b',
+        probeId:'3fcb9a8c-38e2-40f5-a7d7-533f3add33be',probeRemoved:true,productionAuthorized:false});
+      assert.deepEqual(writes,['https://api.supabase.com/v1/projects/'+project+'/functions']);
+      assert.deepEqual(calls,['/functions','/functions/'+slug,'/database/query','/functions',
+        '/functions/'+slug,'/functions/'+slug+'/body','/functions/'+slug,'/functions','/database/query']);
+    }
   });
 
-test('missing exclusion, changed bytes, role drift, collisions or unknown create block installation without retry or cleanup',
+test('changed bytes, role drift, collisions or unknown create block installation without retry or cleanup',
   {skip:!directory||!catalogueProofFile},async()=>{
     const inputs=await installInputs();
     const unexpected=async()=>assert.fail('unguarded provider request');
-    const withProviderExclusion=async(_scope,run)=>run(()=>true);
-    await assert.rejects(installOwnerDispatchFixture({...inputs,fetcher:unexpected}),/INSTALL_EXCLUSION_UNAVAILABLE/);
-    await assert.rejects(installOwnerDispatchFixture({...inputs,entry:Buffer.alloc(1),withProviderExclusion,fetcher:unexpected}),/PACKAGE_MISMATCH/);
+    await assert.rejects(installOwnerDispatchFixture({...inputs,entry:Buffer.alloc(1),fetcher:unexpected}),/PACKAGE_MISMATCH/);
     await assert.rejects(installOwnerDispatchFixture({...inputs,proof:{...inputs.proof,sourceCommit:catalogueProofSourceCommit},
-      withProviderExclusion,fetcher:unexpected}),/PACKAGE_MISMATCH/);
+      fetcher:unexpected}),/PACKAGE_MISMATCH/);
     await assert.rejects(installOwnerDispatchFixture({...inputs,catalogueProofSql:Buffer.from('SELECT true'),
-      withProviderExclusion,fetcher:unexpected}),/FIXTURE_PROOF_SOURCE_MISMATCH/);
-    const lost=installationProvider(inputs.entry);
-    let leaseChecks=0;
-    await assert.rejects(installOwnerDispatchFixture({...inputs,fetcher:lost.fetcher,
-      withProviderExclusion:async(_scope,run)=>run(()=>++leaseChecks===1)}),/INSTALL_EXCLUSION_LOST/);
-    assert.ok(!lost.calls.includes('/functions/deploy'));
+      fetcher:unexpected}),/FIXTURE_PROOF_SOURCE_MISMATCH/);
     for(const [scenario,error,creates] of [
       ['schema-not-proven',/FIXTURE_SCHEMA_NOT_PROVEN/,0],['seed-not-proven',/FIXTURE_SCHEMA_NOT_PROVEN/,0],
-      ['reserved-target',/SLUG_ALREADY_EXISTS/,0],
-      ['ambiguous',/INSTALL_CREATE_OUTCOME_UNKNOWN/,1],['unknown-return',/INSTALL_IDENTITY_UNPROVEN/,1],
-      ['target-drift',/INSTALL_READBACK_MISMATCH/,1],['catalogue-drift',/INSTALL_CATALOGUE_CHANGED/,1],
+      ['reserved-target',/SLUG_ALREADY_EXISTS/,0],['listed-target',/SLUG_ALREADY_EXISTS/,0],
+      ['ambiguous',/INSTALL_CREATE_OUTCOME_UNKNOWN/,1],['concurrent-target',/INSTALL_CREATE_OUTCOME_UNKNOWN/,1],
+      ['unknown-return',/INSTALL_IDENTITY_UNPROVEN/,1],['jwt-enabled',/INSTALL_IDENTITY_UNPROVEN/,1],
+      ['missing-source',/INSTALL_SOURCE_HTTP_404/,1],['unproved-source-format',/INSTALL_SOURCE_FORMAT_INVALID/,1],
+      ['wrong-source',/INSTALL_SOURCE_MISMATCH/,1],['extra-source',/INSTALL_SOURCE_PART_INVALID/,1],
+      ['target-drift',/INSTALL_READBACK_MISMATCH/,1],['target-drift-after-source',/INSTALL_READBACK_MISMATCH/,1],
+      ['catalogue-drift',/INSTALL_CATALOGUE_CHANGED/,1],
       ['runner-replaced',/INSTALL_SCHEMA_CHANGED/,1],['seed-replaced',/INSTALL_SCHEMA_CHANGED/,1]
     ]){
       const mock=installationProvider(inputs.entry,{scenario});
-      await assert.rejects(installOwnerDispatchFixture({...inputs,fetcher:mock.fetcher,withProviderExclusion}),error);
-      assert.equal(mock.calls.filter(path=>path==='/functions/deploy').length,creates);
+      await assert.rejects(installOwnerDispatchFixture({...inputs,fetcher:mock.fetcher}),error);
+      assert.equal(mock.writes.length,creates);
     }
   });

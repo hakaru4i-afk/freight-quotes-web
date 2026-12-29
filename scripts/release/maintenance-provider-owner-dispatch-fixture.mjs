@@ -2,6 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {digest,requireCheck,sha40,sha64,web} from './locked-release.mjs';
+import {qaPackageFilename} from './locked-qa-runtime.mjs';
 
 const project='ibclzdkxiozbzmniiygv';
 const slug='freight-owner-dispatch-receiver-fixture-qa';
@@ -15,6 +16,12 @@ const catalogueProofSourceCommit='5e4c5ab862160aad1576a689dd7e041247f0ecf0';
 const catalogueProofSha256='831e5207de1a5cc11603bc8392928148038938e737ea458c6c2dc5769e5ad90c';
 const reviewedBundle='e1c19d4485329f1ef137424df2fc56faa3020e106954e7213902e4b36afe7f26';
 const compileRunId=52583265794;
+// First-attempt protected native probe. The duplicate request left the owned
+// runtime unchanged, and the runner removed only its acknowledged temporary ID.
+const createOnlyProof=Object.freeze({status:'OWNER_RECEIVER_CREATE_ONLY_CONFIRMED',project,
+  runId:52589425456,workflowSha:'987e01c5cd3824b5432cbed4ca5499bbf5319cc1',jobId:162726746509,attempt:1,
+  collisionStatus:400,existingFunctions:19,probeSlug:'fq-owner-create-proof-9abc95f9c1f0c84386e98d9b',
+  probeId:'3fcb9a8c-38e2-40f5-a7d7-533f3add33be',probeRemoved:true,productionAuthorized:false});
 const provider='https://api.supabase.com/v1/projects/'+project;
 const management=provider+'/functions';
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -35,8 +42,8 @@ function catalogue(rows) {
 }
 
 function identity(row) {
-  return [row.slug,row.name,row.id,row.version,row.status,row.ezbr_sha256,row.verify_jwt,row.import_map,
-    row.entrypoint_path,row.import_map_path];
+  return [row.slug,row.name,row.id,row.version,row.status,row.ezbr_sha256,row.source_sha256,row.verify_jwt,row.import_map,
+    row.entrypoint_path,row.import_map_path,row.created_at,row.updated_at];
 }
 
 function verifyPackage(proof,entry) {
@@ -49,19 +56,20 @@ function verifyPackage(proof,entry) {
 
 function providerRequest(token,fetcher) {
   check(typeof token==='string'&&token.length>0,'TOKEN_MISSING');
-  return async (url,method,phase,body,allowAbsent=false) => {
-    const headers={Authorization:'Bearer '+token,Accept:'application/json'};
+  return async (url,method,phase,body,allowAbsent=false,raw=false) => {
+    const headers={Authorization:'Bearer '+token,Accept:raw?'multipart/form-data':'application/json'};
     if(typeof body==='string')headers['Content-Type']='application/json';
     let response;
     try {
       response=await fetcher(url,{method,headers,body,cache:'no-store',redirect:'error',
-        signal:AbortSignal.timeout(body instanceof FormData?90000:15000)});
+        signal:AbortSignal.timeout(body instanceof FormData||phase==='INSTALL_CREATE'?90000:15000)});
     } catch { throw Error('OWNER_RECEIVER_FIXTURE_'+phase+'_TRANSPORT'); }
-    if(allowAbsent&&response.status===404)return null;
+    if(allowAbsent&&response.status===404){await response.body?.cancel();return null;}
     check(response.ok,phase+'_HTTP_'+response.status);
-    const raw=await response.text();
-    check(raw.length<=1024*1024,phase+'_RESPONSE_TOO_LARGE');
-    try { return JSON.parse(raw); } catch { throw Error('OWNER_RECEIVER_FIXTURE_'+phase+'_INVALID_JSON'); }
+    if(raw)return response;
+    const text=await response.text();
+    check(text.length<=1024*1024,phase+'_RESPONSE_TOO_LARGE');
+    try { return JSON.parse(text); } catch { throw Error('OWNER_RECEIVER_FIXTURE_'+phase+'_INVALID_JSON'); }
   };
 }
 
@@ -103,7 +111,7 @@ function authorizeInstall(env,event) {
     Number.isSafeInteger(runId)&&sha40.test(env.GITHUB_SHA??'')&&['main','refs/heads/main'].includes(event?.ref)&&
     event.inputs?.mode==='install'&&Object.keys(event.inputs).length===1,'INSTALL_CONTEXT_REQUIRED');
   return Object.freeze({project,slug,schema,sourceCommit,claimWorkflowSha,compileRunId,entrySha256,bundle:reviewedBundle,
-    catalogueProofSourceCommit,catalogueProofSha256,runId,workflowSha:env.GITHUB_SHA,attempt:1});
+    createOnlyProof,catalogueProofSourceCommit,catalogueProofSha256,runId,workflowSha:env.GITHUB_SHA,attempt:1});
 }
 
 function fixtureCatalogueQuery(sql) {
@@ -134,55 +142,75 @@ function schemaIdentity(rows) {
   return oids.map(field=>row[field]).join('/');
 }
 
-function verifyCreated(row) {
-  check(row?.slug===slug&&row.name===slug&&typeof row.id==='string'&&uuid.test(row.id)&&row.version===1&&
-    row.status==='ACTIVE'&&row.ezbr_sha256===reviewedBundle&&row.verify_jwt===false&&row.import_map===false&&
-    typeof row.entrypoint_path==='string'&&/(?:^|\/)index\.ts$/.test(row.entrypoint_path)&&
+function verifyCreated(row,{active=false}={}) {
+  check(row?.slug===slug&&row.name===slug&&typeof row.id==='string'&&uuid.test(row.id)&&
+    Number.isSafeInteger(row.version)&&row.version>=0&&(!active||row.status==='ACTIVE')&&
+    (row.verify_jwt==null||row.verify_jwt===false)&&(row.import_map==null||row.import_map===false)&&
+    (row.entrypoint_path==null||typeof row.entrypoint_path==='string'&&/(?:^|\/)index\.ts$/.test(row.entrypoint_path))&&
     (row.import_map_path==null||row.import_map_path===''),'INSTALL_IDENTITY_UNPROVEN');
-  return row;
+  return row.id+':'+row.version;
 }
 
-// Draft runner only. The protected isolated QA job and provider-wide exclusion
-// adapter are intentionally unwired. GitHub concurrency does not fence manual
-// provider changes, and /functions/deploy is an upsert. A reviewed adapter must
-// prevent concurrent deployment of this slug and changes to its schema or roles
-// for the entire callback.
-export async function installOwnerDispatchFixture({proof,entry,catalogueProofSql,env,event,withProviderExclusion,fetcher=fetch}) {
+async function verifyActiveSource(request,current,entry) {
+  const response=await request(management+'/'+slug+'/body','GET','INSTALL_SOURCE',undefined,false,true);
+  const contentType=response.headers.get('content-type');
+  check(response.body&&contentType?.startsWith('multipart/form-data;'),'INSTALL_SOURCE_FORMAT_INVALID');
+  let length=0;
+  const chunks=[];
+  for await(const chunk of response.body){
+    length+=chunk.byteLength;
+    check(length<=64*1024,'INSTALL_SOURCE_TOO_LARGE');
+    chunks.push(chunk);
+  }
+  let form;
+  try { form=await new Response(Buffer.concat(chunks),{headers:{'Content-Type':contentType}}).formData(); }
+  catch { throw Error('OWNER_RECEIVER_FIXTURE_INSTALL_SOURCE_FORMAT_INVALID'); }
+  let downloaded;
+  for(const [key,value] of form){
+    if(key==='metadata'&&typeof value==='string')continue;
+    check(!downloaded&&value instanceof File,'INSTALL_SOURCE_PART_INVALID');
+    let filename;
+    try { filename=qaPackageFilename(value.name,current,{legacyVersionZero:true}); }
+    catch { throw Error('OWNER_RECEIVER_FIXTURE_INSTALL_SOURCE_PART_INVALID'); }
+    check(filename==='index.ts','INSTALL_SOURCE_PART_INVALID');
+    downloaded=Buffer.from(await value.arrayBuffer());
+  }
+  check(downloaded?.equals(entry)&&digest(downloaded)===entrySha256,'INSTALL_SOURCE_MISMATCH');
+}
+
+// Draft runner only. A protected job serializes QA operations it controls.
+// The provider rejects a duplicate create. Readbacks deny proof on drift.
+export async function installOwnerDispatchFixture({proof,entry,catalogueProofSql,env,event,fetcher=fetch}) {
   const scope=authorizeInstall(env,event);
   verifyPackage(proof,entry);
   const packageEntry=Buffer.from(entry);
+  const source=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(packageEntry);
+  check(Buffer.from(source,'utf8').equals(packageEntry),'INSTALL_SOURCE_ENCODING_INVALID');
   const query=fixtureCatalogueQuery(catalogueProofSql);
-  check(typeof withProviderExclusion==='function','INSTALL_EXCLUSION_UNAVAILABLE');
   const request=providerRequest(env.SUPABASE_ACCESS_TOKEN,fetcher);
   const list=async phase=>functionRows(await request(management,'GET',phase));
   const readTarget=async phase=>request(management+'/'+slug,'GET',phase,undefined,true);
   const readSchema=async phase=>schemaIdentity(await request(provider+'/database/query','POST',phase,
     JSON.stringify({query,read_only:true})));
-  let entered=false,receipt;
-  await withProviderExclusion(scope,async assertExclusive=>{
-    check(!entered&&typeof assertExclusive==='function','INSTALL_EXCLUSION_INVALID');
-    entered=true;
-    check(await assertExclusive()===true,'INSTALL_EXCLUSION_LOST');
-    const before=await list('INSTALL_BEFORE');
-    check(!before.some(row=>row.slug===slug)&&await readTarget('INSTALL_TARGET_BEFORE')===null,'SLUG_ALREADY_EXISTS');
-    const schemaBefore=await readSchema('INSTALL_SCHEMA_BEFORE');
-    check(await assertExclusive()===true,'INSTALL_EXCLUSION_LOST');
-    let created;
-    try { created=await request(management+'/deploy?slug='+slug,'POST','INSTALL_CREATE',packageForm(packageEntry)); }
-    catch { throw Error('OWNER_RECEIVER_FIXTURE_INSTALL_CREATE_OUTCOME_UNKNOWN'); }
-    const after=await list('INSTALL_AFTER');
-    const current=await readTarget('INSTALL_TARGET_AFTER');
-    check(catalogue(after.filter(row=>row.slug!==slug))===catalogue(before),'INSTALL_CATALOGUE_CHANGED');
-    const expected=JSON.stringify(identity(verifyCreated(created)));
-    check(JSON.stringify(identity(verifyCreated(current)))===expected&&
-      JSON.stringify(identity(verifyCreated(after.find(row=>row.slug===slug))))===expected,'INSTALL_READBACK_MISMATCH');
-    check(await readSchema('INSTALL_SCHEMA_AFTER')===schemaBefore,'INSTALL_SCHEMA_CHANGED');
-    check(await assertExclusive()===true,'INSTALL_EXCLUSION_LOST');
-    receipt={status:'OWNER_RECEIVER_FIXTURE_INSTALLED',...scope,id:current.id,version:current.version,
-      existingFunctions:before.length,productionAuthorized:false};
-  });
-  check(receipt,'INSTALL_EXCLUSION_UNUSED');
-  return receipt;
+
+  const before=await list('INSTALL_BEFORE');
+  check(!before.some(row=>row.slug===slug)&&await readTarget('INSTALL_TARGET_BEFORE')===null,'SLUG_ALREADY_EXISTS');
+  const schemaBefore=await readSchema('INSTALL_SCHEMA_BEFORE');
+  let created;
+  try { created=await request(management,'POST','INSTALL_CREATE',JSON.stringify({slug,name:slug,body:source,verify_jwt:false})); }
+  catch { throw Error('OWNER_RECEIVER_FIXTURE_INSTALL_CREATE_OUTCOME_UNKNOWN'); }
+  const expected=verifyCreated(created);
+  const current=await readTarget('INSTALL_TARGET_AFTER');
+  check(verifyCreated(current,{active:true})===expected,'INSTALL_READBACK_MISMATCH');
+  await verifyActiveSource(request,current,packageEntry);
+  const verified=await readTarget('INSTALL_TARGET_CONFIRM');
+  check(verifyCreated(verified,{active:true})===expected,'INSTALL_READBACK_MISMATCH');
+  const after=await list('INSTALL_AFTER');
+  check(catalogue(after.filter(row=>row.slug!==slug))===catalogue(before),'INSTALL_CATALOGUE_CHANGED');
+  check(verifyCreated(after.find(row=>row.slug===slug),{active:true})===expected,'INSTALL_READBACK_MISMATCH');
+  check(await readSchema('INSTALL_SCHEMA_AFTER')===schemaBefore,'INSTALL_SCHEMA_CHANGED');
+  return {status:'OWNER_RECEIVER_FIXTURE_INSTALLED',...scope,id:current.id,version:current.version,
+    sourceReadbackSha256:entrySha256,existingFunctions:before.length,productionAuthorized:false};
 }
 
 if (process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url) {

@@ -36,9 +36,9 @@ export async function request(url, headers, {read=fetch, pause=ms=>new Promise(r
 }
 
 // Management API returns either relative source paths or deployment-qualified paths.
-export function qaPackageFilename(filename, metadata) {
+export function qaPackageFilename(filename, metadata, {legacyVersionZero = false} = {}) {
   const prefix = metadata && /^[a-f0-9-]{36}$/.test(metadata.id) &&
-    Number.isSafeInteger(metadata.version) && metadata.version > 0
+    Number.isSafeInteger(metadata.version) && metadata.version >= (legacyVersionZero ? 0 : 1)
     ? '/tmp/user_fn_' + [qaProject, metadata.id, metadata.version].join('_') + '/' : '';
   let name = filename;
   if (prefix && name.startsWith(prefix)) name = name.slice(prefix.length);
