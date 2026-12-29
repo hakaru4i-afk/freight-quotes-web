@@ -37,7 +37,7 @@ async function inputs(){
     entry:await readFile(join(directory,'index.ts')),ownershipSql:await readFile(catalogueProof)};
 }
 
-function provider({rows,compiledBundle=bundle}){
+function provider({rows,compiledBundle=bundle,catalogueStatus=200}){
   const paths=[];
   const fetcher=async(url,request)=>{
     const target=new URL(url),root='/v1/projects/'+project;
@@ -62,7 +62,7 @@ function provider({rows,compiledBundle=bundle}){
     assert.match(body.query,/^WITH ownership AS \(/);
     assert.match(body.query,/to_regrole\('freight_qa_ownerdispatch20261229_seed'\)/);
     assert.doesNotMatch(body.query,/CREATE (SCHEMA|ROLE|TABLE)|INSERT INTO|DROP |COMMIT;/);
-    return Response.json(rows);
+    return Response.json(rows,{status:catalogueStatus});
   };
   return {fetcher,paths};
 }
@@ -70,8 +70,8 @@ function provider({rows,compiledBundle=bundle}){
 test('protected preflight compiles only the reviewed bundle, reads both fixture roles and grants no authorization',
   {skip:!directory||!catalogueProof},async()=>{
     const options=await inputs();
-    for(const [row,state] of [[absent,'absent'],[owned,'owned_schema']]){
-      const {fetcher,paths}=provider({rows:[row]});
+    for(const [row,state,catalogueStatus] of [[absent,'absent',201],[owned,'owned_schema',200]]){
+      const {fetcher,paths}=provider({rows:[row],catalogueStatus});
       const receipt=await collect({...options,fetcher});
       assert.equal(receipt.catalogue.state,state);
       assert.equal(receipt.catalogue.databaseOid,'12');
@@ -98,5 +98,9 @@ test('fails closed on a different compile, partial or drifted ownership and stal
       [[owned,owned],/CATALOGUE_INVALID/]
     ]){
       await assert.rejects(collect({...options,fetcher:provider({rows}).fetcher}),error);
+    }
+    for(const catalogueStatus of [202,403]){
+      await assert.rejects(collect({...options,fetcher:provider({rows:[absent],catalogueStatus}).fetcher}),
+        new RegExp('CATALOGUE_HTTP_'+catalogueStatus));
     }
   });

@@ -69,7 +69,9 @@ export async function collectOwnerReceiverFixtureProvisionReadback({env,event,ow
     method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
     body:JSON.stringify({query,read_only:true}),redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)
   });
-  check(response.status===200,'CATALOGUE_DENIED');
+  // Supabase documents 201 for a completed Management query. Accept the
+  // conventional 200 as well, but never accept an asynchronous response.
+  check([200,201].includes(response.status),'CATALOGUE_HTTP_'+response.status);
   const rows=await response.json();
   return {status:'OWNER_RECEIVER_FIXTURE_PROVISION_READBACK',project,schema,ownershipSource,ownershipDigest,...run,
     compile,catalogue:summarize(rows,now()),provisionAuthorized:false,productionAuthorized:false};
