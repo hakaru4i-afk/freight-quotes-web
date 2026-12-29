@@ -188,7 +188,7 @@ jobs:
         run: node --test tests/p0-443-startup-fix.test.mjs
       - name: Verify Owner intake action locks and async retries
         if: matrix.group == 'regression'
-        run: node --test tests/owner-register-action-lock-regression.test.mjs
+        run: node --test tests/owner-register-action-lock-regression.test.mjs tests/native-owner-task-dispatch.test.mjs tests/owner-register-handoff-env.test.mjs
       - name: Verify feedback archive filters and terminal controls
         if: matrix.group == 'regression'
         run: node --test tests/feedback-archive-single-filter.test.mjs
