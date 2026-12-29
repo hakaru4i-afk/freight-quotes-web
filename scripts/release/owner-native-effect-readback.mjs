@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {nativeIdentity,verifyExistingNativeOwnerHandoff} from './native-owner-dispatch.mjs';
 import {claimArtifactMember} from './owner-dispatch-receiver-claim.mjs';
+import {createQaOwnerDispatchReceiptReader} from './owner-dispatch-qa-journal-readback.mjs';
 
 const repo='hakaru4i-afk/freight-quotes-web';
 const repoId=1437417858,ownerId=349383214;
@@ -154,7 +155,8 @@ async function observeNative({claim,body,workflowSha,now=Date.now()},adapters,qa
  const expected={...handoff,workflowRunId:String(claim.runId),workflowHead:workflowSha,attempt:1};
  requireEvidence(same(receipt,expected),'RECEIPT_OR_CURRENT_EFFECT_MISMATCH');
  if(qaClaim){
-  const committed=await adapters.readQaClaimReceipt({dispatchKey:claim.dispatchKey,runId:claim.runId,runAttempt:claim.runAttempt});
+  const committed=await adapters.readQaClaimReceipt({dispatchKey:claim.dispatchKey,runId:claim.runId,
+   runAttempt:claim.runAttempt,requestDigest:claim.requestDigest});
   requireEvidence(same(committed,claim),'DURABLE_CLAIM_MISMATCH');
  }
  const last=await gh(path);
@@ -172,15 +174,16 @@ export function verifyNativeOwnerEffectReadback(request,adapters){
  return observeNative(request,adapters);
 }
 
-// qaReview is protected deployment configuration for an independently reviewed
-// exact caller. readQaClaimReceipt must read the actual isolated journal row
-// independently of the workflow artifact. This proves QA correlation only.
+// qaReview pins an independently reviewed caller. The protected isolated QA
+// collector supplies its current environment to authenticate journal readback.
+// This proves QA correlation only.
 export async function verifyQaClaimedNativeOwnerEffectReadback(request,adapters,qaReview){
  requireEvidence(typeof qaReview?.callerWorkflowSha==='string'&&sha40.test(qaReview.callerWorkflowSha)&&
   request?.workflowSha===qaReview.callerWorkflowSha&&
   typeof qaReview.claimWorkflowSha==='string'&&sha40.test(qaReview.claimWorkflowSha)&&
   typeof qaReview.callerWorkflowDigest==='string'&&sha64.test(qaReview.callerWorkflowDigest)&&
   typeof qaReview.claimWorkflowDigest==='string'&&sha64.test(qaReview.claimWorkflowDigest)&&
-  typeof adapters?.readQaClaimReceipt==='function'&&Object.keys(request?.claim??{}).length===7,'QA_REVIEW_REQUIRED');
- return observeNative(request,adapters,qaReview);
+  Object.keys(request?.claim??{}).length===7,'QA_REVIEW_REQUIRED');
+ const readQaClaimReceipt=createQaOwnerDispatchReceiptReader(adapters?.collectorEnv,adapters?.fetchQaJournal);
+ return observeNative(request,{...adapters,readQaClaimReceipt},qaReview);
 }

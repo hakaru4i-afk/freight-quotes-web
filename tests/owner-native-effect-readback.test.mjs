@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {claimArtifactMember,collectOwnerDispatchQaClaim} from '../scripts/release/owner-dispatch-receiver-claim.mjs';
+import {createQaOwnerDispatchReceiptReader} from '../scripts/release/owner-dispatch-qa-journal-readback.mjs';
 import {verifyNativeOwnerEffectReadback,verifyQaClaimedNativeOwnerEffectReadback} from '../scripts/release/owner-native-effect-readback.mjs';
 import {verifyNativeDispatchJob} from '../scripts/release/verify-native-owner-task-dispatch.mjs';
 
@@ -23,6 +24,18 @@ const claim={kind:'dispatch',dispatchKey,runId,runAttempt:1,phase:'1',epoch:'7',
 const now=Date.parse('2026-12-29T15:10:00Z'),runPath='actions/runs/'+runId;
 const member='native-owner-handoff.json';
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+const collectorEnv={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repository.id),
+ GITHUB_WORKFLOW_REF:repo+'/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main',
+ GITHUB_JOB:'isolated-owner-receiver-native-readback',GITHUB_REF:'refs/heads/main',GITHUB_REF_PROTECTED:'true',
+ GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR:owner.login,GITHUB_ACTOR_ID:String(owner.id),
+ GITHUB_TRIGGERING_ACTOR:owner.login,RUNNER_ENVIRONMENT:'github-hosted',GITHUB_RUN_ATTEMPT:'1',
+ GITHUB_RUN_ID:String(runId+1),GITHUB_SHA:'f'.repeat(40),SUPABASE_ACCESS_TOKEN:'synthetic-management-token'};
+const journalKey='owner-dispatch-journal:v1:dispatch:'+dispatchKey;
+const phaseKey='task-classification-storage-version',epochKey='owner-dispatch-receiver-epoch:v1';
+const journalRows=({senderPatch={},receiptPatch={},phase=claim.phase,epoch=claim.epoch}={})=>[
+ {key:phaseKey,value:phase},{key:epochKey,value:epoch},{key:journalKey,value:JSON.stringify({
+  state:'accepted',nonce:feedbackId,digest:claim.requestDigest,generation:{phase:claim.phase,epoch:claim.epoch},runId,
+  receiver:{...claim,...receiptPatch},...senderPatch})}];
 const runInput={id:runId,run_attempt:1,repository,head_repository:repository,actor:owner,triggering_actor:owner,
  head_branch:'main',head_sha:workflowSha,display_title:'Owner task '+dispatchKey,event:'workflow_dispatch',
  path:workflow,status:'completed',conclusion:'success',run_started_at:'2026-12-29T15:00:00Z',updated_at:'2026-12-29T15:00:30Z'};
@@ -69,13 +82,11 @@ async function fixture({qa=false}={}){
   decodeArchive:async (bytes,name)=>{assert.ok([...downloads.values()].includes(bytes));return decoded.get(name);}};
  const verify=(patch={},overrides={})=>verifyNativeOwnerEffectReadback({claim,body,workflowSha,now,...patch},{...adapters,...overrides});
  const proposal=qa?await addQaProposal({run,jobs,artifacts,downloads,decoded,sources}):{};
- const readQaClaimReceipt=async selector=>{
-  assert.deepEqual(selector,{dispatchKey,runId,runAttempt:1});
-  return structuredClone(claim);
- };
+ const journalRequests=[];
+ const fetchQaJournal=async (url,options)=>{journalRequests.push({url,options});return Response.json(journalRows());};
  const verifyQa=(patch={},overrides={},pins=proposal.review)=>verifyQaClaimedNativeOwnerEffectReadback(
-  {claim,body,workflowSha,now,...patch},{...adapters,readQaClaimReceipt,...overrides},pins);
- return {run,jobs,artifact,artifacts,issue,receipt,members,verify,verifyQa,...proposal,
+  {claim,body,workflowSha,now,...patch},{...adapters,collectorEnv,fetchQaJournal,...overrides},pins);
+ return {run,jobs,artifact,artifacts,issue,receipt,members,verify,verifyQa,journalRequests,...proposal,
   setBranchSha:sha=>{branchRef={...branchRef,object:{type:'commit',sha}};}};
 }
 
@@ -180,6 +191,17 @@ test('correlates the first isolated QA claim with the exact native attempt, dura
   artifactId:f.artifact.id,artifactDigest:f.artifact.digest,issueId:987,branchHead,
   claimArtifactId:f.claimArtifact.id,claimArtifactDigest:f.claimArtifact.digest,claimWorkflowSha,
   generationSettled:false,productionAuthorized:false});
+ assert.equal(f.journalRequests.length,1);
+ const [{url,options}]=f.journalRequests;
+ assert.equal(url,'https://api.supabase.com/v1/projects/ibclzdkxiozbzmniiygv/database/query');
+ assert.equal(options.headers.Authorization,'Bearer synthetic-management-token');
+ assert.equal(options.method,'POST');
+ assert.equal(options.redirect,'error');
+ assert.equal(options.cache,'no-store');
+ assert.deepEqual(JSON.parse(options.body),{read_only:true,query:`SELECT key, CASE WHEN pg_catalog.octet_length(value) <= 4096 THEN value END AS value
+FROM freight_qa_rc20261110.settings
+WHERE key IN ('task-classification-storage-version', 'owner-dispatch-receiver-epoch:v1', '${journalKey}')
+LIMIT 4`});
  const legacy=await fixture();
  await assert.rejects(legacy.verifyQa({}, {}, f.review),/JOBS_MISMATCH/);
  await assert.rejects(f.verify(),/JOBS_MISMATCH/);
@@ -189,7 +211,7 @@ test('requires independent review pins, the exact reusable execution and complet
  const f=await fixture({qa:true});
  await assert.rejects(f.verifyQa({}, {}, {}),/QA_REVIEW_REQUIRED/);
  await assert.rejects(f.verifyQa({}, {}, {...f.review,callerWorkflowSha:'0'.repeat(40)}),/QA_REVIEW_REQUIRED/);
- await assert.rejects(f.verifyQa({}, {readQaClaimReceipt:undefined}),/QA_REVIEW_REQUIRED/);
+ await assert.rejects(f.verifyQa({}, {collectorEnv:undefined}),/CONTEXT_DENIED/);
  await assert.rejects(f.verifyQa({}, {}, {...f.review,callerWorkflowDigest:'0'.repeat(64)}),/WORKFLOW_NOT_REVIEWED/);
  await assert.rejects(f.verifyQa({}, {}, {...f.review,claimWorkflowDigest:'0'.repeat(64)}),/WORKFLOW_NOT_REVIEWED/);
  f.qaReference.path=repo+'/'+claimWorkflow+'@refs/heads/main';
@@ -224,8 +246,53 @@ test('denies absent, misplaced, drifted or uncommitted claim evidence and curren
   await assert.rejects(f.verifyQa(),/CLAIM_ARTIFACT_MISMATCH/);
  }
  f.claimMembers.set(claimArtifactMember,original);
- await assert.rejects(f.verifyQa({}, {readQaClaimReceipt:async()=>null}),/DURABLE_CLAIM_MISMATCH/);
- await assert.rejects(f.verifyQa({}, {readQaClaimReceipt:async()=>({...claim,phase:'legacy'})}),/DURABLE_CLAIM_MISMATCH/);
+ await assert.rejects(f.verifyQa({}, {fetchQaJournal:async()=>Response.json(journalRows().slice(0,2))}),/ROW_INVENTORY_MISMATCH/);
+ await assert.rejects(f.verifyQa({}, {fetchQaJournal:async()=>Response.json(journalRows({receiptPatch:{phase:'legacy'}}))}),/RECEIVER_CLAIM_MISMATCH/);
+ const otherGeneration=journalRows({epoch:'8',senderPatch:{generation:{phase:claim.phase,epoch:'8'}},receiptPatch:{epoch:'8'}});
+ await assert.rejects(f.verifyQa({}, {fetchQaJournal:async()=>Response.json(otherGeneration)}),/DURABLE_CLAIM_MISMATCH/);
  f.setBranchSha('d'.repeat(40));
  await assert.rejects(f.verifyQa(),/RECEIPT_OR_CURRENT_EFFECT_MISMATCH/);
+});
+
+test('requires a separate protected collector and rejects arbitrary project, key or SQL selectors before a request',async()=>{
+ const noFetch=async()=>assert.fail('unexpected management request');
+ for(const change of [{GITHUB_JOB:'register-existing-native-task'}, {GITHUB_REF_PROTECTED:'false'},
+  {GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main'}, {GITHUB_RUN_ATTEMPT:'2'},
+  {GITHUB_EVENT_NAME:'pull_request'}, {GITHUB_TRIGGERING_ACTOR:'another-actor'}, {RUNNER_ENVIRONMENT:'self-hosted'}]){
+  assert.throws(()=>createQaOwnerDispatchReceiptReader({...collectorEnv,...change},noFetch),/CONTEXT_DENIED/);
+ }
+ assert.throws(()=>createQaOwnerDispatchReceiptReader({...collectorEnv,SUPABASE_ACCESS_TOKEN:''},noFetch),/CREDENTIAL_DENIED/);
+ const read=createQaOwnerDispatchReceiptReader(collectorEnv,noFetch);
+ const selector={dispatchKey,runId,runAttempt:1,requestDigest:claim.requestDigest};
+ for(const change of [{dispatchKey:dispatchKey+"'"},{runId:0},{requestDigest:'a'.repeat(65)},{runAttempt:2},
+  {schema:'freight'},{query:'SELECT 1'},{kind:'codex'}]){
+  await assert.rejects(read({...selector,...change}),/SELECTOR_INVALID/);
+ }
+});
+
+test('a provider response must contain one current generation and the exact durable signed claim',async()=>{
+ const selector={dispatchKey,runId,runAttempt:1,requestDigest:claim.requestDigest};
+ const row=journalRows();
+ const cases=[
+  [()=>Response.json([row[0],row[0],row[2]]),/ROW_INVENTORY_MISMATCH/],
+  [()=>Response.json([...row,row[2]]),/ROW_INVENTORY_MISMATCH/],
+  [()=>Response.json([row[0],row[1],{key:journalKey,value:'{'}]),/ROW_INVALID/],
+  [()=>Response.json(journalRows({phase:'frozen-legacy'})),/GENERATION_NOT_ACTIVE/],
+  [()=>Response.json(journalRows({epoch:'8'})),/SENDER_ACK_MISMATCH/],
+  [()=>Response.json(journalRows({senderPatch:{state:'claimed'}})),/SENDER_ACK_MISMATCH/],
+  [()=>Response.json(journalRows({senderPatch:{runId:runId+1}})),/SENDER_ACK_MISMATCH/],
+  [()=>Response.json(journalRows({senderPatch:{digest:'0'.repeat(64)}})),/SENDER_ACK_MISMATCH/],
+  [()=>Response.json(journalRows({receiptPatch:{requestDigest:'0'.repeat(64)}})),/RECEIVER_CLAIM_MISMATCH/],
+  [()=>Response.json(journalRows({receiptPatch:{runAttempt:2}})),/RECEIVER_CLAIM_MISMATCH/],
+  [()=>Response.json(journalRows({receiptPatch:{kind:'codex'}})),/RECEIVER_CLAIM_MISMATCH/],
+  [()=>Response.json({}, {status:403}),/READ_DENIED/],
+  [()=>new Response('x'.repeat(8193)),/RESPONSE_INVALID/],
+  [()=>{throw Error('private credential must never be reported');},/TRANSPORT$/]
+ ];
+ for(const [response,error] of cases){
+  let requests=0;
+  const read=createQaOwnerDispatchReceiptReader(collectorEnv,async()=>{requests++;return response();});
+  await assert.rejects(read(selector),error);
+  assert.equal(requests,1);
+ }
 });
