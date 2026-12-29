@@ -142,7 +142,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: hakaru4i-afk/freight-quotes
-          ref: 81d48180367b4c1aa6a8a7bbc0d64c5311149669
+          ref: 76b5dddd59f51205f151f061d1deb118b6164052
           path: provider-source
           token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
           persist-credentials: false
@@ -154,7 +154,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C "$GITHUB_WORKSPACE/provider-source" rev-parse HEAD)" = 81d48180367b4c1aa6a8a7bbc0d64c5311149669
+          test "$(git -C "$GITHUB_WORKSPACE/provider-source" rev-parse HEAD)" = 76b5dddd59f51205f151f061d1deb118b6164052
           (cd "$GITHUB_WORKSPACE/provider-source"; node --test tests/shared-staging-maintenance.test.mjs tests/shared-staging-maintenance-provider.test.mjs; git diff --exit-code; git diff --cached --exit-code)
           umask 077
           mkdir -p "$RUNNER_TEMP/fq-shared-staging-cli"
