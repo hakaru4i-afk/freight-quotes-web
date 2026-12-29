@@ -18,6 +18,7 @@ on:
           - staging-scale
           - shared-staging-bundle
           - owner-receiver-fixture-bundle
+          - owner-receiver-fixture-provision-readback
           - owner-receiver-create-proof
         default: compile-only
 permissions:
@@ -70,6 +71,9 @@ jobs:
           assert '--owner-dispatch-receiver-fixture-qa' in fixture
           assert 'maintenance-provider-owner-dispatch-fixture.mjs "$OWNER_RECEIVER_FIXTURE_PACKAGE_DIR"' in fixture
           assert 'actions/deploy-pages' not in fixture and 'id-token: write' not in fixture
+          assert "inputs.mode == 'owner-receiver-fixture-provision-readback'" in fixture
+          assert 'ref: 5e4c5ab862160aad1576a689dd7e041247f0ecf0' in fixture
+          assert 'maintenance-provider-owner-dispatch-fixture-readback.mjs' in fixture
           create = protected.split('\n  provider-owner-receiver-create-proof:\n',1)[1]
           assert "inputs.mode == 'owner-receiver-create-proof'" in create
           assert "github.ref == 'refs/heads/main'" in create and 'github.ref_protected' in create
@@ -82,7 +86,7 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - run: node --test scripts/release/maintenance-provider-staging.test.mjs scripts/release/maintenance-provider-owner-dispatch-fixture.test.mjs scripts/release/maintenance-provider-owner-receiver-create-proof.test.mjs
+      - run: node --test scripts/release/maintenance-provider-staging.test.mjs scripts/release/maintenance-provider-owner-dispatch-fixture.test.mjs scripts/release/maintenance-provider-owner-dispatch-fixture-readback.test.mjs scripts/release/maintenance-provider-owner-receiver-create-proof.test.mjs
 
   provider-bundle-only:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && inputs.mode == 'compile-only'
@@ -188,7 +192,7 @@ jobs:
         run: node "$GITHUB_WORKSPACE/provider-source/scripts/release/shared-staging-maintenance-provider.mjs" compile-only "$RUNNER_TEMP/fq-shared-staging-cli/supabase"
 
   provider-owner-receiver-fixture-bundle:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.mode == 'owner-receiver-fixture-bundle'
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && vars.FREIGHT_QA_BROKER_WINDOW == '' && (inputs.mode == 'owner-receiver-fixture-bundle' || inputs.mode == 'owner-receiver-fixture-provision-readback')
     environment:
       name: isolated-qa
       deployment: false
@@ -224,10 +228,40 @@ jobs:
           )
           node --test scripts/release/maintenance-provider-owner-dispatch-fixture.test.mjs
       - name: Compile the isolated receiver without deploying
+        if: inputs.mode == 'owner-receiver-fixture-bundle'
         env:
           OWNER_RECEIVER_FIXTURE_PACKAGE_DIR: ${{ runner.temp }}/fq-owner-receiver-fixture-package
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: node scripts/release/maintenance-provider-owner-dispatch-fixture.mjs "$OWNER_RECEIVER_FIXTURE_PACKAGE_DIR"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        if: inputs.mode == 'owner-receiver-fixture-provision-readback'
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          ref: 5e4c5ab862160aad1576a689dd7e041247f0ecf0
+          path: fixture-catalogue-source
+          token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          persist-credentials: false
+      - name: Verify the fixture bundle and read its isolated database catalogue
+        if: inputs.mode == 'owner-receiver-fixture-provision-readback'
+        env:
+          OWNER_RECEIVER_FIXTURE_PACKAGE_DIR: ${{ runner.temp }}/fq-owner-receiver-fixture-package
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C fixture-catalogue-source rev-parse HEAD)" = 5e4c5ab862160aad1576a689dd7e041247f0ecf0
+          node scripts/release/maintenance-provider-owner-dispatch-fixture-readback.mjs \
+            "$OWNER_RECEIVER_FIXTURE_PACKAGE_DIR" \
+            fixture-catalogue-source/scripts/qa/owner-dispatch-receiver-fixture-proof.sql \
+            "$RUNNER_TEMP/fixture-provision-readback.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: inputs.mode == 'owner-receiver-fixture-provision-readback'
+        with:
+          name: owner-receiver-fixture-provision-readback-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fixture-provision-readback.json
+          if-no-files-found: error
+          retention-days: 7
 
   provider-owner-receiver-create-proof:
     if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.mode == 'owner-receiver-create-proof'
