@@ -162,15 +162,19 @@ function exactQuoteCalendarRepair({sourceWorkflowSha,targetWorkflowSha,sourceLoc
 const logisticRepairSource='1bc2ef07893cad8be7d1b9413f9d3a062c466f30';
 // Self digest over the exact policy with this one literal zeroed; fail closed
 // on any unknown future edit, including an edit to the executing policy itself.
-const logisticPolicyDigest='aa46557387e141879cf5c5ebb56894dda118d1ae134079eb7f4d3b33c9c3b01f';
+const logisticPolicyDigest='87eda57b60532d806ff643735a07e0d3651b4d4a87e4bc46008fb399886bd143';
 const logisticRepairLock=Object.freeze({frontendSha:'57fd98d54f3962551cfa94e00d4089b8187a9ce5',backendSha:'c013b4110fcb73cf3b351763e53ced872722018f'});
+function reviewedPolicyBlob(){
+ const policyBytes=readFileSync(new URL(import.meta.url));
+ const policySource=policyBytes.toString('utf8');
+ if(policySource.split(logisticPolicyDigest).length!==2||createHash('sha256').update(policySource.replace(logisticPolicyDigest,'0'.repeat(64))).digest('hex')!==logisticPolicyDigest)return null;
+ return createHash('sha1').update('blob '+policyBytes.length+'\0').update(policyBytes).digest('hex');
+}
 function exactLogisticTransportRepair({sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock,workflowChanges,frontendChanges},git){
  if(sourceWorkflowSha!==logisticRepairSource||frontendChanges.length||[sourceLock,targetLock].some(lock=>lock.frontendSha!==logisticRepairLock.frontendSha||lock.backendSha!==logisticRepairLock.backendSha))return false;
  git('merge-base','--is-ancestor',sourceWorkflowSha,targetWorkflowSha);
- const policyBytes=readFileSync(new URL(import.meta.url));
- const policySource=policyBytes.toString('utf8');
- if(policySource.split(logisticPolicyDigest).length!==2||createHash('sha256').update(policySource.replace(logisticPolicyDigest,'0'.repeat(64))).digest('hex')!==logisticPolicyDigest)return false;
- const policyBlob=createHash('sha1').update('blob '+policyBytes.length+'\0').update(policyBytes).digest('hex');
+ const policyBlob=reviewedPolicyBlob();
+ if(!policyBlob)return false;
  const blobs={
   'tests/task12-isolated-browser.e2e.mjs':['81fa1adb470b0d850d5ba8a369196d9c739197e3','8ac648538f15ad58c42b56120dc9fa06fc16f782'],
   'tests/helpers/qa-logistic-completion-transport.mjs':[null,'f90b199662d59c6cc3b6434f929b1c38a4a25218'],
@@ -194,9 +198,8 @@ const stage12BudgetSource='5c696890cee309684dc463a9566b9735cb866ac4';
 const stage12BudgetLock=Object.freeze({frontendSha:'f4a52bcc9e7f77f60701f7446be67f300b7b91b9',backendSha:'c08863d3931ace470beb32c54726eb43e51c0aae'});
 function exactStage12BudgetContinuation({sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock,workflowChanges,frontendChanges},git){
  if(sourceWorkflowSha!==stage12BudgetSource||frontendChanges.length||[sourceLock,targetLock].some(lock=>lock.frontendSha!==stage12BudgetLock.frontendSha||lock.backendSha!==stage12BudgetLock.backendSha))return false;
- const policyBytes=readFileSync(new URL(import.meta.url)),policySource=policyBytes.toString('utf8');
- if(policySource.split(logisticPolicyDigest).length!==2||createHash('sha256').update(policySource.replace(logisticPolicyDigest,'0'.repeat(64))).digest('hex')!==logisticPolicyDigest)return false;
- const policyBlob=createHash('sha1').update('blob '+policyBytes.length+'\0').update(policyBytes).digest('hex');
+ const policyBlob=reviewedPolicyBlob();
+ if(!policyBlob)return false;
  const blobs={
   '.github/workflows/locked-backend-regression.yml':['6ff7c80053da1cdf687dea651dbd0ad0eb24e8fc','6c2a0bff19069063b4314ed6b20c7a3c7f393aa1'],
   '.github/workflows/pr-quick-checks.yml':['dafaa43eb42c8a115948b6f523744abd09171ac7','14817033d5ba5966e13be95d222753d14cf4dea0'],
@@ -209,6 +212,29 @@ function exactStage12BudgetContinuation({sourceWorkflowSha,targetWorkflowSha,sou
  return workflowChanges.every(entry=>{
   const [before,after]=blobs[entry.path];
   return entry.newMode==='100644'&&entry.status===(before?'M':'A')&&entry.oldMode===(before?'100644':'000000')&&(!before||blob(sourceWorkflowSha,entry.path)===before)&&blob(targetWorkflowSha,entry.path)===after;
+ });
+}
+// For the exact failed checkpoint, the intervening PRs added the Production
+// source review and corrected only the complete Frontend regression. The E2E
+// route, its fixtures, both application commits and the renderer stay intact.
+const exactPairCheckpoint='3b1634926ce8caa342cf838ad0436c23120d5567';
+const exactPairReviewedTip='1c6fa64fcaf133317b3734dae9e3952558ffad88';
+const exactCheckpointLock=Object.freeze({frontendSha:'1f1e84b959ddef51684f522e80f081692888a70b',backendSha:'c7115d838505feae0421122c97033a9e29df4764'});
+function exactPairCheckpointContinuation({sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock,frontendChanges},git){
+ if(sourceWorkflowSha!==exactPairCheckpoint||frontendChanges.length||[sourceLock,targetLock].some(lock=>lock.frontendSha!==exactCheckpointLock.frontendSha||lock.backendSha!==exactCheckpointLock.backendSha))return false;
+ const policyBlob=reviewedPolicyBlob();
+ if(!policyBlob)return false;
+ const expected=new Map([
+  ['scripts/release/qa-select-retry.mjs',['M','9589664a7a1e7135218b0f1d8d318fcac03ea4f8']],
+  ['scripts/release/qa-reuse-policy.mjs',['M',policyBlob]],
+  ['tests/qa-exact-pair-continuation.test.mjs',['A','5438ee29a7e7dcee0fc3533e71578be779ab9b45']]
+ ]);
+ const changes=diff(git,exactPairReviewedTip,targetWorkflowSha);
+ if(changes.length!==expected.size||new Set(changes.map(x=>x.path)).size!==expected.size)return false;
+ return changes.every(({path,status,oldMode,newMode})=>{
+  const [expectedStatus,blob]=expected.get(path)??[];
+  return status===expectedStatus&&oldMode===(expectedStatus==='A'?'000000':'100644')&&newMode==='100644'&&
+   git('rev-parse',targetWorkflowSha+':'+path).trim()===blob;
  });
 }
 export function verifyReuseGit({sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock},git=gitDefault){
@@ -228,7 +254,8 @@ export function verifyReuseGit({sourceWorkflowSha,targetWorkflowSha,sourceLock,t
  const logisticTransportRepair=!review&&exactLogisticTransportRepair({sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock,workflowChanges,frontendChanges},git);
  if(logisticTransportRepair)invalidated.add('LOGISTIC_DOCUMENT');
  const stage12BudgetContinuation=!review&&exactStage12BudgetContinuation({sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock,workflowChanges,frontendChanges},git);
- for(const entry of review||quoteCalendarRepair||logisticTransportRepair||stage12BudgetContinuation?[]:[...workflowChanges,...frontendChanges]){
+ const exactPairContinuation=!review&&exactPairCheckpointContinuation({sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock,frontendChanges},git);
+ for(const entry of review||quoteCalendarRepair||logisticTransportRepair||stage12BudgetContinuation||exactPairContinuation?[]:[...workflowChanges,...frontendChanges]){
   assert.ok(entry.status==='M'&&entry.oldMode==='100644'&&entry.newMode==='100644','REUSE_UNREVIEWED_CHANGE:'+entry.path);
   // One reviewed test-only transition from the failed full FQ-R01 run.
   // Never authorize a different baseline, changed lock, runtime or workflow.

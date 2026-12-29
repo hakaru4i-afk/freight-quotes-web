@@ -22,6 +22,8 @@ const reviewedLogisticSource=run=>run?.id===51390245842&&run.run_attempt===1&&ru
 // #167 has a completed full-retry receipt; it predates the isolated Backend-regression-only PR532.
 // Inventory admission is not reuse: the exact immutable diff and runtime are checked by verifyReuseGit/verifyReuseRuntime.
 const reviewedStage12BudgetSource=run=>run?.id===52065995292&&run.run_attempt===1&&run.head_sha==='5c696890cee309684dc463a9566b9735cb866ac4'&&run.conclusion==='failure';
+const exactPairCheckpointSha='3b1634926ce8caa342cf838ad0436c23120d5567';
+const reviewedExactPairCheckpoint=run=>run?.id===52555818169&&run.run_attempt===1&&run.head_sha===exactPairCheckpointSha&&run.conclusion==='failure';
 export function selectRealQaJob(inventory,{run,workflowSha}={}){
  assert.ok(Array.isArray(inventory.jobs),'RETRY_JOB_INVENTORY_INVALID');
  assert.equal(inventory.total_count,inventory.jobs.length,'RETRY_JOB_INVENTORY_INCOMPLETE');
@@ -29,7 +31,9 @@ export function selectRealQaJob(inventory,{run,workflowSha}={}){
  const auxiliary=inventory.jobs.filter(j=>j.name!=='real-qa');
  assert.equal(real.length,1,'RETRY_REAL_JOB_NOT_UNIQUE');
  const reviewedSource=reviewedLogisticSource(run)||reviewedStage12BudgetSource(run);
- if(run&&(run.head_sha===workflowSha||reviewedSource)){
+ if(run?.head_sha===exactPairCheckpointSha&&run.head_sha!==workflowSha)
+  assert.ok(reviewedExactPairCheckpoint(run),'RETRY_EXACT_PAIR_CHECKPOINT_IDENTITY_REQUIRED');
+ if(run&&(run.head_sha===workflowSha||reviewedSource||reviewedExactPairCheckpoint(run))){
   assert.match(workflowSha,/^[a-f0-9]{40}$/,'RETRY_SOURCE_WORKFLOW_INVALID');
   assert.ok(validId(run.id)&&validId(run.run_attempt));
   assert.equal(run.repository?.full_name,web);assert.equal(run.head_repository?.full_name,web);
