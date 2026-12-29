@@ -26,7 +26,7 @@ jobs:
           package-manager-cache: false
           node-version: '24'
       - name: Validate dependency graph, resource scheduling and strict outcomes
-        run: node --test tests/qa-dependency-planner.test.mjs tests/qa-orchestration-rehearsal.test.mjs tests/weekly-qa-diagnostic.test.mjs
+        run: node --test tests/qa-dependency-planner.test.mjs tests/qa-orchestration-rehearsal.test.mjs tests/weekly-qa-diagnostic.test.mjs tests/locked-owner-candidate-phases.test.mjs
 
   fast-parallel:
     needs: qa-orchestrator-preflight
@@ -148,7 +148,7 @@ jobs:
         run: node --test tests/role-report-charts.test.mjs
       - name: QA workflow and retry regressions
         if: matrix.group == 'release'
-        run: node --test tests/qa-independent-results.test.mjs tests/fetch-with-retry.test.mjs tests/qa-carrier-fixture.test.mjs tests/qa-broker-probe.test.mjs tests/qa-quote-validity.test.mjs tests/qa-budget-intake.test.mjs
+        run: node --test tests/qa-independent-results.test.mjs tests/fetch-with-retry.test.mjs tests/qa-carrier-fixture.test.mjs tests/qa-broker-probe.test.mjs tests/qa-quote-validity.test.mjs tests/qa-budget-intake.test.mjs tests/qa-budget.test.mjs
       - name: Verify the exact-pair QA impact planner and fail-closed receipts
         if: matrix.group == 'release'
         run: node --test tests/qa-impact-plan.test.mjs tests/retry-cabinet-matrix.test.mjs tests/compose-release-tree.test.mjs tests/qa-stage12-budget-continuation.test.mjs

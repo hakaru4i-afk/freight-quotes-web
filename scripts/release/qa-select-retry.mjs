@@ -14,7 +14,7 @@ const names=Object.keys(qaGroupDependencies);
 // retain the exact inventory of their original workflow.
 const legacyRetryAuxiliaryJobs=new Set(['maintenance-rehearsal']);
 const reviewedRetryAuxiliaryJobs=Object.freeze(['broker-probe','maintenance-rehearsal','task25-probe','task25-readback-diagnostic']);
-const currentRetryAuxiliaryJobs=Object.freeze(['broker-probe','isolated-owner-task-handoff','isolated-owner-task-intake','maintenance-rehearsal','task25-probe','task25-readback-diagnostic']);
+const currentRetryAuxiliaryJobs=Object.freeze(['broker-probe','isolated-owner-task-handoff','isolated-owner-task-intake','maintenance-rehearsal','task25-probe','task25-readback-diagnostic','verify-isolated-candidate-phases']);
 // The only reviewed cross-revision source with this exact five-job inventory.
 // All run metadata and every job are still bound below; verifyReuseGit,
 // runtime, receipt validation and freshness remain mandatory afterward.
