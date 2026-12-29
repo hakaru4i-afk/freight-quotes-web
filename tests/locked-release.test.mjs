@@ -79,14 +79,18 @@ test('hosted fallback is allowed only while the dedicated guest is unassigned an
   assert.throws(()=>backupRunnerPolicy('unknown'),/INVALID_BACKUP_RUNNER_POLICY/);
 });
 
-test('backup preflight reports only a fixed phase and safe GitHub status', t => {
+test('backup preflight checks exact publication source and reports only a fixed phase and safe GitHub status', t => {
   const directory = mkdtempSync(join(tmpdir(), 'backup-preflight-'));
   t.after(() => rmSync(directory, {recursive: true, force: true}));
   const credential = 'SYNTHETIC_BACKUP_CREDENTIAL';
   writeFileSync(join(directory, 'release-lock.json'), JSON.stringify(lock));
   writeFileSync(join(directory, 'gh'), `#!/usr/bin/env node
 const path = process.argv[3];
+const handler = 'src/transport-application/owner-register-execution.ts';
+const source = Buffer.from(process.env.FIXTURE_CUTOVER_SOURCE || 'existing handler');
 const [phase, response] = [
+  ['CUTOVER_SOURCE', {type: 'file', path: handler, encoding: 'base64', content: source.toString('base64'),
+    size: source.length + Number(process.env.FIXTURE_CUTOVER_SIZE_ERROR || '0')}, '/contents/' + handler + '?ref=${lock.backendSha}'],
   ['MAIN_REF', {object: {sha: '${lock.backendSha}'}}, '/git/ref/heads/main'],
   ['RUN_INVENTORY', {total_count: 0, workflow_runs: []}, '/runs?'],
   ['DISPATCH', {}, '/dispatches']
@@ -104,10 +108,11 @@ if (phase !== process.env.FIXTURE_BACKUP_PHASE) {
 }
 `, {mode: 0o700});
   const script = fileURLToPath(new URL('../scripts/release/locked-release.mjs', import.meta.url));
-  const invoke = (phase, failure, token = credential) => spawnSync(process.execPath, [script, 'backup'], {
+  const invoke = (phase, failure, token = credential, command = 'backup', sourceEnv = {}) =>
+    spawnSync(process.execPath, [script, command], {
     cwd: directory, encoding: 'utf8', env: {...process.env, PATH: directory + delimiter + process.env.PATH,
       BACKEND_RELEASE_TOKEN: token, GITHUB_RUN_ID: '100', GITHUB_OUTPUT: '',
-      FIXTURE_BACKUP_PHASE: phase, FIXTURE_BACKUP_FAILURE: failure}
+      FIXTURE_BACKUP_PHASE: phase, FIXTURE_BACKUP_FAILURE: failure, ...sourceEnv}
   });
   for (const [phase, failure, suffix] of [
     ['MAIN_REF', '401', 'HTTP_401'], ['RUN_INVENTORY', '403', 'HTTP_403'], ['DISPATCH', '422', 'HTTP_422'],
@@ -120,6 +125,18 @@ if (phase !== process.env.FIXTURE_BACKUP_PHASE) {
     assert.equal(result.stderr.trim(), 'BACKUP_GITHUB_' + phase + '_' + suffix);
   }
   assert.equal(invoke('MAIN_REF', '401', '').stderr.trim(), 'RELEASE_GITHUB_CREDENTIAL_UNAVAILABLE');
+  for (const [phase, status, sourceEnv, expected] of [
+    ['MAIN_REF', '401', {}, 'BACKUP_GITHUB_MAIN_REF_HTTP_401'],
+    ['MAIN_REF', '401', {FIXTURE_CUTOVER_SOURCE: 'task-classification-storage-version'},
+      'CLASSIFICATION_CONTINUOUS_CUTOVER_NOT_IMPLEMENTED'],
+    ['MAIN_REF', '401', {FIXTURE_CUTOVER_SIZE_ERROR: '1'}, 'BACKUP_CUTOVER_SOURCE_INVALID'],
+    ['CUTOVER_SOURCE', '404', {}, 'BACKUP_GITHUB_CUTOVER_SOURCE_HTTP_404']
+  ]) {
+    const result = invoke(phase, status, credential, 'publication-backup', sourceEnv);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.equal(result.stderr.trim(), expected);
+  }
 });
 
 test('validates 37 authenticated scenarios for the exact reviewed pair', () => {

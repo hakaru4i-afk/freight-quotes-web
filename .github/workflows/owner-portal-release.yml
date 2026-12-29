@@ -332,7 +332,7 @@ jobs:
         env:
           BACKEND_RELEASE_TOKEN: ${{ secrets.BACKEND_RELEASE_TOKEN_V2 }}
           RELEASE_BACKUP_RUNNER: ${{ inputs.backup_runner || 'auto' }}
-        run: node scripts/release/locked-release.mjs backup
+        run: node scripts/release/locked-release.mjs publication-backup
 
   attest-staging:
     needs: [verify, backup]
