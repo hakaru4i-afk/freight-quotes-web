@@ -12,7 +12,7 @@ import {requireReviewedBuilderInput,manifestIdentity} from './a04-release-contra
 import {readFiles,captureRoot} from './locked-pages-assets.mjs';
 import {reviewStagingHistoryDelta} from './a04-archive-proof.mjs';
 import {reviewFilterEntrypoints} from './a04-entrypoint-proof.mjs';
-import {isA04ProcessCarry,reviewA04ProcessSource,needsReviewedProcessCarry,carryReviewedProcessRoot} from './a04-process-carry.mjs';
+import {isA04ProcessCarry,reviewA04ProcessSource,needsReviewedProcessCarry,carryReviewedProcessRoot,reviewCarriedStageProcessMetadata} from './a04-process-carry.mjs';
 // Match the publishable asset extensions in locked-pages-assets.mjs.
 const runtime=/\.(?:js|mjs|css|html|json|svg|webp|png|jpe?g|gif|ico|wasm|gz|woff2?|ttf|otf|txt)$/i;
 // Environment-specific metadata is generated or explicitly isolated by bindPages;
@@ -223,6 +223,7 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
         assert.equal(manifestIdentity(JSON.parse(snapshot.get('production-release-manifest.json'))),manifestIdentity(manifest),'A04_LIVE_BASELINE_CHANGED');
         carryReviewedProcessRoot(files,manifest,p=>snapshot.get(p),p=>execFileSync('git',['-C',source,'show',manifest.frontendSourceCommit+':'+p],{maxBuffer:32*1024*1024}));
         reviewed=reviewEquivalentPromotion(before,after,readBlob,ordinary);
+        reviewed=reviewCarriedStageProcessMetadata(before,after,readBlob,reviewed,manifest,files);
       }
     }
     // A root-only delta is eligible only after the independently reviewed full

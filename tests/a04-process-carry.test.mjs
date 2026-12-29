@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {tree,auditPromotion} from '../scripts/release/production-promotion-audit.mjs';
 import {promoteP0Root,p0Frontend,p0Backend,p0Baseline} from '../scripts/release/p0-carrier-promotion.mjs';
-import {carryA04ProcessRoot,reviewA04ProcessSource,carryA04InheritedProcessRoot,isA04InheritedProcessCarry} from '../scripts/release/a04-process-carry.mjs';
+import {carryA04ProcessRoot,reviewA04ProcessSource,carryA04InheritedProcessRoot,isA04InheritedProcessCarry,carryReviewedProcessRoot,reviewCarriedStageProcessMetadata} from '../scripts/release/a04-process-carry.mjs';
 const lock={frontendSha:'87ce8d30a635abd31fb03101f8496a7a141c11a8',backendSha:p0Backend};
 const git=(...args)=>execFileSync('git',args,{maxBuffer:32*1024*1024});
 const sha=b=>createHash('sha256').update(b).digest('hex');
@@ -108,6 +108,134 @@ test('version-independent generated-root successor preserves live overlay and re
  const forged=new Map(candidate);forged.set('business-process-model.json',bytes({...next,p0CarrierRecovery:{...overlay,scope:'forged'}}));assert.throws(()=>run(forged),/A04_PROCESS_OVERLAY_CHANGED/);
  assert.throws(()=>run(new Map(candidate),p=>original.get(p),{...baseline,publicationState:'DRAFT'}));
  assert.throws(()=>run(new Map(candidate),p=>original.get(p),baseline,p=>p==='business-process-model.json'?bytes({...root,version:'wrong'}):source.get(p)),/A04_PROCESS_PUBLISHED_SOURCE_DRIFT/);
+});
+
+function stagedFingerprintFixture({businessDrift = false, fingerprintDrift = false, mapDrift = false, inventoryDrift = false, staleWatch = false, invalidAppMarker = false, entrypointDrift = false} = {}) {
+  const modelPath = 'business-process-model.json';
+  const mapPath = 'process-map.html';
+  const manifestPath = 'processes/manifest.json';
+  const encode = value => Buffer.from(JSON.stringify(value, null, 2) + '\n');
+  const rootModel = {version: 'production-model', processes: [{id: 'P10', actual: 'published'}]};
+  const map = model => `<footer>Модель ${model.version} · SHA256 ${sha(JSON.stringify(model)).slice(0, 16)}. Подробнее.</footer>`;
+  const inventory = [mapPath, 'business-process-current.svg', 'processes/P10.svg'];
+  const manifest = (model, files = inventory) => ({version: model.version, modelSnapshot: model, modelSha256: sha(JSON.stringify(model)), files});
+  const root = new Map([
+    [modelPath, encode(rootModel)], [mapPath, Buffer.from(map(rootModel))],
+    [inventory[1], Buffer.from('overview')], [inventory[2], Buffer.from('process diagram')],
+  ]);
+  const published = new Map([...root, [manifestPath, encode(manifest(rootModel))]]);
+  const baseline = {
+    frontendSourceCommit: 'a'.repeat(40), environment: 'production', publicationState: 'PUBLISHED',
+    assets: Object.fromEntries([...published].map(([path, bytes]) => [path, sha(bytes)])),
+  };
+  const sources = next => {
+    const style = Buffer.from(next && !fingerprintDrift ? 'body{color:navy}' : 'body{color:black}');
+    const extraScript = next && entrypointDrift ? '<script src="./extra.mjs"></script>' : '';
+    const html = `<link href="./style.css?v=${next ? 'new' : 'old'}">${extraScript}`;
+    const app = next && invalidAppMarker ? 'const build={};' : `const build={currentVersion:"${(next ? 'b' : 'a').repeat(20)}"};`;
+    const module = `import "./panel.mjs?v=${next ? 'ba' : 'ab'}";`;
+    const watched = 'export const permitted=false;';
+    const appFiles = [
+      ['app.js', app], ['process-editor-20261111.mjs', module], ['global-view/view.mjs', module],
+      ['watched.mjs', next && staleWatch ? 'export const permitted=true;' : watched],
+      ...(extraScript ? [['extra.mjs','export const payload=true;']] : []),
+    ];
+    const model = {
+      ...rootModel,
+      processes: [{id: 'P10', actual: next && businessDrift ? 'changed business behavior' : 'staged'}],
+      reviewedSourceSignatures: {
+        'test/style.css': next && fingerprintDrift ? '0'.repeat(64) : sha(style),
+        'test/index.html': sha('<link href="./style.css?v=ASSET">' + extraScript),
+        'test/app.js': sha('const build={currentVersion:"BUILD_ID"};'),
+        'test/process-editor-20261111.mjs': sha('import "./panel.mjs?v=ASSET";'),
+        'test/global-view/view.mjs': sha('import "./panel.mjs?v=ASSET";'),
+        'test/watched.mjs': sha(watched),
+      },
+    };
+    return new Map([
+      ...root, ['style.css', style], ['index.html', Buffer.from(html)],
+      ['test/style.css', style], ['test/index.html', Buffer.from(html)],
+      ...appFiles.flatMap(([path, value]) => [[path, Buffer.from(value)], ['test/' + path, Buffer.from(value)]]),
+      ['test/' + modelPath, encode(model)],
+      ['test/' + mapPath, Buffer.from(map(model) + (next && mapDrift ? '<p>Unexpected section</p>' : ''))],
+      ['test/' + manifestPath, encode(manifest(model, next && inventoryDrift ? [...inventory, 'processes/extra.svg'] : inventory))],
+    ]);
+  };
+  const previous = sources(false);
+  const candidate = sources(true);
+  const blobs = new Map();
+  const treeFor = files => new Map([...files].map(([path, bytes]) => {
+    const id = createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex');
+    blobs.set(id, bytes);
+    return [path, '100644:' + id];
+  }));
+  const before = treeFor(previous), after = treeFor(candidate);
+  const read = id => blobs.get(id);
+  const ordinary = auditPromotion(before, after, {readBlob: read});
+  const carried = carryReviewedProcessRoot(new Map(candidate), baseline, path => published.get(path), path => root.get(path));
+  const result = () => reviewCarriedStageProcessMetadata(before, after, read, ordinary, baseline, carried);
+  return {ordinary, carried, result, baseline, before, after, read};
+}
+
+test('only an exact Staging fingerprint refresh with unchanged published process files resolves the three expected failures', () => {
+  const {ordinary, carried, result, baseline, before, after, read} = stagedFingerprintFixture();
+  assert.equal(ordinary.failures.length, 3);
+  const scoped = result();
+  assert.equal(scoped.status, 'PASS_STALE_OR_MISSING_GUARD_ONLY');
+  assert.deepEqual(scoped.failures, []);
+  assert.deepEqual(scoped.promoted.filter(item => item.mode === 'verified-stage-fingerprints-unchanged-production-process-root').map(item => item.path).sort(), [
+    'test/business-process-model.json', 'test/process-map.html', 'test/processes/manifest.json',
+  ]);
+  const manual = {path: 'test/manual-app.js', root: 'manual-app.js', reason: 'MISSING_PRODUCTION_RUNTIME'};
+  const blocked = reviewCarriedStageProcessMetadata(before, after, read, {...ordinary, failures: [...ordinary.failures, manual]}, baseline, carried);
+  assert.deepEqual(blocked.failures, [manual]);
+  assert.equal(blocked.status, 'FAIL');
+  const duplicate = {...ordinary, failures: [...ordinary.failures, ordinary.failures[0]]};
+  assert.equal(reviewCarriedStageProcessMetadata(before, after, read, duplicate, baseline, carried), duplicate);
+});
+
+test('process fingerprint proof rejects business, fingerprint, map and inventory drift', () => {
+  for (const [option, diagnostic] of [
+    ['businessDrift', 'A04_PROCESS_METADATA_BUSINESS_CHANGED'],
+    ['fingerprintDrift', 'A04_PROCESS_METADATA_FINGERPRINT_MISMATCH'],
+    ['mapDrift', 'A04_PROCESS_METADATA_MAP_CHANGED'],
+    ['inventoryDrift', 'A04_PROCESS_METADATA_MANIFEST_CHANGED'],
+  ]) {
+    const {ordinary, result} = stagedFingerprintFixture({[option]: true});
+    const blocked = result();
+    assert.deepEqual(blocked.failures, ordinary.failures, option);
+    assert.equal(blocked.stageProcessMetadataDiagnostic, diagnostic, option);
+    assert.equal(blocked.status, 'FAIL', option);
+  }
+});
+
+test('a valid fingerprint refresh cannot mask stale watched bytes or a malformed generated app marker', () => {
+  for (const [option, diagnostic] of [
+    ['staleWatch', 'A04_PROCESS_METADATA_FINGERPRINT_MISMATCH'],
+    ['invalidAppMarker', 'A04_PROCESS_METADATA_APP_BUILD_MARKER'],
+    ['entrypointDrift', 'A04_PROCESS_METADATA_ENTRYPOINT_SOURCES_CHANGED'],
+  ]) {
+    const {ordinary, result} = stagedFingerprintFixture({[option]: true});
+    const blocked = result();
+    assert.deepEqual(blocked.failures, ordinary.failures, option);
+    assert.equal(blocked.status, 'FAIL', option);
+    assert.equal(blocked.stageProcessMetadataDiagnostic, diagnostic, option);
+  }
+});
+
+test('process fingerprint proof rejects output drift and unbound bytes', () => {
+  const {ordinary, carried, result, baseline, before, after, read} = stagedFingerprintFixture();
+  const bytes = carried.get('processes/P10.svg');
+  carried.set('processes/P10.svg', Buffer.from('different diagram'));
+  assert.equal(result().stageProcessMetadataDiagnostic, 'A04_PROCESS_METADATA_ROOT_OUTPUT_CHANGED');
+  carried.set('processes/P10.svg', bytes);
+  const id = after.get('test/style.css').slice(7);
+  const forged = reviewCarriedStageProcessMetadata(before, after, ref => ref === id ? Buffer.from('forged') : read(ref), ordinary, baseline, carried);
+  assert.equal(forged.stageProcessMetadataDiagnostic, 'A04_PROCESS_METADATA_SOURCE_BLOB');
+  carried.set('test/process-map.html', Buffer.from('unreviewed map bytes'));
+  const staged = result();
+  assert.deepEqual(staged.failures, ordinary.failures);
+  assert.equal(staged.stageProcessMetadataDiagnostic, 'A04_PROCESS_METADATA_STAGE_BUILD_INPUT_CHANGED');
 });
 
 
