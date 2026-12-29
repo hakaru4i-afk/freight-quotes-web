@@ -66,6 +66,7 @@ jobs:
       TASK_SOURCE: ${{ inputs.source_key }}
       TASK_RECORD_ID: ${{ inputs.record_id }}
       TASK_REGISTER: ${{ inputs.register }}
+      OWNER_RECEIVER_FIXTURE_ENABLED: ${{ vars.FREIGHT_OWNER_DISPATCH_RECEIVER_FIXTURE }}
     steps:
       - name: Classify canonical Owner source
         id: classify
@@ -80,6 +81,12 @@ jobs:
               raise SystemExit("OWNER_SOURCE_INVALID")
           if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,120}", record):
               raise SystemExit("OWNER_RECORD_INVALID")
+          if value.lower().startswith("qa:owner-dispatch-receiver") or record.upper()=="OWNER-DISPATCH-QA-PROBE":
+              if (value!="qa:owner-dispatch-receiver:v1" or record!="OWNER-DISPATCH-QA-PROBE" or
+                  os.environ["TASK_REGISTER"]!="developments" or os.environ.get("OWNER_RECEIVER_FIXTURE_ENABLED")!="enabled"):
+                  raise SystemExit("OWNER_RECEIVER_FIXTURE_DENIED")
+              print("receiver-qa-probe")
+              raise SystemExit(0)
           legacy=re.fullmatch(r"github:(?:freight-quotes-web|freight-quotes):([1-9][0-9]{0,15})", value)
           legacy_safe=bool(legacy and int(legacy[1])<=9007199254740991)
           reserved=bool(re.match(r"^[\s\uFEFF]*gh[\s\uFEFF]*-", record.lower()) or (re.match(r"^[\s\uFEFF]*github[\s\uFEFF]*:", value.lower()) and not legacy_safe))
@@ -91,8 +98,15 @@ jobs:
           print("native" if reserved else "synthetic")
           PYSOURCE
           )"
-          case "$kind" in native|synthetic) ;; *) exit 1 ;; esac
+          case "$kind" in native|synthetic|receiver-qa-probe) ;; *) exit 1 ;; esac
           printf 'kind=%s\n' "$kind" >> "$GITHUB_OUTPUT"
+  claim-isolated-receiver:
+    needs: classify-owner-source
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && vars.FREIGHT_OWNER_DISPATCH_RECEIVER_FIXTURE == 'enabled' && needs.classify-owner-source.result == 'success' && needs.classify-owner-source.outputs.kind == 'receiver-qa-probe'
+    permissions:
+      contents: read
+      id-token: write
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/owner-dispatch-receiver-claim.yml@4c7512690ca14c9d992a12a60a8c2afb6890f86b
   register-task:
     needs: classify-owner-source
     if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk' && github.run_attempt == 1 && needs.classify-owner-source.result == 'success' && needs.classify-owner-source.outputs.kind == 'synthetic'
@@ -138,6 +152,8 @@ jobs:
           import os,re
           value=os.environ["TASK_SOURCE"]
           record=os.environ["TASK_RECORD_ID"]
+          if value.lower().startswith("qa:owner-dispatch-receiver") or record.upper()=="OWNER-DISPATCH-QA-PROBE":
+              raise SystemExit("OWNER_RECEIVER_FIXTURE_EFFECT_DENIED")
           if not (3<=len(value)<=240 and value==value.strip().strip("\ufeff") and value.lower() not in ("undefined","null")) or any(ord(ch)<32 or ord(ch)==127 or ch in "[]" for ch in value):
               raise SystemExit("OWNER_SOURCE_INVALID")
           if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,120}", record):
