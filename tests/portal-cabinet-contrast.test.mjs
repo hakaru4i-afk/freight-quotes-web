@@ -71,7 +71,6 @@ const sh91QuotaContrastSource={
   "ved-single-workspace-20261108.js":"dfe78639db2d69e9521bcb5bb0c6928c2d2524faae7f71d152b06181e8965163",
   "test/ved-single-workspace-20261108.js":"dfe78639db2d69e9521bcb5bb0c6928c2d2524faae7f71d152b06181e8965163",
   "tests/ved-navigation-dom.test.mjs":"8c0a1bcdc7683a7fa702460c23a573e64940b9e05ed3bb305eebda05238c24f0",
-  "tests/sh91-quota-access-startup-browser.test.mjs":"bd44ba1e527605c670a20c8b20c06fb776be05104f340c5ff5f0b3cf0cb622a6",
   "test/portal-feedback-center-20261107.js":"4416e0a408f2cf66eabb2973e2e61ee966ee3722194025558456c74930f52f96",
   "offer-scoring.mjs":"d9ce418884b1372b1b863752f1e336ff48f90f7b614adbeb5424189d3d92867d",
   "test/offer-scoring.mjs":"d9ce418884b1372b1b863752f1e336ff48f90f7b614adbeb5424189d3d92867d",
@@ -115,6 +114,12 @@ if(stage12Review467||sh91QuotaReview){
   for(const [path,sha] of Object.entries(exact))assert.equal(digest(readFileSync("test/"+path)),sha,scope+"_ASSET_MISMATCH:"+path);
  }
  for(const [path,sha] of Object.entries(source.files))assert.equal(digest(readFileSync(path)),sha,scope+"_SOURCE_MISMATCH:"+path);
+ if(sh91QuotaReview){
+  // Complete regression validates its exact browser fixture overlay separately.
+  // Here bind the original auth regression test in the immutable source tree.
+  const committedAuthTest=execFileSync("git",["show","HEAD:tests/sh91-quota-access-startup-browser.test.mjs"]);
+  assert.equal(digest(committedAuthTest),"bd44ba1e527605c670a20c8b20c06fb776be05104f340c5ff5f0b3cf0cb622a6","SH91_QUOTA_AUTH_TEST_SOURCE_MISMATCH");
+ }
  for(const path of ["app.js","test/app.js"])assert.doesNotMatch(readFileSync(path,"utf8"),/(?:#|\/api\/)procurement-rfq/,scope+"_RFQ_SOURCE_PRESENT:"+path);
 }
 const exactSourceRfqRequests=[];
