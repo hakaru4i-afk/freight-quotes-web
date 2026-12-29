@@ -41,7 +41,7 @@ test('Owner-only release requires the locked pair, backup and verified API befor
  assert.match(workflow,/release_runner:[\s\S]*?default: github/);
  assert.match(workflow,/release-tests:\n    if: github.event_name == 'pull_request'\n    runs-on: ubuntu-latest/);
  assert.match(workflow,/locked-release\.mjs evidence/);
- assert.match(workflow,/locked-release\.mjs backup/);
+ assert.match(workflow,/locked-release\.mjs publication-backup/);
  assert.match(workflow,/needs\.backup\.result == 'success'/);
  assert.match(workflow,/locked-release-api\.mjs publish/);
  assert.match(workflow,/uses: actions\/deploy-pages@[0-9a-f]{40}\b/);
