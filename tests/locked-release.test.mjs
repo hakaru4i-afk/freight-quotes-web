@@ -13,7 +13,7 @@ import {createStagingPair,stagingPairBytes,verifyDownloadedPackage,qaPackageFile
 import {readSchemaVersion, verifyApiEvidence, verifyProductionPackage, verifyAuthContinuity, enableProductionPermanentDelete} from '../scripts/release/locked-release-api.mjs';
 import {requireReadySchema,assertProductionLinkedAwardSchema,migrationPath,validateMigrationContext,migrateProductionLinkedAwardSchema,reviewedMigrationSql} from '../scripts/release/locked-linked-award-schema.mjs';
 import {assertPreservesEntrypoints, bindAttestedStagingReceipt, bindPages, publicationRecord, validateApiProof} from '../scripts/release/locked-release-pages.mjs';
-import {cabinetContrastRequired} from '../scripts/release/locked-release.mjs';
+import {assertTestedBackupSource,cabinetContrastRequired,protectedBackupSafetySource} from '../scripts/release/locked-release.mjs';
 
 const lock = {frontendSha: 'a'.repeat(40), backendSha: 'b'.repeat(40)};
 const bundle = 'c'.repeat(64);
@@ -31,6 +31,21 @@ test('release lock contains exactly two immutable commit SHAs', () => {
   assert.throws(() => validateLock({frontendSha: 'main', backendSha: lock.backendSha}), /INVALID_TWO_SHA/);
   assert.equal(nextVersion(current), version);
   assert.match(approval(lock), /^APPROVE FRONTEND=[a-f0-9]{40} BACKEND=[a-f0-9]{40}$/);
+});
+
+test('the quota update must back up with the independently tested protected source', () => {
+  const quotaUpdate = {
+    frontendSha: 'fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a',
+    backendSha: '6cddebe066eebe6d1c07876d7349eae9acf023d2'
+  };
+  const backupControl = '855aaf4081d3e00a620459d747901369214b80f2';
+  assert.equal(protectedBackupSafetySource(quotaUpdate), backupControl);
+  assert.doesNotThrow(() => assertTestedBackupSource(quotaUpdate, backupControl));
+  assert.throws(() => assertTestedBackupSource(quotaUpdate, quotaUpdate.backendSha),
+    /PROTECTED_BACKUP_SOURCE_CHANGED_SINCE_QA/);
+  assert.equal(protectedBackupSafetySource({...quotaUpdate, frontendSha: lock.frontendSha}), null);
+  assert.equal(protectedBackupSafetySource({...quotaUpdate, backendSha: lock.backendSha}), null);
+  assert.doesNotThrow(() => assertTestedBackupSource(lock, backupControl));
 });
 
 test('only an exact successful protected backup with real restore allows deployment', () => {

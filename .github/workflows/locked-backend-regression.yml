@@ -171,8 +171,14 @@ jobs:
       - id: lock
         working-directory: .
         run: |
-          backend=$(node --input-type=module -e 'import {readQaStagingLock} from "./scripts/release/locked-qa-owner-staging-lock.mjs"; console.log(readQaStagingLock().backendSha)')
-          echo "backend=$backend" >> "$GITHUB_OUTPUT"
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          import { readQaStagingLock } from './scripts/release/locked-qa-owner-staging-lock.mjs';
+          import { protectedBackupSafetySource } from './scripts/release/locked-release.mjs';
+          const lock = readQaStagingLock();
+          appendFileSync(process.env.GITHUB_OUTPUT,
+            'backend=' + lock.backendSha + '\nbackup_control=' + (protectedBackupSafetySource(lock) ?? lock.backendSha) + '\n');
+          NODE
       - name: Verify main-only QA environment before private checkout
         env:
           GH_TOKEN: ${{ github.token }}
@@ -210,7 +216,19 @@ jobs:
           echo "TRACKED_NODE_TEST_FILES=$tracked CHECKED_OUT_NODE_TEST_FILES=$actual"
           test "$tracked" -eq "$actual" || { echo '::error::INCOMPLETE_CHECKOUT'; exit 1; }
           echo MAC_SOURCE_TREE_COMPLETE
+      - name: Check out the independently deployed backup control for the legacy portal update
+        if: steps.lock.outputs.backup_control != steps.lock.outputs.backend
+        env:
+          BACKUP_CONTROL_SHA: ${{ steps.lock.outputs.backup_control }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$BACKUP_CONTROL_SHA" refs/remotes/origin/main
+          git worktree add --detach "$GITHUB_WORKSPACE/backup-control" "$BACKUP_CONTROL_SHA"
+          test "$(git -C "$GITHUB_WORKSPACE/backup-control" rev-parse HEAD)" = "$BACKUP_CONTROL_SHA"
+          echo "BACKUP_CONTROL_SOURCE=$BACKUP_CONTROL_SHA"
       - name: Require and execute all reviewed backup capture/digest scenarios
+        working-directory: ${{ steps.lock.outputs.backup_control == steps.lock.outputs.backend && 'candidate' || 'backup-control' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -249,7 +267,14 @@ jobs:
           print('BACKUP_CAPTURE_DIGEST_REQUIRED_TESTS_PASS', len(required))
           PYTEST
       - run: python3 -m unittest discover -s tests -p 'test_backup*.py'
+      - name: Run the backup regression suite against the exact deployed backup control
+        if: steps.lock.outputs.backup_control != steps.lock.outputs.backend
+        working-directory: backup-control
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          python3 -m unittest discover -s tests -p 'test_backup*.py'
       - name: Require and execute reviewed Storage write backup admission tests
+        working-directory: ${{ steps.lock.outputs.backup_control == steps.lock.outputs.backend && 'candidate' || 'backup-control' }}
         shell: bash
         run: |
           set -euo pipefail
