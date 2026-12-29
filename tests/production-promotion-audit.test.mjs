@@ -100,7 +100,7 @@ test('one drifted VED blob, a different source revision, or a corrupt blob read 
   ]);
   const sourceRevisions = {
     baselineFrontendSha: 'd72a1fc828068b02ffc4f900c50a2cc4fad2d862',
-    candidateFrontendSha: 'e9434ca54b86007ca99ed14ee00fd2ff1e32a4ab',
+    candidateFrontendSha: '1f1e84b959ddef51684f522e80f081692888a70b',
   };
   const ordinary = auditPromotion(baseline, candidate);
   const reads = [];

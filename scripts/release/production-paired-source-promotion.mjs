@@ -8,7 +8,7 @@ const vedChat = 'lw-ved-shared-chat-20261109.js';
 const vedChatReview = {
   revisions: {
     baselineFrontendSha: 'd72a1fc828068b02ffc4f900c50a2cc4fad2d862',
-    candidateFrontendSha: 'e9434ca54b86007ca99ed14ee00fd2ff1e32a4ab',
+    candidateFrontendSha: '1f1e84b959ddef51684f522e80f081692888a70b',
   },
   blobs: [
     ['100644:578827cdb6bc106921375fac8cb174e8fbfcdd2b', '100644:81451ff9ec5e9cf8229041d946145461134d41c0'],
