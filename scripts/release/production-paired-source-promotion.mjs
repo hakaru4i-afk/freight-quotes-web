@@ -2,6 +2,19 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 
 const cssPaths = new Set(['owner-command-center-20261108.css', 'style.css']);
+const vedChat = 'lw-ved-shared-chat-20261109.js';
+// The runtime evidence covers these exact Production and Staging scripts and
+// their surrounding frontend revisions.
+const vedChatReview = {
+  revisions: {
+    baselineFrontendSha: 'd72a1fc828068b02ffc4f900c50a2cc4fad2d862',
+    candidateFrontendSha: 'e9434ca54b86007ca99ed14ee00fd2ff1e32a4ab',
+  },
+  blobs: [
+    ['100644:578827cdb6bc106921375fac8cb174e8fbfcdd2b', '100644:81451ff9ec5e9cf8229041d946145461134d41c0'],
+    ['100644:034dee864a6b0797c775fb5b9f626c959cea6354', '100644:c556d5ce5efd020426a63ab215991ace8cc365f5'],
+  ],
+};
 const cacheKeyLengths = {
   '': new Map([
     ['bundle.css', 16],
@@ -113,18 +126,30 @@ function proveEntrypoint(before, after, prefix, readBlob) {
   assert.equal(reconstructed, previous);
 }
 
-// Invoke after the protected source review. It resolves only the contrast source
-// deltas proved here. Content and runtime checks still apply to the exact pair.
-export function reviewPairedContrastPromotion(before, after, readBlob, report) {
+function proveVedChat(before, after, readBlob, sourceRevisions) {
+  assert.deepEqual(sourceRevisions, vedChatReview.revisions);
+  const paths = [vedChat, 'test/' + vedChat];
+  const trees = [before, after];
+  assert.deepEqual(trees.map(tree => paths.map(path => tree.get(path))), vedChatReview.blobs);
+  for (const tree of trees) {
+    for (const path of paths) readGitText(tree, path, readBlob);
+  }
+}
+
+// Invoke after protected source review. Content and runtime checks still apply
+// to the exact locked pair.
+export function reviewPairedSourcePromotion(before, after, readBlob, report, sourceRevisions) {
   const promoted = [];
   const review = report.review.filter(finding => {
     const {path, root, reason} = finding;
     if (path !== `test/${root}` || reason !== 'DIVERGENT_ENVIRONMENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW') return true;
-    if (!cssPaths.has(root) && root !== 'index.html') return true;
+    if (!cssPaths.has(root) && root !== 'index.html' && root !== vedChat) return true;
     try {
       if (root === 'index.html') {
         proveEntrypoint(before, after, '', readBlob);
         proveEntrypoint(before, after, 'test/', readBlob);
+      } else if (root === vedChat) {
+        proveVedChat(before, after, readBlob, sourceRevisions);
       } else {
         const hunks = source => cssHunks(readGitText(before, source, readBlob), readGitText(after, source, readBlob));
         assert.deepEqual(hunks(root), hunks(path));
@@ -133,7 +158,8 @@ export function reviewPairedContrastPromotion(before, after, readBlob, report) {
       if (error?.code === 'ERR_ASSERTION') return true;
       throw error;
     }
-    promoted.push({path, root, mode: 'verified-paired-contrast-source-delta'});
+    const mode = root === vedChat ? 'verified-exact-ved-chat-source-delta' : 'verified-paired-contrast-source-delta';
+    promoted.push({path, root, mode});
     return false;
   });
   const status = report.failures.length ? 'FAIL' : review.length ? 'BLOCKED_DIVERGENT_RUNTIME' : 'PASS_STALE_OR_MISSING_GUARD_ONLY';

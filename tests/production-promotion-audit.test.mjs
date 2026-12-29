@@ -4,7 +4,7 @@ import {auditPromotion,tree} from '../scripts/release/production-promotion-audit
 const map=obj=>new Map(Object.entries(obj));
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
-import {reviewPairedContrastPromotion} from '../scripts/release/production-contrast-promotion.mjs';
+import {reviewPairedSourcePromotion} from '../scripts/release/production-paired-source-promotion.mjs';
 
 const promotedContrastMarkup = `
 
@@ -65,7 +65,7 @@ test('paired contrast proof preserves inherited entrypoints and CSS while leavin
   const {before, after, readBlob} = contrastPromotionFixture();
   const ordinary = auditPromotion(before, after, {readBlob});
   const ved = {path:'test/lw-ved-shared-chat-20261109.js', root:'lw-ved-shared-chat-20261109.js', reason:'DIVERGENT_ENVIRONMENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW'};
-  const report = reviewPairedContrastPromotion(before, after, readBlob, {...ordinary, review:[...ordinary.review, ved]});
+  const report = reviewPairedSourcePromotion(before, after, readBlob, {...ordinary, review:[...ordinary.review, ved]});
   assert.deepEqual(report.promoted.filter(row => row.mode === 'verified-paired-contrast-source-delta').map(row => row.path).sort(), [
     'test/index.html', 'test/owner-command-center-20261108.css', 'test/style.css',
   ]);
@@ -82,9 +82,43 @@ test('paired contrast proof retains the finding on route, markup, stylesheet, or
     const {before, after, readBlob} = contrastPromotionFixture(change);
     const ordinary = auditPromotion(before, after, {readBlob});
     assert.ok(ordinary.review.some(row => row.path === path), change);
-    const report = reviewPairedContrastPromotion(before, after, readBlob, ordinary);
+    const report = reviewPairedSourcePromotion(before, after, readBlob, ordinary);
     assert.ok(report.review.some(row => row.path === path), change);
   }
+});
+
+test('one drifted VED blob, a different source revision, or a corrupt blob read retains the finding', () => {
+  const root = 'lw-ved-shared-chat-20261109.js';
+  const stage = 'test/' + root;
+  const baseline = new Map([
+    [root, '100644:578827cdb6bc106921375fac8cb174e8fbfcdd2b'],
+    [stage, '100644:81451ff9ec5e9cf8229041d946145461134d41c0'],
+  ]);
+  const candidate = new Map([
+    [root, '100644:034dee864a6b0797c775fb5b9f626c959cea6354'],
+    [stage, '100644:c556d5ce5efd020426a63ab215991ace8cc365f5'],
+  ]);
+  const sourceRevisions = {
+    baselineFrontendSha: 'd72a1fc828068b02ffc4f900c50a2cc4fad2d862',
+    candidateFrontendSha: 'e9434ca54b86007ca99ed14ee00fd2ff1e32a4ab',
+  };
+  const ordinary = auditPromotion(baseline, candidate);
+  const reads = [];
+  const readCorruptBlob = id => {
+    reads.push(id);
+    return Buffer.from('different source bytes');
+  };
+  const drifted = new Map(candidate).set(stage, '100644:' + 'a'.repeat(40));
+  const wrongRevision = {...sourceRevisions, candidateFrontendSha: 'a'.repeat(40)};
+
+  for (const [tree, revisions] of [[drifted, sourceRevisions], [candidate, wrongRevision]]) {
+    const report = reviewPairedSourcePromotion(baseline, tree, readCorruptBlob, ordinary, revisions);
+    assert.deepEqual(report.review, ordinary.review);
+  }
+  assert.deepEqual(reads, []);
+  const corrupt = reviewPairedSourcePromotion(baseline, candidate, readCorruptBlob, ordinary, sourceRevisions);
+  assert.deepEqual(corrupt.review, ordinary.review);
+  assert.deepEqual(reads, [baseline.get(root).slice(7)]);
 });
 const blobs=new Map();
 const blob=s=>{const b=Buffer.isBuffer(s)?s:Buffer.from(s);const h=createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');blobs.set(h,b);return '100644:'+h;};
