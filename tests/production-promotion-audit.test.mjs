@@ -170,6 +170,11 @@ function pairedAppFixture(change) {
   let html = `<body data-env="${environment}">${appTag}<script src="./${sharedScript}?v=${assetKey(sharedScript)}" defer></script>${extraTag}${feedbackTag}</body>`;
    if(stageChange==='markup') html = html.replace('data-env','data-site');
    if(stageChange==='comment-cache') html = html.replace(appTag,`<!-- ${appTag} -->`);
+   if(stageChange==='template-cache') html = html.replace(appTag,`<template>${appTag}</template>`);
+   if(stageChange==='raw-cache') html = html.replace(appTag,
+    `<script>const markup='${appTag.split('</script>')[0]}';</script 	 data-example="quoted > literal">`);
+   if(change==='after-raw-end') html = html.replace(appTag,
+    `<script>let flag = true;</script 	 data-example="quoted > literal">${appTag}`);
    source.set(prefix+'index.html',blob(html));
   }
   return source;
@@ -195,11 +200,17 @@ test('protected paired app proof reconstructs both apps and entrypoints, preserv
   ['test/app.js','test/index.html']);
 });
 
+test('protected paired app proof resumes after a browser-recognized raw-text end tag',()=>{
+ const {before,after,report} = pairedAppFixture('after-raw-end');
+ assert.equal(reviewProtectedPairedApplication(before,after,readBlob,report,pairedDeclaration).review.length,0);
+});
+
 test('protected paired app proof fails closed on unlisted bytes, unlisted cache, bad cache or unshared source',()=>{
  const cases = [
   ['source','UNDECLARED_SOURCE_DELTA'], ['extra-asset','UNDECLARED_HTML_DELTA'],
   ['cache','CACHE_BLOB_MISMATCH'], ['markup','UNDECLARED_HTML_DELTA'],
   ['sidecar','SIDECAR_NOT_IDENTICAL'], ['comment-cache','CACHE_REFERENCE_MISSING'],
+  ['template-cache','CACHE_REFERENCE_MISSING'], ['raw-cache','CACHE_REFERENCE_MISSING'],
   ['duplicate-marker','INVALID_BUILD_MARKER'],
  ];
  for(const [change,code] of cases){

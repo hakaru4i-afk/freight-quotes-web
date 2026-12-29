@@ -115,14 +115,28 @@ function verifyReplacements(oldBytes, newBytes, replacements) {
 
 function cacheReferences(html, assets) {
   const references = new Map();
-  // Match the exact cache-bearing tag forms emitted by our entrypoints. Skip
-  // comments and the contents of script and style tags while looking for tags.
-  const tokens = /<!--[\s\S]*?(?:-->|$)|<script\b[^>]*>[\s\S]*?<\/script\s*>|<style\b[^>]*>[\s\S]*?<\/style\s*>|<link\b[^>]*>/gi;
+  // Verify cache keys only on the canonical tags used by the entrypoints.
+  // Tag boundaries include quoted attributes and HTML tag-name delimiters.
+  const tokens = /<!--[\s\S]*?(?:--!?>|$)|<\/?([a-zA-Z][a-zA-Z0-9-]*)(?=[\t\n\f\r />])(?:[^"'<>]|"[^"]*"|'[^']*')*>/g;
+  const rawElements = new Set(['script', 'style', 'textarea', 'title', 'noscript', 'iframe', 'xmp', 'noembed', 'noframes', 'plaintext']);
+  let raw = null;
+  let templates = 0;
   const url = String.raw`"\.\/([^"?]+)\?v=(${cacheTokenSource})(?:&[^"<>\s]+)?"`;
   const script = new RegExp(`^<script(?: type="module"| defer)? src=${url}(?: defer)?>`);
   const stylesheet = new RegExp(`^<link rel="stylesheet" href=${url}>`);
   for (const token of html.matchAll(tokens)) {
-    const cache = script.exec(token[0]) ?? stylesheet.exec(token[0]);
+    const [markup, name] = token;
+    const element = name?.toLowerCase();
+    if (element === undefined) continue;
+    const closing = markup.startsWith('</');
+    if (raw) {
+      if (closing && raw === element && raw !== 'plaintext') raw = null;
+      continue;
+    }
+    if (element === 'template') templates += closing ? -1 : 1;
+    if (!closing && rawElements.has(element)) raw = element;
+    if (templates || closing) continue;
+    const cache = script.exec(markup) ?? stylesheet.exec(markup);
     if (!cache || !assets.has(cache[1])) continue;
     const [tag, asset, key] = cache;
     const literal = `./${asset}?v=`;
