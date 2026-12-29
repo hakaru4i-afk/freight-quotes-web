@@ -6,7 +6,7 @@ import {chromium} from 'playwright';
 // Exact candidate files, entirely simulated API. No live requests, credentials or writes.
 const origin='https://hakaru4i-afk.github.io';
 const mime={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.woff2':'font/woff2','.ttf':'font/ttf'};
-for(const env of ['production','staging'])test(env+' startup survives transient access failure, reload and denial',{timeout:120000},async()=>{
+for(const env of ['production','staging'])test(env+' startup is bounded and access denial requires an explicit reload',{timeout:120000},async()=>{
  const site=origin+'/freight-quotes-web/'+(env==='staging'?'test/':''),root=resolve(env==='staging'?'test':'.');
  const host=env==='staging'?'ibclzdkxiozbzmniiygv.supabase.co':'ooclsrndeygojtofuyte.supabase.co';
  const browser=await chromium.launch({headless:true});
@@ -52,23 +52,27 @@ for(const env of ['production','staging'])test(env+' startup survives transient 
   await page.reload({waitUntil:'domcontentloaded'});
   await page.locator('.cabinet-sidebar').first().waitFor({state:'visible',timeout:15000});
   assert.equal(accessReads,2);
+  assert.equal(previewReads,0,'Owner preview stays idle until opened');
+  const loadPreview=page.getByRole('button',{name:'Загрузить кабинеты',exact:true});
+  if(!await loadPreview.isVisible())await page.getByRole('button',{name:/Просмотр кабинетов/}).click();
+  const previewCheck=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/api/test-cabinets'));
+  await loadPreview.click();
+  await previewCheck;
+  assert.equal(previewReads,1,'explicit Owner preview requests the role list once');
   deny=true;
-  if(env==='production'){
-   // Published root remains unchanged until protected promotion.
-   await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
-  }else{
-   await page.evaluate(()=>{window.dispatchEvent(new Event('focus'));document.dispatchEvent(new Event('visibilitychange'));});
-   await page.waitForTimeout(250);
-   assert.equal(accessReads,2,'focus and visibility must not issue access reads');
-   accessReads=0;previewReads=0;failFirst=false;
-   await page.reload({waitUntil:'domcontentloaded'});
-  }
+  await page.clock.install();
+  await page.evaluate(()=>{window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event('online'));document.dispatchEvent(new Event('visibilitychange'));});
+  await page.clock.fastForward(120000);
+  assert.equal(accessReads,2,'two minutes, focus and visibility add no access requests');
+  accessReads=0;previewReads=0;failFirst=false;
+  await page.reload({waitUntil:'domcontentloaded'});
   const denial=page.locator('#root [role=alert]').filter({hasText:/Права доступа не подтверждены/}).first();
   try{await denial.waitFor({state:'visible',timeout:15000});}catch(error){
    const state=await page.evaluate(()=>({hash:location.hash,rootText:document.querySelector('#root')?.textContent?.slice(0,350),alert:[...document.querySelectorAll('#root [role=alert]')].map(e=>({text:e.textContent?.slice(0,200),visible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length)})),sidebar:document.querySelectorAll('.cabinet-sidebar').length,accessIsNull:window.freightAccess===null,lang:document.documentElement.lang}));
    throw Error('EXPLICIT_DENIAL_NOT_VISIBLE '+JSON.stringify({env,accessReads,sessionReads,state,errors:errors.slice(0,3)})+' '+error.message);
   }
-  if(env==='staging'){assert.equal(accessReads,1,'explicit reload sees the terminal access denial without retry');assert.equal(previewReads,0,'denied access cannot read Owner preview cabinets');}
+  assert.equal(accessReads,1,'explicit reload sees the terminal access denial without retry');
+  assert.equal(previewReads,0,'denied access cannot read Owner preview cabinets');
   assert.equal(await page.locator('.cabinet-sidebar').count(),0,'denied access must not mount authenticated workspace');
   assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
  }finally{await context.close();await browser.close();}

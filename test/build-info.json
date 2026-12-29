@@ -27,7 +27,7 @@
   "stagingPatch": "SH-01.30.50 v candidate: canonical archives, cooperation and process drafts; RELEASE_BLOCKED. Full acceptance remains open.",
   "patchSourceBranch": "fix/issue47-complete-staging",
   "patchSourceCommit": "5a7b3bce66565dfc9de76e3fb746e4a8d2d89986",
-  "servedAppBlobSha": "8c5d526bc164ddb2b026bdb9a8a6e0aa80a7998e",
+  "servedAppBlobSha": "4d2b40eb92fdc10fe94217fdcb9e966dad58048c",
   "sourceHashNote": "Original Task1 bundle provenance retained. The staging API deployment and served asset hashes are recorded separately. Source candidate identity only; no staging or production deployment performed.",
   "task2Complete": false,
   "task2": {
@@ -71,8 +71,8 @@
     },
     "frontendCandidateComponents": {
       "app.js": {
-        "gitBlob": "8c5d526bc164ddb2b026bdb9a8a6e0aa80a7998e",
-        "sha256": "b61af021e918121fb62c868695883a935a450aa143bf4f50a32fff7865ba2540"
+        "gitBlob": "4d2b40eb92fdc10fe94217fdcb9e966dad58048c",
+        "sha256": "d2d22b10d69185adb50279b804ac1c0e5e3c3ca20b6ad7bec0e63127dd33185b"
       },
       "task2-panel.js": {
         "gitBlob": "e27b3d0f22b436fd1ef9ecc0eb49932e08972007",
@@ -83,12 +83,12 @@
         "sha256": "25135c8dc74b165f5dca54bcf3a6de8d36157961248280a197b5a5fa6b836ed3"
       },
       "late-bid-staging.js": {
-        "gitBlob": "2c0392a164e03d2b24905979911c0bbf60664fd0",
-        "sha256": "56104120f473ab342b6c2518f60ba9c1e1e33e813b0a803564bd5d07c9c7698c"
+        "gitBlob": "81ac674dfdca0d6e3bad7f4bfe4fca19d0cc8960",
+        "sha256": "c82b6d6c720d569559007e8e00ec8b98e82721befc573ad0aec462d745821f4e"
       },
       "lw-pending-tasks-all-roles-20261109.js": {
-        "gitBlob": "2a57f05a845c48f1196d03f11a7c3acf37c5f14a",
-        "sha256": "9d060cb21918d94562b1d36b613012926a682bb038fc75bb147cce4ceb368e67"
+        "gitBlob": "1c36a3a3295c2dd96f93e182c5f08bfb31f84cf6",
+        "sha256": "43b2b8fcb25efbde505e299ae683e6ca2f273958b32ca9c8cfe75180d9161025"
       }
     },
     "helpLocales": {
@@ -190,7 +190,7 @@
       "backendBuildMeaning": "API /health reports original build identifier; v68 contains formal export patch, verified by active code digest"
     }
   },
-  "lateBidUiSha": "2c0392a164e03d2b24905979911c0bbf60664fd0",
+  "lateBidUiSha": "81ac674dfdca0d6e3bad7f4bfe4fca19d0cc8960",
   "candidateStatus": "PUBLISHED_STAGING_PARTIAL",
   "isolatedQaApi": {
     "function": "freight-api-qa-issue47qa",
@@ -597,7 +597,7 @@
     "action-layout-hotfix.css": "86974b0594d3dca6530309cdda6c86771078961d1a272066ff5675d75560db11",
     "alignment-help-20261111.js": "279833eb3a91385bd2df8f0410f3ddf8038dcd6ceb8733abcaefcee5cacc3672",
     "alignment-role-help.json": "e58fafaf4fa0ffb268167650e0d50a5c649bb3066548e9c6662de8a13f8297a3",
-    "app.js": "b61af021e918121fb62c868695883a935a450aa143bf4f50a32fff7865ba2540",
+    "app.js": "d2d22b10d69185adb50279b804ac1c0e5e3c3ca20b6ad7bec0e63127dd33185b",
     "backup-maintenance-client.js": "52347e20a73e82f7c4f7ea4a754803fd84d4a96335877118bbec974bfcd3a473",
     "carrier-acceptance-workflow-20261107.css": "929353a9a86ca9128a9b99c51240112c26e73d39dc7741fb206d08c9d5ea53e3",
     "carrier-acceptance-workflow-20261107.js": "686b4ba2b95d92fa7807c8ba388d5bb6ddbe3332da4b966405d0a86994054a91",
@@ -618,13 +618,13 @@
     "global-view/view.mjs": "a8782c2d2f443a7772594c4981b5b1d616cfadd719dc8017c2d59e148892123f",
     "incoterms-place-label-fix-20261107.js": "d35b05b901f1efd234070087f121933cd39b0d0953b90b71ac04fbb132967fae",
     "issue28-document-navigation-20261107.js": "c345e8a70f49fb2dd732d2bc026a0a25195d28beb7beb40cffb70649abcf7093",
-    "late-bid-staging-3ff2c9ab03f5.js": "56104120f473ab342b6c2518f60ba9c1e1e33e813b0a803564bd5d07c9c7698c",
+    "late-bid-staging-3ff2c9ab03f5.js": "c82b6d6c720d569559007e8e00ec8b98e82721befc573ad0aec462d745821f4e",
     "lw-approved-dark-20261108.css": "1fb30c728691ea7459ef0622d3fe510f080f8cdc79cea9add5431863681e9748",
     "lw-approved-dark-20261108.js": "fcae5ead0dbbbcbaa600c2db03689890e0b7a244eec540ee5ef878df71bb0029",
     "lw-contrast-canonical-20261111.css": "baa6f2c1087e6b7322dd702fff2e1f4ae0fc821f040c83e46c3d977f9cd49347",
     "lw-hover-safe-20261108.css": "da00cd35149a1346fdd5c20e573224ee6258c0bbbded287bf609431b8575ef46",
     "lw-pending-tasks-all-roles-20261109.css": "c24e7e0af2cead92bed054cc4974f59fda88b06696ba48bc0cbdb9fe6d73870f",
-    "lw-pending-tasks-all-roles-20261109.js": "9d060cb21918d94562b1d36b613012926a682bb038fc75bb147cce4ceb368e67",
+    "lw-pending-tasks-all-roles-20261109.js": "43b2b8fcb25efbde505e299ae683e6ca2f273958b32ca9c8cfe75180d9161025",
     "lw-premium-landing-20261108.css": "de01f810439d74c037303f938d1b53a86702c5ba3b09794c77aff8eda46dc6d0",
     "lw-premium-landing-20261108.js": "1c01094e1c60d867c74941de420097719a81aec6f8ec76a3eb36f4d2e96789ce",
     "lw-public-cooperation-20261108.css": "3d84bda6b1cbb3ccbff46ed8113cd627a91b01a39bb16332f3b6184253c3dc1a",

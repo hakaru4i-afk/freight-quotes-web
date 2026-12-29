@@ -39,16 +39,18 @@ for(const dir of ['test']){
   assert.equal(dashboard.at(-1),null);assert.equal(requests.length,2);
   cleanup();assert.equal(cleared,1);assert.equal(listeners.size,0);
  });
- test(dir+': startup retains bounded existing access helper with no interval or focus refresh',()=>{
+ test(dir+': startup is bounded and storage events only check local identity',()=>{
   const source=readFileSync(resolve(root,dir,'app.js'),'utf8');
-  const start=source.indexOf('function Dy({children:i})');
+  const start=source.indexOf('function fqAccessMonitor(');
   const end=source.indexOf('m?o("main"',start);
   assert.ok(start>=0&&end>start);
   const access=source.slice(start,end);
-  assert.ok(access.includes('await fqStartupRead("/api/access"'));
-  assert.ok(access.includes('window.freightAccess=null'));
-  assert.ok(access.includes('y&&y.abort()'));
-  assert.doesNotMatch(access,/setInterval|addEventListener/);
+  assert.match(access,/read\(\{signal:controller\.signal,maxAttempts:2\}\)/);
+  assert.match(access,/fqStartupRead\("\/api\/access"/);
+  assert.match(access,/window\.freightAccess=null/);
+  assert.match(access,/controller\.abort\(\)/);
+  assert.match(access,/monitor\.checkIdentity\(\)/);
+  assert.doesNotMatch(access,/setInterval|setTimeout|addEventListener\(["'](?:focus|online|visibilitychange)["']/);
  });
 }
 

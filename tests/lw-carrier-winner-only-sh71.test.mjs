@@ -5,7 +5,7 @@ import {readFileSync} from "node:fs";
 
 const published=readFileSync("release/candidates/lw-carrier-winner-only-home-sh71.js","utf8");
 const source=readFileSync("lw-pending-tasks-all-roles-20261109.js","utf8");
-const marker="refresh(true);\nqueue();\n})();\n";
+const marker="refreshOverview();\nqueue();\n})();\n";
 assert.ok(source.endsWith(marker),"Cannot locate safe test bootstrap");
 const withExports=source.replace(marker,"globalThis.__QA={fetchCarrier,fetchTask2,loadRole,word,state};\n})();");
 
@@ -93,12 +93,19 @@ test("Owner process-control addition preserves every line of published SH71 carr
  const end=p.indexOf('function mount(){',start);
  assert.ok(start>=0&&end>start,"Expected isolated Owner-only block");
  const before=p.slice(0,start)+p.slice(end);
- const original=before
+ const carrierSource=before
   .replace('function mount(){\n mountControl();','function mount(){')
   .replace('if(!roles.has(role)){clearControl();state.role="";','if(!roles.has(role)){state.role="";')
   .replace('if(role!==state.role){clearControl();state.visible=5;','if(role!==state.role){state.visible=5;')
   .replace(' }catch(_){\n  clearControl();\n  state.items=[];state.total=0;state.errors=["network"];',' }catch(_){\n  state.items=[];state.total=0;state.errors=["network"];');
- assert.equal(original,published);
+ const activeBootstrap=carrierSource.indexOf('function refreshOverview(');
+ const publishedBootstrap=published.indexOf('document.addEventListener("DOMContentLoaded",');
+ assert.ok(activeBootstrap>0&&publishedBootstrap>0);
+ assert.equal(carrierSource.slice(0,activeBootstrap),published.slice(0,publishedBootstrap));
+ const bootstrap=carrierSource.slice(activeBootstrap);
+ assert.match(bootstrap,/if\(!window\.freightAccess\?\.role\)return/);
+ assert.match(bootstrap,/if\(location\.hash&&location\.hash!=="#overview"\)return/);
+ assert.doesNotMatch(bootstrap,/addEventListener\("(?:focus|visibilitychange)"/);
  assert.notEqual(staging,published);
  assert.match(source,/async function fetchCarrier\(\)/);
  assert.doesNotMatch(source,/tasks.push\(makeTask\("invite:"/);
