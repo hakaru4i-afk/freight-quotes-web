@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/maintenance-provider-bundle-only.yml'
       - 'scripts/release/maintenance-provider-staging*.mjs'
+      - 'scripts/release/maintenance-provider-owner-dispatch-fixture*.mjs'
   workflow_dispatch:
     inputs:
       mode:
@@ -15,6 +16,7 @@ on:
           - staging-only
           - staging-scale
           - shared-staging-bundle
+          - owner-receiver-fixture-bundle
         default: compile-only
 permissions:
   contents: read
@@ -57,12 +59,21 @@ jobs:
           assert 'BACKEND_QA_READ_TOKEN' in shared and 'BACKEND_RELEASE_TOKEN_V2' not in shared
           assert 'shared-staging-maintenance-provider.mjs" compile-only' in shared
           assert ' --apply' not in shared and 'github-pages' not in shared
+          fixture = protected.split('\n  provider-owner-receiver-fixture-bundle:\n',1)[1]
+          assert "inputs.mode == 'owner-receiver-fixture-bundle'" in fixture
+          assert "github.ref == 'refs/heads/main'" in fixture and 'github.ref_protected' in fixture
+          assert "github.triggering_actor == github.actor" in fixture
+          assert 'name: isolated-qa' in fixture and 'deployment: false' in fixture
+          assert 'BACKEND_QA_READ_TOKEN' in fixture and 'BACKEND_RELEASE_TOKEN_V2' not in fixture
+          assert '--owner-dispatch-receiver-fixture-qa' in fixture
+          assert 'maintenance-provider-owner-dispatch-fixture.mjs "$OWNER_RECEIVER_FIXTURE_PACKAGE_DIR"' in fixture
+          assert 'actions/deploy-pages' not in fixture and 'id-token: write' not in fixture
           PY
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: '24'
           package-manager-cache: false
-      - run: node --test scripts/release/maintenance-provider-staging.test.mjs
+      - run: node --test scripts/release/maintenance-provider-staging.test.mjs scripts/release/maintenance-provider-owner-dispatch-fixture.test.mjs
 
   provider-bundle-only:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && inputs.mode == 'compile-only'
@@ -166,3 +177,45 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: node "$GITHUB_WORKSPACE/provider-source/scripts/release/shared-staging-maintenance-provider.mjs" compile-only "$RUNNER_TEMP/fq-shared-staging-cli/supabase"
+
+  provider-owner-receiver-fixture-bundle:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.mode == 'owner-receiver-fixture-bundle'
+    environment:
+      name: isolated-qa
+      deployment: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          ref: 1e35220558013c1ce7da702bdf89033aaa4cc850
+          path: provider-source
+          token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build and verify the exact isolated receiver package
+        env:
+          OWNER_RECEIVER_FIXTURE_PACKAGE_DIR: ${{ runner.temp }}/fq-owner-receiver-fixture-package
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git -C "$GITHUB_WORKSPACE/provider-source" rev-parse HEAD)" = 1e35220558013c1ce7da702bdf89033aaa4cc850
+          (
+            cd "$GITHUB_WORKSPACE/provider-source"
+            EDGE_PACKAGE_DIR="$OWNER_RECEIVER_FIXTURE_PACKAGE_DIR" node scripts/release/build-edge-package.mjs --owner-dispatch-receiver-fixture-qa
+          )
+          node --test scripts/release/maintenance-provider-owner-dispatch-fixture.test.mjs
+      - name: Compile the isolated receiver without deploying
+        env:
+          OWNER_RECEIVER_FIXTURE_PACKAGE_DIR: ${{ runner.temp }}/fq-owner-receiver-fixture-package
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/release/maintenance-provider-owner-dispatch-fixture.mjs "$OWNER_RECEIVER_FIXTURE_PACKAGE_DIR"
