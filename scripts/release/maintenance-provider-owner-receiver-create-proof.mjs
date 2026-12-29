@@ -5,7 +5,8 @@ import {requireCheck} from './locked-release.mjs';
 
 const project='ibclzdkxiozbzmniiygv';
 const management='https://api.supabase.com/v1/projects/'+project+'/functions';
-const identity=row=>[row.slug,row.name,row.id,row.version,row.status,row.ezbr_sha256,row.verify_jwt,row.import_map];
+const identity=row=>[row.slug,row.name,row.id,row.version,row.status,row.source_sha256,row.ezbr_sha256,
+  row.verify_jwt,row.import_map,row.entrypoint_path,row.import_map_path,row.created_at,row.updated_at];
 
 function check(condition,code) {
   requireCheck(condition,'OWNER_RECEIVER_CREATE_PROOF_'+code);
@@ -55,10 +56,47 @@ export async function rehearseOwnerReceiverCreate({token,fetcher=fetch,wait=dela
     }
     throw Error('OWNER_RECEIVER_CREATE_PROOF_RUNTIME_MISMATCH');
   }
+  async function observeCreated(created) {
+    for(let i=0;i<8;i++){
+      const row=await current();
+      if(row){
+        check(row.id===created.id&&row.version===created.version,'FIRST_READBACK_IDENTITY');
+        if(row.status==='ACTIVE'){
+          // Legacy API responses may omit digest/JWT metadata. The independent
+          // unauthenticated runtime read checks the exact harmless source marker.
+          check(row.verify_jwt==null||row.verify_jwt===false,'FIRST_READBACK_JWT');
+          check([row.ezbr_sha256,row.source_sha256].every(value=>value==null||/^[a-f0-9]{64}$/.test(value)),
+            'FIRST_READBACK_DIGEST');
+          return row;
+        }
+      }
+      if(i<7)await wait(1000);
+    }
+    throw Error('OWNER_RECEIVER_CREATE_PROOF_FIRST_READBACK_TIMEOUT');
+  }
   function create(value) {
     const body='Deno.serve(() => new Response('+JSON.stringify(value)+
       ', {headers: {"Cache-Control":"no-store"}}));\n';
     return provider(management,'POST',JSON.stringify({name:slug,slug,body,verify_jwt:false}));
+  }
+  async function requireCollision(response) {
+    // The deprecated endpoint does not document a collision status. Accept an
+    // explicit duplicate-slug rejection, never an unrelated provider conflict.
+    const raw=await response.text();
+    check([400,409,422,500].includes(response.status)&&raw.length<=8192,'COLLISION_HTTP_'+response.status);
+    let message=raw;
+    if(raw.trim().startsWith('{')){
+      let payload;
+      try { payload=JSON.parse(raw); } catch { throw Error('OWNER_RECEIVER_CREATE_PROOF_COLLISION_RESPONSE_INVALID'); }
+      message=payload?.message??payload?.error?.message??payload?.error;
+    }
+    check(typeof message==='string','COLLISION_RESPONSE_INVALID');
+    const text=message.trim().toLowerCase().replace(/["'`]/g,'').replace(/[.!]$/,'');
+    const namedProbe=new Set(['function '+slug+' already exists','function with slug '+slug+' already exists',
+      'function with slug '+slug+' already exists in this project']);
+    const duplicateSlug=/^(?:a |an )?(?:edge )?function (?:with (?:this|the same) slug )?already exists(?: in this project)?$|^function slug already exists$|^duplicate function slug$/;
+    const duplicateConstraint=/^duplicate key value violates unique constraint (?=[a-z0-9_]*function)(?=[a-z0-9_]*slug)[a-z0-9_]+$/;
+    check(namedProbe.has(text)||duplicateSlug.test(text)||duplicateConstraint.test(text),'COLLISION_HTTP_'+response.status);
   }
 
   const before=await list();
@@ -68,14 +106,12 @@ export async function rehearseOwnerReceiverCreate({token,fetcher=fetch,wait=dela
     const created=await json(await create(marker),'CREATE');
     check(created.slug===slug&&created.name===slug&&typeof created.id==='string'&&created.id.length>0,'CREATE_IDENTITY');
     ownedId=created.id;
-    const first=await current();
-    check(first?.id===ownedId&&first.version===1&&first.status==='ACTIVE'&&first.verify_jwt===false&&
-      /^[0-9a-f]{64}$/.test(first.ezbr_sha256??''),'FIRST_READBACK');
+    check(Number.isSafeInteger(created.version)&&created.version>=0,'CREATE_VERSION_INVALID');
+    const first=await observeCreated(created);
     await observe(marker);
     const collision=await create(marker+'-replacement');
     collisionStatus=collision.status;
-    await collision.body?.cancel();
-    check(collisionStatus===409,'COLLISION_HTTP_'+collisionStatus);
+    await requireCollision(collision);
     const after=await current();
     check(after&&JSON.stringify(identity(after))===JSON.stringify(identity(first)),'COLLISION_CHANGED_PROBE');
     await observe(marker);
