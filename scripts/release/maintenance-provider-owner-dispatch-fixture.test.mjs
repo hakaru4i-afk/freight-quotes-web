@@ -2,12 +2,31 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import test from 'node:test';
-import {compileOwnerDispatchFixture} from './maintenance-provider-owner-dispatch-fixture.mjs';
+import {compileOwnerDispatchFixture,installOwnerDispatchFixture} from './maintenance-provider-owner-dispatch-fixture.mjs';
 
 const directory=process.env.OWNER_RECEIVER_FIXTURE_PACKAGE_DIR;
 const slug='freight-owner-dispatch-receiver-fixture-qa';
 const project='ibclzdkxiozbzmniiygv';
 const existing={slug:'freight-api-qa-rc20261110',id:'existing',version:98,status:'ACTIVE'};
+const bundle='e1c19d4485329f1ef137424df2fc56faa3020e106954e7213902e4b36afe7f26';
+const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'hakaru4i-afk/freight-quotes-web',GITHUB_REPOSITORY_ID:'1437417858',
+  GITHUB_WORKFLOW_REF:'hakaru4i-afk/freight-quotes-web/.github/workflows/isolated-owner-receiver-fixture.yml@refs/heads/main',
+  GITHUB_JOB:'provider-owner-receiver-fixture-install',GITHUB_REF:'refs/heads/main',GITHUB_REF_PROTECTED:'true',
+  GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR:'hakaru4i-afk',GITHUB_ACTOR_ID:'349383214',
+  GITHUB_TRIGGERING_ACTOR:'hakaru4i-afk',RUNNER_ENVIRONMENT:'github-hosted',GITHUB_RUN_ATTEMPT:'1',
+  GITHUB_SHA:'a'.repeat(40),GITHUB_RUN_ID:'52583265795',SUPABASE_ACCESS_TOKEN:'synthetic-management-token'};
+const event={ref:'main',inputs:{mode:'install'}};
+const schemaRow={owner:true,isolated_policies:true,restricted_runner:true,narrow_grants:true,
+  private_schema:true,single_table:true,plain_table:true,schema_oid:'123',table_oid:'124',role_oid:'125'};
+const created={slug,name:slug,id:'aa08ed8d-4c12-4aa3-8db9-4c613aad359e',version:1,status:'ACTIVE',ezbr_sha256:bundle,
+  verify_jwt:false,import_map:false,entrypoint_path:'index.ts',import_map_path:null};
+
+async function installInputs() {
+  return {proof:JSON.parse(await readFile(join(directory,'package-proof.json'),'utf8')),
+    entry:await readFile(join(directory,'index.ts')),
+    catalogueProofSql:await readFile(process.env.OWNER_RECEIVER_FIXTURE_CATALOGUE_PROOF??
+      'provider-source/scripts/qa/owner-dispatch-receiver-fixture-proof.sql'),env,event};
+}
 
 test('invalid packages never reach the provider',async()=>{
   const unexpected=async()=>assert.fail('provider request before package verification');
@@ -54,4 +73,104 @@ test('the exact private fixture package uses only the QA bundle-only endpoint an
       return Response.json([{slug,id:'unexpected-existing-function'}]);
     }}),/SLUG_ALREADY_EXISTS/);
     assert.equal(reads,1);
+  });
+
+test('fixture installation refuses other jobs, reruns, callers, refs and modes before provider operations',async()=>{
+  const unexpected=async()=>assert.fail('provider request before protected install context');
+  for(const override of [{GITHUB_JOB:'provider-owner-receiver-fixture-bundle'},{GITHUB_RUN_ATTEMPT:'2'},
+    {GITHUB_REF_PROTECTED:'false'},{GITHUB_ACTOR_ID:'1'},{GITHUB_TRIGGERING_ACTOR:'someone-else'},
+    {RUNNER_ENVIRONMENT:'self-hosted'},{GITHUB_EVENT_NAME:'pull_request'}]){
+    await assert.rejects(installOwnerDispatchFixture({env:{...env,...override},event,fetcher:unexpected}),/INSTALL_CONTEXT_REQUIRED/);
+  }
+  await assert.rejects(installOwnerDispatchFixture({env,event:{...event,inputs:{mode:'install',project}},fetcher:unexpected}),
+    /INSTALL_CONTEXT_REQUIRED/);
+});
+
+function installationProvider(entry,{scenario='success'}={}) {
+  const calls=[];
+  let written=false;
+  const fetcher=async (url,request)=>{
+    const target=new URL(url),root='/v1/projects/'+project;
+    calls.push(target.pathname.replace(root,''));
+    assert.ok(target.pathname.startsWith(root));
+    assert.equal(target.host,'api.supabase.com');
+    assert.equal(request.redirect,'error');
+    assert.equal(request.cache,'no-store');
+    assert.equal(request.headers.Authorization,'Bearer synthetic-management-token');
+    if(target.pathname===root+'/database/query'){
+      assert.equal(request.method,'POST');
+      const body=JSON.parse(request.body);
+      assert.equal(body.read_only,true);
+      assert.match(body.query,/^WITH reviewed AS \(/);
+      assert.match(body.query,/pg_catalog\.pg_trigger/);
+      assert.match(body.query,/WHERE n.nspname = 'freight_qa_ownerdispatch20261229'/);
+      return Response.json([{...schemaRow,...(scenario==='schema-not-proven'?{restricted_runner:false}:{}),
+        ...(written&&scenario==='schema-replaced'?{role_oid:'126'}:{})}]);
+    }
+    if(target.pathname===root+'/functions/deploy'){
+      assert.equal(request.method,'POST');
+      assert.deepEqual([...target.searchParams],[['slug',slug]]);
+      assert.deepEqual(JSON.parse(request.body.get('metadata')),{name:slug,entrypoint_path:'index.ts',verify_jwt:false});
+      assert.deepEqual(Buffer.from(await request.body.get('file').arrayBuffer()),entry);
+      assert.equal(written,false);
+      written=true;
+      if(scenario==='ambiguous')throw Error('response lost');
+      return Response.json({...created,...(scenario==='unknown-return'?{version:2}:{})});
+    }
+    assert.equal(request.method,'GET');
+    if(target.pathname===root+'/functions/'+slug){
+      if(scenario==='reserved-target')return Response.json(created);
+      if(!written)return new Response(null,{status:404});
+      return Response.json({...created,...(scenario==='target-drift'?{id:'40001998-c9bb-4a05-8d86-b9b84ec7cb22'}:{})});
+    }
+    assert.equal(target.pathname,root+'/functions');
+    return Response.json(written?[scenario==='catalogue-drift'?{...existing,version:99}:existing,created]:[existing]);
+  };
+  return {calls,fetcher};
+}
+
+test('exact installation uses a fresh schema proof within exclusive scope and confirms only one added Edge function',
+  {skip:!directory},async()=>{
+    const inputs=await installInputs();
+    const {calls,fetcher}=installationProvider(inputs.entry);
+    let checks=0;
+    const result=await installOwnerDispatchFixture({...inputs,fetcher,withProviderExclusion:async(scope,run)=>{
+      assert.deepEqual(scope,{project,slug,schema:'freight_qa_ownerdispatch20261229',
+        sourceCommit:'1e35220558013c1ce7da702bdf89033aaa4cc850',claimWorkflowSha:'4c7512690ca14c9d992a12a60a8c2afb6890f86b',
+        compileRunId:52583265794,entrySha256:inputs.proof.entrySha256,bundle,runId:52583265795,workflowSha:env.GITHUB_SHA,attempt:1});
+      await run(()=>{checks++;return true;});
+    }});
+    assert.equal(checks,3);
+    assert.equal(result.status,'OWNER_RECEIVER_FIXTURE_INSTALLED');
+    assert.equal(result.id,created.id);
+    assert.equal(result.bundle,bundle);
+    assert.equal(result.productionAuthorized,false);
+    assert.deepEqual(calls,['/functions','/functions/'+slug,'/database/query','/functions/deploy',
+      '/functions','/functions/'+slug,'/database/query']);
+  });
+
+test('missing exclusion, changed bytes, role drift, collisions or unknown create block installation without retry or cleanup',
+  {skip:!directory},async()=>{
+    const inputs=await installInputs();
+    const unexpected=async()=>assert.fail('unguarded provider request');
+    const withProviderExclusion=async(_scope,run)=>run(()=>true);
+    await assert.rejects(installOwnerDispatchFixture({...inputs,fetcher:unexpected}),/INSTALL_EXCLUSION_UNAVAILABLE/);
+    await assert.rejects(installOwnerDispatchFixture({...inputs,entry:Buffer.alloc(1),withProviderExclusion,fetcher:unexpected}),/PACKAGE_MISMATCH/);
+    await assert.rejects(installOwnerDispatchFixture({...inputs,catalogueProofSql:Buffer.from('SELECT true'),
+      withProviderExclusion,fetcher:unexpected}),/FIXTURE_PROOF_SOURCE_MISMATCH/);
+    const lost=installationProvider(inputs.entry);
+    let leaseChecks=0;
+    await assert.rejects(installOwnerDispatchFixture({...inputs,fetcher:lost.fetcher,
+      withProviderExclusion:async(_scope,run)=>run(()=>++leaseChecks===1)}),/INSTALL_EXCLUSION_LOST/);
+    assert.ok(!lost.calls.includes('/functions/deploy'));
+    for(const [scenario,error,creates] of [
+      ['schema-not-proven',/FIXTURE_SCHEMA_NOT_PROVEN/,0],['reserved-target',/SLUG_ALREADY_EXISTS/,0],
+      ['ambiguous',/INSTALL_CREATE_OUTCOME_UNKNOWN/,1],['unknown-return',/INSTALL_IDENTITY_UNPROVEN/,1],
+      ['target-drift',/INSTALL_READBACK_MISMATCH/,1],['catalogue-drift',/INSTALL_CATALOGUE_CHANGED/,1],
+      ['schema-replaced',/INSTALL_SCHEMA_CHANGED/,1]
+    ]){
+      const mock=installationProvider(inputs.entry,{scenario});
+      await assert.rejects(installOwnerDispatchFixture({...inputs,fetcher:mock.fetcher,withProviderExclusion}),error);
+      assert.equal(mock.calls.filter(path=>path==='/functions/deploy').length,creates);
+    }
   });
