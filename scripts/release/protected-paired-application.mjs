@@ -5,6 +5,10 @@ const divergence = 'DIVERGENT_ENVIRONMENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW';
 const eligibleFiles = new Map([['test/app.js', 'app.js'], ['test/index.html', 'index.html']]);
 const generatedMarker = 'currentVersion:"BUILD_ID"';
 const assetName = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}\.(?:js|mjs|css)$/;
+const cacheTokenSource = '(?:[a-zA-Z0-9._~-]|%[a-fA-F0-9]{2}){1,96}';
+const cacheToken = new RegExp(`^${cacheTokenSource}$`);
+const gitCacheKey = /^[a-f0-9]{12,40}$/;
+const feedbackScript = 'portal-feedback-center-20261107.js';
 const maximumHunks = 32;
 const maximumHunkBytes = 16 * 1024;
 const maximumTotalBytes = 256 * 1024;
@@ -16,7 +20,9 @@ function exactKeys(value, keys) {
 
 function validateDeclaration(declaration) {
   const keys = ['schemaVersion', 'replacements', 'caches'];
-  if (declaration && Object.hasOwn(declaration, 'rootCaches')) keys.push('rootCaches');
+  for (const key of ['rootCaches', 'legacyRootCacheTokens', 'reviewedFeedbackCache']) {
+    if (declaration && Object.hasOwn(declaration, key)) keys.push(key);
+  }
   assert.ok(exactKeys(declaration, keys) &&
     declaration.schemaVersion === 1, 'PAIRED_APP_INVALID_DECLARATION');
   const {replacements, caches, rootCaches = []} = declaration;
@@ -41,6 +47,17 @@ function validateDeclaration(declaration) {
   assert.ok(new Set(allCaches).size === allCaches.length && allCaches.every(asset =>
     typeof asset === 'string' && asset.trim() === asset && assetName.test(asset)),
     'PAIRED_APP_INVALID_CACHES');
+  if (Object.hasOwn(declaration, 'legacyRootCacheTokens')) {
+    const legacy = declaration.legacyRootCacheTokens;
+    assert.ok(legacy && typeof legacy === 'object' && !Array.isArray(legacy), 'PAIRED_APP_INVALID_LEGACY_CACHE');
+    const tokens = Object.entries(legacy);
+    assert.ok(tokens.length > 0 && tokens.every(([asset, token]) => rootCaches.includes(asset) &&
+      typeof token === 'string' && token.trim() === token && cacheToken.test(token)), 'PAIRED_APP_INVALID_LEGACY_CACHE');
+  }
+  if (Object.hasOwn(declaration, 'reviewedFeedbackCache')) {
+    assert.ok(declaration.reviewedFeedbackCache === true && !allCaches.includes(feedbackScript),
+      'PAIRED_APP_INVALID_FEEDBACK_CACHE');
+  }
 }
 
 function readGitFile(tree, path, readBlob) {
@@ -101,8 +118,9 @@ function cacheReferences(html, assets) {
   // Match the exact cache-bearing tag forms emitted by our entrypoints. Skip
   // comments and the contents of script and style tags while looking for tags.
   const tokens = /<!--[\s\S]*?(?:-->|$)|<script\b[^>]*>[\s\S]*?<\/script\s*>|<style\b[^>]*>[\s\S]*?<\/style\s*>|<link\b[^>]*>/gi;
-  const script = /^<script(?: type="module")? src="\.\/([^"?]+)\?v=([a-f0-9]{12,40})"(?: defer)?>/;
-  const stylesheet = /^<link rel="stylesheet" href="\.\/([^"?]+)\?v=([a-f0-9]{12,40})">/;
+  const url = String.raw`"\.\/([^"?]+)\?v=(${cacheTokenSource})(?:&[^"<>\s]+)?"`;
+  const script = new RegExp(`^<script(?: type="module"| defer)? src=${url}(?: defer)?>`);
+  const stylesheet = new RegExp(`^<link rel="stylesheet" href=${url}>`);
   for (const token of html.matchAll(tokens)) {
     const cache = script.exec(token[0]) ?? stylesheet.exec(token[0]);
     if (!cache || !assets.has(cache[1])) continue;
@@ -123,10 +141,11 @@ function verifyCaches(oldBytes, newBytes, assets) {
   const oldReferences = cacheReferences(html, assets);
   const newReferences = cacheReferences(next, assets);
   const edits = [];
-  for (const [asset, {oldBlob, newBlob}] of assets) {
+  for (const [asset, {oldBlob, newBlob, legacyOldToken}] of assets) {
     const {start, end, key: oldKey} = oldReferences.get(asset);
     const {key: newKey} = newReferences.get(asset);
-    assert.ok(oldKey !== newKey && oldBlob.startsWith(oldKey) && newBlob.startsWith(newKey),
+    const oldMatches = legacyOldToken === undefined ? gitCacheKey.test(oldKey) && oldBlob.startsWith(oldKey) : oldKey === legacyOldToken;
+    assert.ok(oldKey !== newKey && oldMatches && gitCacheKey.test(newKey) && newBlob.startsWith(newKey),
       'PAIRED_APP_CACHE_BLOB_MISMATCH');
     edits.push({start, end, value: newKey});
   }
@@ -141,6 +160,7 @@ export function reviewProtectedPairedApplication(before, after, readBlob, report
   validateDeclaration(declaration);
   const sidecars = new Map();
   const rootSidecars = new Map();
+  const legacyRootTokens = new Map(Object.entries(declaration.legacyRootCacheTokens ?? {}));
   for (const asset of declaration.caches) {
     if (asset === 'app.js') continue;
     const {blobSha: oldBlob} = readGitFile(before, asset, readBlob);
@@ -155,7 +175,18 @@ export function reviewProtectedPairedApplication(before, after, readBlob, report
     const stage = 'test/' + asset;
     readGitFile(before, stage, readBlob);
     assert.ok(oldBlob !== newBlob && before.get(stage) === after.get(stage), 'PAIRED_APP_ROOT_SIDECAR_SCOPE_MISMATCH');
-    rootSidecars.set(asset, {oldBlob, newBlob});
+    rootSidecars.set(asset, {oldBlob, newBlob, legacyOldToken: legacyRootTokens.get(asset)});
+  }
+  let feedback;
+  if (declaration.reviewedFeedbackCache) {
+    const stage = 'test/' + feedbackScript;
+    const {blobSha: oldBlob} = readGitFile(before, stage, readBlob);
+    const {blobSha: newBlob} = readGitFile(after, stage, readBlob);
+    readGitFile(before, feedbackScript, readBlob);
+    assert.ok(oldBlob !== newBlob && before.get(feedbackScript) === after.get(feedbackScript) &&
+      report.promoted.some(({path, root, mode}) => path === stage && root === feedbackScript && mode === 'existing-reviewed-package-copy'),
+      'PAIRED_APP_FEEDBACK_CACHE_SCOPE_MISMATCH');
+    feedback = {oldBlob, newBlob};
   }
   for (const prefix of ['', 'test/']) {
     const oldApp = readGitFile(before, prefix + 'app.js', readBlob);
@@ -165,6 +196,7 @@ export function reviewProtectedPairedApplication(before, after, readBlob, report
     if (!prefix) {
       for (const [asset, identity] of rootSidecars) assets.set(asset, identity);
     }
+    if (prefix && feedback) assets.set(feedbackScript, feedback);
     verifyCaches(readGitFile(before, prefix + 'index.html', readBlob).bytes,
       readGitFile(after, prefix + 'index.html', readBlob).bytes, assets);
   }

@@ -126,6 +126,7 @@ const blob=s=>{const b=Buffer.isBuffer(s)?s:Buffer.from(s);const h=createHash('s
 const readBlob=h=>blobs.get(h);
 
 const sharedScript = 'owner-refresh.js';
+const feedbackScript = 'portal-feedback-center-20261107.js';
 const pairedDeclaration = {
  schemaVersion:1,
  replacements:[{before:'load("active")',after:'refresh("active")'},{before:'schedule("inbox")',after:'render("inbox")'}],
@@ -150,9 +151,23 @@ function pairedAppFixture(change) {
   source.set(prefix+'extra.js',blob(rootCacheCandidate || stageChange==='root-cache-stage-source' ? 'changed extra' : 'old extra'));
    const assetKey = name => source.get(prefix+name).slice(7,19);
    const appKey = stageChange==='cache' ? 'f'.repeat(12) : assetKey('app.js');
-  const extraKey = stageChange==='extra-asset' || stageChange==='root-cache-stage-html' ? 'b'.repeat(12) : assetKey('extra.js');
+  let extraKey = stageChange==='extra-asset' || stageChange==='root-cache-stage-html' ? 'b'.repeat(12) : assetKey('extra.js');
+  let extraTag = `<script src="./extra.js?v=${extraKey}"></script>`;
+  if(!prefix && change?.startsWith('root-cache-legacy')){
+   if(!candidate) extraKey = 'SH-01.30.71%20v';
+   const suffix = candidate && change==='root-cache-legacy-suffix' ? 'different' : 'unified';
+   extraTag = `<script defer src="./extra.js?v=${extraKey}&rev=${suffix}"></script>`;
+  }
    const appTag = `<script type="module" src="./app.js?v=${appKey}"></script>`;
-   let html = `<body data-env="${environment}">${appTag}<script src="./${sharedScript}?v=${assetKey(sharedScript)}" defer></script><script src="./extra.js?v=${extraKey}"></script></body>`;
+  let feedbackTag = '';
+  if(change?.startsWith('feedback-cache')){
+   const feedbackChanged = candidate && (prefix || change==='feedback-cache-root-source');
+   const previousFeedback = blob(`original feedback ${environment}`);
+   source.set(prefix+feedbackScript,feedbackChanged ? blob(`updated feedback ${environment}`) : previousFeedback);
+   const feedbackKey = stageChange==='feedback-cache-bad-key' ? previousFeedback.slice(7,19) : assetKey(feedbackScript);
+   feedbackTag = `<script src="./${feedbackScript}?v=${feedbackKey}" defer></script>`;
+  }
+  let html = `<body data-env="${environment}">${appTag}<script src="./${sharedScript}?v=${assetKey(sharedScript)}" defer></script>${extraTag}${feedbackTag}</body>`;
    if(stageChange==='markup') html = html.replace('data-env','data-site');
    if(stageChange==='comment-cache') html = html.replace(appTag,`<!-- ${appTag} -->`);
    source.set(prefix+'index.html',blob(html));
@@ -222,6 +237,31 @@ test('protected paired app proof accepts a declared root-only cache, with the St
   assert.throws(()=>reviewProtectedPairedApplication(fixture.before,fixture.after,readBlob,fixture.report,rootDeclaration),
    new RegExp('PAIRED_APP_'+code),change);
  }
+});
+
+test('protected paired app proof requires the exact declared old root cache token and preserves its query suffix',()=>{
+ const fixture = pairedAppFixture('root-cache-legacy');
+ const rootDeclaration = {...pairedDeclaration,rootCaches:['extra.js'],legacyRootCacheTokens:{'extra.js':'SH-01.30.71%20v'}};
+ const check = ({before,after,report},declaration) => reviewProtectedPairedApplication(before,after,readBlob,report,declaration);
+ assert.deepEqual(check(fixture,rootDeclaration).review,[]);
+ assert.throws(()=>check(fixture,{...rootDeclaration,legacyRootCacheTokens:{'extra.js':'SH-01.30.72%20v'}}),
+  /PAIRED_APP_CACHE_BLOB_MISMATCH/);
+ assert.throws(()=>check(fixture,{...rootDeclaration,legacyRootCacheTokens:{'extra.js':'SH-01.30.71%20v&rev=other'}}),
+  /PAIRED_APP_INVALID_LEGACY_CACHE/);
+ assert.throws(()=>check(fixture,{...rootDeclaration,legacyRootCacheTokens:{'app.js':'SH-01.30.71%20v'}}),
+  /PAIRED_APP_INVALID_LEGACY_CACHE/);
+ assert.throws(()=>check(pairedAppFixture('root-cache-legacy-suffix'),rootDeclaration),/PAIRED_APP_UNDECLARED_HTML_DELTA/);
+});
+
+test('protected paired app proof checks the Stage cache for the existing reviewed feedback package copy',()=>{
+ const fixture = pairedAppFixture('feedback-cache');
+ const declaration = {...pairedDeclaration,reviewedFeedbackCache:true};
+ const check = ({before,after,report}) => reviewProtectedPairedApplication(before,after,readBlob,report,declaration);
+ assert.deepEqual(check(fixture).review,[]);
+ assert.throws(()=>check(pairedAppFixture('feedback-cache-bad-key')),/PAIRED_APP_CACHE_BLOB_MISMATCH/);
+ assert.throws(()=>check(pairedAppFixture('feedback-cache-root-source')),/PAIRED_APP_FEEDBACK_CACHE_SCOPE_MISMATCH/);
+ const report = {...fixture.report,promoted:fixture.report.promoted.filter(row=>row.root!==feedbackScript)};
+ assert.throws(()=>check({...fixture,report}),/PAIRED_APP_FEEDBACK_CACHE_SCOPE_MISMATCH/);
 });
 
 test('build marker correction accepts exact bytes only and does not exempt unrelated runtime',()=>{
