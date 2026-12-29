@@ -162,7 +162,7 @@ function exactQuoteCalendarRepair({sourceWorkflowSha,targetWorkflowSha,sourceLoc
 const logisticRepairSource='1bc2ef07893cad8be7d1b9413f9d3a062c466f30';
 // Self digest over the exact policy with this one literal zeroed; fail closed
 // on any unknown future edit, including an edit to the executing policy itself.
-const logisticPolicyDigest='93ac11aeba34621047c4e9dbb05d5a0d208c346bf9d5fd438fa29eb8f7aa4253';
+const logisticPolicyDigest='87eda57b60532d806ff643735a07e0d3651b4d4a87e4bc46008fb399886bd143';
 const logisticRepairLock=Object.freeze({frontendSha:'57fd98d54f3962551cfa94e00d4089b8187a9ce5',backendSha:'c013b4110fcb73cf3b351763e53ced872722018f'});
 function reviewedPolicyBlob(){
  const policyBytes=readFileSync(new URL(import.meta.url));
@@ -225,9 +225,9 @@ function exactPairCheckpointContinuation({sourceWorkflowSha,targetWorkflowSha,so
  const policyBlob=reviewedPolicyBlob();
  if(!policyBlob)return false;
  const expected=new Map([
-  ['scripts/release/qa-select-retry.mjs',['M','301340f45284e11273c301fd49646ba496b2cd58']],
+  ['scripts/release/qa-select-retry.mjs',['M','9589664a7a1e7135218b0f1d8d318fcac03ea4f8']],
   ['scripts/release/qa-reuse-policy.mjs',['M',policyBlob]],
-  ['tests/qa-exact-pair-continuation.test.mjs',['A','02689eda52a8428ef972a8a7292fa33156938db5']]
+  ['tests/qa-exact-pair-continuation.test.mjs',['A','5438ee29a7e7dcee0fc3533e71578be779ab9b45']]
  ]);
  const changes=diff(git,exactPairReviewedTip,targetWorkflowSha);
  if(changes.length!==expected.size||new Set(changes.map(x=>x.path)).size!==expected.size)return false;

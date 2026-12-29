@@ -70,7 +70,9 @@ test('checkpoint identity admits only its complete protected job inventory',()=>
  const jobs=[real,...['broker-probe','isolated-owner-task-handoff','isolated-owner-task-intake','maintenance-rehearsal','task25-probe','task25-readback-diagnostic','verify-isolated-candidate-phases'].map(name=>job(name,'skipped'))];
  const inventory=jobs=>({total_count:jobs.length,jobs});
  assert.equal(selectRealQaJob(inventory(jobs),{run,workflowSha:target}),real);
- assert.throws(()=>selectRealQaJob(inventory(jobs),{run:{...run,id:52555818168},workflowSha:target}),/RETRY_UNEXPECTED_AUXILIARY_JOB/);
+ for(const wrong of [{...run,id:52555818168},{...run,run_attempt:2}]){
+  for(const rows of [jobs,[real]])assert.throws(()=>selectRealQaJob(inventory(rows),{run:wrong,workflowSha:target}),/RETRY_EXACT_PAIR_CHECKPOINT_IDENTITY_REQUIRED/);
+ }
  assert.throws(()=>selectRealQaJob(inventory(jobs.slice(0,-1)),{run,workflowSha:target}),/RETRY_CURRENT_JOB_INVENTORY_MISMATCH/);
  assert.throws(()=>selectRealQaJob(inventory([real,{...jobs[1],conclusion:'success'},...jobs.slice(2)]),{run,workflowSha:target}),/RETRY_UNEXPECTED_AUXILIARY_JOB/);
 });
