@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
 import {readFileSync,writeFileSync} from "node:fs";
 import {createHash} from "node:crypto";
 import {chromium} from "playwright";
@@ -19,9 +20,35 @@ const viewports=[{width:1440,height:900},{width:390,height:844}];
 // This narrowly keyed profile retains every prior route and all measurement thresholds for that exact build.
 // Other candidates retain the original inventory; absent or incomplete source does not select a reduced profile.
 const candidateMeta=JSON.parse(readFileSync("test/build-info.json","utf8"));
-const minimal467=candidateMeta.stagingAssetBuildId==="68777ffe6388790376e6";
-const scopeProfile=minimal467?"v97-plus-467-contrast-only":"full-current-route-inventory";
-if(minimal467){
+const historical467=candidateMeta.stagingAssetBuildId==="68777ffe6388790376e6";
+// Draft for independent review. This exact SH91-based source keeps the existing
+// 26 Owner routes; it does not add procurement RFQ. A matching build marker
+// without the trusted checkout identity must fail, as must a changed asset.
+const stage12ContrastSource={
+ frontendSha:"e9434ca54b86007ca99ed14ee00fd2ff1e32a4ab",
+ buildId:"5f61c8c7a1b04943a118",
+ assetManifest:"0b23ead6fd74621a2b4227f7d24ab86d039f714c3f0850b14912fc42cecf8ca6",
+ visualManifest:"8735a0bfb04bca7609f18337cf375528566c54c6e7987dd71915eab41835420a",
+ files:{
+  "test/app.js":"3111f8ceadcbe7b59fdeef49dbb5d1194c9b208a6787531a7905df487ef0243d",
+  "test/index.html":"3cfb0f1f8680eebd1acc696b6de8cf4c7585f2e72450fc609de074204e78972e",
+  "test/manual/index.html":"38b31da82f9cfd435ce0d5fc8fed61db3937971eff1defd4d6f3a4667bf142ea",
+  "test/manual-app.js":"562b4548171379bf7101142968414d5b80600fa29a6bf3d8a3925a10eb71f2c5",
+  "test/manual-chat.js":"9f79b583fe591697f116450f157323a111f247236b1814f6c6819435c945f20b",
+  "test/manual-transport.js":"33002c5bb652cc24ce2f494de7dc5917016bd87fda0e0ccc4ecb67b17dd13d87",
+  "app.js":"65689f9b392d775b451bbf445f109cda9118ce811826f12cf29afcebc0dc0628",
+  "index.html":"d149522daf72f9e53af35931bcb27ae97cd9246ee4f831008e17bd70e273c6d0",
+  "bundle.css":"84f962d65cd6ff349f610e7a96192b87d46c6b791b8342a6b0ab31916f24415b",
+  "lw-ved-shared-chat-20261109.js":"df057706ae3256e2b417cf653010166b9bd9b2d46209e05aa298dcab9bed235b",
+  "ved-single-workspace-20261108.js":"dfe78639db2d69e9521bcb5bb0c6928c2d2524faae7f71d152b06181e8965163",
+ },
+};
+const stage12Review467=process.env.LOCKED_FRONTEND_SHA===stage12ContrastSource.frontendSha||
+ candidateMeta.stagingAssetBuildId===stage12ContrastSource.buildId;
+const minimal467=historical467||stage12Review467;
+const scopeProfile=stage12Review467?"stage12-sh91-467-contrast-review":
+ historical467?"v97-plus-467-contrast-only":"full-current-route-inventory";
+if(historical467){
  const digest=bytes=>createHash("sha256").update(bytes).digest("hex");
  const exactAssets=Object.fromEntries(Object.keys(candidateMeta.currentAssetSha256).sort().map(name=>[name,candidateMeta.currentAssetSha256[name]]));
  assert.equal(candidateMeta.version,"68777ffe6388790376e6","MINIMAL_467_BUILD_ID_MISMATCH");
@@ -34,6 +61,23 @@ if(minimal467){
  assert.equal(digest(JSON.stringify(exactVisuals)),"8735a0bfb04bca7609f18337cf375528566c54c6e7987dd71915eab41835420a","MINIMAL_467_VISUAL_INVENTORY_MISMATCH");
  for(const [name,sha] of Object.entries(exactVisuals))assert.equal(digest(readFileSync("test/"+name)),sha,"MINIMAL_467_VISUAL_MISMATCH:"+name);
 }
+if(stage12Review467){
+ const digest=bytes=>createHash("sha256").update(bytes).digest("hex");
+ assert.equal(process.env.LOCKED_FRONTEND_SHA,stage12ContrastSource.frontendSha,"STAGE12_467_LOCK_MISMATCH");
+ assert.equal(execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),stage12ContrastSource.frontendSha,"STAGE12_467_CHECKOUT_MISMATCH");
+ assert.equal(candidateMeta.stagingAssetBuildId,stage12ContrastSource.buildId,"STAGE12_467_BUILD_ID_MISMATCH");
+ assert.equal(candidateMeta.version,stage12ContrastSource.buildId,"STAGE12_467_VERSION_MISMATCH");
+ for(const [field,expected] of [["currentAssetSha256",stage12ContrastSource.assetManifest],["visualAssetSha256",stage12ContrastSource.visualManifest]]){
+  const manifest=candidateMeta[field];
+  const exact=Object.fromEntries(Object.keys(manifest).sort().map(name=>[name,manifest[name]]));
+  assert.equal(digest(JSON.stringify(exact)),expected,"STAGE12_467_MANIFEST_MISMATCH:"+field);
+  for(const [path,sha] of Object.entries(exact))assert.equal(digest(readFileSync("test/"+path)),sha,"STAGE12_467_ASSET_MISMATCH:"+path);
+ }
+ for(const [path,sha] of Object.entries(stage12ContrastSource.files))assert.equal(digest(readFileSync(path)),sha,"STAGE12_467_SOURCE_MISMATCH:"+path);
+ for(const path of ["app.js","test/app.js"])assert.doesNotMatch(readFileSync(path,"utf8"),/(?:#|\/api\/)procurement-rfq/,"STAGE12_467_RFQ_SOURCE_PRESENT:"+path);
+}
+const stage12RfqRequests=[];
+if(stage12Review467)test.after(()=>assert.deepEqual(stage12RfqRequests,[],"STAGE12_467_RFQ_REQUESTED"));
 const menuInventory={
  owner:{count:27,links:["#overview","#management-reports","#procurement-rfq","#supplier-orders","#content-tasks","#create-request","#request-registry","#offers","#answers","#approved-shipments","#winner-chats","#tender-hub","#incident-journal","#carrier-service","#sla","#team","#help","#transport-claims","#access-levels","#site-monitor","#portal-feedback","updates","remarks","developments","acceptance","cooperation","process"]},
  carrier:{count:5,links:["#overview","#carrier-orders","#carrier-offers","#help","#portal-feedback"]},
@@ -163,6 +207,10 @@ const types={html:"text/html",js:"text/javascript",mjs:"text/javascript",css:"te
 async function serveContrastFixture(page,role,requests,{resetRequests=[],supportFixture,chatFixture}={}) {
  await page.route("**/*",async route=>{
   const url=new URL(route.request().url());
+  if(stage12Review467&&/\/api\/procurement-rfq(?:\/|$)/.test(url.pathname)){
+   stage12RfqRequests.push(route.request().method());
+   return route.abort();
+  }
   if(url.origin===origin&&url.pathname.startsWith("/test/")){
    const file=url.pathname==="/test/"?"index.html":url.pathname.slice(6);
    // A source checkout has no deployment receipt. Like task12-role-robots,
@@ -309,6 +357,11 @@ test("staging app role shells with synthetic sessions at both viewports",{timeou
      assert.ok(entries.length>=expected.count,`Missing ${role} menu entries: expected at least ${expected.count}, got ${entries.length}`);
      const observedLinks=new Set(entries.map(entry=>entry.register||entry.href));
      if(minimal467)assert.ok(!observedLinks.has("#procurement-rfq"),"MINIMAL_467_UNREVIEWED_ROUTE");
+     if(stage12Review467)assert.equal(await page.locator('a[href="#procurement-rfq"]').count(),0,"STAGE12_467_RFQ_LINK_PRESENT");
+     if(stage12Review467&&role==="owner"){
+      assert.equal(entries.length,expected.count,"STAGE12_467_OWNER_MENU_COUNT_MISMATCH");
+      assert.deepEqual([...observedLinks].sort(),[...expected.links].sort(),"STAGE12_467_OWNER_MENU_INVENTORY_MISMATCH");
+     }
      assert.deepEqual((expected.links||[]).filter(link=>!observedLinks.has(link)),[],`Incomplete ${role} route inventory`);
      const sections=[];
      const sectionFailures=[];
