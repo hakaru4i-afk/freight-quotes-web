@@ -13,7 +13,7 @@ const audience='freight-owner-dispatch-fixture-provision';
 const gh='https://api.github.com/repos/'+web;
 const project='ibclzdkxiozbzmniiygv';
 const schema='freight_qa_ownerdispatch20261229';
-const management='https://api.supabase.com/v1/projects/'+project;
+const catalogueUrl='https://api.supabase.com/v1/projects/'+project+'/database/query/read-only';
 const title='Maintenance provider '+mode+' ';
 const artifactPrefix='owner-receiver-fixture-migration-plan-';
 const migrationName='qa_owner_dispatch_receiver_fixture_20261229';
@@ -32,16 +32,16 @@ function protectedScope(phase,env,event){
     env.GITHUB_ACTOR==='hakaru4i-afk'&&env.GITHUB_ACTOR_ID==='349383214'&&env.GITHUB_TRIGGERING_ACTOR===env.GITHUB_ACTOR&&
     env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_RUN_ATTEMPT==='1'&&num(env.GITHUB_RUN_ID)&&
     sha40.test(env.GITHUB_SHA??'')&&['main','refs/heads/main'].includes(event?.ref)&&event.inputs?.mode===expectedMode&&
-    Object.keys(event.inputs).length===1&&env.GH_TOKEN&&env.SUPABASE_ACCESS_TOKEN&&env.FQ_TASK25_DB_READ_TOKEN,'CONTEXT_DENIED');
+    Object.keys(event.inputs).length===1&&env.GH_TOKEN&&env.FQ_TASK25_DB_READ_TOKEN,'CONTEXT_DENIED');
   return {runId:Number(env.GITHUB_RUN_ID),workflowSha:env.GITHUB_SHA,expectedMode};
 }
 
 function api(fetcher,bearer,headers={}){
-  return async (url,{method='GET',body}={},success=[200])=>{
+  return async (label,url,{method='GET',body}={},success=[200])=>{
     const response=await fetcher(url,{method,headers:{Authorization:'Bearer '+bearer,Accept:'application/json',
       ...(body&&{'Content-Type':'application/json'}),...headers},body:body&&JSON.stringify(body),
       redirect:'error',cache:'no-store',signal:AbortSignal.timeout(20000)});
-    check(success.includes(response.status),'HTTP_'+response.status);
+    check(success.includes(response.status),label+'_HTTP_'+response.status);
     const buffer=[];
     let size=0;
     for await(const chunk of response.body){
@@ -49,7 +49,7 @@ function api(fetcher,bearer,headers={}){
       check(size<=1024*1024,'RESPONSE_TOO_LARGE');
       buffer.push(chunk);
     }
-    return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(buffer)));
+    return {status:response.status,payload:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(buffer)))};
   };
 }
 
@@ -60,13 +60,16 @@ async function verifiedClaims(env,fetcher,jose){
     !tokenUrl.username&&!tokenUrl.password&&!tokenUrl.port&&!tokenUrl.hash&&env.ACTIONS_ID_TOKEN_REQUEST_TOKEN,'OIDC_URL');
   tokenUrl.searchParams.set('audience',audience);
   try{
-    const token=await api(fetcher,env.ACTIONS_ID_TOKEN_REQUEST_TOKEN)(tokenUrl.href);
+    const {payload:token}=await api(fetcher,env.ACTIONS_ID_TOKEN_REQUEST_TOKEN)('OIDC',tokenUrl.href);
     check(typeof token?.value==='string'&&token.value.length<=16000&&/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token.value),'OIDC_RESPONSE');
     const jwks=jose.createRemoteJWKSet(new URL(issuer+'/.well-known/jwks'),{timeoutDuration:5000});
     const {payload}=await jose.jwtVerify(token.value,jwks,{issuer,audience,algorithms:['RS256'],clockTolerance:5,
       maxTokenAge:'90s',requiredClaims:['exp','iat','nbf']});
     return payload;
-  }catch{throw Error('OWNER_RECEIVER_FIXTURE_PROVISION_OIDC_DENIED');}
+  }catch(error){
+    if(/^OWNER_RECEIVER_FIXTURE_PROVISION_OIDC_HTTP_[0-9]{3}$/.test(error?.message??''))throw error;
+    throw Error('OWNER_RECEIVER_FIXTURE_PROVISION_OIDC_DENIED');
+  }
 }
 
 async function workflowDispatchHistory(github,run,expectedMode){
@@ -74,7 +77,7 @@ async function workflowDispatchHistory(github,run,expectedMode){
   const runs=[];
   let total;
   for(let page=1;page<=10;page++){
-    const result=await github(prefix+page);
+    const result=await github('GITHUB_HISTORY',prefix+page);
     total??=result.total_count;
     check(Number.isSafeInteger(total)&&total>0&&total<1000&&result.total_count===total&&
       Array.isArray(result.workflow_runs)&&result.workflow_runs.length<=100,'RUN_HISTORY_INCOMPLETE');
@@ -111,10 +114,11 @@ function verifiedJob(inventory,run,status,conclusion){
 }
 
 async function collectContext(env,scope,fetcher){
-  const github=api(fetcher,env.GH_TOKEN,{'X-GitHub-Api-Version':'2022-11-28'});
+  const request=api(fetcher,env.GH_TOKEN,{'X-GitHub-Api-Version':'2022-11-28'});
+  const github=async (label,url)=>(await request(label,url)).payload;
   const runUrl=gh+'/actions/runs/'+scope.runId;
   const [main,observedRun,observedJobs]=await Promise.all([
-    github(gh+'/branches/main'),github(runUrl),github(runUrl+'/attempts/1/jobs?per_page=100')
+    github('GITHUB_MAIN',gh+'/branches/main'),github('GITHUB_RUN',runUrl),github('GITHUB_JOBS',runUrl+'/attempts/1/jobs?per_page=100')
   ]);
   check(main?.name==='main'&&main.protected===true&&main.commit?.sha===scope.workflowSha&&observedRun?.id===scope.runId,
     'CHECKED_OUT_MAIN_CHANGED');
@@ -129,24 +133,26 @@ async function collectContext(env,scope,fetcher){
       continue;
     }
     const url=gh+'/actions/runs/'+candidate.id;
-    const [closed,inventory]=await Promise.all([github(url),github(url+'/artifacts?per_page=100')]);
+    const [closed,inventory]=await Promise.all([github('GITHUB_PRIOR_RUN',url),github('GITHUB_PRIOR_ARTIFACTS',url+'/artifacts?per_page=100')]);
     if(closed.id!==candidate.id||closed.status!=='completed'||closed.conclusion!==candidate.conclusion||
       inventory?.total_count!==0||!Array.isArray(inventory.artifacts)||inventory.artifacts.length!==0)plans.push(candidate);
   }
   return {github,observedRun,observedJobs,activeJob,plans};
 }
 
-function readCatalogue(provider,query){
+async function readCatalogue(provider,query){
   check(typeof query==='string'&&query.length>0&&query.length<28000,'CATALOGUE_SOURCE_INVALID');
-  return provider(management+'/database/query/read-only',{method:'POST',body:{query,disable_statement_timeout:false}},[200,201]);
+  const {status,payload:rows}=await provider('DATABASE_CATALOGUE',catalogueUrl,
+    {method:'POST',body:{query,disable_statement_timeout:false}},[200,201]);
+  return {rows,providerQuery:{method:'POST',url:catalogueUrl,status}};
 }
 
 async function sourcePlan(github,plans,scope){
   check(plans.length===1,'PLAN_RUN_AMBIGUOUS');
   const [{id}]=plans;
   const runUrl=gh+'/actions/runs/'+id;
-  const [run,jobs,inventory]=await Promise.all([github(runUrl),github(runUrl+'/attempts/1/jobs?per_page=100'),
-    github(runUrl+'/artifacts?per_page=100')]);
+  const [run,jobs,inventory]=await Promise.all([github('GITHUB_PLAN_RUN',runUrl),
+    github('GITHUB_PLAN_JOBS',runUrl+'/attempts/1/jobs?per_page=100'),github('GITHUB_PLAN_ARTIFACTS',runUrl+'/artifacts?per_page=100')]);
   check(run.id===id&&trustedRun(run,scope,mode)&&run.status==='completed'&&run.conclusion==='success','PLAN_RUN_UNVERIFIED');
   const planJob=verifiedJob(jobs,run,'completed','success');
   const [artifact]=inventory?.artifacts??[];
@@ -192,11 +198,7 @@ FROM (${catalogue}) AS confirmed`;
 export async function provisionOwnerReceiverFixture({phase,env,event,files,planner,jose,fetcher=fetch,now=Date.now}){
   const scope=protectedScope(phase,env,event);
   const {github,observedRun,observedJobs,activeJob,plans}=await collectContext(env,scope,fetcher);
-  const metadata=api(fetcher,env.SUPABASE_ACCESS_TOKEN);
   const provider=api(fetcher,env.FQ_TASK25_DB_READ_TOKEN);
-  const providerProject=await metadata(management);
-  check(providerProject?.id===project&&providerProject.ref===project&&providerProject.status==='ACTIVE_HEALTHY'&&
-    providerProject.database?.host==='db.'+project+'.supabase.co','PROJECT_UNVERIFIED');
   if(phase==='prepare'){
     check(plans.length===0,'EARLIER_ATTEMPT_REQUIRES_RECONCILIATION');
     const verifiedCallerClaims=await verifiedClaims(env,fetcher,jose);
@@ -204,11 +206,11 @@ export async function provisionOwnerReceiverFixture({phase,env,event,files,plann
     const intent=planner.ownerDispatchFixtureProvisionIntent(context,scope.workflowSha);
     check(intent?.project===project&&intent.schema===schema&&intent.runId===scope.runId&&
       intent.workflowSha===scope.workflowSha&&intent.mode===mode&&intent.runAttempt===1,'INTENT_SCOPE');
-    const rows=await readCatalogue(provider,`SELECT observed.*,
+    const {rows,providerQuery}=await readCatalogue(provider,`SELECT observed.*,
  (SELECT pg_catalog.count(*)::int FROM supabase_migrations.schema_migrations WHERE name='${migrationName}') AS migration_count
 FROM (${planner.fixtureHostedMigrationCatalogueQuery}) AS observed`);
     check(Array.isArray(rows)&&rows.length===1&&rows[0].migration_count===0,'MIGRATION_HISTORY_PRESENT');
-    const catalogue={scope:'isolated-qa-fixture',schema,providerProject,rows};
+    const catalogue={scope:'isolated-qa-fixture',schema,rows,providerQuery};
     const plan=planner.prepareOwnerDispatchQaFixtureMigration(context,{reviewedWorkflowSha:scope.workflowSha,
       approvedIntent:intent,catalogue,previousAttempt:'not-attempted',nowMs:now()});
     check(plan.status==='OWNER_DISPATCH_FIXTURE_MIGRATION_PREPARED'&&plan.migrationName===migrationName&&
@@ -221,7 +223,7 @@ FROM (${planner.fixtureHostedMigrationCatalogueQuery}) AS observed`);
     return {artifactName:artifactPrefix+migrationSqlSha256+'-'+databaseOid};
   }
   const plan=await sourcePlan(github,plans,scope);
-  const rows=await readCatalogue(provider,migrationReadbackQuery(planner.fixtureHostedMigrationConfirmationQuery,plan));
+  const {rows}=await readCatalogue(provider,migrationReadbackQuery(planner.fixtureHostedMigrationConfirmationQuery,plan));
   const receipt={status:'OWNER_DISPATCH_FIXTURE_PROVISION_CONFIRMED',project,schema,migrationName,plan,
     runId:scope.runId,jobId:activeJob.id,workflowSha:scope.workflowSha,databaseOid:plan.databaseOid,...confirmRows(rows,plan,now()),
     initialMarkers:true,edgeInstalled:false,productionAuthorized:false};

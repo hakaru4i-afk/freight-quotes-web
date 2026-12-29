@@ -88,10 +88,11 @@ jobs:
           assert "inputs.mode == 'owner-receiver-fixture-provision'" in provision
           assert 'name: isolated-qa' in provision and 'deployment: false' in provision
           assert 'actions: read' in provision and 'contents: read' in provision and 'id-token: write' in provision
-          assert 'ref: 0d9edb44a83b2b18838f48675320ff4685601497' in provision
+          assert 'ref: f2043254b01b57adce97d0481769fa091bfe4ee1' in provision
           assert "inputs.mode == 'owner-receiver-fixture-migration-readback'" in provision
           assert ' prepare ' in provision and ' readback ' in provision
           assert 'FQ_TASK25_DB_READ_TOKEN' in provision and ' execute ' not in provision
+          assert 'SUPABASE_ACCESS_TOKEN' not in provision
           assert 'BACKEND_RELEASE_TOKEN_V2' not in provision and 'actions/deploy-pages' not in provision
           PY
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -318,7 +319,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: hakaru4i-afk/freight-quotes
-          ref: 0d9edb44a83b2b18838f48675320ff4685601497
+          ref: f2043254b01b57adce97d0481769fa091bfe4ee1
           path: fixture-provision-source
           token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
           persist-credentials: false
@@ -332,7 +333,7 @@ jobs:
           set -euo pipefail
           umask 077
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git -C fixture-provision-source rev-parse HEAD)" = 0d9edb44a83b2b18838f48675320ff4685601497
+          test "$(git -C fixture-provision-source rev-parse HEAD)" = f2043254b01b57adce97d0481769fa091bfe4ee1
           mkdir -m 700 "$RUNNER_TEMP/fixture-provision"
       - name: Verify the pinned JWT library and test the plan and readback
         if: inputs.mode == 'owner-receiver-fixture-provision'
@@ -355,7 +356,6 @@ jobs:
         id: prepare
         env:
           GH_TOKEN: ${{ github.token }}
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
         run: node scripts/release/maintenance-provider-owner-dispatch-fixture-provision.mjs prepare fixture-provision-source "$RUNNER_TEMP/fixture-provision-jose/package/dist/webapi/index.js" "$RUNNER_TEMP/fixture-provision"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -371,7 +371,6 @@ jobs:
         if: inputs.mode == 'owner-receiver-fixture-migration-readback'
         env:
           GH_TOKEN: ${{ github.token }}
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
         run: node scripts/release/maintenance-provider-owner-dispatch-fixture-provision.mjs readback fixture-provision-source - "$RUNNER_TEMP/fixture-provision"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
