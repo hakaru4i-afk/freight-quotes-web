@@ -35,6 +35,10 @@ function provider(mode='collision') {
         probe={...probe,version:2};
         return new Response(null,{status:409});
       }
+      if(posts===2&&mode==='changed-id'){
+        probe={...probe,id:'unowned-id'};
+        return new Response(null,{status:409});
+      }
       probe={slug,name:slug,id:'fixture-id',version:posts,status:'ACTIVE',verify_jwt:false,ezbr_sha256:'a'.repeat(64)};
       served=posts===1?marker:marker+'-replacement';
       if(mode==='ambiguous')throw Error('response lost');
@@ -60,6 +64,8 @@ test('proves a collision is refused and removes only the owned temporary QA func
   const mock=provider();
   const result=await mock.run();
   assert.equal(result.status,'OWNER_RECEIVER_CREATE_ONLY_CONFIRMED');
+  assert.equal(result.probeSlug,slug);
+  assert.equal(result.probeId,'fixture-id');
   assert.equal(result.productionAuthorized,false);
   assert.deepEqual(mock.state(),{posts:2,deletes:1,probe:undefined});
 });
@@ -79,4 +85,13 @@ test('an ambiguous first response never gives cleanup authority over an unowned 
   assert.equal(posts,1);
   assert.equal(deletes,0);
   assert.equal(probe.id,'fixture-id');
+});
+
+test('a different provider identity after collision is never deleted',async()=>{
+  const mock=provider('changed-id');
+  await assert.rejects(mock.run(),/CLEANUP_IDENTITY/);
+  const {posts,deletes,probe}=mock.state();
+  assert.equal(posts,2);
+  assert.equal(deletes,0);
+  assert.equal(probe.id,'unowned-id');
 });

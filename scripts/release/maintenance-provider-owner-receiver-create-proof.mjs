@@ -92,11 +92,13 @@ export async function rehearseOwnerReceiverCreate({token,fetcher=fetch,wait=dela
     check(unrelated(before)===unrelated(final),'UNRELATED_FUNCTIONS_CHANGED');
   }
   return {status:'OWNER_RECEIVER_CREATE_ONLY_CONFIRMED',project,collisionStatus,existingFunctions:before.length,
-    probeRemoved:true,productionAuthorized:false};
+    probeSlug:slug,probeId:ownedId,probeRemoved:true,productionAuthorized:false};
 }
 
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
-  try { console.log(JSON.stringify(await rehearseOwnerReceiverCreate({token:process.env.SUPABASE_ACCESS_TOKEN}))); }
+  const nonce=randomBytes(12).toString('hex');
+  console.log(JSON.stringify({status:'OWNER_RECEIVER_CREATE_PROOF_TARGET',project,probeSlug:'fq-owner-create-proof-'+nonce}));
+  try { console.log(JSON.stringify(await rehearseOwnerReceiverCreate({token:process.env.SUPABASE_ACCESS_TOKEN,nonce}))); }
   catch(error) {
     console.error(/^OWNER_RECEIVER_CREATE_PROOF_[A-Z0-9_]+$/.test(error?.message)?error.message:'OWNER_RECEIVER_CREATE_PROOF_UNEXPECTED');
     process.exitCode=1;
