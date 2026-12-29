@@ -74,12 +74,13 @@ test('cannot restart completed or historical work; no arbitrary GitHub token/pro
  }
  assert.doesNotMatch(shared,/fetch\(|github_pat_|ghp_|service_role|localStorage|sessionStorage/);
 });
-test('Owner register main script uses authenticated API and 60-second polling',()=>{
+test('Owner register uses authenticated API and refreshes on demand',()=>{
  const root=source('owner-registers-20261111.js');
  assert.match(root,/owner-register-execution\?register=/);
  assert.match(root,/payload\.action==='transfer'/);
  assert.match(root,/OWRegisterTaskActions\?\.render\(\{register:id,row,job,state,execution,onAction:executeRecordAction\}\)/);
- assert.match(root,/60000/);
+ assert.doesNotMatch(root,/\bsetInterval\(|pollLiveRegisters/);
+ assert.match(root,/refresh\.onclick=\(\)=>void load\(id,host\)/);
 });
 test('production and staging candidate source stays byte-identical and pinned',()=>{
  for(const file of ['owner-registers-20261111.js','owner-register-task-actions-20261121.js','owner-register-task-actions-20261121.css']){
