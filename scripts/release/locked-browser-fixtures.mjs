@@ -92,21 +92,29 @@ const stage12CompleteFixtures=Object.freeze({
 // Reuse the reviewed session/access mocks for the immutable quota candidate.
 // Its complete suite also uses the protected no-polling and contrast assertions.
 const sh91QuotaFrontend='fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a';
-const sh91QuotaFixtureRevision='219620981f313aa09a5e41230f4d86043d5120d4';
+const sh91QuotaFixtureRevision='19f358f00e0e6a23632cc7b19f1e35e1a18751f2';
 const sh91QuotaAuthTest='tests/sh91-quota-access-startup-browser.test.mjs';
-const sh91QuotaAuthFixture='scripts/release/fixtures/sh91-quota/sh91-quota-access-startup-browser.test.mjs';
-const sh91QuotaBrowserFixtures=Object.freeze({
+const sh91QuotaOwnerPreviewTest='tests/owner-command-center-browser.test.mjs';
+const sh91QuotaFixtureSources=Object.freeze({
+ [sh91QuotaAuthTest]:'scripts/release/fixtures/sh91-quota/sh91-quota-access-startup-browser.test.mjs',
+ [sh91QuotaOwnerPreviewTest]:'scripts/release/fixtures/sh91-quota/owner-command-center-browser.test.mjs'
+});
+const sh91QuotaCommonFixtures=Object.freeze({
+ 'tests/issue47-owner-cabinets.test.mjs':['305cc229a1796f8f06da25c0c49dbd58bd6318ea','a9e20041ecd72a9cfa56cba6b0a0b1a03ee1e4c9'],
  'tests/task1-create-form-browser.test.mjs':['f9279c4e7005da16ff2d5fdcca9fb87c7e4affb6','39d16be17684bd2225d3b0626a83e1382fb8be31'],
  'tests/task12-role-robots.test.mjs':['931557323206b690a8fc5a0f5defd1b905fec8cf','845f4f0b7704c78824eca0673ff35c86ac4c1adf']
 });
-const sh91QuotaRegressionFixtures=Object.freeze({revision:sh91QuotaFixtureRevision,files:sh91QuotaBrowserFixtures});
+const sh91QuotaRegressionFixtures=Object.freeze({revision:sh91QuotaFixtureRevision,files:sh91QuotaCommonFixtures});
 const sh91QuotaCompleteFixtures=Object.freeze({
  revision:sh91QuotaFixtureRevision,
  files:Object.freeze({
-  ...sh91QuotaBrowserFixtures,
+  ...sh91QuotaCommonFixtures,
   'tests/issue49-staging-check.test.mjs':['8a552e6748bd6a3c63d426eecf990e9f23b1dab0','796ebc11befd7e2d037cc8f495a4802621358ca7'],
+  'tests/lw-carrier-winner-only-sh71.test.mjs':['7a518ced5a965a9a503f7e7cf6eda6dd2638c110','7f2d443a33fdd80356b8709a026943a8e41a742e'],
+  [sh91QuotaOwnerPreviewTest]:['19b2db7926f53a3a0db75a4c936107b34cb221d2','01cd146491894ce0b5746b949545cff4c2d263ea',sh91QuotaFixtureSources[sh91QuotaOwnerPreviewTest]],
   'tests/portal-cabinet-contrast.test.mjs':['45763c2357da3be25efce9bb9f821b55ea59dde9','f199ba62091cac415134cedfa536db4721ad6a5f'],
-  [sh91QuotaAuthTest]:['4c63ebb19aea6bbda42177531e5d2e0e0dd83fec','498e9e4dedba025bf5337e6774e3631c64d80fd4',sh91QuotaAuthFixture]
+  'tests/portal-contrast-accessibility-browser.test.mjs':['f01f5a5dd65a030be2db194a6e48851585b904ab','96551cd80738b7d76411b5dc73076b4f8d879360'],
+  [sh91QuotaAuthTest]:['4c63ebb19aea6bbda42177531e5d2e0e0dd83fec','498e9e4dedba025bf5337e6774e3631c64d80fd4',sh91QuotaFixtureSources[sh91QuotaAuthTest]]
  })
 });
 function scopedRepair(frontendSha,scope){
@@ -142,7 +150,7 @@ export function fixtureRepair(mode,candidate,frontendSha,trusted='.',scope='regr
    check(git(candidate,'rev-parse','HEAD:'+path)===oldSha,'ORIGINAL_FIXTURE_MISMATCH');
    check(sourcePath===path||((frontendSha===stage12SourceFrontend||frontendSha===isolated467Frontend)&&sourcePath==='scripts/release/fixtures/stage12-sh91/'+path.slice('tests/'.length))||
     (frontendSha===isolated467Frontend&&path==='tests/ved-chat-list-reuse.test.mjs'&&sourcePath==='scripts/release/fixtures/stage12-sh97/ved-chat-list-reuse.test.mjs')||
-    (frontendSha===sh91QuotaFrontend&&path===sh91QuotaAuthTest&&sourcePath===sh91QuotaAuthFixture),'UNAPPROVED_FIXTURE_SOURCE_PATH');
+    (frontendSha===sh91QuotaFrontend&&sourcePath===sh91QuotaFixtureSources[path]),'UNAPPROVED_FIXTURE_SOURCE_PATH');
    check(git(trusted,'rev-parse',repair.revision+':'+sourcePath)===newSha,'REVIEWED_FIXTURE_MISMATCH');
    const bytes=execFileSync('git',['-C',trusted,'show',repair.revision+':'+sourcePath]);
    writeFileSync(target,bytes);
