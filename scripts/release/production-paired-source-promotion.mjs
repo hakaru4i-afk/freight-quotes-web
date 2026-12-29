@@ -25,7 +25,7 @@ const cacheKeyLengths = {
     'app.js', 'lw-contrast-canonical-20261111.css', 'lw-ved-shared-chat-20261109.css',
     'lw-ved-shared-chat-20261109.js', 'offer-score-methodology-20261117.css',
     'owner-command-center-20261108.css', 'portal-contrast-accessibility-20261108.css',
-    'style.css', 'task2.css', 'ved-single-workspace-20261108.js',
+    'portal-feedback-center-20261107.js', 'style.css', 'task2.css', 'ved-single-workspace-20261108.js',
   ].map(path => [path, 12])),
 };
 const contrastBlock = `
