@@ -7,6 +7,9 @@ const repository = 'hakaru4i-afk/freight-quotes-web';
 const main = 'refs/heads/main';
 const audience = 'freight-owner-dispatch-receiver';
 const receiver = 'https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-owner-dispatch-receiver-qa/claim';
+const fixtureReceiver = 'https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-owner-dispatch-receiver-fixture-qa/claim';
+const fixtureSource = 'qa:owner-dispatch-receiver:v1';
+const fixtureRecord = 'OWNER-DISPATCH-QA-PROBE';
 export const claimArtifactMember = 'owner-dispatch-receiver-qa-claim.json';
 const callers = new Map([
   [repository + '/.github/workflows/owner-register-task-dispatch.yml@' + main, 'dispatch'],
@@ -14,8 +17,26 @@ const callers = new Map([
 ]);
 const fields = ['base_sha', 'deadline', 'dispatch_key', 'feedback_id', 'record_id',
   'register', 'source_key', 'task_description', 'task_title'];
-const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const lowercaseUuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const uuid = new RegExp(lowercaseUuid.source, 'i');
 const fail = code => { throw Error('OWNER_DISPATCH_RECEIVER_' + code); };
+
+function fixtureScope(env, kind, inputs) {
+  const reserved = inputs.source_key.trim().toLowerCase().startsWith('qa:owner-dispatch-receiver') ||
+    inputs.record_id.trim().toUpperCase() === fixtureRecord;
+  if (!reserved) return false;
+  const deadline = new Date(inputs.deadline);
+  if (kind !== 'dispatch' || inputs.source_key !== fixtureSource || inputs.record_id !== fixtureRecord ||
+      inputs.register !== 'developments' || inputs.task_title !== 'Owner dispatch QA probe' ||
+      inputs.task_description !== 'Verify the isolated dispatch receiver' ||
+      inputs.base_sha !== env.GITHUB_SHA || !lowercaseUuid.test(inputs.dispatch_key) ||
+      !lowercaseUuid.test(inputs.feedback_id) || inputs.dispatch_key === inputs.feedback_id ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(inputs.deadline) || inputs.deadline.startsWith('0000-') ||
+      !Number.isFinite(deadline.valueOf()) ||
+      deadline.toISOString().slice(0, 10) !== inputs.deadline)
+    fail('FIXTURE_IDENTITY_INVALID');
+  return true;
+}
 
 export function claimFromEvent(env, event) {
   const kind = callers.get(env.GITHUB_WORKFLOW_REF);
@@ -41,7 +62,8 @@ export function claimFromEvent(env, event) {
   // return_run_details is added to the transport after the sender computes this digest.
   const payload = { inputs: Object.fromEntries(fields.map(key => [key, inputs[key]])), ref: 'main' };
   const requestDigest = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
-  return { kind, runId, runAttempt: 1, dispatchKey: inputs.dispatch_key, requestDigest };
+  const fixture = fixtureScope(env, kind, inputs);
+  return { kind, runId, runAttempt: 1, dispatchKey: inputs.dispatch_key, requestDigest, ...(fixture ? { fixture } : {}) };
 }
 
 async function boundedJson(response, limit) {
@@ -76,15 +98,15 @@ async function oidcIdentity(env, request) {
   } catch { fail('OIDC_UNAVAILABLE'); }
 }
 
-export async function claimOwnerDispatch(env, event, request = fetch) {
-  const claim = claimFromEvent(env, event);
-  if (env.FREIGHT_OWNER_DISPATCH_RECEIVER_URL !== receiver) fail('ENDPOINT_UNCONFIGURED');
+async function requestClaim(env, claim, request) {
+  const endpoint = claim.fixture ? fixtureReceiver : receiver;
+  if (!claim.fixture && env.FREIGHT_OWNER_DISPATCH_RECEIVER_URL !== endpoint) fail('ENDPOINT_UNCONFIGURED');
   const token = await oidcIdentity(env, request);
   const { dispatchKey, requestDigest } = claim;
   let body;
   let status;
   try {
-    const response = await request(receiver, {
+    const response = await request(endpoint, {
       method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
       body: JSON.stringify({ dispatchKey, requestDigest }),
       redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000)
@@ -104,10 +126,15 @@ export async function claimOwnerDispatch(env, event, request = fetch) {
   return Object.freeze(receipt);
 }
 
+export async function claimOwnerDispatch(env, event, request = fetch) {
+  return requestClaim(env, claimFromEvent(env, event), request);
+}
+
 export async function collectOwnerDispatchQaClaim(env, event, request = fetch) {
   if (!/^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? '')) fail('CONTEXT_INVALID');
-  const receipt = await claimOwnerDispatch(env, event, request);
-  return { schemaVersion: 1, scope: 'isolated-qa', workflowHead: env.GITHUB_SHA, receipt };
+  const claim = claimFromEvent(env, event);
+  const receipt = await requestClaim(env, claim, request);
+  return { schemaVersion: 1, scope: claim.fixture ? 'isolated-qa-fixture' : 'isolated-qa', workflowHead: env.GITHUB_SHA, receipt };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

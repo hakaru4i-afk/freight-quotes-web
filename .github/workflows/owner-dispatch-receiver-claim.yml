@@ -30,7 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          printf '%s\n' '72a580c66f91a69af2e61a1d7765b8f56fb5a69623b9f2999f0d67978a26a1ed  scripts/release/owner-dispatch-receiver-claim.mjs' | sha256sum --check --status
+          printf '%s\n' 'e4cd98cf17aa82e2c3a9cab71995e0a814f88a6963b919e5cc3066e5231000d5  scripts/release/owner-dispatch-receiver-claim.mjs' | sha256sum --check --status
           node scripts/release/owner-dispatch-receiver-claim.mjs
       - name: Record isolated QA receiver claim
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0

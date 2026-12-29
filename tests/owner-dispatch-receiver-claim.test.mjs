@@ -22,6 +22,11 @@ const inputs = {
   task_description: ' стр. 1\r\n"示例" 🚚 ', deadline: '2026-12-29', task_title: 'Исправить форму'
 };
 const event = { ref: 'refs/heads/main', inputs };
+const fixtureEndpoint = 'https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-owner-dispatch-receiver-fixture-qa/claim';
+const fixtureInputs = { ...inputs, dispatch_key: inputs.dispatch_key.toLowerCase(), feedback_id: inputs.feedback_id.toLowerCase(),
+  source_key: 'qa:owner-dispatch-receiver:v1', record_id: 'OWNER-DISPATCH-QA-PROBE',
+  task_title: 'Owner dispatch QA probe', task_description: 'Verify the isolated dispatch receiver' };
+const fixtureEvent = { ...event, inputs: fixtureInputs };
 // Vectors generated using BE ownerDispatchRequestDigest at 90bc8f7ee4fc.
 const dispatchDigest = '9abedf3e238d1728083a37c10900639cd4dbd6cfcfac5269e1ccaa7fea49b485';
 const codexDigest = '223879a09db210febadfd2d53a450de392e22d57d9961d25019b71674616744d';
@@ -106,6 +111,34 @@ test('malformed token response never reaches the receiver', async () => {
     return Response.json({ value: 'not-an-oidc-token' });
   }), /OIDC_UNAVAILABLE/);
   assert.equal(calls, 1);
+});
+
+test('only the exact probe sends one claim to the dedicated fixture receiver and labels the artifact separately', async () => {
+  const requests = [];
+  const fixtureClaim = claimFromEvent(env, fixtureEvent);
+  const fixtureReceipt = { ...receipt, requestDigest: fixtureClaim.requestDigest };
+  const recorded = await collectOwnerDispatchQaClaim({ ...env, FREIGHT_OWNER_DISPATCH_RECEIVER_URL: '' }, fixtureEvent, async (url, options) => {
+    requests.push({ url: new URL(url).href, options });
+    return requests.length === 1 ? identity() : Response.json({ admitted: true, receipt: fixtureReceipt });
+  });
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].url, fixtureEndpoint);
+  assert.deepEqual(JSON.parse(requests[1].options.body), {
+    dispatchKey: fixtureInputs.dispatch_key, requestDigest: fixtureClaim.requestDigest
+  });
+  assert.deepEqual(recorded, { schemaVersion: 1, scope: 'isolated-qa-fixture', workflowHead: env.GITHUB_SHA, receipt: fixtureReceipt });
+});
+
+test('reserved receiver identities refuse malformed, Codex and cross-endpoint claims before requesting credentials', async () => {
+  const noRequest = async () => assert.fail('Unexpected HTTP request');
+  for (const change of [{ source_key: 'qa:owner-dispatch-receiver:v2' }, { record_id: inputs.record_id },
+    { source_key: inputs.source_key }, { base_sha: 'a'.repeat(40) }, { feedback_id: fixtureInputs.dispatch_key },
+    { dispatch_key: inputs.dispatch_key }, { deadline: '2026-02-29' }, { task_description: 'Run ordinary effects' }]) {
+    await assert.rejects(claimOwnerDispatch(env, { ...fixtureEvent, inputs: { ...fixtureInputs, ...change } }, noRequest), /FIXTURE_IDENTITY_INVALID/);
+  }
+  const codexEnv = { ...env, GITHUB_WORKFLOW_REF: env.GITHUB_WORKFLOW_REF.replace('owner-register-task-dispatch', 'owner-register-codex-exec') };
+  await assert.rejects(claimOwnerDispatch(codexEnv, fixtureEvent, noRequest), /FIXTURE_IDENTITY_INVALID/);
+  await assert.rejects(claimOwnerDispatch({ ...env, FREIGHT_OWNER_DISPATCH_RECEIVER_URL: fixtureEndpoint }, event, noRequest), /ENDPOINT_UNCONFIGURED/);
 });
 
 test('the hosted reusable job pins the client bytes and exposes no direct or effect trigger', () => {
