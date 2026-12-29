@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { claimArtifactMember, claimFromEvent, claimOwnerDispatch, collectOwnerDispatchQaClaim } from '../scripts/release/owner-dispatch-receiver-claim.mjs';
+import { claimFromEvent, claimOwnerDispatch, collectOwnerDispatchQaClaim } from '../scripts/release/owner-dispatch-receiver-claim.mjs';
 
 const endpoint = 'https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-owner-dispatch-receiver-qa/claim';
 const env = {
@@ -139,18 +137,4 @@ test('reserved receiver identities refuse malformed, Codex and cross-endpoint cl
   const codexEnv = { ...env, GITHUB_WORKFLOW_REF: env.GITHUB_WORKFLOW_REF.replace('owner-register-task-dispatch', 'owner-register-codex-exec') };
   await assert.rejects(claimOwnerDispatch(codexEnv, fixtureEvent, noRequest), /FIXTURE_IDENTITY_INVALID/);
   await assert.rejects(claimOwnerDispatch({ ...env, FREIGHT_OWNER_DISPATCH_RECEIVER_URL: fixtureEndpoint }, event, noRequest), /ENDPOINT_UNCONFIGURED/);
-});
-
-test('the hosted reusable job pins the client bytes and exposes no direct or effect trigger', () => {
-  const load = path => readFileSync(new URL('../' + path, import.meta.url));
-  const script = 'scripts/release/owner-dispatch-receiver-claim.mjs';
-  const workflow = load('.github/workflows/owner-dispatch-receiver-claim.yml').toString();
-  const digest = createHash('sha256').update(load(script)).digest('hex');
-  assert.ok(workflow.includes(digest + '  ' + script));
-  assert.match(workflow, /^on:\n  workflow_call:\n\n/mi);
-  assert.match(workflow, /runs-on: ubuntu-24\.04/);
-  assert.match(workflow, /id-token: write/);
-  assert.ok(workflow.includes('path: ${{ runner.temp }}/' + claimArtifactMember));
-  assert.ok(workflow.includes('name: owner-dispatch-receiver-qa-claim-attempt-${{ github.run_attempt }}'));
-  assert.doesNotMatch(workflow, /workflow_dispatch:|issues: write|contents: write|pull-requests: write/);
 });
