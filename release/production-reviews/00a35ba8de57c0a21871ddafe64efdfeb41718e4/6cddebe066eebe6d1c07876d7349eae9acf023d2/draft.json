@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "status": "PREPARED_NOT_ACCEPTED",
+  "status": "SUPERSEDED_DURING_SOURCE_REVIEW",
   "productionAuthorized": false,
   "baseWorkflowSha": "e8b3b28bc3ebd42bccb801abc146a9d685f022e5",
   "frontend": {
@@ -59,5 +59,7 @@
     "tests/portal-cabinet-contrast.test.mjs",
     "tests/ved-navigation-dom.test.mjs",
     "ved-single-workspace-20261108.js"
-  ]
+  ],
+  "supersededBy": "fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a",
+  "reason": "Correct handling of denied access with a stale authenticated session"
 }
