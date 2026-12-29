@@ -1,4 +1,4 @@
-// A-04 protected source gate. The review document is read from the immutable
+// Protected source review. The review document is read from the immutable
 // workflow checkout, never from the proposed publishable candidate.
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -6,6 +6,7 @@ import {execFileSync} from 'node:child_process';
 import {realpathSync} from 'node:fs';
 import {auditFullSource,sourceInventory,isPublishedSource,isUnclassifiedSource} from './a04-inventory.mjs';
 import {readFiles} from './locked-pages-assets.mjs';
+import {validateLock} from './locked-release.mjs';
 const sha40=/^[a-f0-9]{40}$/;
 const sha64=/^[a-f0-9]{64}$/;
 const identity=/^100644:[a-f0-9]{40}$/;
@@ -51,22 +52,28 @@ export function verifyBuilderInput(after,files){
  }
  return expected.size;
 }
-// Do not accept a replacement contract in the candidate checkout or working tree.
-export function readProtectedReview(workflowRoot,workflowSha){
+export function productionReviewPaths(lock){
+ const {frontendSha,backendSha}=validateLock(lock);
+ const directory=`release/production-reviews/${frontendSha}/${backendSha}`;
+ return {contract:`${directory}/contract.json`,evidence:`${directory}/evidence.md`,draft:`${directory}/draft.json`};
+}
+// Select only the locked pair's review from the trusted workflow commit.
+export function readProtectedReview(workflowRoot,workflowSha,lock){
  assert.ok(sha40.test(workflowSha||''),'A04_WORKFLOW_IDENTITY_REQUIRED');
  const git=(...args)=>execFileSync('git',['-C',workflowRoot,...args],{encoding:'utf8',maxBuffer:32*1024*1024,stdio:['ignore','pipe','pipe']});
  assert.equal(git('rev-parse','HEAD').trim(),workflowSha,'A04_WORKFLOW_CHECKOUT_MISMATCH');
+ const paths=productionReviewPaths(lock);
  let doc,proof;
  try{
-  doc=JSON.parse(git('show',workflowSha+':release/a04-production-contract.json'));
-  proof=execFileSync('git',['-C',workflowRoot,'show',workflowSha+':release/a04-production-evidence.md'],{maxBuffer:32*1024*1024,stdio:['ignore','pipe','pipe']});
- }catch{throw Error('A04_PROTECTED_REVIEW_MISSING_OR_INVALID');}
+  doc=JSON.parse(git('show',`${workflowSha}:${paths.contract}`));
+  proof=execFileSync('git',['-C',workflowRoot,'show',`${workflowSha}:${paths.evidence}`],{maxBuffer:32*1024*1024,stdio:['ignore','pipe','pipe']});
+ }catch{throw Error('PRODUCTION_REVIEW_MISSING_OR_INVALID_FOR_PAIR');}
  assert.ok(proof.length>0&&sha256(proof)===doc.reviewEvidenceSha256,'A04_REVIEW_EVIDENCE_DIGEST_MISMATCH');
  return doc;
 }
 export function requireReviewedBuilderInput({workflowRoot,workflowSha,source,before,after,manifest,lock}){
  assert.notEqual(realpathSync(workflowRoot),realpathSync(source),'A04_REVIEW_MUST_BE_OUTSIDE_CANDIDATE');
- const doc=readProtectedReview(workflowRoot,workflowSha);
+ const doc=readProtectedReview(workflowRoot,workflowSha,lock);
  const report=verifyReviewedSource(before,after,doc,manifest,lock);
  return {...report,builderAssets:verifyBuilderInput(after,readFiles(source)),reviewRef:doc.reviewRef};
 }
