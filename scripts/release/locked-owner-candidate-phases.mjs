@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import {existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
@@ -6,7 +7,7 @@ import {readJson, runReceipt} from './locked-evidence-run.mjs';
 import {downloadVerifiedArtifact, extractVerifiedReports, verifyRuntime} from './locked-cumulative-evidence.mjs';
 import {candidateRequiresRoleReports, compileE2e} from './locked-e2e-evidence.mjs';
 import {readIsolatedCandidate} from './locked-qa-owner-staging-lock.mjs';
-import {ghJson, requireFreshTime, sha64, validId, web} from './locked-release.mjs';
+import {digest, ghJson, requireFreshTime, sha40, sha64, validId, web} from './locked-release.mjs';
 import {qaGroupDependencies} from './qa-impact-plan.mjs';
 
 const workflow = '.github/workflows/isolated-qa-oidc-browser.yml';
@@ -15,6 +16,15 @@ const sharedSetup = 'CARRIER_PREFLIGHT';
 const nov14Groups = [sharedSetup, 'CABINET_READ', 'NOV14', 'API_PERFORMANCE', 'PREVIOUS_UI_COMPATIBILITY'];
 const allGroups = Object.keys(qaGroupDependencies);
 const day = 24 * 60 * 60 * 1000;
+const auditRepairSource = '639dbff39291eb5d0f45f75fdb035bd8c4a97eb6';
+const nov14SourceRun = 52496250792;
+const controlPath = 'scripts/release/locked-owner-candidate-phases.mjs';
+const auditPath = 'tests/site-audit-real.e2e.mjs';
+const testPath = 'tests/locked-owner-candidate-phases.test.mjs';
+const repairTestBlob = '91afc5fdae7ff94df68817ba5fb363d6a892000b';
+// Compute this over the complete file with only this digest replaced by zeros.
+const repairControlDigest = '16076ad6a829ed501a9d7287c8bfae14e2142c4eb4455d3b7a8cad15ce27e124';
+const gitRead = (...args) => execFileSync('git', args, {encoding: 'utf8'});
 
 export function phaseGroups(phase) {
   if (phase === 'nov14') return [...nov14Groups];
@@ -36,6 +46,34 @@ export function reportPhase(file) {
   assert.match(file, /^isolated-rc\/(browser-results-[\w-]+|business-api-real|security-gate-real|site-audit-real)\.json$/,
     'UNKNOWN_ISOLATED_CANDIDATE_REPORT');
   return 'business';
+}
+
+export function requirePhaseWorkflow(phase, id, source, target, git = gitRead) {
+  assert.ok(sha40.test(source) && sha40.test(target), 'ISOLATED_CANDIDATE_WORKFLOW_SHA_INVALID');
+  if (source === target) return;
+  assert.deepEqual([phase, Number(id), source], ['nov14', nov14SourceRun, auditRepairSource],
+    'ISOLATED_CANDIDATE_UNREVIEWED_PHASE_REUSE');
+  git('merge-base', '--is-ancestor', source, target);
+  const paths = [controlPath, auditPath, testPath];
+  const changes = git('diff', '--name-status', '--no-renames', source, target, '--').trim().split('\n').sort();
+  assert.deepEqual(changes, paths.map(path => 'M\t' + path).sort(), 'ISOLATED_CANDIDATE_UNREVIEWED_WORKFLOW_DIFF');
+  for (const sha of [source, target]) {
+    for (const path of paths) assert.match(git('ls-tree', sha, '--', path), /^100644 blob [a-f0-9]{40}\t/);
+  }
+  const original = git('show', `${source}:${auditPath}`);
+  const corrected = original.replace(
+    "import {qaProject,qaFunction,readLock,requireFreshTime} from '../scripts/release/locked-release.mjs';",
+    "import {qaProject,qaFunction,requireFreshTime} from '../scripts/release/locked-release.mjs';\n" +
+    "import {readQaStagingLock} from '../scripts/release/locked-qa-owner-staging-lock.mjs';",
+  ).replace('const lock=readLock();', 'const lock=readQaStagingLock();');
+  assert.notEqual(corrected, original, 'ISOLATED_CANDIDATE_AUDIT_REPAIR_MISSING');
+  assert.equal(git('show', `${target}:${auditPath}`), corrected, 'ISOLATED_CANDIDATE_AUDIT_REPAIR_CHANGED');
+  assert.equal(git('rev-parse', `${target}:${testPath}`).trim(), repairTestBlob, 'ISOLATED_CANDIDATE_TEST_BLOB_CHANGED');
+  const control = git('show', `${target}:${controlPath}`);
+  const knownDigest = `const repairControlDigest = '${repairControlDigest}';`;
+  assert.ok(control.includes(knownDigest), 'ISOLATED_CANDIDATE_CONTROL_DIGEST_MISSING');
+  assert.equal(digest(control.replace(knownDigest, `const repairControlDigest = '${'0'.repeat(64)}';`)),
+    repairControlDigest, 'ISOLATED_CANDIDATE_CONTROL_CHANGED');
 }
 
 export function requirePhaseRun(id, run, inventory, workflowSha, now) {
@@ -99,8 +137,9 @@ async function loadPhase(id, phase, candidate, workflowSha, root, token, now, {w
   assert.ok(validId(id), 'ISOLATED_CANDIDATE_RUN_ID_REQUIRED');
   const path = `repos/${web}/actions/runs/${id}`;
   const run = ghJson(path, token);
+  requirePhaseWorkflow(phase, id, run.head_sha, workflowSha);
   const jobs = ghJson(path + '/attempts/1/jobs?per_page=100', token);
-  requirePhaseRun(id, run, jobs, workflowSha, now);
+  requirePhaseRun(id, run, jobs, run.head_sha, now);
   const inventory = ghJson(path + '/artifacts?per_page=100', token);
   assert.equal(inventory.total_count, inventory.artifacts.length);
   const artifact = name => {
@@ -153,7 +192,7 @@ async function compose(candidate, run, [nov14Id, businessId, output]) {
     for (const phase of Object.values(phases)) {
       const end = ghJson(phase.path, token);
       assert.deepEqual([end.run_attempt, end.head_sha, end.status, end.conclusion],
-        [1, run.workflowSha, 'completed', 'success'], 'ISOLATED_CANDIDATE_PHASE_CHANGED');
+        [1, phase.receipt.workflowSha, 'completed', 'success'], 'ISOLATED_CANDIDATE_PHASE_CHANGED');
       requireFreshTime(end.run_started_at, Date.now() - day, Date.now());
     }
     mkdirSync(output);

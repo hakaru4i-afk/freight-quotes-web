@@ -5,6 +5,7 @@ import {test} from 'node:test';
 import {qaGroupDependencies} from '../scripts/release/qa-impact-plan.mjs';
 import {
   phaseGroups, requirePhaseOutcomes, reportPhase, requirePhaseRun, requirePhaseReceipt,
+  requirePhaseWorkflow,
 } from '../scripts/release/locked-owner-candidate-phases.mjs';
 
 const groups = Object.keys(qaGroupDependencies);
@@ -49,6 +50,48 @@ test('both phases cover the existing QA graph with a fresh carrier preflight in 
   assert.deepEqual(reportPhase('isolated-rc/browser-results-owner-alignment.json'), 'business');
   assert.deepEqual(reportPhase('isolated-rc/site-audit-real.json'), 'business');
   assert.throws(() => phaseGroups('verify'));
+});
+
+test('only the verified NOV14 run can cross the exact site audit lock repair', () => {
+  const source = '639dbff39291eb5d0f45f75fdb035bd8c4a97eb6';
+  const target = 'b'.repeat(40);
+  const audit = 'tests/site-audit-real.e2e.mjs';
+  const control = 'scripts/release/locked-owner-candidate-phases.mjs';
+  const checks = 'tests/locked-owner-candidate-phases.test.mjs';
+  const latestAudit = readFileSync(audit, 'utf8');
+  assert.match(latestAudit, /const lock=readQaStagingLock\(\);/);
+  assert.doesNotMatch(latestAudit, /const lock=readLock\(\);/);
+  const originalAudit = latestAudit.replace(
+    "import {qaProject,qaFunction,requireFreshTime} from '../scripts/release/locked-release.mjs';\n" +
+    "import {readQaStagingLock} from '../scripts/release/locked-qa-owner-staging-lock.mjs';",
+    "import {qaProject,qaFunction,readLock,requireFreshTime} from '../scripts/release/locked-release.mjs';",
+  ).replace('const lock=readQaStagingLock();', 'const lock=readLock();');
+  const controlSource = readFileSync(control, 'utf8');
+  const testBlob = execFileSync('git', ['hash-object', checks], {encoding: 'utf8'});
+  const git = (command, ...args) => {
+    if (command === 'merge-base') return '';
+    if (command === 'diff') return [audit, control, checks].map(path => 'M\t' + path).join('\n');
+    if (command === 'ls-tree') return `100644 blob ${'c'.repeat(40)}\t${args.at(-1)}\n`;
+    if (command === 'rev-parse') return testBlob;
+    if (command === 'show' && args[0] === `${source}:${audit}`) return originalAudit;
+    if (command === 'show' && args[0] === `${target}:${audit}`) return latestAudit;
+    if (command === 'show' && args[0] === `${target}:${control}`) return controlSource;
+    throw new Error('Unexpected Git lookup');
+  };
+  requirePhaseWorkflow('nov14', 52496250792, source, target, git);
+  requirePhaseWorkflow('business', 1, target, target, git);
+  assert.throws(() => requirePhaseWorkflow('business', 52496250792, source, target, git), /UNREVIEWED_PHASE_REUSE/);
+  assert.throws(() => requirePhaseWorkflow('nov14', 52500715523, source, target, git), /UNREVIEWED_PHASE_REUSE/);
+  const drift = [
+    ['diff', () => 'M\trelease/isolated-candidate-lock.json'],
+    ['ls-tree', () => `100755 blob ${'c'.repeat(40)}\t${audit}\n`],
+    ['rev-parse', () => 'c'.repeat(40)],
+    ['show', ref => (ref.endsWith(control) ? controlSource : latestAudit) + '\n'],
+  ];
+  for (const [command, modified] of drift) {
+    const changedGit = (cmd, ...args) => cmd === command && args[0] !== `${source}:${audit}` ? modified(...args) : git(cmd, ...args);
+    assert.throws(() => requirePhaseWorkflow('nov14', 52496250792, source, target, changedGit));
+  }
 });
 
 test('an incomplete phase, an unselected group, or a stale setup cannot pass', () => {
