@@ -10,6 +10,7 @@ import {readCurrentSite,readLock,sha40} from './locked-release.mjs';
 import {isP0,reviewP0Source} from './p0-carrier-promotion.mjs';
 import {requireReviewedBuilderInput,manifestIdentity} from './a04-release-contract.mjs';
 import {reviewPairedSourcePromotion} from './production-paired-source-promotion.mjs';
+import {reviewProtectedPairedApplication} from './protected-paired-application.mjs';
 import {readFiles,captureRoot} from './locked-pages-assets.mjs';
 import {reviewStagingHistoryDelta} from './a04-archive-proof.mjs';
 import {reviewFilterEntrypoints} from './a04-entrypoint-proof.mjs';
@@ -213,7 +214,7 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
     assert.match(manifest.frontendSourceCommit,sha40,'LIVE_FRONTEND_SOURCE_REQUIRED');
     assert.equal(git(source,['rev-parse','HEAD']).trim(),lock.frontendSha,'CANDIDATE_SHA_MISMATCH');
     const before=tree(source,manifest.frontendSourceCommit),after=tree(source,lock.frontendSha);
-    const fullSource=requireReviewedBuilderInput({workflowRoot:process.cwd(),workflowSha:process.env.GITHUB_SHA,source,before,after,manifest,lock});
+    const {pairedApplication,...fullSource}=requireReviewedBuilderInput({workflowRoot:process.cwd(),workflowSha:process.env.GITHUB_SHA,source,before,after,manifest,lock});
     const readBlob=id=>execFileSync('git',['-C',source,'cat-file','blob',id],{maxBuffer:32*1024*1024});
     const ordinary=auditPromotion(before,after,{readBlob});
     const rootOnlyFailures=auditRootOnlyChanges(before,after);
@@ -235,6 +236,7 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
     reviewed=reviewPairedSourcePromotion(before,after,readBlob,reviewed,{
       baselineFrontendSha:manifest.frontendSourceCommit,candidateFrontendSha:lock.frontendSha,
     });
+    reviewed=reviewProtectedPairedApplication(before,after,readBlob,reviewed,pairedApplication);
     const report={...reviewed,fullSource,reviewedRootOnlyChanges:rootOnlyFailures};
     console.log(JSON.stringify({live:manifest.businessVersion,baseline:manifest.frontendSourceCommit,candidate:lock.frontendSha,...report},null,2));
     if(report.failures.length)throw Error('PRODUCTION_PROMOTION_INCOMPLETE');

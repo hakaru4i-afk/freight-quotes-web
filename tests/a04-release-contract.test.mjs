@@ -100,6 +100,12 @@ test('A04 mandatory gate checks immutable external review and actual builder che
  assert.throws(()=>requireReviewedBuilderInput(args()),/PRODUCTION_REVIEW_MISSING_OR_INVALID_FOR_PAIR/);
  saveReview(workflow,doc);git(workflow,'add','.');git(workflow,'commit','-qm','review');
  assert.equal(requireReviewedBuilderInput(args()).builderAssets,files.size);
+ const pairedApplication={schemaVersion:1,replacements:[{before:'old',after:'new'}],caches:['app.js']};
+ saveReview(candidate,{...doc,pairedApplication});
+ assert.equal(requireReviewedBuilderInput(args()).pairedApplication,undefined);
+ saveReview(workflow,{...doc,pairedApplication});git(workflow,'add','.');git(workflow,'commit','-qm','review paired edit');
+ saveReview(workflow,{...doc,pairedApplication:null});
+ assert.deepEqual(requireReviewedBuilderInput(args()).pairedApplication,pairedApplication);
  writeFileSync(join(candidate,'app.js'),'uncommitted altered candidate');assert.throws(()=>requireReviewedBuilderInput(args()),/A04_BUILDER_SOURCE_MISMATCH/);
  assert.throws(()=>requireReviewedBuilderInput({...args(),workflowRoot:candidate,workflowSha:head}),/A04_REVIEW_MUST_BE_OUTSIDE_CANDIDATE/);
 });
