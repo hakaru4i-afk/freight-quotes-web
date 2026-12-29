@@ -26,7 +26,7 @@ const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:'14
   GITHUB_WORKFLOW_REF:workflowRef,GITHUB_JOB:job,GITHUB_REF:'refs/heads/main',GITHUB_REF_PROTECTED:'true',
   GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR:owner.login,GITHUB_ACTOR_ID:String(owner.id),
   GITHUB_TRIGGERING_ACTOR:owner.login,RUNNER_ENVIRONMENT:'github-hosted',GITHUB_RUN_ATTEMPT:'1',
-  GITHUB_SHA:sha,GITHUB_RUN_ID:String(runId),GH_TOKEN:'fixture-github-read-token',SUPABASE_ACCESS_TOKEN:'fixture-management-token',
+  GITHUB_SHA:sha,GITHUB_RUN_ID:String(runId),GH_TOKEN:'fixture-github-read-token',
   FQ_TASK25_DB_READ_TOKEN:'fixture-database-read-token',
   ACTIONS_ID_TOKEN_REQUEST_URL:'https://pipelines.actions.githubusercontent.com/token',ACTIONS_ID_TOKEN_REQUEST_TOKEN:'fixture-oidc-request'};
 const event={ref:'main',inputs:{mode}};
@@ -79,12 +79,16 @@ async function fixture(scenario='valid'){
     assert.equal(request.redirect,'error');
     if(target.hostname==='pipelines.actions.githubusercontent.com'){
       assert.equal(target.searchParams.get('audience'),audience);
+      if(scenario==='oidc-denied')return Response.json({}, {status:403});
       return Response.json({value:token});
     }
     const root='/repos/'+repo;
     if(target.hostname==='api.github.com'){
       assert.equal(request.headers.Authorization,'Bearer fixture-github-read-token');
-      if(target.pathname===root+'/branches/main')return Response.json({name:'main',protected:true,commit:{sha}});
+      if(target.pathname===root+'/branches/main'){
+        if(scenario==='main-denied')return Response.json({}, {status:403});
+        return Response.json({name:'main',protected:true,commit:{sha}});
+      }
       assert.equal(request.method,'GET');
       const completed={...run,status:'completed',conclusion:'success'};
       if(target.pathname===root+'/actions/runs/'+runId)return Response.json(readingBack?completed:run);
@@ -103,18 +107,13 @@ async function fixture(scenario='valid'){
       if(target.pathname===root+'/actions/runs/'+old.id)return Response.json(old);
       if(target.pathname===root+'/actions/runs/'+old.id+'/artifacts')return Response.json({total_count:0,artifacts:[]});
       assert.equal(target.pathname,root+'/actions/runs/'+runId+'/artifacts');
+      if(scenario==='artifacts-denied')return Response.json({}, {status:403});
       const artifact={id:artifactId,name:'owner-receiver-fixture-migration-plan-'+digest(saved.get('migration.sql'))+'-12',
         expired:false,digest:artifactDigest,workflow_run:{id:runId,repository_id:repository.id,head_repository_id:repository.id,
           head_branch:'main',head_sha:scenario==='artifact-drift'?'d'.repeat(40):sha}};
       return Response.json({total_count:1,artifacts:[artifact]});
     }
     assert.equal(target.origin,'https://api.supabase.com');
-    assert.ok(!target.pathname.includes('/functions'));
-    if(target.pathname==='/v1/projects/'+project){
-      assert.equal(request.method,'GET');
-      assert.equal(request.headers.Authorization,'Bearer fixture-management-token');
-      return Response.json({id:project,ref:project,status:'ACTIVE_HEALTHY',database:{host:'db.'+project+'.supabase.co'}});
-    }
     assert.equal(target.pathname,'/v1/projects/'+project+'/database/query/read-only');
     assert.equal(request.method,'POST');
     assert.equal(request.headers.Authorization,'Bearer fixture-database-read-token');
@@ -125,6 +124,7 @@ async function fixture(scenario='valid'){
     databaseRequests.push(body.query);
     if(!readingBack){
       assert.ok(body.query.includes(planner.fixtureHostedMigrationCatalogueQuery));
+      if(scenario==='database-denied')return Response.json({}, {status:403});
       return Response.json([absent],{status:201});
     }
     assert.ok(body.query.includes(planner.fixtureHostedMigrationConfirmationQuery));
@@ -186,4 +186,18 @@ test('refuses to confirm unbound history, provider rows, drifted provenance or i
       await assert.rejects(f.runPhase('readback'),error);
       assert.equal(f.saved.has('proof.json'),false);
     }
+  });
+
+test('identifies the denied route without requiring an Edge token or publishing a proof',
+  {skip:!plannerFile||!joseFile},async()=>{
+    for(const [scenario,error] of [['main-denied',/GITHUB_MAIN_HTTP_403/],['oidc-denied',/OIDC_HTTP_403/],
+      ['database-denied',/DATABASE_CATALOGUE_HTTP_403/]]){
+      const f=await fixture(scenario);
+      await assert.rejects(f.runPhase('prepare'),error);
+      assert.equal(f.saved.size,0);
+    }
+    const f=await fixture('artifacts-denied');
+    await f.runPhase('prepare');
+    await assert.rejects(f.runPhase('readback'),/GITHUB_PLAN_ARTIFACTS_HTTP_403/);
+    assert.equal(f.saved.has('proof.json'),false);
   });
