@@ -11,13 +11,13 @@ const publishedBuild=new URL('./build-info.json',base);
 const publication=new URL('./production-release-manifest.json',base);
 const root=document.createElement('aside');
 root.id='lw-release-status';root.setAttribute('aria-live','polite');root.hidden=true;
-let data=null,collapsed=false,currentRole='',verifiedVersion='',sourceMismatch=false,loadSequence=0;
+let data=null,collapsed=false,currentRole='',verifiedVersion='',sourceMismatch=false,loadSequence=0,checking=false;
 const html=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const language=()=>{const x=(document.documentElement.lang||'ru').slice(0,2);return ['ru','en','zh'].includes(x)?x:'ru'};
 const tr={
-ru:{updating:'Идёт обновление портала',checking:'Публикация проверяется',released:'Обновление опубликовано',failed:'Обновление требует проверки',details:'Что исправлено',hide:'Свернуть',expand:'Версия',reload:'Обновить страницу',register:'Реестр обновлений',stale:'Доступна новая версия',mismatch:'Сведения о версии проверяются'},
-en:{updating:'Portal update in progress',checking:'Release under verification',released:'Update published',failed:'Release needs verification',details:'What changed',hide:'Collapse',expand:'Version',reload:'Reload page',register:'Update register',stale:'New version available',mismatch:'Release metadata is being verified'},
-zh:{updating:'门户正在更新',checking:'正在验证发布',released:'更新已发布',failed:'发布需要检查',details:'更新内容',hide:'收起',expand:'版本',reload:'刷新页面',register:'更新记录',stale:'发现新版本',mismatch:'正在核对版本信息'}
+ru:{updating:'Идёт обновление портала',checking:'Публикация проверяется',released:'Обновление опубликовано',failed:'Обновление требует проверки',details:'Что исправлено',hide:'Свернуть',expand:'Версия',reload:'Обновить страницу',check:'Проверить версию',register:'Реестр обновлений',stale:'Доступна новая версия',mismatch:'Сведения о версии проверяются'},
+en:{updating:'Portal update in progress',checking:'Release under verification',released:'Update published',failed:'Release needs verification',details:'What changed',hide:'Collapse',expand:'Version',reload:'Reload page',check:'Check version',register:'Update register',stale:'New version available',mismatch:'Release metadata is being verified'},
+zh:{updating:'门户正在更新',checking:'正在验证发布',released:'更新已发布',failed:'发布需要检查',details:'更新内容',hide:'收起',expand:'版本',reload:'刷新页面',check:'检查版本',register:'更新记录',stale:'发现新版本',mismatch:'正在核对版本信息'}
 };
 const owner=()=>!!document.querySelector('#root .cabinet-app[data-cabinet-role="owner"],#root .staff-portal[data-cabinet-role="owner"]');
 const signed=()=>!!document.querySelector('#root .cabinet-app[data-cabinet-role],#root .staff-portal[data-cabinet-role]');
@@ -34,15 +34,18 @@ function paint(){
  root.innerHTML='<div class="lw-release-header"><strong>'+html(title)+'</strong><button type="button" data-release-toggle="close" aria-label="'+html(t.hide)+'">×</button></div>'+
  '<div class="lw-release-version">'+html(stamp())+(!sourceMismatch&&role==='owner'&&data?.ownerVersion?' · '+html(data.ownerVersion):'')+'</div>'+
  (role==='owner'&&notes.length?'<div class="lw-release-subtitle">'+html(t.details)+'</div><ul>'+notes.map(n=>'<li>'+html(n)+'</li>').join('')+'</ul>':'')+
- '<div class="lw-release-actions">'+(newer?'<button type="button" data-release-reload="1">'+html(t.reload)+'</button>':'')+
+ '<div class="lw-release-actions"><button type="button" data-release-check '+(checking?'disabled':'')+'>'+html(t.check)+'</button>'+(newer?'<button type="button" data-release-reload="1">'+html(t.reload)+'</button>':'')+
  (role==='owner'?'<a href="#updates">'+html(t.register)+'</a>':'')+'</div>';
 }
 root.addEventListener('click',e=>{
  const toggler=e.target.closest('[data-release-toggle]');
  if(toggler){collapsed=toggler.dataset.releaseToggle==='close';paint();return}
+ if(e.target.closest('[data-release-check]')){void load();return}
  if(e.target.closest('[data-release-reload]'))location.reload();
 });
 async function load(){
+ if(checking) return;
+ checking=true;
  const seq=++loadSequence;
  const read=async source=>{
   const url=new URL(source);url.searchParams.set('t',String(Date.now()));
@@ -70,11 +73,11 @@ async function load(){
   if(seq!==loadSequence)return;
   sourceMismatch=true;
   if(!data)data={version:loaded||verifiedVersion||'—',status:'checking',changes:[]};
- }
+ }finally{checking=false}
  paint();
 }
 
 let tick=false;new MutationObserver(()=>{if(tick)return;tick=true;requestAnimationFrame(()=>{tick=false;const role=signed()?(owner()?'owner':'staff'):'guest';if(role!==currentRole)paint()})}).observe(document.documentElement,{subtree:true,childList:true});
-function start(){document.body.append(root);load();setInterval(load,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});}
+function start(){document.body.append(root);void load();}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })();

@@ -9,7 +9,6 @@ const labelTime=value=>{
  const d=new Date(value);
  return Number.isNaN(d.valueOf())?String(value).slice(0,30):d.toLocaleString("ru-RU",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit",year:"numeric",timeZone:"Europe/Minsk"});
 };
-let active=null;
 async function api(path,body){
  const cfg=body===undefined?{method:"GET",credentials:"same-origin",cache:"no-store",headers:{"Accept":"application/json"}}:
   body instanceof FormData?{method:"POST",credentials:"same-origin",body}:
@@ -97,7 +96,6 @@ async function init(root){
  root.dataset.vedInit=order;
  root.dataset.vedChatId="";
  renderShell(root,order);
- active=root;
  try{
   const id=await resolve(order);
   if(!root.isConnected||root.dataset.vedInit!==order)return;
@@ -115,7 +113,7 @@ function vedCabinet(){
   /Кабинет ВЭД/.test(c.querySelector(".cabinet-role")?.textContent||"")
  )||null;
 }
-let pageListLoaded=0,pageBusy=false;
+let requestedPage=null,pageBusy=false;
 function setupPage(){
  const cabinet=vedCabinet();if(!cabinet)return;
  const nav=cabinet.querySelector(".cabinet-sidebar nav");
@@ -137,14 +135,14 @@ function setupPage(){
  }
  const current=location.hash==="#chats";
  cabinet.classList.toggle("lw-ved-chat-active",current);
- if(current&&(!pageListLoaded||Date.now()-pageListLoaded>60000)&&!pageBusy)loadPageChats(page);
+ if(current&&requestedPage!==page&&!pageBusy)void loadPageChats(page);
 }
-async function loadPageChats(page,prefer=""){
- if(pageBusy)return;pageBusy=true;
+async function loadPageChats(page){
+ if(pageBusy||!page||location.hash!=="#chats")return;pageBusy=true;requestedPage=page;
  const list=page.querySelector("[data-vc-orders]");if(list)list.textContent="Проверяем доступные перевозки…";
  try{
   const result=await api("/api/chats");
-  if(!page.isConnected)return;
+  if(!page.isConnected||location.hash!=="#chats")return;
   const dedupe=new Map();
   for(const x of [...(result.chats||[]),...(result.awards||[])]){
    if(x.source_kind!=="request"||!x.order_code)continue;
@@ -152,20 +150,20 @@ async function loadPageChats(page,prefer=""){
    if(!old||old.writable===false&&x.writable!==false)dedupe.set(x.order_code,x);
   }
   const options=[...dedupe.values()];
-  const desired=prefer||page.querySelector(SELECTOR)?.dataset.lwVedChatOrder||"";
-  const chosen=dedupe.has(desired)?desired:(options[0]?.order_code||"");
+  const mount=page.querySelector(SELECTOR);
+  const desired=mount?.dataset.lwVedChatOrder||"";
+  const chosen=dedupe.has(desired)?desired:"";
   if(list)list.innerHTML=options.length?options.map(x=>
    '<button type="button" data-vc-order="'+escape(x.order_code)+'"'+
    (x.order_code===chosen?' class="is-current"':"")+'>'+
    '<span>'+escape(x.order_code)+' · '+escape(winnerName(x))+'</span>'+(Number(x.unread)>0?'<b>'+Number(x.unread)+'</b>':"")+
    '</button>').join(""):'<p>Пока нет перевозок с доступной перепиской.</p>';
-  const mount=page.querySelector(SELECTOR);
-  if(mount&&chosen&&dedupe.has(chosen)&&mount.dataset.lwVedChatOrder!==chosen){
-   mount.dataset.lwVedChatOrder=chosen;
+  if(mount&&desired&&!chosen){
+   mount.dataset.lwVedChatOrder="";
    mount.dataset.vedInit="";
-   init(mount);
+   mount.dataset.vedChatId="";
+   mount.replaceChildren();
   }
-  pageListLoaded=Date.now();
  }catch(e){if(list)list.textContent="Не удалось получить список чатов: "+e.message;}
  finally{pageBusy=false;}
 }
@@ -189,7 +187,7 @@ function scan(){
  setupPage();
  for(const el of document.querySelectorAll(SELECTOR)){
   const order=trim(el.dataset.lwVedChatOrder);
-  if(order&&el.dataset.vedInit!==order)init(el);
+  if(order&&el.dataset.vedInit!==order&&!el.closest("[hidden]")&&el.getClientRects().length)void init(el);
  }
 }
 function schedule(){
@@ -230,8 +228,6 @@ document.addEventListener("keydown",e=>{
 });
 new MutationObserver(schedule).observe(document.getElementById("root")||document.documentElement,{childList:true,subtree:true});
 document.addEventListener("DOMContentLoaded",schedule);
-window.addEventListener("hashchange",()=>{pageListLoaded=0;schedule();});
-document.addEventListener("visibilitychange",()=>{if(!document.hidden&&active?.isConnected)refresh(active);});
-setInterval(()=>{if(!document.hidden&&active?.isConnected)refresh(active);},20000);
+window.addEventListener("hashchange",()=>{requestedPage=null;schedule();});
 schedule();
 })();

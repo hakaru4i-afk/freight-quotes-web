@@ -7,7 +7,7 @@ const words=[{group:'06 · Реестры и процессы',help:'FAQ и ин
 const locale=()=>/^zh/i.test(document.documentElement.lang)?2:/^en/i.test(document.documentElement.lang)?1:0;
 const owner=()=>document.querySelector('.cabinet-app[data-cabinet-role="owner"]');
 const el=(tag,text,attrs={})=>{const e=document.createElement(tag);if(text!==null)e.textContent=text;for(const[k,v]of Object.entries(attrs))e.setAttribute(k,v);return e;};
-let queued=false,key='',lastView='',loading=false,request=0,source=null,query='',sort='recent',filters={version:'',role:'',status:'',priority:'',area:'',from:'',to:'',view:'all'};const nativeTitles=new WeakMap();
+let queued=false,key='',lastView='',loading=false,sourceAttempted=false,request=0,source=null,query='',sort='recent',filters={version:'',role:'',status:'',priority:'',area:'',from:'',to:'',view:'all'};const nativeTitles=new WeakMap();
 // The canonical archive remains read-only. Decisions are persisted through the existing
 // Owner-only /api/portal-feedback lifecycle, not in browser storage.
 let workItems=[],workEvents=[],workBusy='',workReady=false,workError='',workNotice='';
@@ -192,7 +192,7 @@ function confirmWork(row){
 }
 
 const selected=()=>new URL(location.href).searchParams.get('ownerView')||'';
-function navigate(id){const u=new URL(location.href);if(id)u.searchParams.set('ownerView',id);else u.searchParams.delete('ownerView');history.pushState({},'',u);key='';source=null;query='';filters={version:'',role:'',status:'',priority:'',area:'',from:'',to:'',view:'all'};request++;loading=false;schedule();window.dispatchEvent(new Event('ow-workspace-changed'));}
+function navigate(id){const u=new URL(location.href);if(id)u.searchParams.set('ownerView',id);else u.searchParams.delete('ownerView');history.pushState({},'',u);key='';source=null;query='';filters={version:'',role:'',status:'',priority:'',area:'',from:'',to:'',view:'all'};request++;loading=false;sourceAttempted=false;schedule();window.dispatchEvent(new Event('ow-workspace-changed'));}
 function sections(){if(!source)return[];return (source.legacyEntries||source.markdown.split(/(?=^## )/m).map((text,i)=>({id:'archive-'+i,markdown:text}))).map(x=>({id:x.id,text:x.markdown}));}
 const humanStatuses={accepted:'Принято владельцем',new:'Новое',awaiting_decision:'Ожидает решения',in_progress:'В работе',fixed_review:'Исправлено, ожидает проверки',checking:'Проверяется',ready:'Готово к выпуску',published:'Опубликовано',production_verified:'Проверено в рабочей среде',rejected:'Отклонено',deferred:'Отложено'};
 const priorityNames={P0:'Критический',P1:'Высокий',P2:'Обычный',P3:'Низкий'};
@@ -283,7 +283,7 @@ function paintArchive(host,id){
 }
 
 async function load(id,host,expected){
- if(loading)return;loading=true;let failed=false;const n=++request;paintArchive(host,id);
+ if(loading)return;loading=true;sourceAttempted=true;let failed=false;const n=++request;paintArchive(host,id);
  try{const r=await fetch('/api/engineering-registers?name='+encodeURIComponent(id)+(expected?'&expectedSha='+encodeURIComponent(expected):''),{cache:'no-store'});const data=await r.json();if(n!==request||selected()!==id)return;
   if(r.status===409){failed=true;const p=el('p',words[locale()].conflict,{role:'alert'}),button=el('button',words[locale()].refresh,{type:'button'});button.onclick=()=>{source=null;load(id,host);};host.append(p,button);return;}
   if(!r.ok||!data.ok)throw Error('HTTP '+r.status);
@@ -292,7 +292,7 @@ async function load(id,host,expected){
  finally{if(n===request){loading=false;if(!failed){await refreshWork(true);await refreshExecution(id);paintArchive(host,id);}}}
 }
 
-let acceptanceRows=[],acceptanceReady=false,acceptanceBusy=false,acceptanceError='',acceptanceView='today',acceptanceNote='',acceptanceRevisions={},acceptanceExecutions=new Map();
+let acceptanceRows=[],acceptanceReady=false,acceptanceBusy=false,acceptanceError='',acceptanceView='today',acceptanceNote='',acceptanceExecutions=new Map();
 const minskDay=()=>{const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Minsk',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day;};
 const acceptanceTaskFor=row=>{
  const marker=row.sourceTaskKey?'[WORK:'+row.sourceTaskKey+']':'';
@@ -318,7 +318,7 @@ async function refreshAcceptance(){
  if(acceptanceBusy)return;acceptanceBusy=true;acceptanceError='';
  const host=document.getElementById('ow-workspace');
  try{
-  const records=[],nextRevisions={},nextExecutions=new Map();
+  const records=[],nextExecutions=new Map();
   for(const id of ['remarks','developments','updates']){
    const response=await fetch('/api/engineering-registers?name='+id,{cache:'no-store'});
    const data=await response.json();
@@ -326,14 +326,12 @@ async function refreshAcceptance(){
    const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data.markdown)))).map(x=>x.toString(16).padStart(2,'0')).join('');
    if(sha!==data.sha256)throw Error('Несовпадение контрольной суммы: '+id);
    records.push(...(data.records||[]));
-   nextRevisions[id]=data.liveRevision||'';
    const er=await fetch('/api/owner-register-execution?register='+id,{cache:'no-store'});
    const ex=await er.json();
    if(!er.ok||!ex.ok)throw Error('Не удалось подтвердить статусы приёмки: '+id);
    for(const entry of ex.items||[])if(entry.recordId)nextExecutions.set(id+':'+entry.recordId,entry);
   }
   await refreshWork();
-  acceptanceRevisions=nextRevisions;
   acceptanceExecutions=nextExecutions;
   acceptanceRows=records;
   acceptanceReady=true;acceptanceNote='';
@@ -409,7 +407,7 @@ function paintAcceptance(host){
 function render(){
  const cab=owner();if(!cab)return;const l=locale(),w=words[l],nav=cab.querySelector('.cabinet-sidebar nav');if(!nav)return;
  for(const help of nav.querySelectorAll('a[href="#help"]')){const t=[...help.childNodes].find(n=>n.nodeType===3);if(t&&t.textContent!==w.help)t.textContent=w.help;}
- const id=selected();if(id!==lastView){lastView=id;request++;loading=false;source=null;acceptanceReady=false;acceptanceRows=[];}cab.dataset.owRegisterView=Object.hasOwn(names,id)?id:'';const title=cab.querySelector('.cabinet-topbar h1')?.firstChild;if(title?.nodeType===3){let state=nativeTitles.get(title);if(!state){state={native:title.textContent,custom:null};nativeTitles.set(title,state);}if(title.textContent!==state.custom)state.native=title.textContent;const label=Object.hasOwn(names,id)?names[id][l]:state.native;state.custom=Object.hasOwn(names,id)?label:null;if(title.textContent!==label)title.textContent=label;}
+ const id=selected();if(id!==lastView){lastView=id;request++;loading=false;sourceAttempted=false;source=null;acceptanceReady=false;acceptanceRows=[];}cab.dataset.owRegisterView=Object.hasOwn(names,id)?id:'';const title=cab.querySelector('.cabinet-topbar h1')?.firstChild;if(title?.nodeType===3){let state=nativeTitles.get(title);if(!state){state={native:title.textContent,custom:null};nativeTitles.set(title,state);}if(title.textContent!==state.custom)state.native=title.textContent;const label=Object.hasOwn(names,id)?names[id][l]:state.native;state.custom=Object.hasOwn(names,id)?label:null;if(title.textContent!==label)title.textContent=label;}
  for(const [i,n]of Object.keys(names).entries()){
   let a=nav.querySelector('[data-ow-register="'+n+'"]');if(!a){a=el('a',null,{'data-ow-register':n});a.append(el('span',n==='process'?'◇':n==='cooperation'?'✉':'▤',{'aria-hidden':'true'}),document.createTextNode(''));nav.append(a);}
   const u=new URL(location.href);u.searchParams.set('ownerView',n);a.href=u.pathname+u.search+u.hash;const text=[...a.childNodes].find(x=>x.nodeType===3);if(text.textContent!==names[n][l])text.textContent=names[n][l];a.setAttribute('aria-current',id===n?'page':'false');a.dataset.lwOwnerGroup='registers';a.style.setProperty('--lw-owner-order',String(106+i));if(i===0)a.dataset.lwOwnerGroupStart=w.group;
@@ -421,40 +419,11 @@ function render(){
  if(id==='acceptance'){paintAcceptance(host);if(!acceptanceReady&&!acceptanceBusy)void refreshAcceptance();}
  else if(id==='cooperation'){host.replaceChildren(el('h2',names[id][l]),el('div',null,{id:'ow-cooperation-screen'}));window.dispatchEvent(new Event('ow-workspace-changed'));}
  else if(id==='process'){host.replaceChildren(el('h2',names[id][l]));host.append(el('p',['Действующая схема и черновики изменений. Сохранение черновика не меняет работу сайта.','Approved process map and drafts. Saving a draft does not change the running site.','已批准的流程图和草稿。保存草稿不会改变运行中的系统。'][l],{class:'ow-board-help'}),el('div',null,{id:'ow-process-editor'}));window.dispatchEvent(new Event('ow-process-editor-open'));}
- else{if(source?.name!==id)source=null;paintArchive(host,id);if(!source&&!loading)void load(id,host);}
+ else{if(source?.name!==id)source=null;paintArchive(host,id);if(!source&&!loading&&!sourceAttempted)void load(id,host);}
 }
 function schedule(){if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;render();});}
-setInterval(()=>{if(document.visibilityState==='hidden'||!owner())return;const id=selected();if(!['remarks','developments','updates'].includes(id)||!source||source.name!==id||loading||executionBusy)return;void refreshExecution(id).then(()=>{const host=document.getElementById('ow-workspace');if(host&&selected()===id)paintArchive(host,id);});},60000);
 document.addEventListener('click',e=>{const a=e.target.closest?.('a[data-ow-register]');if(a&&owner()?.contains(a)){e.preventDefault();e.stopImmediatePropagation();navigate(a.dataset.owRegister);return;}if(e.target.closest?.('.cabinet-sidebar nav a')&&selected())navigate('');},true);
 for(const event of ['hashchange','popstate','freight-access-updated'])window.addEventListener(event,schedule);
-// Lightweight metadata polling; Owner's live registry never needs a frontend rebuild
-// to display a new record. Keep unsaved dialogs intact and avoid false zero counts.
-let livePollBusy=false;
-async function pollLiveRegisters(){
- if(livePollBusy||document.visibilityState==='hidden'||document.querySelector('dialog[open]'))return;
- const id=selected(),host=document.getElementById('ow-workspace');
- if(!host||!['remarks','developments','updates','acceptance'].includes(id))return;
- if(id==='acceptance'&&(!acceptanceReady||acceptanceBusy))return;
- if(id!=='acceptance'&&(!source||source.name!==id||loading))return;
- livePollBusy=true;
- try{
-  for(const name of (id==='acceptance'?['remarks','developments','updates']:[id])){
-   const response=await fetch('/api/engineering-registers?name='+name+'&meta=1',{cache:'no-store'});
-   if(!response.ok)throw Error('HTTP '+response.status);
-   const meta=await response.json();
-   if(!meta.ok||!meta.liveRevision)continue;
-   const known=id==='acceptance'?acceptanceRevisions[name]:source?.liveRevision;
-   if(meta.liveRevision!==known){
-    if(id==='acceptance')await refreshAcceptance();
-    else await load(id,host);
-    break;
-   }
-  }
- }catch(e){console.warn('Owner register live refresh unavailable',String(e?.message||e))}
- finally{livePollBusy=false}
-}
-setInterval(()=>void pollLiveRegisters(),30000);
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void pollLiveRegisters()});
 new MutationObserver(schedule).observe(document.getElementById('root')||document.body,{childList:true,subtree:true});new MutationObserver(()=>{key='';schedule();}).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});schedule();
 window.owOwnerRegistersVersion='OW-REG-20261117-ACCEPTANCE';
 })();
