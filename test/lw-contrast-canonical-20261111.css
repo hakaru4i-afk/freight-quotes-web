@@ -1,7 +1,8 @@
 /* SH-01.30.50 v: explicit surface tokens, shared by every execution stage.
    Dark Owner rules exclude nested Task2/light workspace surfaces at source. */
-:root{--portal-light-ink:#18344f;--portal-light-muted:#435a70;--portal-light-surface:#ffffff;--portal-dark-ink:#edf6ff;--portal-dark-surface:#0c2b47;--portal-focus:#176b53}
-:where(.staff-portal[data-cabinet-role="owner"] .notice,[data-surface="light"],.notice.warning,#lw-current-help,#task2-root .t2-stage,.ow-record,.ow-editor-inspector){--pr-text:#18344f;--pr-muted:#435a70;--pr-surface:#ffffff;--pr-line:#aebfcd;--surface-hint:#435a70;--ink:var(--pr-text);--muted:var(--pr-muted);--cab-ink:var(--pr-text);--cab-muted:var(--pr-muted)}
+:root{--portal-light-ink:#18344f;--portal-light-muted:#435a70;--portal-light-surface:#ffffff;--portal-light-tint:#e6edf8;--portal-light-line:#aebfcd;--portal-dark-ink:#edf6ff;--portal-dark-surface:#0c2b47;--portal-focus:#176b53}
+:where([data-cabinet-role]){--surface-hint:var(--pr-text)}
+:where(.staff-portal[data-cabinet-role="owner"] .notice,[data-surface="light"],.notice.warning,#lw-current-help,#task2-root .t2-stage,.ow-record,.ow-editor-inspector,#lw-ved-chat-page,#portal-feedback-root .pf-shell){--pr-text:var(--portal-light-ink);--pr-muted:var(--portal-light-muted);--pr-surface:var(--portal-light-surface);--pr-tint:var(--portal-light-tint);--pr-line:var(--portal-light-line);--surface-hint:var(--pr-muted);--surface-focus:var(--lw-contrast-focus-light);--ink:var(--pr-text);--muted:var(--pr-muted);--cab-ink:var(--pr-text);--cab-muted:var(--pr-muted)}
 #ow-workspace{--surface-hint:#bdd7ec}
 #ow-workspace :is(.ow-record,.ow-editor-inspector){--surface-hint:#435a70}
 #task2-root .t2-stage{color:var(--portal-light-ink);--t2-surface-ink:var(--portal-light-ink);--t2-surface-muted:var(--portal-light-muted);color-scheme:light}

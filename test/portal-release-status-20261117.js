@@ -140,6 +140,6 @@ async function loadNotices(){
 }
 
 let tick=false;new MutationObserver(()=>{if(tick)return;tick=true;requestAnimationFrame(()=>{tick=false;const role=signed()?(owner()?'owner':'staff'):'guest';if(role!==currentRole){paint();paintNotices();if(role!=='guest')void loadNotices();}})}).observe(document.documentElement,{subtree:true,childList:true});
-function start(){document.body.append(root,noticeRoot);load();void loadNotices();setInterval(load,60000);setInterval(()=>{if(!document.hidden)void loadNotices()},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();void loadNotices();}});}
+function start(){document.body.append(root,noticeRoot);load();void loadNotices();}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })();

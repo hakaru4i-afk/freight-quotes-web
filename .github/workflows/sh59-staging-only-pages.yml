@@ -19,7 +19,10 @@ concurrency:
 jobs:
   unit-and-negative:
     if: >-
-      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'))
+      github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' &&
+      github.triggering_actor == 'hakaru4i-afk' && github.run_attempt == 1
     runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
     timeout-minutes: 8
     steps:
@@ -41,24 +44,16 @@ jobs:
   prepare:
     needs: unit-and-negative
     if: >-
-      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')) &&
-      (github.repository == 'hakaru4i-afk/freight-quotes-web' && ((github.event_name == 'pull_request' &&
-        github.event.pull_request.head.repo.full_name == github.repository &&
-        github.actor == 'hakaru4i-afk') ||
-       (github.event_name == 'workflow_dispatch' &&
-        github.actor == 'hakaru4i-afk' &&
-        github.ref == 'refs/heads/main') ||
-       (github.event_name == 'push' &&
-        github.actor == 'hakaru4i-afk' &&
-        (github.ref == 'refs/heads/main' ||
-         github.ref == 'refs/heads/ci/isolated-sh59-staging-pages-20261121') &&
-        startsWith(github.event.head_commit.message, 'release(staging): deploy verified SH59 QA20 to Pages test only'))))
+      github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' &&
+      github.triggering_actor == 'hakaru4i-afk' && github.run_attempt == 1
     runs-on: [self-hosted, Linux, freight-mac-ci-vm]
     timeout-minutes: 28
     permissions:
       contents: read
       actions: read
-      pages: write
+      pages: read
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -67,70 +62,46 @@ jobs:
         with:
           package-manager-cache: false
           node-version: '22'
-      - name: Require explicit staging-only Owner instruction and Pages Actions mode
-        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+      - name: Require exact immutable legacy handoff and explicit staging-only Owner instruction
         shell: bash
         env:
           CONFIRM: ${{ inputs.staging_confirmation }}
+          REQUESTED_HANDOFF: ${{ inputs.handoff_run_id }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            test "$CONFIRM" = 'STAGING ONLY SH59 API20'
-            test "$GITHUB_REF" = refs/heads/main
-          else
-            test "$GITHUB_EVENT_NAME" = push
-            test "$GITHUB_ACTOR" = hakaru4i-afk
-            case "$GITHUB_REF" in
-              refs/heads/main|refs/heads/ci/isolated-sh59-staging-pages-20261121) ;;
-              *) echo '::error::Unapproved staging deployment ref'; exit 1 ;;
-            esac
-            jq -e '.head_commit.message | startswith("release(staging): deploy verified SH59 QA20 to Pages test only")' "$GITHUB_EVENT_PATH" >/dev/null
-          fi
-          test "$(gh api repos/hakaru4i-afk/freight-quotes-web/pages --jq '.build_type')" = workflow || {
-            echo '::error::Owner must set Settings > Pages > Source > GitHub Actions first. No release.'
-            exit 1
-          }
-      - name: Read current GitHub Pages publication mode without changing settings
-        if: github.event_name == 'pull_request'
+          test "$CONFIRM" = 'STAGING ONLY SH59 API20'
+          test "$REQUESTED_HANDOFF" = '44907714960'
+          test "$GITHUB_REF" = refs/heads/main
+          test "$(gh api repos/hakaru4i-afk/freight-quotes-web/pages --jq '.build_type')" = workflow
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: hakaru4i-afk/freight-quotes-web
+          ref: 6e0a465b2b031558989f62b38dc7939797434686
+          path: trusted-sh59-source
+          persist-credentials: false
+      - name: Verify pinned handoff receipt without extracting artifact files
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh api repos/hakaru4i-afk/freight-quotes-web/pages --jq '"PAGES_SOURCE=" + (.build_type // "unknown")' ; then
-            echo 'Pages settings read successfully; no configuration mutation performed.'
-          else
-            echo '::warning::Current GitHub connector/workflow credential cannot read Pages mode; owner must confirm in Settings > Pages.'
-          fi
-      - name: Retrieve real immutable QA handoff (no synthetic evidence)
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HANDOFF_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.handoff_run_id || '44907714960' }}
-        run: |
-          set -euo pipefail
-          [[ "$HANDOFF_ID" =~ ^[1-9][0-9]*$ ]]
-          mkdir -p verified-handoff imported
-          gh api "repos/hakaru4i-afk/freight-quotes-web/actions/runs/$HANDOFF_ID" \
-            --jq '.conclusion == "success" and .path == ".github/workflows/sh59-verified-handoff.yml"' | grep -qx true
-          gh run download "$HANDOFF_ID" -R hakaru4i-afk/freight-quotes-web \
-            --name sh59-immutable-tested-source-handoff --dir verified-handoff
-          cd verified-handoff
-          sha256sum --check SHA256SUMS
-          test -s sh59-tested-source-lock.json
-          test -s sh59-isolated-staging-import.json
-          cd ..
-          if tar -tzf verified-handoff/sh59-tested-test-assets.tar.gz | \
-            grep -Ev '(^test/|^test$)'; then
-            echo '::error::Unsafe source archive'; exit 1
-          fi
-          tar -xzf verified-handoff/sh59-tested-test-assets.tar.gz -C imported
+          handoff="$(mktemp -d "$RUNNER_TEMP/sh59-handoff.XXXXXXXX")"
+          chmod 700 "$handoff"
+          echo "SH59_HANDOFF_DIR=$handoff" >> "$GITHUB_ENV"
+          gh api repos/hakaru4i-afk/freight-quotes-web/actions/runs/44907714960 > "$handoff/run.json"
+          gh api 'repos/hakaru4i-afk/freight-quotes-web/actions/runs/44907714960/artifacts?per_page=100' > "$handoff/artifacts.json"
+          artifact_id="$(python3 scripts/release/verify-sh59-handoff.py metadata "$handoff/run.json" "$handoff/artifacts.json")"
+          [[ "$artifact_id" =~ ^[1-9][0-9]*$ ]]
+          (ulimit -f 2097152; gh api "repos/hakaru4i-afk/freight-quotes-web/actions/artifacts/$artifact_id/zip" > "$handoff/handoff.zip")
+          python3 scripts/release/verify-sh59-handoff.py verify "$handoff/handoff.zip" trusted-sh59-source "$handoff/lock.json"
+          # The publishable bytes now come exclusively from the pinned Git checkout.
+          # The ZIP / embedded TAR are never expanded into any runner path.
       - name: Package SH59 isolated QA20 with production root copied unchanged
         run: |
           set -euo pipefail
-          node scripts/release/build-staging-only-package.mjs . imported/test \
-            verified-handoff/sh59-tested-source-lock.json .qa-pages
+          node scripts/release/build-staging-only-package.mjs . trusted-sh59-source/test \
+            "$SH59_HANDOFF_DIR/lock.json" .qa-pages
           cmp app.js .qa-pages/app.js
           cmp index.html .qa-pages/index.html
           cmp build-info.json .qa-pages/build-info.json
@@ -160,17 +131,28 @@ jobs:
             reports/sh59-qa20-*.png
           retention-days: 30
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+        with:
+          enablement: false
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
         with:
           path: .qa-pages
+      - name: Remove only isolated temporary handoff data
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${SH59_HANDOFF_DIR:-}" in
+            "$RUNNER_TEMP"/sh59-handoff.*) rm -rf -- "$SH59_HANDOFF_DIR" ;;
+          esac
 
   deploy:
     needs: prepare
     if: >-
-      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')) &&
-      (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
+      startsWith(vars.FREIGHT_QA_BROKER_WINDOW, 'task25-') == false &&
+      github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' &&
+      github.triggering_actor == 'hakaru4i-afk' && github.run_attempt == 1
     runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
     timeout-minutes: 18
     environment:

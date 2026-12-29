@@ -660,5 +660,40 @@
     "note": "Immutable captured staging API v115 files, NOT proof of original deployment source. Historical receipt byte-length discrepancy disclosed; Git blob and SHA-256 identity remain independently enforced.",
     "originalReceiptPath": "recovery/attested-captures/api-v115-captured-20261119/original-receipt.json",
     "originalReceiptGitBlobSha": "7ae8a96f29152c1032ba55a4e9a575d6776a27b3"
+  },
+  "premergePackageEvidence": {
+    "kind": "ISOLATED_COMPILE_ONLY",
+    "task": "2.5",
+    "backendSourceCommit": "8e71a8383503337061f1a11a06aabf74313a0da5",
+    "frontendSourceCheckpoint": "1e07a5c358e1b78ea3688e72a32043ba6a255a4a",
+    "sourcePassportSha256": "21b2458aa430714dd4bebdfb9530561dc405b24e4483a07bffb476710f2400b7",
+    "entrySha256": "a59ad6e65bdb246097cdf6e39e48739e5a4630f04465ac30acb1dd3efd0fd470",
+    "configSha256": "c763bbdc70830ca35a00587d5a4d6486f5b137445812d4e349ce3f5604d1729c",
+    "packageManifestSha256": "57f749cdf5c7fdc90515be675ccdd41da412466af085aea12e118f9dc5103df7",
+    "recipe": "backend-build-isolated-rc+esbuild-0.25.12",
+    "workflowRunId": 48517703630,
+    "workflowJobId": 149051998803,
+    "providerBundleVerified": false,
+    "protectedQaRecipeVerified": false,
+    "releaseAuthorized": false,
+    "productionAuthorized": false,
+    "note": "The pre-merge package hash is not a Supabase provider bundle hash. Runtime identity and historical observations remain unchanged.",
+    "pinnedRecipe": {
+      "backendSha": "8e71a8383503337061f1a11a06aabf74313a0da5",
+      "frontendSha": "ed8d0cf5d0016fc794ad7cf1cbc9568ef9a797c4",
+      "passportSha256": "e876aebeed2328e66788d387ec9fa6c00f92eb6bc6360849ac9dbc73516c9351",
+      "recipeCommit": "4f20e02341bd81f46cd52c53b454e5a8646e59e2",
+      "recipeSha256": "f61e9163908cf2dc754595af66cd2df51b9df52e785e063dad37d493cc0f7d38",
+      "entrySha256": "3e507e5ca51b4b6eeb8ce0cd4062913bf1f7c9b05c1677bf54d6acdffa00985d",
+      "configSha256": "c763bbdc70830ca35a00587d5a4d6486f5b137445812d4e349ce3f5604d1729c",
+      "packageManifestSha256": "1feb3686a38ef6776e3799f9ca717111b08f322bae3c840f6a63f74cb6150206",
+      "protectedAncestryVerified": false,
+      "providerBundleVerified": false,
+      "productionAuthorized": false,
+      "runId": 48525967158,
+      "jobId": 149080643763,
+      "workflowCommit": "1dd519dee8aad07dc8d170f62580d26aa5c6d6c3",
+      "scope": "Offline compilation using pinned protected transformations; not a provider deployment or protected acceptance receipt."
+    }
   }
 }

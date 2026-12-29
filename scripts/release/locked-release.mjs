@@ -137,9 +137,13 @@ export function verifyEvidenceRun(kind, run, jobs, artifacts, id, now = Date.now
     validId(run.run_attempt), 'UNTRUSTED_RELEASE_PROOF_RUN:' + kind);
   requireFreshTime(run.run_started_at, now - maxEvidenceAge, now);
   requireFreshTime(run.updated_at, Date.parse(run.run_started_at), now);
-  requireCheck(Array.isArray(jobs?.jobs) && jobs.total_count === jobs.jobs.length && required.every(name => jobs.jobs.filter(job =>
-    job.name === name && job.run_attempt === run.run_attempt &&
-    job.status === 'completed' && job.conclusion === 'success').length === 1), 'REQUIRED_RELEASE_JOB_NOT_PASSED');
+  // Required non-matrix job names must be unique in the exact attempt inventory.
+  // Counting only successful matches would hide an additional failed/cancelled job.
+  requireCheck(Array.isArray(jobs?.jobs) && jobs.total_count === jobs.jobs.length && required.every(name => {
+    const matches = jobs.jobs.filter(job => job?.name === name);
+    return matches.length === 1 && matches[0].run_attempt === run.run_attempt &&
+      matches[0].status === 'completed' && matches[0].conclusion === 'success';
+  }), 'REQUIRED_RELEASE_JOB_NOT_PASSED');
   const label = artifact + '-attempt-' + run.run_attempt;
   const matches = artifacts?.artifacts?.filter(item => item.name === label);
   requireCheck(Array.isArray(artifacts?.artifacts) && artifacts.total_count === artifacts.artifacts.length && matches?.length === 1 &&

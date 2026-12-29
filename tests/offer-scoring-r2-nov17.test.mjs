@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {scoreOffers,OFFER_SCORE_WEIGHTS,OFFER_SCORE_BANDS} from '../offer-scoring.mjs';
-const b={order_code:'WS26098',round_id:'r1',decision:'accepted',mode:'Авто',currency:'USD',weight:'33',amount:5000,days:30,extras:'нет',insurance:'Включено',departure_station:'Ningbo',origin:'Yuyao',destination:'Минск',route:'Yuyao-Manzhouli-Minsk',waypoints:'Маньчжурия—Забайкальск',valid_until:'2026-12-31'};
+import {scoreOffers as scoreRaw,OFFER_SCORE_WEIGHTS,OFFER_SCORE_BANDS} from '../offer-scoring.mjs';
+const b={order_code:'WS26098',round_id:'r1',decision:'accepted',mode:'Авто',currency:'USD',weight:'33',amount:5000,days:30,extras:'нет',insurance:'Включено',departure_station:'Ningbo',origin:'Yuyao',destination:'Минск',route:'Yuyao-Manzhouli-Minsk',waypoints:'Погранпереход CN Маньчжурия; Забайкальск',valid_until:'2026-12-31'};
+
+// Fixture models the verified server evidence, not a client assertion.
+const scoreOffers=(bids,policies,asof,base={})=>scoreRaw(bids,policies,asof,Object.fromEntries(bids.map(b=>[b.id,{...(b.waypoints==='Погранпереход CN Маньчжурия; Забайкальск'?{borderEvidence:{version:1,confirmed:true,bidId:b.id,roundId:b.round_id,orderCode:b.order_code,waypoints:b.waypoints,route:String(b.route||'')}}:{}),...base[b.id]}])));
 const run=x=>scoreOffers(x,{},'2026-11-17T12:00:00Z');
 test('seven criteria and agreed 100-point scale',()=>{assert.equal(Object.values(OFFER_SCORE_WEIGHTS).reduce((a,c)=>a+c,0),100);assert.deepEqual(OFFER_SCORE_BANDS.map(x=>x.min),[90,80,70,60,35,0]);});
 test('one unique balanced recommendation, owner decides',()=>{const x=run([{...b,id:'a'},{...b,id:'b',amount:6100,days:25}]);assert.equal(Object.values(x).filter(z=>z.isBalancedLeader).length,1);assert.equal(x.a.ownerDecisionRequired,true);});
@@ -16,3 +19,6 @@ test('tie never produces two leaders',()=>{const x=run([{...b,id:'a'},{...b,id:'
 test('production and test show server-authoritative scoring in actual Owner React offers',()=>{assert.equal(readFileSync(new URL('../offer-scoring.mjs',import.meta.url),'utf8'),readFileSync(new URL('../test/offer-scoring.mjs',import.meta.url),'utf8'));for(const file of ['../app.js','../test/app.js'])assert.match(readFileSync(new URL(file,import.meta.url),'utf8'),/analysis:g\.analysis\|\|\{\}/);});
 
 test('Owner UI never reranks the API result with a different browser snapshot or local clock',()=>{for(const file of ['../app.js','../test/app.js']){const source=readFileSync(new URL(file,import.meta.url),'utf8');assert.doesNotMatch(source,/scoreOffersR2\(/);assert.match(source,/Ze\("\/api\/offer-analysis"\)\.then\(g=>\{d&&m\(\{\.\.\.g,analysis:g\.analysis\|\|\{\}/);}});
+
+test('Unconfirmed and stale border evidence cannot earn full points',()=>{const bid={id:'raw',order_code:'TEST',round_id:'r1',decision:'accepted',amount:5000,days:30,mode:'ЖД',weight:'1300',currency:'USD',route:'НЕ через Хоргос',waypoints:'Хоргос'};const t='2026-11-17T12:00:00Z';assert.equal(scoreRaw([bid],{},t).raw.breakdown.border,7);assert.equal(scoreRaw([{...bid,waypoints:''}],{},t).raw.breakdown.border,0);assert.equal(scoreRaw([bid],{},t,{raw:{borderEvidence:{version:1,confirmed:true,bidId:'other',roundId:'r1',orderCode:'TEST',waypoints:'Хоргос'}}}).raw.breakdown.border,7);});
+
