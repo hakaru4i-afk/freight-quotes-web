@@ -72,6 +72,8 @@ jobs:
           import os,re
           value=os.environ["TASK_SOURCE"]
           record=os.environ["TASK_RECORD_ID"]
+          if value.lower().startswith("qa:owner-dispatch-receiver") or record.upper()=="OWNER-DISPATCH-QA-PROBE":
+              raise SystemExit("OWNER_RECEIVER_FIXTURE_EFFECT_DENIED")
           if not (3<=len(value)<=240 and value==value.strip().strip("\ufeff") and value.lower() not in ("undefined","null")) or any(ord(ch)<32 or ord(ch)==127 or ch in "[]" for ch in value):
               raise SystemExit("OWNER_SOURCE_INVALID")
           if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,120}", record):
@@ -156,6 +158,8 @@ jobs:
           import os,re
           value=os.environ["TASK_SOURCE"]
           record=os.environ["TASK_RECORD_ID"]
+          if value.lower().startswith("qa:owner-dispatch-receiver") or record.upper()=="OWNER-DISPATCH-QA-PROBE":
+              raise SystemExit("OWNER_RECEIVER_FIXTURE_EFFECT_DENIED")
           if not (3<=len(value)<=240 and value==value.strip().strip("\ufeff") and value.lower() not in ("undefined","null")) or any(ord(ch)<32 or ord(ch)==127 or ch in "[]" for ch in value):
               raise SystemExit("OWNER_SOURCE_INVALID")
           if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,120}", record):

@@ -51,10 +51,11 @@ function classifier(w){
  return block.match(/\n        run: \|\n([\s\S]*)$/)[1].replace(/^ {10}/gm,'');
 }
 function runtime(w){return w.match(/python3 - <<'PYGUARD'\n([\s\S]*?)\n          PYGUARD/)[1].replace(/^ {10}/gm,'');}
-function runClassifier(w,tuple){
+function runClassifier(w,tuple,fixtureEnabled=''){
  const [source,record,reg]=tuple;const dir=mkdtempSync(join(tmpdir(),'owner-classifier-test-'));const output=join(dir,'output');writeFileSync(output,'');
  try{
-  const result=spawnSync('bash',['-c',classifier(w)],{env:{...process.env,TASK_SOURCE:source,TASK_RECORD_ID:record,TASK_REGISTER:reg,GITHUB_OUTPUT:output,PYTHONOPTIMIZE:'1'},encoding:'utf8'});
+  const result=spawnSync('bash',['-c',classifier(w)],{env:{...process.env,TASK_SOURCE:source,TASK_RECORD_ID:record,TASK_REGISTER:reg,
+   OWNER_RECEIVER_FIXTURE_ENABLED:fixtureEnabled,GITHUB_OUTPUT:output,PYTHONOPTIMIZE:'1'},encoding:'utf8'});
   return {status:result.status,stderr:result.stderr,output:readFileSync(output,'utf8')};
  }finally{rmSync(dir,{recursive:true,force:true});}
 }
@@ -70,6 +71,7 @@ const synthetic=[
  ['github:freight-quotes:93','SH-91','developments'],
 ];
 const native=['github:freight-quotes-web:issue:923456','GH-FE-99999','developments'];
+const fixture=['qa:owner-dispatch-receiver:v1','OWNER-DISPATCH-QA-PROBE','developments'];
 const malformed=[
  ['github:freight-quotes-web:issue:923456','DEV-999','developments'],['Github:invalid','DEV-999','developments'],
  ['record:synthetic:work','GH-FE-999','developments'],['record:synthetic:work','gH-X','developments'],
@@ -98,6 +100,30 @@ test('manual existing Codex workflow rejects native-shaped inputs before privile
  assert.match(main,/runs-on: \[self-hosted, macOS, ARM64, freight-mac-qa\]/);
  assert.ok(main.indexOf('PYGUARD')<main.indexOf('gh api --paginate'));
  classifier(codexWorkflow);
+});
+test('only an explicitly enabled exact fixture can call the pinned read-only receiver and never the task writers',()=>{
+ const receiverJob=job(registerWorkflow,'claim-isolated-receiver');
+ assert.match(receiverJob,/github\.ref_protected.*github\.run_attempt == 1.*vars\.FREIGHT_OWNER_DISPATCH_RECEIVER_FIXTURE == 'enabled'/);
+ assert.match(receiverJob,/needs\.classify-owner-source\.result == 'success' && needs\.classify-owner-source\.outputs\.kind == 'receiver-qa-probe'/);
+ assert.match(receiverJob,/permissions:\n      contents: read\n      id-token: write/);
+ assert.doesNotMatch(receiverJob,/environment:|secrets:|issues: write|contents: write|pull-requests: write/);
+ assert.match(receiverJob,/uses: hakaru4i-afk\/freight-quotes-web\/\.github\/workflows\/owner-dispatch-receiver-claim\.yml@[a-f0-9]{40}$/m);
+ const allowed=runClassifier(registerWorkflow,fixture,'enabled');
+ assert.equal(allowed.status,0,allowed.stderr);
+ assert.equal(allowed.output,'kind=receiver-qa-probe\n');
+ for(const [w,row,enabled] of [
+  [registerWorkflow,fixture,''],[registerWorkflow,fixture,'true'],[codexWorkflow,fixture,'enabled'],
+  [registerWorkflow,[fixture[0],native[1],fixture[2]],'enabled'],
+  [registerWorkflow,[native[0],fixture[1],fixture[2]],'enabled'],
+  [registerWorkflow,[fixture[0],fixture[1],'updates'],'enabled'],
+  [registerWorkflow,['qa:owner-dispatch-receiver:v2',fixture[1],fixture[2]],'enabled']
+ ]){
+  const denied=runClassifier(w,row,enabled);
+  assert.notEqual(denied.status,0,row.join(' '));
+  assert.equal(denied.output,'');
+ }
+ for(const w of [registerWorkflow,codexWorkflow])
+  assert.match(runRuntime(w,fixture).stderr,/OWNER_RECEIVER_FIXTURE_EFFECT_DENIED/);
 });
 test('actual permissionless classifiers and both mutation runtime guards preserve canonical numeric aliases, reserve native/whitespace/malformed, fail even with Python optimization',()=>{
  for(const row of synthetic){
