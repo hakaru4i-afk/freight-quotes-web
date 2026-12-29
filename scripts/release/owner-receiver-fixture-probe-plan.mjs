@@ -7,7 +7,8 @@ import {digest,requireCheck,sha40,web} from './locked-release.mjs';
 import {downloadVerifiedArtifact,extractVerifiedReports} from './locked-cumulative-evidence.mjs';
 
 const workflow='.github/workflows/owner-register-task-dispatch.yml',job='prepare-isolated-receiver-fixture';
-const backend='926835701e396e6d59c76be65b5c56c2d441c47e';
+const backend='0e701b3263e501c7c723fa416f855f3592d73935';
+const outerJob='reject-untrusted-ref';
 const claimant='4c7512690ca14c9d992a12a60a8c2afb6890f86b';
 const entry='3344920d86a424addc3262edd666b0427d2d65e5d9fdabb865c803dccb5486ff';
 const project='ibclzdkxiozbzmniiygv',schema='freight_qa_ownerdispatch20261229',repoId=1437417858,ownerId=349383214;
@@ -23,6 +24,14 @@ const owner=user=>user?.id===ownerId&&user.login==='hakaru4i-afk';
 const repo=record=>record?.id===repoId&&record.full_name===web;
 const check=(condition,code)=>requireCheck(condition,'OWNER_RECEIVER_FIXTURE_PROBE_'+code);
 const git=(cwd,...args)=>execFileSync('git',args,{cwd,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+
+export function reviewedProbeWrapper(workflowSource){
+  const outer=workflowSource.split('\n  '+outerJob+':\n')[1]?.split(/\n  [a-z][a-z0-9-]*:\n/,1)[0];
+  const lines=outer?.split('\n').filter(line=>line.startsWith('    uses: '))??[];
+  const pin=/^    uses: hakaru4i-afk\/freight-quotes-web\/\.github\/workflows\/owner-receiver-fixture-probe\.yml@([a-f0-9]{40})$/.exec(lines[0]);
+  check(lines.length===1&&pin&&outer.startsWith('    name: '+outerJob+'\n'),'WRAPPER_UNREVIEWED');
+  return pin[1];
+}
 
 function authorize(env,event){
   const runId=Number(env.GITHUB_RUN_ID), inputs=event?.inputs;
@@ -74,11 +83,12 @@ async function activeRun(read,scope){
   requireScope(run,workflow,scope.sha);
   check(run.id===scope.runId&&run.status==='in_progress'&&run.conclusion===null&&run.display_title==='Owner task '+scope.dispatchKey,'RUN_NOT_ACTIVE');
   const jobs=await jobsFor(read,run);
-  const active=jobs.filter(item=>item.name===job&&item.status==='in_progress'&&item.conclusion===null);
+  const active=jobs.filter(item=>item.name===outerJob+' / '+job&&item.status==='in_progress'&&item.conclusion===null);
   const classifier=jobs.filter(item=>item.name==='classify-owner-source'&&item.status==='completed'&&item.conclusion==='success');
   check(active.length===1&&classifier.length===1&&jobs.every(item=>item===active[0]||item===classifier[0]||
     (item.status==='completed'&&item.conclusion==='skipped')||
-    (['claim-isolated-receiver','claim-isolated-receiver / claim'].includes(item.name)&&['queued','waiting','pending'].includes(item.status))),'JOB_NOT_ISOLATED');
+    (['claim-isolated-receiver','claim-isolated-receiver / claim'].some(name=>item.name===outerJob+' / '+name)&&
+      ['queued','waiting','pending'].includes(item.status))),'JOB_NOT_ISOLATED');
   return {run,jobId:active[0].id};
 }
 
@@ -145,13 +155,14 @@ const readJson=path=>JSON.parse(readFileSync(path,'utf8'));
 async function runCli(mode,backendPath,josePath,dir){
   const env=process.env,scope=authorize(env,readJson(env.GITHUB_EVENT_PATH));
   check(git(process.cwd(),'rev-parse','HEAD')===scope.sha,'SOURCE_MISMATCH');
+  const wrapperSha=reviewedProbeWrapper(git(process.cwd(),'show',scope.sha+':'+workflow));
   const read=path=>json(fetch,gh+path,env.GH_TOKEN);
   const readActive=()=>activeRun(read,scope);
   const readCatalogue=query=>json(fetch,db,env.FQ_TASK25_DB_READ_TOKEN,{query,disable_statement_timeout:false});
   const statePath=join(dir,'private-state.json');
   if(mode==='await'){
     const state=readJson(statePath);
-    check(state.runId===scope.runId&&state.workflowSha===scope.sha&&state.dispatchKey===scope.dispatchKey&&
+    check(state.runId===scope.runId&&state.workflowSha===scope.sha&&state.wrapperSha===wrapperSha&&state.dispatchKey===scope.dispatchKey&&
       digest(readFileSync(join(dir,'seed.sql')))===state.querySha256,'PLAN_IDENTITY');
     const proof=await awaitFixtureProbeSeed({state,readActive,readCatalogue});
     write(join(dir,'seed-readback.json'),JSON.stringify({...proof,runId:state.runId,jobId:state.jobId,workflowSha:scope.sha,
@@ -178,11 +189,11 @@ async function runCli(mode,backendPath,josePath,dir){
   const [claims,rows]=await Promise.all([signedClaims(env,fetch,jose,planner.fixtureSeedAudience),
     readCatalogue(planner.fixtureManagedSeedCatalogueQuery)]);
   const plan=planner.prepareOwnerDispatchManagedFixtureSeed({dispatch:scope.dispatch,verifiedCallerClaims:claims,observedRun:run,
-    catalogueProof:{project,schema,scope:'isolated-qa-fixture',rows}},installed);
+    catalogueProof:{project,schema,scope:'isolated-qa-fixture',rows}},installed,Date.now(),wrapperSha);
   check(plan.runId===scope.runId&&plan.dispatchKey===scope.dispatchKey&&plan.scope==='isolated-qa-fixture'&&plan.project===project&&
     plan.schema===schema&&plan.databaseOid===installed.databaseOid&&digest(plan.query)===plan.querySha256,'PLAN_IDENTITY');
   const manifest={status:'OWNER_RECEIVER_FIXTURE_PROBE_SEED_PREPARED',scope:plan.scope,project,schema,runId:plan.runId,
-    jobId,workflowSha:scope.sha,dispatchKey:plan.dispatchKey,requestDigest:plan.requestDigest,querySha256:plan.querySha256,
+    jobId,workflowSha:scope.sha,wrapperSha,dispatchKey:plan.dispatchKey,requestDigest:plan.requestDigest,querySha256:plan.querySha256,
     expiresMs:plan.expiresMs,install,installed,productionAuthorized:false};
   write(join(dir,'seed.sql'),plan.query);
   write(join(dir,'plan.json'),JSON.stringify(manifest)+'\n');

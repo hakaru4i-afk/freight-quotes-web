@@ -1,11 +1,20 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {awaitFixtureProbeSeed,installedFixture} from './owner-receiver-fixture-probe-plan.mjs';
+import {awaitFixtureProbeSeed,installedFixture,reviewedProbeWrapper} from './owner-receiver-fixture-probe-plan.mjs';
 
 const start=1798579680000;
 const state={jobId:914,expiresMs:start+240000,querySha256:'c'.repeat(64),readbackQuery:'SELECT fixture state'};
 const active={jobId:914};
 const row=(state,observedMs=start)=>[{state,observed_ms:String(observedMs)}];
+
+test('nested seed binds the outer job to the exact immutable reusable wrapper',()=>{
+  const source=readFileSync(new URL('../../.github/workflows/owner-register-task-dispatch.yml',import.meta.url),'utf8');
+  const expected='ab08b4ee2d72d0edbec23261e07762624a487eda';
+  assert.equal(reviewedProbeWrapper(source),expected);
+  assert.throws(()=>reviewedProbeWrapper(source.replace('@'+expected,'@main')),/WRAPPER_UNREVIEWED/);
+  assert.throws(()=>reviewedProbeWrapper(source.replace('    name: reject-untrusted-ref','    name: probe')),/WRAPPER_UNREVIEWED/);
+});
 
 test('only the exact successful isolated installation artifact can bind the connector plan',async()=>{
   const project='ibclzdkxiozbzmniiygv',schema='freight_qa_ownerdispatch20261229',runId=52597527794;
