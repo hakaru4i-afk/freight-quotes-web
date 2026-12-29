@@ -7,6 +7,8 @@ const page=query.get("page")||"";
 const quotePage=page==="quote";
 const esc=s=>String(s??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 let latest=null,busy=false,refreshPending=false;
+let attemptedView=null;
+const refreshButton='<button class="btn secondary" type="button" data-late-refresh>Обновить статус поздних ставок</button>';
 window.freightLateDraftActive=false;
 function orderCode(){return String(query.get("order")||document.querySelector('input[aria-label="Номер заказа"]')?.value||"").trim().toUpperCase();}
 function ownerOfferPanel(){
@@ -71,7 +73,7 @@ function quoteView(data){
    "Срок обычного ответа истёк. Вы можете самостоятельно начать позднюю ставку до выбора победителя. Её учёт решает Владелец; штраф за пропуск срока сохраняется.";
  const action=!assigned.has_winner&&!assigned.declined&&!assigned.has_bid;
  root.innerHTML='<h3>Поздняя ставка · '+esc(order)+'</h3><p>'+esc(blocked)+'</p>'+
-   (action?'<button class="btn secondary" type="button" data-late-action="'+(active?"cancel":"start")+'" data-notification="'+esc(assigned.notification_id)+'" '+(busy?"disabled":"")+'>'+(active?"Отменить подготовку":"Начать подготовку поздней ставки")+'</button>':"")+'<p data-late-status role="status"></p>';
+   (action?'<button class="btn secondary" type="button" data-late-action="'+(active?"cancel":"start")+'" data-notification="'+esc(assigned.notification_id)+'" '+(busy?"disabled":"")+'>'+(active?"Отменить подготовку":"Начать подготовку поздней ставки")+'</button>':"")+refreshButton+'<p data-late-status role="status"></p>';
 }
 function carrierInboxView(data){
  const root=locate();if(!root)return;
@@ -80,12 +82,12 @@ function carrierInboxView(data){
   const deadline=deadlineMs(i.deadline);
   return Number.isFinite(deadline)&&deadline<=Date.now()&&!i.has_winner&&!i.declined&&!i.has_bid&&String(i.workflow_status||"").toLowerCase()!=="annulled";
  });
- if(!late.length){root.hidden=true;root.innerHTML="";return;}
+ if(!late.length){root.hidden=false;root.innerHTML=refreshButton;return;}
  root.hidden=false;
  root.className="section late-bid-carrier-panel";
  root.style.cssText="margin:16px 0;padding:16px;border:1px solid #76c6dd;border-radius:12px;background:#102d42;color:#eafaff";
  root.innerHTML='<h3 style="margin:0 0 8px">Просроченные ставки — подача открыта</h3><p>Пока победитель не выбран, вы можете подать позднюю ставку. Её рассмотрение решает Владелец; штраф за пропуск основного срока сохраняется.</p>'+
-   late.map(i=>'<div class="late-bid-carrier-row" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:10px 0;padding:10px 0;border-top:1px solid rgba(118,198,221,.28)"><strong>Заявка '+esc(i.order_code)+'</strong><a class="btn secondary" role="button" aria-label="Подать позднюю ставку по заявке '+esc(i.order_code)+'" style="display:inline-flex;align-items:center;justify-content:center" href="?page=quote&amp;order='+encodeURIComponent(i.order_code)+'">Подать позднюю ставку</a></div>').join("");
+   late.map(i=>'<div class="late-bid-carrier-row" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:10px 0;padding:10px 0;border-top:1px solid rgba(118,198,221,.28)"><strong>Заявка '+esc(i.order_code)+'</strong><a class="btn secondary" role="button" aria-label="Подать позднюю ставку по заявке '+esc(i.order_code)+'" style="display:inline-flex;align-items:center;justify-content:center" href="?page=quote&amp;order='+encodeURIComponent(i.order_code)+'">Подать позднюю ставку</a></div>').join("")+refreshButton;
 }
 function ownerView(data){
  const root=locate();if(!root)return;
@@ -98,9 +100,11 @@ function ownerView(data){
     ' · начал: '+esc(new Date(i.started_at).toLocaleString("ru-RU",{timeZone:"Europe/Minsk"}))+
     ' (Минск) <button class="btn secondary" type="button" data-late-action="resolve" data-order="'+esc(i.order_code)+'" data-notification="'+esc(i.notification_id)+'">Снять зависшую подготовку</button></div>').join(""):
     '<p>Активных поздних ставок нет. Блокировки выбора победителя по этому основанию отсутствуют.</p>')+
-   '<p data-late-status role="status"></p>';
+   refreshButton+'<p data-late-status role="status"></p>';
  lockWinnerButtons(active);
 }
+const lockedWinnerButtons=new WeakMap();
+const winnerLockTitle="Пока готовится поздняя ставка, выбор победителя заблокирован";
 function lockWinnerButtons(active){
  const scope=ownerOfferPanel();
  if(!scope)return;
@@ -109,36 +113,46 @@ function lockWinnerButtons(active){
    if(!btn.textContent.includes("Выбрать этот вариант"))return;
    const row=btn.closest("tr,article,.offer-row");
    const isBlocked=!!row&&[...orders].some(o=>row.textContent.includes(o));
-   if(isBlocked){btn.disabled=true;btn.title="Пока готовится поздняя ставка, выбор победителя заблокирован";}
+   const previous=lockedWinnerButtons.get(btn);
+   if(isBlocked){
+    if(!previous)lockedWinnerButtons.set(btn,{disabled:btn.disabled,title:btn.title});
+    btn.disabled=true;btn.title=winnerLockTitle;
+   }else if(previous){
+    if(btn.title===winnerLockTitle){btn.disabled=previous.disabled;btn.title=previous.title;}
+    lockedWinnerButtons.delete(btn);
+   }
  });
 }
-let initialRefreshAttempted=false;
+function currentView(){
+ const login=window.freightAccess?.login??null;
+ if(quotePage){
+  const panel=document.querySelector("main .form-shell"),order=orderCode();
+  return panel&&order?{panel,order,login,name:"quote"}:null;
+ }
+ const ownerPanel=ownerOfferPanel(),panel=ownerPanel||carrierOrdersPanel();
+ return panel&&!panel.closest("[hidden]")?{panel,order:"",login,name:ownerPanel?"owner":"carrier"}:null;
+}
+function sameView(a,b){return !!a&&!!b&&a.name===b.name&&a.order===b.order&&a.login===b.login;}
 async function refresh(){
- // Late-bid checks belong only to Owner and Carrier. Never call the API
- // or show diagnostic status in VED, Supplier, Designer or other cabinets.
- const cabinet=document.querySelector('.cabinet-app[data-cabinet-role]');
- const role=cabinet?.getAttribute('data-cabinet-role');
- if(!quotePage && role==='carrier' && !carrierOrdersPanel()){
-   document.querySelector("#late-bid-controls-carrier")?.remove();
-   return;
- }
- if(!quotePage && role==='owner' && !ownerOfferPanel()){
-   document.querySelector("#late-bid-controls-owner")?.remove();
-   return;
- }
- if(!quotePage && role!=='owner' && role!=='carrier'){
-   document.querySelector('#late-bid-controls-owner,#late-bid-controls-carrier')?.remove();
-   return;
- }
- if(refreshPending)return;refreshPending=true;initialRefreshAttempted=true;
+ const view=currentView();
+ if(!view||refreshPending)return;
+ attemptedView=view;refreshPending=true;
  try{
-  const data=await api(quotePage?"?order="+encodeURIComponent(orderCode()):"");
+  const data=await api(quotePage?"?order="+encodeURIComponent(view.order):"");
+  if(!sameView(view,currentView()))return;
   latest=data;
   if(quotePage)quoteView(data);
   else if(data.role==="owner")ownerView(data);
   else if(data.role==="carrier")carrierInboxView(data);
- }catch(e){if(quotePage)window.freightLateDraftActive=false;const root=locate();if(root){root.hidden=false;status("Проверка поздних ставок: "+e.message,true);}}
- finally{refreshPending=false;}
+ }catch(e){
+  if(!sameView(view,currentView()))return;
+  if(quotePage)window.freightLateDraftActive=false;
+  const root=locate();
+  if(root){root.hidden=false;if(!root.querySelector("[data-late-refresh]"))root.insertAdjacentHTML("beforeend",refreshButton);status("Проверка поздних ставок: "+e.message,true);}
+ }finally{
+  refreshPending=false;
+  if(!sameView(view,currentView()))syncView();
+ }
 }
 document.addEventListener("click",async ev=>{
  const hit=ev.target.closest("#late-bid-controls [data-late-action],#late-bid-controls-owner [data-late-action]");
@@ -164,27 +178,31 @@ document.addEventListener("click",ev=>{
    status("Выбор победителя временно заблокирован: перевозчик готовит позднюю ставку.",true);
  }
 },true);
-if(quotePage){document.addEventListener("change",ev=>{if(ev.target.matches('input[name="order"]'))refresh();});}
-const observer=new MutationObserver(()=>{
- if(!latest){
-   if(!initialRefreshAttempted&&(quotePage||location.hash.split("?")[0]==="#carrier-orders"||location.hash.split("?")[0]==="#offers"))refresh();
-   return;
- }
- if(quotePage){const root=document.querySelector("#late-bid-controls");if(!root)quoteView(latest);return;}
- if(latest.role==="carrier"){
-   const scope=carrierOrdersPanel();
-   if(!scope){document.querySelector("#late-bid-controls-carrier")?.remove();return;}
-   if(!scope.querySelector("#late-bid-controls-carrier"))carrierInboxView(latest);
- }
- if(latest.role==="owner"){
-   const scope=ownerOfferPanel();
-   if(!scope){document.querySelector("#late-bid-controls-owner")?.remove();return;}
-   if(!scope.querySelector("#late-bid-controls-owner"))ownerView(latest);
-   else lockWinnerButtons((latest.items||[]).filter(i=>i.status==="active"&&!i.winner_count));
- }
+document.addEventListener("click",ev=>{
+ const button=ev.target.closest("#late-bid-controls [data-late-refresh],#late-bid-controls-owner [data-late-refresh],#late-bid-controls-carrier [data-late-refresh]");
+ if(button&&!busy)void refresh();
 });
-observer.observe(document.documentElement,{childList:true,subtree:true});
-document.addEventListener("DOMContentLoaded",refresh);
-window.addEventListener("hashchange",()=>{initialRefreshAttempted=false;refresh();});
-refresh();
+if(quotePage){document.addEventListener("change",ev=>{if(ev.target.matches('input[name="order"]'))void refresh();});}
+function syncView(){
+ const view=currentView();
+ if(!view){
+  attemptedView=null;latest=null;
+  document.querySelectorAll("#late-bid-controls-owner,#late-bid-controls-carrier").forEach(node=>node.remove());
+  return;
+ }
+ if(!sameView(view,attemptedView)){latest=null;void refresh();return;}
+ if(!latest)return;
+ if(quotePage){
+  if(!view.panel.querySelector("#late-bid-controls"))quoteView(latest);
+ }else if(latest.role==="carrier"){
+  if(!view.panel.querySelector("#late-bid-controls-carrier"))carrierInboxView(latest);
+ }else if(latest.role==="owner"){
+  if(!view.panel.querySelector("#late-bid-controls-owner"))ownerView(latest);
+  else lockWinnerButtons((latest.items||[]).filter(i=>i.status==="active"&&!i.winner_count));
+ }
+}
+new MutationObserver(syncView).observe(document.documentElement,{childList:true,subtree:true});
+document.addEventListener("DOMContentLoaded",syncView,{once:true});
+window.addEventListener("hashchange",syncView);
+syncView();
 })();
