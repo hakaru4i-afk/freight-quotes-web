@@ -1,0 +1,117 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {isNativeOwnerSource} from '../scripts/release/native-owner-dispatch.mjs';
+import {spawnSync} from 'node:child_process';
+import {verifyNativeDispatchJob,requireNativeDispatchJob} from '../scripts/release/verify-native-owner-task-dispatch.mjs';
+const base='a'.repeat(40),head='b'.repeat(40),repo='hakaru4i-afk/freight-quotes-web';
+const env={GITHUB_ACTIONS:'true',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:'1437417858',
+ GITHUB_WORKFLOW_REF:repo+'/.github/workflows/owner-register-task-dispatch.yml@refs/heads/main',GITHUB_REF:'refs/heads/main',GITHUB_REF_PROTECTED:'true',
+ GITHUB_ACTOR:'hakaru4i-afk',GITHUB_ACTOR_ID:'349383214',GITHUB_TRIGGERING_ACTOR:'hakaru4i-afk',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:base,GITHUB_RUN_ID:'123456789',
+ GH_TOKEN:'synthetic-read-token',TASK_REGISTER:'developments',TASK_RECORD_ID:'GH-FE-99999',TASK_SOURCE:'github:freight-quotes-web:issue:923456',
+ TASK_UUID:'11111111-1111-4111-8111-111111111111',TASK_FEEDBACK_ID:'22222222-2222-4222-8222-222222222222',TASK_BASE_SHA:base,TASK_DEADLINE:'2027-12-31',
+ TASK_TITLE:'Test fixture only',TASK_DESCRIPTION:'Test fixture only'};
+const issue={number:99999,id:923456,state:'open',user:{login:'hakaru4i-afk',id:349383214},
+ repository_url:'https://api.github.com/repos/'+repo,html_url:'https://github.com/'+repo+'/issues/99999',title:'Test fixture only',body:'Test fixture only',updated_at:'2026-12-29T11:00:00Z'};
+const branch={ref:'refs/heads/owner-task/'+env.TASK_UUID,object:{type:'commit',sha:head}};
+function makeFetch({issueValue=issue,refValue=branch}={}){const calls=[];return {calls,fetcher:async(url,options)=>{
+ assert.ok(url.startsWith('https://api.github.com/repos/'+repo+'/'));assert.equal(options.method,'GET');assert.equal(options.redirect,'error');assert.equal(options.headers.authorization,'Bearer '+env.GH_TOKEN);
+ const path=url.split('/repos/'+repo+'/')[1];calls.push(path);
+ if(path==='issues/99999')return Response.json(issueValue);
+ if(path.startsWith('git/ref/'))return refValue?Response.json(refValue):Response.json({error:'not found'},{status:404});
+ if(path.startsWith('compare/'))return Response.json({status:'ahead',behind_by:0,base_commit:{sha:base},merge_base_commit:{sha:base}});
+ if(path.startsWith('issues?'))return Response.json([issue]);
+ throw Error('Forbidden path '+path);
+}};}
+test('native existing dispatch workflow command performs only scoped GETs, output is no production or actual-adoption grant',async()=>{
+ const {fetcher,calls}=makeFetch();const proof=await verifyNativeDispatchJob(env,fetcher);assert.equal(calls.length,6);assert.equal(proof.githubWrites,0);assert.equal(proof.workflowRunId,env.GITHUB_RUN_ID);assert.equal(proof.issueId,923456);assert.equal(proof.actualAdoptionVerified,false);assert.equal(proof.productionAuthorized,false);
+});
+for(const key of ['GITHUB_REF_PROTECTED','GITHUB_ACTOR_ID','GITHUB_REPOSITORY_ID','GITHUB_WORKFLOW_REF','GITHUB_TRIGGERING_ACTOR','GITHUB_RUN_ATTEMPT'])test('untrusted '+key+' rejected before GET',async()=>{
+ let calls=0;await assert.rejects(verifyNativeDispatchJob({...env,[key]:'wrong'},async()=>{calls++;throw Error('network called')}),/UNTRUSTED_CONTEXT/);assert.equal(calls,0);
+});
+test('closed issue cannot be reopened; missing branch cannot be created',async()=>{
+ const a=makeFetch({issueValue:{...issue,state:'closed'}});await assert.rejects(verifyNativeDispatchJob(env,a.fetcher),/ISSUE_NOT_ELIGIBLE/);assert.equal(a.calls.length,1);
+ const b=makeFetch({refValue:null});await assert.rejects(verifyNativeDispatchJob(env,b.fetcher),/EXISTING_BRANCH_REQUIRED/);assert.equal(b.calls.length,2);
+});
+const workflow=(file)=>readFileSync(new URL('../.github/workflows/'+file,import.meta.url),'utf8');
+function job(w,name){
+ const value=w.split('\n  '+name+':')[1];assert.ok(value,`missing job ${name}`);
+ return value.split(/\n  [a-z][a-z0-9-]*:\n/)[0];
+}
+const registerWorkflow=workflow('owner-register-task-dispatch.yml');
+const codexWorkflow=workflow('owner-register-codex-exec.yml');
+const classifierName='classify-owner-source';
+function classifier(w){
+ const block=job(w,classifierName);
+ assert.match(block,/permissions: \{\}/);assert.match(block,/runs-on: ubuntu-latest/);
+ assert.match(block,/name: Classify canonical Owner source/);assert.match(block,/kind: \$\{\{ steps\.classify\.outputs\.kind \}\}/);
+ assert.doesNotMatch(block,/GH_TOKEN|secrets\.|github\.token|uses:|curl |gh |contents: write|issues: write/);
+ return block.match(/\n        run: \|\n([\s\S]*)$/)[1].replace(/^ {10}/gm,'');
+}
+function runtime(w){return w.match(/python3 - <<'PYGUARD'\n([\s\S]*?)\n          PYGUARD/)[1].replace(/^ {10}/gm,'');}
+function runClassifier(w,tuple){
+ const [source,record,reg]=tuple;const dir=mkdtempSync(join(tmpdir(),'owner-classifier-test-'));const output=join(dir,'output');writeFileSync(output,'');
+ try{
+  const result=spawnSync('bash',['-c',classifier(w)],{env:{...process.env,TASK_SOURCE:source,TASK_RECORD_ID:record,TASK_REGISTER:reg,GITHUB_OUTPUT:output,PYTHONOPTIMIZE:'1'},encoding:'utf8'});
+  return {status:result.status,stderr:result.stderr,output:readFileSync(output,'utf8')};
+ }finally{rmSync(dir,{recursive:true,force:true});}
+}
+function runRuntime(w,tuple){
+ const [source,record,reg]=tuple;return spawnSync('python3',['-c',runtime(w)],{env:{...process.env,TASK_SOURCE:source,TASK_RECORD_ID:record,TASK_REGISTER:reg,PYTHONOPTIMIZE:'1'},encoding:'utf8'});
+}
+const synthetic=[
+ ['record:synthetic:work','DEV-999','developments'],
+ ['github:freight-quotes-web:50','ISSUE-web-50','remarks'],
+ ['github:freight-quotes:12','CPU-99-PERFORMANCE','developments'],
+ ['github:freight-quotes-web:123','QA-20261114','updates'],
+ ['github:freight-quotes-web:9007199254740991','MAP-GEOCODE-01','developments'],
+ ['github:freight-quotes:93','SH-91','developments'],
+];
+const native=['github:freight-quotes-web:issue:923456','GH-FE-99999','developments'];
+const malformed=[
+ ['github:freight-quotes-web:issue:923456','DEV-999','developments'],['Github:invalid','DEV-999','developments'],
+ ['record:synthetic:work','GH-FE-999','developments'],['record:synthetic:work','gH-X','developments'],
+ ['github :freight-quotes-web:50','ISSUE-web-50','remarks'],['github\uFEFF:freight-quotes-web:50','ISSUE-web-50','remarks'],
+ [' github:freight-quotes-web:50','ISSUE-web-50','remarks'],['github:freight-quotes-web:50\n','ISSUE-web-50','remarks'],
+ ['github:freight-quotes-web:00050','ISSUE-web-50','remarks'],['github:freight-quotes-web:0','ISSUE-web-50','remarks'],
+ ['github:freight-quotes-web:9007199254740992','ISSUE-web-50','remarks'],['github:freight-quotes-web:50','GH-FE-50','remarks'],
+ ['github:freight-quotes-web:issue:923456','GH-FE-99999','remarks'],['github:other:50','ISSUE-web-50','remarks'],
+ ['record:synthetic:work','GH -X','developments'],['record:synthetic:work','DEV-999\n','developments'],
+];
+test('native-shaped source has a separate read-only existing workflow job, exact permissionless classifier gates both jobs, no workflow unprotected skip-success',()=>{
+ const syntheticJob=job(registerWorkflow,'register-task'),nativeJob=job(registerWorkflow,'register-existing-native-task');
+ assert.match(syntheticJob,/needs: classify-owner-source\n    if: .*github\.ref_protected.*needs\.classify-owner-source\.result == 'success' && needs\.classify-owner-source\.outputs\.kind == 'synthetic'/);
+ assert.match(nativeJob,/needs: classify-owner-source\n    if: .*github\.ref_protected.*needs\.classify-owner-source\.result == 'success' && needs\.classify-owner-source\.outputs\.kind == 'native'/);
+ assert.match(job(registerWorkflow,'reject-untrusted-ref'),/if: .*github\.ref_protected/);
+ assert.match(job(registerWorkflow,classifierName),/if: .*github\.ref_protected/);classifier(registerWorkflow);
+ assert.match(nativeJob,/permissions:\n      contents: read\n      issues: read/);
+ assert.doesNotMatch(nativeJob,/contents: write|issues: write|gh issue create|gh api -X POST|git\/refs/);
+ assert.match(nativeJob,/verify-native-owner-task-dispatch\.mjs/);
+ assert.ok(syntheticJob.indexOf('PYGUARD')<syntheticJob.indexOf('gh api -X POST'));
+});
+test('manual existing Codex workflow rejects native-shaped inputs before privileged runner and again before GitHub handoff',()=>{
+ const reject=job(codexWorkflow,'reject-untrusted-ref'),main=job(codexWorkflow,'codex');
+ assert.match(reject,/permissions: \{\}/);assert.ok(reject.includes('exit 1'));
+ assert.match(main,/needs: classify-owner-source\n    if: .*needs\.classify-owner-source\.result == 'success' && needs\.classify-owner-source\.outputs\.kind == 'synthetic'/);
+ assert.match(main,/runs-on: \[self-hosted, macOS, ARM64, freight-mac-qa\]/);
+ assert.ok(main.indexOf('PYGUARD')<main.indexOf('gh api --paginate'));
+ classifier(codexWorkflow);
+});
+test('actual permissionless classifiers and both mutation runtime guards preserve canonical numeric aliases, reserve native/whitespace/malformed, fail even with Python optimization',()=>{
+ for(const row of synthetic){
+  assert.equal(isNativeOwnerSource({source_key:row[0],record_id:row[1]}),false,row.join(' '));
+  for(const w of [registerWorkflow,codexWorkflow]){
+   const check=runClassifier(w,row);assert.equal(check.status,0,check.stderr);assert.equal(check.output,'kind=synthetic\n');
+   const mutation=runRuntime(w,row);assert.equal(mutation.status,0,mutation.stderr);
+  }
+ }
+ assert.equal(isNativeOwnerSource({source_key:native[0],record_id:native[1]}),true);
+ const readOnly=runClassifier(registerWorkflow,native);assert.equal(readOnly.status,0,readOnly.stderr);assert.equal(readOnly.output,'kind=native\n');
+ const denied=runClassifier(codexWorkflow,native);assert.notEqual(denied.status,0);assert.equal(denied.output,'');assert.match(denied.stderr,/NATIVE_OWNER_ADOPTION_REQUIRED/);
+ for(const w of [registerWorkflow,codexWorkflow]){
+  for(const row of malformed){const result=runClassifier(w,row);assert.notEqual(result.status,0,row.join(' '));assert.equal(result.output,'',row.join(' '));}
+  for(const row of [...malformed,native]){const result=runRuntime(w,row);assert.notEqual(result.status,0,row.join(' '));}
+ }
+});
