@@ -8,6 +8,8 @@ const manualRoute = 'test/manual/';
 const manualEntrypoint = manualRoute + 'index.html';
 const manualScripts = ['test/manual-transport.js', 'test/manual-app.js', 'test/manual-chat.js'];
 const manualPaths = [manualEntrypoint, ...manualScripts];
+// Reviewed entrypoint bytes with local script and stylesheet cache keys zeroed.
+const manualEntrypointTemplate = 'd3bb720e91a1cd6c2be9f5b026fe154b9d445bdbbc196757691cd0be962acfa8';
 const deploymentId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const managementUrl = `https://api.supabase.com/v1/projects/${qaProject}/functions/${functionName}`;
 const healthUrl = `https://${qaProject}.supabase.co/functions/v1/${functionName}/health?forceFunctionRegion=eu-central-1`;
@@ -136,21 +138,17 @@ function assertIsolatedManualSources(files) {
   requireCheck(Buffer.isBuffer(bytes), 'MANUAL_STAGING_SOURCE_INCOMPLETE');
   const text = bytes.toString('utf8');
   requireCheck(Buffer.from(text).equals(bytes), 'MANUAL_STAGING_ENTRYPOINT_ENCODING');
-  const html = text.replace(/<!--[\s\S]*?-->|<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, '');
-  requireCheck(!/<(?:base|template|noscript|textarea|xmp|plaintext|iframe)\b/i.test(html), 'MANUAL_STAGING_ENTRYPOINT_CONTEXT');
-  const scripts = [...html.matchAll(/<script\b[^<>]*>[\s\S]*?<\/script\s*>/gi)].flatMap(([tag]) => {
-    const exact = /^<script(?: type="module")? src="([^"]+)"(?: defer)?><\/script>$/.exec(tag);
-    return exact ? [exact[1]] : [];
-  });
-  const normalized = staticReferenceText(html);
   for (const asset of manualScripts) {
     const name = asset.slice('test/'.length);
     const script = files.get(asset);
     requireCheck(Buffer.isBuffer(script) && script.length > 0, 'MANUAL_STAGING_SOURCE_INCOMPLETE');
-    const src = '../' + name + '?v=' + digest(script).slice(0, 12);
-    requireCheck(scripts.filter(url => url === src).length === 1 && normalized.split(name).length === 2,
+    const reference = 'src="../' + name + '?v=' + digest(script).slice(0, 12) + '"';
+    requireCheck(text.split(reference).length === 2,
       'MANUAL_STAGING_ENTRYPOINT_SCRIPT_MISMATCH:' + name);
   }
+  const template = text.replace(/((?:src|href)="\.\.\/[A-Za-z0-9._/-]+\.(?:js|mjs|css)\?v=)[a-f0-9]{12}(?=")/g,
+    (_, prefix) => prefix + '000000000000');
+  requireCheck(digest(template) === manualEntrypointTemplate, 'MANUAL_STAGING_ENTRYPOINT_TEMPLATE_UNREVIEWED');
   for (const [path, content] of files) {
     // Scan published text beyond the Manual assets, including shared Staging
     // dependencies that can become Production inputs during package generation.

@@ -177,6 +177,8 @@ test('only the exact source-bound Manual scripts qualify as Staging-only',()=>{
   ['wrong location',text=>text.replace('../manual-app.js','../../manual-app.js')],
   ['wrong cache key',text=>text.replace(/manual-app\.js\?v=[a-f0-9]{12}/,'manual-app.js?v=000000000000')],
   ['inactive script',text=>text.replace(/<script type="module" src="\.\.\/manual-app\.js[^"]+"><\/script>/,'<!-- $& -->')],
+  ['base override',text=>text.replace('</head>','<base href="https://example.invalid/"></head>')],
+  ['unreviewed style markup',text=>text.replace('</style>','</style><style>body{display:none}</style>')],
  ]){
   const changed=new Map([...files,[html,Buffer.from(replacement(files.get(html).toString('utf8')))]]);
   assert.equal(reviewManualStagingPromotion(changed,changed,ordinary),ordinary,name);

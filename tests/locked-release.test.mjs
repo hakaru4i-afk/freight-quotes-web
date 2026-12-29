@@ -958,9 +958,7 @@ test('release and rollback package preserve the exact attested generated staging
  assert.throws(()=>bindAttestedStagingReceipt(conflicting,lock,runtime,bytes),/RELEASE_STAGING_SOURCE_RECEIPT_CONFLICT/);
 
  const manualFiles=['test/manual/index.html','test/manual-transport.js','test/manual-app.js','test/manual-chat.js'];
- const withManual=new Map([...stage(),...manualFiles.map(name=>[name,Buffer.from(name)])]);
- const manualScripts=manualFiles.slice(1).map(path=>'<script src="../'+path.slice('test/'.length)+'?v='+digest(withManual.get(path)).slice(0,12)+'"></script>');
- withManual.set(manualFiles[0],Buffer.from('<html>'+manualScripts.join('')+'</html>'));
+ const withManual=new Map([...stage(),...manualFiles.map(name=>[name,readFileSync(new URL('../'+name,import.meta.url))])]);
  const manualStaging={schemaVersion:1,scope:'manual-staging-publication',url:new URL('manual/',stagingUrl).href,
   productionAuthorized:false,verifiedAssets:4,assets:Object.fromEntries(manualFiles.map(name=>[name,digest(withManual.get(name))])),
   api:{project:qaProject,function:'freight-api',id:apiId,version:51,bundleSha256:bundle,verifyJwt:false,importMap:true}};
