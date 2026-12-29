@@ -1,0 +1,54 @@
+name: Restore the existing Owner 467 branch in Staging
+run-name: Protected existing Owner 467 branch restoration
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Restore only the existing server-issued branch for #467
+        type: choice
+        options: ['CANCEL', 'RESTORE OWNER 467 BRANCH']
+        default: 'CANCEL'
+permissions: {}
+concurrency:
+  group: owner-portal-production-release
+  cancel-in-progress: false
+jobs:
+  restore-owner-467-branch:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.confirmation == 'RESTORE OWNER 467 BRANCH'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: isolated-qa
+      deployment: false
+    permissions:
+      actions: read
+      contents: write
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify the exact reviewed sources and exercise the branch guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --test scripts/release/owner-467-resume.test.mjs
+      - name: Reconcile the original intake and restore the missing exact ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
+        run: node scripts/release/owner-467-resume.mjs
+      - name: Record the exact branch and protected base
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: owner-467-branch-proof-attempt-1
+          path: ${{ runner.temp }}/owner-467-branch-proof.json
+          if-no-files-found: error
+          retention-days: 7
