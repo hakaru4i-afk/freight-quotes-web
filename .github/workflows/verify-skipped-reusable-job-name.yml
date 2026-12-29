@@ -1,0 +1,33 @@
+name: Verify skipped reusable job inventory
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/verify-skipped-reusable-job-name.yml'
+
+permissions: {}
+
+jobs:
+  reject-untrusted-ref:
+    name: reject-untrusted-ref
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      id-token: write
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/owner-dispatch-receiver-claim.yml@4c7512690ca14c9d992a12a60a8c2afb6890f86b
+
+  verify-job-inventory:
+    needs: reject-untrusted-ref
+    if: always() && github.event_name == 'pull_request' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.actor == 'hakaru4i-afk'
+    permissions:
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Confirm the skipped reusable caller keeps its job name
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" > "$RUNNER_TEMP/reusable-job-inventory.json"
+          jq -c '[.jobs[]|{name,status,conclusion,steps:(.steps|length)}]' "$RUNNER_TEMP/reusable-job-inventory.json"
+          jq -e '.total_count == 2 and ([.jobs[]|select(.name=="reject-untrusted-ref" and .status=="completed" and .conclusion=="skipped" and (.steps|length)==0)]|length)==1' "$RUNNER_TEMP/reusable-job-inventory.json"

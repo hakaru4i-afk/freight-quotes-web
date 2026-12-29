@@ -46,5 +46,9 @@
   "actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9": {
     "path": "action.yml",
     "sha256": "f84e759011e0c497e696f5bce4ebb5fbe9bbdc5aea309b73795283fa139c1558"
+  },
+  "hakaru4i-afk/freight-quotes-web/.github/workflows/owner-dispatch-receiver-claim.yml@4c7512690ca14c9d992a12a60a8c2afb6890f86b": {
+    "path": ".github/workflows/owner-dispatch-receiver-claim.yml",
+    "sha256": "f929a56027719c9a8335b80fb7ab78b4f73e27d583c5c7e89622b11ae27dd678"
   }
 }
