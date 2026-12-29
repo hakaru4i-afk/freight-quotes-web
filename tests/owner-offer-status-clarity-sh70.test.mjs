@@ -3,16 +3,23 @@ import assert from 'node:assert/strict';
 import {scoreOffers as candidate} from '../release/candidates/offer-scoring-clear-status-sh70.mjs';
 import {scoreOffers as current} from '../offer-scoring.mjs';
 import {readFileSync} from 'node:fs';
-import {verifiedOfferRoutes} from './helpers/verified-offer-route.mjs';
 
 const when='2026-11-24T08:00:00Z';
+const verifiedRoute={route:'Хоргос — Достык — Минск',waypoints:'Хоргос, Достык'};
 const make=(id,extra={})=>({
  id,order_code:'TR-26-000036',round_id:'r1',decision:'accepted',submitted_email:id,
  amount:5000,days:25,currency:'USD',weight:'1300',mode:'ЖД',
  departure_station:'Ningbo',origin:'Ningbo',destination:'Минск',
- route:'Хоргос — Достык — Минск',waypoints:'Хоргос, Достык',
+ ...verifiedRoute,
  insurance:'included',extras:'none',...extra
 });
+function verifiedOfferRoutes(offers){
+ // This fixture represents the protected API evidence for the known route only.
+ return Object.fromEntries(offers.filter(offer=>offer.route===verifiedRoute.route&&offer.waypoints===verifiedRoute.waypoints).map(offer=>[
+  offer.id,{borderEvidence:{version:1,confirmed:true,bidId:offer.id,roundId:offer.round_id,
+   orderCode:offer.order_code,route:offer.route,waypoints:offer.waypoints}},
+ ]));
+}
 const groups=[
  [make('A',{extras:''}),make('B',{amount:5500,extras:'none'})],
  [make('A',{amount:5000}),make('B',{amount:5500,days:20})],
@@ -86,6 +93,10 @@ test('Tied 97/100 offers do not get a false worst label',()=>{
  assert.equal(s.B.tieForBest,true);
 });
 test('Current scoring retains the confirmed-route criteria and Owner decision from historical SH70',()=>{
+ const offeredRoute=groups[3];
+ assert.equal(candidate(offeredRoute,{},when).A.breakdown.border,15);
+ assert.equal(current(offeredRoute,{},when).A.breakdown.border,7);
+ assert.equal(current(offeredRoute,{},when,verifiedOfferRoutes(offeredRoute)).A.breakdown.border,15);
  for(const list of groups){
   const a=candidate(list,{},when),b=current(list,{},when,verifiedOfferRoutes(list));
   for(const id of Object.keys(a)){

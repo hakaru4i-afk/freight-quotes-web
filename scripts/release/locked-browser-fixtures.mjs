@@ -79,8 +79,19 @@ const task25HistoricalHandoff=Object.freeze({
   'tests/p0-two-button-codex.test.mjs':['e8fa3dd7ede4bcacac7abc3f4dbbaafe5d9facd1','32b5f393e3ffa452aeb1bc40aeead1312a13a118']
  })
 });
+// The complete suite runs both reviewed tests against the same immutable
+// candidate. The contrast test still verifies its exact source and asset digests.
+const stage12CompleteFrontend='1f1e84b959ddef51684f522e80f081692888a70b';
+const stage12CompleteFixtures=Object.freeze({
+ revision:'3ca258837072090be5e5283d2710cd4c801a2c61',
+ files:Object.freeze({
+  'tests/owner-offer-status-clarity-sh70.test.mjs':['6e44ff6b4073fe3df4be7312b7800e166d9b7480','184d73ee4c6f2decffb056f9e59d1300da9fff70'],
+  'tests/portal-cabinet-contrast.test.mjs':['7a7061b07f3fef9c90e6f6727179cdd8133eb02a','45763c2357da3be25efce9bb9f821b55ea59dde9']
+ })
+});
 function scopedRepair(frontendSha,scope){
  if(scope==='complete-regression'&&frontendSha===task25Frontend)return task25HistoricalHandoff;
+ if(scope==='complete-regression'&&frontendSha===stage12CompleteFrontend)return stage12CompleteFixtures;
  return repairFor(frontendSha);
 }
 export function expectedFixtureRepair(frontendSha,scope='regression'){
