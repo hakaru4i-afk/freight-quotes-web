@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {contrastBlock, contrastFollowingStyle, reviewedVedChatBlobs, vedChat} from './production-paired-source-promotion.mjs';
 
 const divergence = 'DIVERGENT_ENVIRONMENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW';
 const eligibleFiles = new Map([['test/app.js', 'app.js'], ['test/index.html', 'index.html']]);
@@ -9,6 +10,33 @@ const cacheTokenSource = '(?:[a-zA-Z0-9._~-]|%[a-fA-F0-9]{2}){1,96}';
 const cacheToken = new RegExp(`^${cacheTokenSource}$`);
 const gitCacheKey = /^[a-f0-9]{12,40}$/;
 const feedbackScript = 'portal-feedback-center-20261107.js';
+const vedWorkspace = 'ved-single-workspace-20261108.js';
+const vedWorkspaceOldBlob = '8a65e947688b25857ea9f7a13626329df955aa92';
+const vedWorkspaceNewBlob = '04c213e1c51adce1b805b8ca3a9b1cea5a529dca';
+const vedAccessAssets = [
+  ...reviewedVedChatBlobs.map(([path, oldBlob, newBlob]) => [path, oldBlob, newBlob, path.startsWith('test/') ? 12 : 16]),
+  [vedWorkspace, vedWorkspaceOldBlob, vedWorkspaceNewBlob, 20, 'e0e602c130b51fb75897'],
+  ['test/' + vedWorkspace, vedWorkspaceOldBlob, vedWorkspaceNewBlob, 12],
+];
+// Exact reviewed CSS source blobs from d72a1fc8 to 1f1e84b9. Only the
+// bundle and the seven loaded Staging styles have entrypoint cache keys.
+const contrastStyles = [
+  ['bundle.css', 'affff89a5c27be0fe243fffb88e6ad09e9a21af1', '9f24efd3d5744bf52b28d9901931e5ed91442d9f', 16],
+  ['lw-contrast-canonical-20261111.css', '4af668352c0cbc7bca471d6173aa1af474ef6dee', '82c296db42a2760f63756956b8b9da739a73b0fa'],
+  ['lw-ved-shared-chat-20261109.css', '0a8bb110d39a9b238c49bfbe636a209fe6e833e1', 'a2a0e00f9fa23126820eed67b9a94cb1dd6e0a14'],
+  ['offer-score-methodology-20261117.css', '911ebccb8e9bb8d6f556459a28e17e6f0179945a', '2ccbab00fafd80cde5c3b4f70e32966276a4358b'],
+  ['owner-command-center-20261108.css', 'd5b494ebc7dadab7a6a0b461eb71d50488203614', '38fbd76326fef41a44a592bc2081862dece1afd6'],
+  ['portal-contrast-accessibility-20261108.css', '0ea5bc79466fe103fdd0ff5f6882168c4d12b8d7', 'a2ea40ef9e256c3475152d87d35a3adffb315f88'],
+  ['style.css', '57001b594fd95bf61a265123d550a6edab45199e', '4ab288c049a2ea9ed32508b2fcb4862d1fe124cc'],
+  ['task2.css', 'cf021f5d09aa658537b208609e0f48e7ff399014', 'd5c6dfbead55d98095cb4216a7b94521f45607a3'],
+  ['test/lw-contrast-canonical-20261111.css', '4af668352c0cbc7bca471d6173aa1af474ef6dee', '82c296db42a2760f63756956b8b9da739a73b0fa', 12],
+  ['test/lw-ved-shared-chat-20261109.css', '0a8bb110d39a9b238c49bfbe636a209fe6e833e1', 'a2a0e00f9fa23126820eed67b9a94cb1dd6e0a14', 12],
+  ['test/offer-score-methodology-20261117.css', '911ebccb8e9bb8d6f556459a28e17e6f0179945a', '2ccbab00fafd80cde5c3b4f70e32966276a4358b', 12],
+  ['test/owner-command-center-20261108.css', '0e59d2cb56e8dda5330f46fcf68711ed15cd8fa2', '52503b60a7921ad8425ba2ec9045f630c303e0bd', 12],
+  ['test/portal-contrast-accessibility-20261108.css', '0ea5bc79466fe103fdd0ff5f6882168c4d12b8d7', 'a2ea40ef9e256c3475152d87d35a3adffb315f88', 12],
+  ['test/style.css', '06ccea195e7f6ebf5dea6a1b5d71a424218a80b5', '29af039da9fdfff7de2ba414918314f2287c864b', 12],
+  ['test/task2.css', 'cf021f5d09aa658537b208609e0f48e7ff399014', 'd5c6dfbead55d98095cb4216a7b94521f45607a3', 12],
+];
 const maximumHunks = 32;
 const maximumHunkBytes = 16 * 1024;
 const maximumTotalBytes = 256 * 1024;
@@ -20,7 +48,7 @@ function exactKeys(value, keys) {
 
 function validateDeclaration(declaration) {
   const keys = ['schemaVersion', 'replacements', 'caches'];
-  for (const key of ['rootCaches', 'legacyRootCacheTokens', 'reviewedFeedbackCache']) {
+  for (const key of ['rootCaches', 'legacyRootCacheTokens', 'reviewedFeedbackCache', 'reviewedContrastStyles', 'reviewedVedAccessAssets']) {
     if (declaration && Object.hasOwn(declaration, key)) keys.push(key);
   }
   assert.ok(exactKeys(declaration, keys) &&
@@ -57,6 +85,14 @@ function validateDeclaration(declaration) {
   if (Object.hasOwn(declaration, 'reviewedFeedbackCache')) {
     assert.ok(declaration.reviewedFeedbackCache === true && !allCaches.includes(feedbackScript),
       'PAIRED_APP_INVALID_FEEDBACK_CACHE');
+  }
+  if (Object.hasOwn(declaration, 'reviewedContrastStyles')) {
+    assert.ok(declaration.reviewedContrastStyles === true &&
+      !contrastStyles.some(([path]) => allCaches.includes(path)), 'PAIRED_APP_INVALID_CONTRAST_STYLES');
+  }
+  if (Object.hasOwn(declaration, 'reviewedVedAccessAssets')) {
+    assert.ok(declaration.reviewedVedAccessAssets === true && !allCaches.includes(vedChat) && !allCaches.includes(vedWorkspace),
+      'PAIRED_APP_INVALID_VED_ACCESS_ASSETS');
   }
 }
 
@@ -149,22 +185,44 @@ function cacheReferences(html, assets) {
   return references;
 }
 
-function verifyCaches(oldBytes, newBytes, assets) {
+function contrastInsertion(html) {
+  const marker = html.indexOf(contrastFollowingStyle);
+  const head = html.indexOf('<head>');
+  const end = html.indexOf('</head>');
+  assert.ok(head !== -1 && marker > head && marker < end &&
+    html.indexOf(contrastFollowingStyle, marker + 1) === -1 && !html.includes('staging-input-contrast'),
+    'PAIRED_APP_CONTRAST_INSERTION_SCOPE_MISMATCH');
+  return {start: marker, end: marker, value: contrastBlock};
+}
+
+function verifyCaches(oldBytes, newBytes, assets, useContrastStyles) {
   const html = utf8(oldBytes);
   const next = utf8(newBytes);
   const oldReferences = cacheReferences(html, assets);
   const newReferences = cacheReferences(next, assets);
-  const edits = [];
-  for (const [asset, {oldBlob, newBlob, legacyOldToken}] of assets) {
+  const edits = useContrastStyles ? [contrastInsertion(html)] : [];
+  for (const [asset, {oldBlob, newBlob, legacyOldToken, keyLength}] of assets) {
     const {start, end, key: oldKey} = oldReferences.get(asset);
     const {key: newKey} = newReferences.get(asset);
     const oldMatches = legacyOldToken === undefined ? gitCacheKey.test(oldKey) && oldBlob.startsWith(oldKey) : oldKey === legacyOldToken;
-    assert.ok(oldKey !== newKey && oldMatches && gitCacheKey.test(newKey) && newBlob.startsWith(newKey),
+    assert.ok(oldKey !== newKey && oldMatches && gitCacheKey.test(newKey) && newBlob.startsWith(newKey) &&
+      (keyLength === undefined || oldKey.length === keyLength && newKey.length === keyLength),
       'PAIRED_APP_CACHE_BLOB_MISMATCH');
     edits.push({start, end, value: newKey});
   }
   edits.sort((a, b) => a.start - b.start);
   assert.ok(applyEdits(html, edits) === next, 'PAIRED_APP_UNDECLARED_HTML_DELTA');
+}
+
+function verifyReviewedAssets(before, after, readBlob, pins, caches, mismatch) {
+  for (const [path, oldBlob, newBlob, keyLength, legacyOldToken] of pins) {
+    assert.ok(before.get(path) === '100644:' + oldBlob && after.get(path) === '100644:' + newBlob, mismatch);
+    readGitFile(before, path, readBlob);
+    readGitFile(after, path, readBlob);
+    if (keyLength === undefined) continue;
+    const stage = path.startsWith('test/');
+    caches.get(stage ? 'test/' : '').set(stage ? path.slice(5) : path, {oldBlob, newBlob, keyLength, legacyOldToken});
+  }
 }
 
 // Invoke only after the immutable workflow review has verified its whole source
@@ -174,6 +232,8 @@ export function reviewProtectedPairedApplication(before, after, readBlob, report
   validateDeclaration(declaration);
   const sidecars = new Map();
   const rootSidecars = new Map();
+  const stageSidecars = new Map();
+  const environmentCaches = new Map([['', rootSidecars], ['test/', stageSidecars]]);
   const legacyRootTokens = new Map(Object.entries(declaration.legacyRootCacheTokens ?? {}));
   for (const asset of declaration.caches) {
     if (asset === 'app.js') continue;
@@ -191,7 +251,6 @@ export function reviewProtectedPairedApplication(before, after, readBlob, report
     assert.ok(oldBlob !== newBlob && before.get(stage) === after.get(stage), 'PAIRED_APP_ROOT_SIDECAR_SCOPE_MISMATCH');
     rootSidecars.set(asset, {oldBlob, newBlob, legacyOldToken: legacyRootTokens.get(asset)});
   }
-  let feedback;
   if (declaration.reviewedFeedbackCache) {
     const stage = 'test/' + feedbackScript;
     const {blobSha: oldBlob} = readGitFile(before, stage, readBlob);
@@ -200,23 +259,29 @@ export function reviewProtectedPairedApplication(before, after, readBlob, report
     assert.ok(oldBlob !== newBlob && before.get(feedbackScript) === after.get(feedbackScript) &&
       report.promoted.some(({path, root, mode}) => path === stage && root === feedbackScript && mode === 'existing-reviewed-package-copy'),
       'PAIRED_APP_FEEDBACK_CACHE_SCOPE_MISMATCH');
-    feedback = {oldBlob, newBlob};
+    stageSidecars.set(feedbackScript, {oldBlob, newBlob});
+  }
+  if (declaration.reviewedContrastStyles) {
+    verifyReviewedAssets(before, after, readBlob, contrastStyles, environmentCaches, 'PAIRED_APP_CONTRAST_STYLE_BLOB_MISMATCH');
+  }
+  if (declaration.reviewedVedAccessAssets) {
+    verifyReviewedAssets(before, after, readBlob, vedAccessAssets, environmentCaches, 'PAIRED_APP_VED_ACCESS_BLOB_MISMATCH');
   }
   for (const prefix of ['', 'test/']) {
     const oldApp = readGitFile(before, prefix + 'app.js', readBlob);
     const newApp = readGitFile(after, prefix + 'app.js', readBlob);
     verifyReplacements(oldApp.bytes, newApp.bytes, declaration.replacements);
     const assets = new Map(sidecars).set('app.js', {oldBlob: oldApp.blobSha, newBlob: newApp.blobSha});
-    if (!prefix) {
-      for (const [asset, identity] of rootSidecars) assets.set(asset, identity);
-    }
-    if (prefix && feedback) assets.set(feedbackScript, feedback);
+    for (const [asset, identity] of environmentCaches.get(prefix)) assets.set(asset, identity);
     verifyCaches(readGitFile(before, prefix + 'index.html', readBlob).bytes,
-      readGitFile(after, prefix + 'index.html', readBlob).bytes, assets);
+      readGitFile(after, prefix + 'index.html', readBlob).bytes, assets, declaration.reviewedContrastStyles);
   }
-  const eligible = ({path, root, reason}) => eligibleFiles.has(path) && eligibleFiles.get(path) === root && reason === divergence;
+  const eligible = ({path, root, reason}) => reason === divergence &&
+    (eligibleFiles.has(path) && eligibleFiles.get(path) === root || declaration.reviewedVedAccessAssets && path === 'test/' + vedChat && root === vedChat);
   const review = report.review.filter(row => !eligible(row));
-  const promoted = report.review.filter(eligible).map(({path, root}) => ({path, root, mode: 'verified-paired-application-replacements'}));
+  const promoted = report.review.filter(eligible).map(({path, root}) => ({
+    path, root, mode: root === vedChat ? 'verified-exact-ved-access-assets' : 'verified-paired-application-replacements',
+  }));
   const status = report.failures.length ? 'FAIL' : review.length ? 'BLOCKED_DIVERGENT_RUNTIME' : 'PASS_STALE_OR_MISSING_GUARD_ONLY';
   return {...report, review, status, promoted: [...report.promoted, ...promoted]};
 }

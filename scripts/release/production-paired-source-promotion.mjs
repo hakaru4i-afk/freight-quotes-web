@@ -2,18 +2,16 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 
 const cssPaths = new Set(['owner-command-center-20261108.css', 'style.css']);
-const vedChat = 'lw-ved-shared-chat-20261109.js';
+export const vedChat = 'lw-ved-shared-chat-20261109.js';
+export const reviewedVedChatBlobs = [
+  [vedChat, '578827cdb6bc106921375fac8cb174e8fbfcdd2b', '034dee864a6b0797c775fb5b9f626c959cea6354'],
+  ['test/' + vedChat, '81451ff9ec5e9cf8229041d946145461134d41c0', 'c556d5ce5efd020426a63ab215991ace8cc365f5'],
+];
 // The runtime evidence covers these exact Production and Staging scripts and
 // their surrounding frontend revisions.
-const vedChatReview = {
-  revisions: {
-    baselineFrontendSha: 'd72a1fc828068b02ffc4f900c50a2cc4fad2d862',
-    candidateFrontendSha: '1f1e84b959ddef51684f522e80f081692888a70b',
-  },
-  blobs: [
-    ['100644:578827cdb6bc106921375fac8cb174e8fbfcdd2b', '100644:81451ff9ec5e9cf8229041d946145461134d41c0'],
-    ['100644:034dee864a6b0797c775fb5b9f626c959cea6354', '100644:c556d5ce5efd020426a63ab215991ace8cc365f5'],
-  ],
+const vedChatRevisions = {
+  baselineFrontendSha: 'd72a1fc828068b02ffc4f900c50a2cc4fad2d862',
+  candidateFrontendSha: '1f1e84b959ddef51684f522e80f081692888a70b',
 };
 const cacheKeyLengths = {
   '': new Map([
@@ -28,7 +26,8 @@ const cacheKeyLengths = {
     'portal-feedback-center-20261107.js', 'style.css', 'task2.css', 'ved-single-workspace-20261108.js',
   ].map(path => [path, 12])),
 };
-const contrastBlock = `
+export const contrastFollowingStyle = '\n\n<style id="qa011-owner-winner-actions">';
+export const contrastBlock = `
 
 <style id="staging-input-contrast">
 #root .cycle-login .auth-card input:not([type="hidden"]) {
@@ -95,9 +94,8 @@ function proveEntrypoint(before, after, prefix, readBlob) {
   const headStart = candidate.indexOf('<head>');
   const headEnd = candidate.indexOf('</head>');
   assert.ok(headStart >= 0 && blockAt > headStart && blockAt + contrastBlock.length < headEnd);
-  const followingStyle = '\n\n<style id="qa011-owner-winner-actions">';
-  assert.equal(previous.split(followingStyle).length, 2);
-  assert.ok(candidate.startsWith(followingStyle, blockAt + contrastBlock.length));
+  assert.equal(previous.split(contrastFollowingStyle).length, 2);
+  assert.ok(candidate.startsWith(contrastFollowingStyle, blockAt + contrastBlock.length));
   const withoutContrast = candidate.replace(contrastBlock, '');
 
   const assetReference = /\b(?:src|href)="\.\/([A-Za-z0-9_./-]+\.(?:js|mjs|css))(?:\?v=([a-f0-9]{12,40}))?"/g;
@@ -127,12 +125,14 @@ function proveEntrypoint(before, after, prefix, readBlob) {
 }
 
 function proveVedChat(before, after, readBlob, sourceRevisions) {
-  assert.deepEqual(sourceRevisions, vedChatReview.revisions);
-  const paths = [vedChat, 'test/' + vedChat];
-  const trees = [before, after];
-  assert.deepEqual(trees.map(tree => paths.map(path => tree.get(path))), vedChatReview.blobs);
-  for (const tree of trees) {
-    for (const path of paths) readGitText(tree, path, readBlob);
+  assert.deepEqual(sourceRevisions, vedChatRevisions);
+  for (const [path, oldBlob, newBlob] of reviewedVedChatBlobs) {
+    assert.equal(before.get(path), '100644:' + oldBlob);
+    assert.equal(after.get(path), '100644:' + newBlob);
+  }
+  for (const [path] of reviewedVedChatBlobs) {
+    readGitText(before, path, readBlob);
+    readGitText(after, path, readBlob);
   }
 }
 
