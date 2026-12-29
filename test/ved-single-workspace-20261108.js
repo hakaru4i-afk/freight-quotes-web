@@ -1,8 +1,35 @@
 /* VED-01: keep only active workspace navigation; do not grant access or alter routes. */
 (()=>{'use strict';
-let queued=false;
+let queued=false,lastProfile=window.freightAccess;
+const localeIndex=()=>/^zh/i.test(document.documentElement.lang)?2:/^en/i.test(document.documentElement.lang)?1:0;
+function hasFullLogisticScope(access){
+ return access?.role==='logistic'&&access.addressedOnly===false&&Array.isArray(access.permissions)&&access.permissions.includes('execution.review');
+}
+function reconcileProfile(){
+ const access=window.freightAccess;
+ if(access!==lastProfile){
+  lastProfile=access;
+  if(hasFullLogisticScope(access)){
+   // Task2 can provide a newer denial than the cached profile. Only a fresh
+   // authenticated profile update may clear its addressed-only marker.
+   const cabinet=document.querySelector('.cabinet-app[data-cabinet-role="logistic"][data-addressed-logistic="true"]');
+   if(cabinet)delete cabinet.dataset.addressedLogistic;
+  }
+ }
+ schedule();
+}
+function renameCabinet(cabinet,addressed){
+ const label=cabinet.querySelector('.cabinet-role');
+ if(!label||!addressed&&label.dataset.addressedRole!=='true')return;
+ const text=(addressed?['Кабинет логиста','Logistics workspace','物流工作台']:['Кабинет ВЭД','Trade operations account','外贸工作台'])[localeIndex()];
+ const caption=[...label.childNodes].find(node=>node.nodeType===3&&node.textContent.trim());
+ if(!caption)label.append(document.createTextNode(text));
+ else if(caption.nodeValue!==text)caption.nodeValue=text;
+ if(addressed)label.dataset.addressedRole='true';
+ else delete label.dataset.addressedRole;
+}
 function renameActiveLink(link,addressed=false){
- const lang=document.documentElement.lang.toLowerCase(),i=lang.startsWith('zh')?2:lang.startsWith('en')?1:0,text=(addressed?['Запросы документов','Document requests','文件请求']:['Активные перевозки','Active shipments','在途运输'])[i];
+ const text=(addressed?['Запросы документов','Document requests','文件请求']:['Активные перевозки','Active shipments','在途运输'])[localeIndex()];
  // React retains references to its icon, text and active-route marker. Replacing
  // link.textContent detaches those nodes and breaks the next route update.
  const label=[...link.childNodes].find(node=>node.nodeType===3&&node.textContent.trim());
@@ -10,10 +37,18 @@ function renameActiveLink(link,addressed=false){
  link.setAttribute('aria-label',text);
 }
 function apply(){
- const cabinet=[...document.querySelectorAll('.cabinet-app')].find(el=>/^(?:\s*)Кабинет ВЭД(?:\s*)$/i.test(el.querySelector('.cabinet-role')?.textContent||'')) || document.querySelector('.cabinet-app[data-cabinet-role="ved"],.cabinet-app[data-ved-home-scope="true"],.cabinet-app[data-addressed-logistic="true"]');
+ const cabinet=document.querySelector('.cabinet-app[data-cabinet-role="ved"],.cabinet-app[data-cabinet-role="logistic"],.cabinet-app:not([data-cabinet-role])[data-ved-home-scope="true"],.cabinet-app[data-addressed-logistic="true"]');
  if(!cabinet)return;
- const addressed=cabinet.dataset.addressedLogistic==='true';
- if(addressed){const label=cabinet.querySelector('.cabinet-role');if(label&&label.dataset.addressedRole!=='true'){label.dataset.addressedRole='true';label.textContent='Кабинет логиста';}const chat=cabinet.querySelector('#lw-ved-chat-page');if(chat)chat.hidden=true;}
+ const logistic=cabinet.dataset.cabinetRole==='logistic',access=window.freightAccess;
+ const listRestricts=cabinet.dataset.addressedLogistic==='true';
+ if(logistic&&access?.role!=='logistic'&&!listRestricts&&cabinet.dataset.vedHomeScope!=='true')return;
+ const addressed=listRestricts||logistic&&!hasFullLogisticScope(access);
+ renameCabinet(cabinet,addressed);
+ if(addressed){
+  const chat=cabinet.querySelector('#lw-ved-chat-page');
+  if(chat)chat.hidden=true;
+  cabinet.classList.remove('lw-ved-chat-active');
+ }
  cabinet.dataset.vedHomeScope='true';
  const nav=cabinet.querySelector('.cabinet-sidebar nav');
  if(!nav)return;
@@ -21,7 +56,7 @@ function apply(){
   const section=a.getAttribute('href').slice(1);
   const label=(a.textContent||'').trim().toLowerCase();
   const keep=(!addressed||!(/^(chats|chat|messages)$/.test(section)||/чат|сообщени/i.test(label)))&&(section==='overview'||section==='approved-shipments'||
-    /^(help|faq|feedback|suggestions|proposals|chats|chat|messages|support)$/.test(section)||
+    /^(help|faq|feedback|portal-feedback|suggestions|proposals|chats|chat|messages|support)$/.test(section)||
     /помощ|faq|предложени|чат|сообщени|инструкци/i.test(label));
   if(section==='approved-shipments')renameActiveLink(a,addressed);
   a.hidden=!keep;
@@ -67,5 +102,6 @@ function apply(){
 }
 function schedule(){if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;apply()})}
 new MutationObserver(schedule).observe(document.getElementById('root')||document.body,{childList:true,subtree:true});
-document.addEventListener('DOMContentLoaded',schedule);window.addEventListener('hashchange',schedule);window.addEventListener('lw-addressed-logistic-ready',schedule);schedule();
+new MutationObserver(schedule).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+document.addEventListener('DOMContentLoaded',schedule);window.addEventListener('hashchange',schedule);window.addEventListener('lw-addressed-logistic-ready',schedule);window.addEventListener('freight-access-updated',reconcileProfile);schedule();
 })();
