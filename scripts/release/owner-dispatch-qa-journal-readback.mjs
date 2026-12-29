@@ -1,6 +1,6 @@
 const repository='hakaru4i-afk/freight-quotes-web';
 const workflow=repository+'/.github/workflows/isolated-qa-oidc-browser.yml@refs/heads/main';
-const queryUrl='https://api.supabase.com/v1/projects/ibclzdkxiozbzmniiygv/database/query';
+const queryUrl='https://api.supabase.com/v1/projects/ibclzdkxiozbzmniiygv/database/query/read-only';
 const phaseKey='task-classification-storage-version';
 const epochKey='owner-dispatch-receiver-epoch:v1';
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -17,13 +17,13 @@ function authorize(env){
   env.GITHUB_ACTOR==='hakaru4i-afk'&&env.GITHUB_ACTOR_ID==='349383214'&&env.GITHUB_TRIGGERING_ACTOR===env.GITHUB_ACTOR&&
   env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_RUN_ATTEMPT==='1'&&/^[1-9][0-9]{0,15}$/.test(env.GITHUB_RUN_ID??'')&&
   positive(Number(env.GITHUB_RUN_ID))&&/^[a-f0-9]{40}$/.test(env.GITHUB_SHA??''),'CONTEXT_DENIED');
- const token=env.SUPABASE_ACCESS_TOKEN;
+ const token=env.FQ_TASK25_DB_READ_TOKEN;
  insist(typeof token==='string'&&/^[A-Za-z0-9._~-]+$/.test(token)&&token.length<=4096,'CREDENTIAL_DENIED');
  return token;
 }
 
 async function boundedRows(response){
- insist(response.status===200,'READ_DENIED');
+ insist(response.status===200||response.status===201,'READ_DENIED');
  const chunks=[];
  let bytes=0;
  try{
@@ -58,7 +58,7 @@ function receiptFromRows(rows,key,{dispatchKey,runId,runAttempt,requestDigest}){
 
 // Intended for the separately reviewed isolated-owner-receiver-native-readback
 // job in isolated-qa-oidc-browser.yml, on the protected main ref and isolated-qa
-// environment. The job would supply its scoped step's existing management token.
+// environment. The job would supply the existing isolated database read token.
 // The signed receiver's accepted journal row is read independently of GH artifacts.
 export function createQaOwnerDispatchReceiptReader(env,fetcher=fetch){
  const token=authorize(env);
@@ -76,7 +76,7 @@ LIMIT 4`;
   let response;
   try{
    response=await fetcher(queryUrl,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-    body:JSON.stringify({query,read_only:true}),redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});
+    body:JSON.stringify({query,disable_statement_timeout:false}),redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});
   }catch{throw Error('OWNER_DISPATCH_QA_JOURNAL_TRANSPORT');}
   return receiptFromRows(await boundedRows(response),key,{dispatchKey,runId,runAttempt,requestDigest});
  };

@@ -29,7 +29,7 @@ const collectorEnv={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:repo,GITHUB_REPOSITO
  GITHUB_JOB:'isolated-owner-receiver-native-readback',GITHUB_REF:'refs/heads/main',GITHUB_REF_PROTECTED:'true',
  GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR:owner.login,GITHUB_ACTOR_ID:String(owner.id),
  GITHUB_TRIGGERING_ACTOR:owner.login,RUNNER_ENVIRONMENT:'github-hosted',GITHUB_RUN_ATTEMPT:'1',
- GITHUB_RUN_ID:String(runId+1),GITHUB_SHA:'f'.repeat(40),SUPABASE_ACCESS_TOKEN:'synthetic-management-token'};
+ GITHUB_RUN_ID:String(runId+1),GITHUB_SHA:'f'.repeat(40),FQ_TASK25_DB_READ_TOKEN:'synthetic-database-read-token'};
 const journalKey='owner-dispatch-journal:v1:dispatch:'+dispatchKey;
 const phaseKey='task-classification-storage-version',epochKey='owner-dispatch-receiver-epoch:v1';
 const journalRows=({senderPatch={},receiptPatch={},phase=claim.phase,epoch=claim.epoch}={})=>[
@@ -83,7 +83,7 @@ async function fixture({qa=false}={}){
  const verify=(patch={},overrides={})=>verifyNativeOwnerEffectReadback({claim,body,workflowSha,now,...patch},{...adapters,...overrides});
  const proposal=qa?await addQaProposal({run,jobs,artifacts,downloads,decoded,sources}):{};
  const journalRequests=[];
- const fetchQaJournal=async (url,options)=>{journalRequests.push({url,options});return Response.json(journalRows());};
+ const fetchQaJournal=async (url,options)=>{journalRequests.push({url,options});return Response.json(journalRows(),{status:201});};
  const verifyQa=(patch={},overrides={},pins=proposal.review)=>verifyQaClaimedNativeOwnerEffectReadback(
   {claim,body,workflowSha,now,...patch},{...adapters,collectorEnv,fetchQaJournal,...overrides},pins);
  return {run,jobs,artifact,artifacts,issue,receipt,members,verify,verifyQa,journalRequests,...proposal,
@@ -193,12 +193,12 @@ test('correlates the first isolated QA claim with the exact native attempt, dura
   generationSettled:false,productionAuthorized:false});
  assert.equal(f.journalRequests.length,1);
  const [{url,options}]=f.journalRequests;
- assert.equal(url,'https://api.supabase.com/v1/projects/ibclzdkxiozbzmniiygv/database/query');
- assert.equal(options.headers.Authorization,'Bearer synthetic-management-token');
+ assert.equal(url,'https://api.supabase.com/v1/projects/ibclzdkxiozbzmniiygv/database/query/read-only');
+ assert.equal(options.headers.Authorization,'Bearer synthetic-database-read-token');
  assert.equal(options.method,'POST');
  assert.equal(options.redirect,'error');
  assert.equal(options.cache,'no-store');
- assert.deepEqual(JSON.parse(options.body),{read_only:true,query:`SELECT key, CASE WHEN pg_catalog.octet_length(value) <= 4096 THEN value END AS value
+ assert.deepEqual(JSON.parse(options.body),{disable_statement_timeout:false,query:`SELECT key, CASE WHEN pg_catalog.octet_length(value) <= 4096 THEN value END AS value
 FROM freight_qa_rc20261110.settings
 WHERE key IN ('task-classification-storage-version', 'owner-dispatch-receiver-epoch:v1', '${journalKey}')
 LIMIT 4`});
@@ -261,7 +261,8 @@ test('requires a separate protected collector and rejects arbitrary project, key
   {GITHUB_EVENT_NAME:'pull_request'}, {GITHUB_TRIGGERING_ACTOR:'another-actor'}, {RUNNER_ENVIRONMENT:'self-hosted'}]){
   assert.throws(()=>createQaOwnerDispatchReceiptReader({...collectorEnv,...change},noFetch),/CONTEXT_DENIED/);
  }
- assert.throws(()=>createQaOwnerDispatchReceiptReader({...collectorEnv,SUPABASE_ACCESS_TOKEN:''},noFetch),/CREDENTIAL_DENIED/);
+ assert.throws(()=>createQaOwnerDispatchReceiptReader({...collectorEnv,FQ_TASK25_DB_READ_TOKEN:'',
+  SUPABASE_ACCESS_TOKEN:'synthetic-edge-token'},noFetch),/CREDENTIAL_DENIED/);
  const read=createQaOwnerDispatchReceiptReader(collectorEnv,noFetch);
  const selector={dispatchKey,runId,runAttempt:1,requestDigest:claim.requestDigest};
  for(const change of [{dispatchKey:dispatchKey+"'"},{runId:0},{requestDigest:'a'.repeat(65)},{runAttempt:2},
