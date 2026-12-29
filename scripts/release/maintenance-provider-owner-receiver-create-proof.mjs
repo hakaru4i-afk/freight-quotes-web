@@ -6,7 +6,7 @@ import {requireCheck} from './locked-release.mjs';
 const project='ibclzdkxiozbzmniiygv';
 const management='https://api.supabase.com/v1/projects/'+project+'/functions';
 const identity=row=>[row.slug,row.name,row.id,row.version,row.status,row.source_sha256,row.ezbr_sha256,
-  row.verify_jwt,row.import_map,row.created_at,row.updated_at];
+  row.verify_jwt,row.import_map,row.entrypoint_path,row.import_map_path,row.created_at,row.updated_at];
 
 function check(condition,code) {
   requireCheck(condition,'OWNER_RECEIVER_CREATE_PROOF_'+code);
@@ -80,13 +80,23 @@ export async function rehearseOwnerReceiverCreate({token,fetcher=fetch,wait=dela
     return provider(management,'POST',JSON.stringify({name:slug,slug,body,verify_jwt:false}));
   }
   async function requireCollision(response) {
-    if(response.status===409){await response.body?.cancel();return;}
     // The deprecated endpoint does not document a collision status. Accept an
-    // explicit duplicate-function rejection, never a generic failure or throttle.
+    // explicit duplicate-slug rejection, never an unrelated provider conflict.
     const raw=await response.text();
-    check([400,422,500].includes(response.status)&&raw.length<=8192&&
-      /(?:function|slug).{0,80}(?:already exists|already in use|duplicate)|duplicate key.{0,80}(?:function|slug)/i.test(raw),
-      'COLLISION_HTTP_'+response.status);
+    check([400,409,422,500].includes(response.status)&&raw.length<=8192,'COLLISION_HTTP_'+response.status);
+    let message=raw;
+    if(raw.trim().startsWith('{')){
+      let payload;
+      try { payload=JSON.parse(raw); } catch { throw Error('OWNER_RECEIVER_CREATE_PROOF_COLLISION_RESPONSE_INVALID'); }
+      message=payload?.message??payload?.error?.message??payload?.error;
+    }
+    check(typeof message==='string','COLLISION_RESPONSE_INVALID');
+    const text=message.trim().toLowerCase().replace(/["'`]/g,'').replace(/[.!]$/,'');
+    const namedProbe=new Set(['function '+slug+' already exists','function with slug '+slug+' already exists',
+      'function with slug '+slug+' already exists in this project']);
+    const duplicateSlug=/^(?:a |an )?(?:edge )?function (?:with (?:this|the same) slug )?already exists(?: in this project)?$|^function slug already exists$|^duplicate function slug$/;
+    const duplicateConstraint=/^duplicate key value violates unique constraint (?=[a-z0-9_]*function)(?=[a-z0-9_]*slug)[a-z0-9_]+$/;
+    check(namedProbe.has(text)||duplicateSlug.test(text)||duplicateConstraint.test(text),'COLLISION_HTTP_'+response.status);
   }
 
   const before=await list();

@@ -30,16 +30,19 @@ function provider(mode='collision') {
       assert.equal(request.slug,slug);
       assert.equal(request.verify_jwt,false);
       assert.ok(request.body.includes(JSON.stringify(posts===1?marker:marker+'-replacement')));
-      if(posts===2&&['collision','legacy-metadata'].includes(mode))return new Response(null,{status:409});
+      const duplicateIssue=()=>Response.json({message:'Function with this slug already exists'},{status:409});
+      if(posts===2&&['collision','legacy-metadata'].includes(mode))return duplicateIssue();
       if(posts===2&&mode==='reported-duplicate')return Response.json({message:'Function with this slug already exists'},{status:422});
-      if(posts===2&&mode==='unexpected-server-error')return Response.json({message:'Function service error'},{status:500});
+      if(posts===2&&mode==='duplicate-constraint')return Response.json({message:'duplicate key value violates unique constraint "functions_project_slug_key"'},{status:500});
+      if(posts===2&&mode==='unrelated-conflict')return Response.json({message:'A deployment is already in progress'},{status:409});
+      if(posts===2&&mode==='unexpected-server-error')return Response.json({message:'Function deployment failed because a backup job already exists'},{status:500});
       if(posts===2&&mode==='drift'){
-        probe={...probe,version:2};
-        return new Response(null,{status:409});
+        probe={...probe,source_sha256:'b'.repeat(64)};
+        return duplicateIssue();
       }
       if(posts===2&&mode==='changed-id'){
         probe={...probe,id:'unowned-id'};
-        return new Response(null,{status:409});
+        return duplicateIssue();
       }
       probe={slug,name:slug,id:'fixture-id',version:posts,status:'ACTIVE',verify_jwt:false,ezbr_sha256:'a'.repeat(64)};
       if(mode==='legacy-metadata'){
@@ -91,9 +94,13 @@ test('requires a conflict response or an explicit duplicate, and verifies the in
   const duplicate=provider('reported-duplicate');
   assert.equal((await duplicate.run()).collisionStatus,422);
   assert.deepEqual(duplicate.state(),{posts:2,deletes:1,probe:undefined});
-  const unknown=provider('unexpected-server-error');
-  await assert.rejects(unknown.run(),/COLLISION_HTTP_500/);
-  assert.deepEqual(unknown.state(),{posts:2,deletes:1,probe:undefined});
+  const constraint=provider('duplicate-constraint');
+  assert.equal((await constraint.run()).collisionStatus,500);
+  for(const [mode,error] of [['unexpected-server-error',/COLLISION_HTTP_500/],['unrelated-conflict',/COLLISION_HTTP_409/]]){
+    const unknown=provider(mode);
+    await assert.rejects(unknown.run(),error);
+    assert.deepEqual(unknown.state(),{posts:2,deletes:1,probe:undefined});
+  }
 });
 
 test('an upsert or same-id content drift fails the check and still removes its owned probe',async()=>{
