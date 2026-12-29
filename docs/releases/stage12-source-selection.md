@@ -535,3 +535,24 @@ This is a non-runtime provenance record only. The development tree is preserved 
   "expectedCandidateTree": "754efe27bb39068971863df4363126678449ebc2"
 }
 ```
+
+## Frontend candidate for independent source review, 29 December 2026
+
+The proposed Frontend commit is `3a2f777b542025fbebb56b153227578c336672aa` with tree
+`fe11defe6e7983e3747919d39491e000ede09c35`. Its sole parent is
+`d72a1fc828068b02ffc4f900c50a2cc4fad2d862`, the Frontend commit served by SH-01.30.91 v.
+The integration commit retains this candidate as an ancestor of the review branch.
+
+The proposal preserves the exact tree of isolated contrast candidate
+`bf27f883c64f3594d1f1ce7545e181a0116e80a1`. Independent readback matched the current
+Manual Staging page, its three manual scripts and eight versioned dependencies
+against that tree. These files remain under `test/`. The contrast delta from
+`0f84cf0181ec2cd767b76a5ae111a96a959a662f` is scoped to Staging assets, their tests
+and the contrast documentation.
+
+The protected Staging and 37-scenario evidence below belongs to the historical
+isolated #467 pair. Prepare the new exact-pair passport for independent approval.
+Full source review, production promotion and the mandatory checks must be verified
+on the resulting pair before publication.
+[Protected Staging attestation](https://github.com/hakaru4i-afk/freight-quotes-web/actions/runs/52392220676)
+· [Historical isolated E2E](https://github.com/hakaru4i-afk/freight-quotes-web/actions/runs/52513608247)
