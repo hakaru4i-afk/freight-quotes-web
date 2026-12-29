@@ -22,7 +22,7 @@ concurrency:
 jobs:
   provider-owner-receiver-fixture-install:
     name: provider-owner-receiver-fixture-install
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && inputs.mode == 'install'
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.mode == 'install'
     environment:
       name: isolated-qa
       deployment: false
@@ -44,7 +44,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: hakaru4i-afk/freight-quotes
-          ref: 0d9edb44a83b2b18838f48675320ff4685601497
+          ref: f2043254b01b57adce97d0481769fa091bfe4ee1
           path: fixture-backend-proof
           token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
           persist-credentials: false
@@ -63,7 +63,7 @@ jobs:
           install -d -m 0700 "$RUNNER_TEMP/fixture-install"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C fixture-backend-runtime rev-parse HEAD)" = 1e35220558013c1ce7da702bdf89033aaa4cc850
-          test "$(git -C fixture-backend-proof rev-parse HEAD)" = 0d9edb44a83b2b18838f48675320ff4685601497
+          test "$(git -C fixture-backend-proof rev-parse HEAD)" = f2043254b01b57adce97d0481769fa091bfe4ee1
           (
             cd fixture-backend-runtime
             EDGE_PACKAGE_DIR="$RUNNER_TEMP/fixture-install/package" node scripts/release/build-edge-package.mjs --owner-dispatch-receiver-fixture-qa

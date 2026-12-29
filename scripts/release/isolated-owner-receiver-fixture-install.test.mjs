@@ -93,7 +93,8 @@ test('protected workflow scopes package build, receipt verification, catalogue r
   assert.match(source,/name: isolated-qa/);
   assert.match(source,/deployment: false/);
   assert.match(source,/ref: 1e35220558013c1ce7da702bdf89033aaa4cc850/);
-  assert.match(source,/ref: 0d9edb44a83b2b18838f48675320ff4685601497/);
+  assert.match(source,/ref: f2043254b01b57adce97d0481769fa091bfe4ee1/);
+  assert.match(source,/vars\.FREIGHT_QA_BROKER_WINDOW == ''/);
   const [before,installer]=source.split('\n      - name: '+step);
   assert.ok(before.includes('isolated-owner-receiver-fixture-install.mjs verify'));
   assert.ok(!before.includes('SUPABASE_ACCESS_TOKEN')&&!before.includes('FQ_TASK25_DB_READ_TOKEN'));

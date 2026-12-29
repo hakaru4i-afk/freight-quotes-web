@@ -18,8 +18,8 @@ const provisionArtifact='owner-receiver-fixture-provision-proof-attempt-1';
 const provisionMode='owner-receiver-fixture-migration-readback';
 // Review binds the actual workflow and its local imports, independent of merge SHA.
 const provisionSource={
-  [provisionWorkflow]:'45a58bbaf69c2f9e9d0f5a0f11d2bb001fcb4203',
-  'scripts/release/maintenance-provider-owner-dispatch-fixture-provision.mjs':'39efd92f0e514f9e4a3c41493b0be9978adcb753',
+  [provisionWorkflow]:'600bbc367e5821dbc6e74a8b948dc187587a6085',
+  'scripts/release/maintenance-provider-owner-dispatch-fixture-provision.mjs':'fc3e67308ecf6db0b4863f3ffa49a3f988c95725',
   'scripts/release/locked-release.mjs':'997994959b6d349922d3011905eb8a47676dbc17',
 };
 const controlFiles=[installWorkflow,'scripts/release/isolated-owner-receiver-fixture-install.mjs',
