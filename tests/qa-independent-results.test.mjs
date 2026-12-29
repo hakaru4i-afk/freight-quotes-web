@@ -187,11 +187,11 @@ test('retired experimental diagnostic modes cannot run or bypass ordinary accept
  assert.ok(workflow.includes('name: Require every independent acceptance result'));
 });
 
-test('reviewed E2E pairs retain parallel execution on targeted retries only when both groups are selected',()=>{
+test('reviewed E2E pairs retain parallel execution on scoped runs only when both groups are selected',()=>{
  for(const [id,a,b] of [['read_only_groups','CABINET_READ','PREVIOUS_UI_COMPATIBILITY'],['business_read_groups','MODE_MATRIX','TENDER_PDF']]){
   const block=blocks.find(b=>b.includes('        id: '+id+'\n'));
   const condition=block.match(/^        if: (.+)$/m)[1];
-  const retryClause="((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '') || (contains(fromJSON(steps.select_retry.outputs.groups || '[]'), '"+a+"') && contains(fromJSON(steps.select_retry.outputs.groups || '[]'), '"+b+"')))";
+  const retryClause="((env.RETRY_SOURCE_RUN_ID == '' && env.TASK25_RETRY_FROM == '' && env.QA_OWNER_CANDIDATE_PHASE == '') || (contains(fromJSON(steps.select_retry.outputs.groups || '[]'), '"+a+"') && contains(fromJSON(steps.select_retry.outputs.groups || '[]'), '"+b+"')))";
   assert.ok(condition.includes(retryClause),id);
   for(const name of [a,b]){
    const gate=blocks.find(b=>b.includes('        id: '+name.toLowerCase()+'\n'));

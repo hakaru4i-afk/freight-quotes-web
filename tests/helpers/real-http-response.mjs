@@ -1,16 +1,25 @@
 // Shared pacing of the actual isolated QA transport, never production.
 export function createQaRequestBudget({maxInFlight=2,minStartGapMs=250}={}){
  if(!Number.isInteger(maxInFlight)||maxInFlight<1||!Number.isFinite(minStartGapMs)||minStartGapMs<0)throw new Error('INVALID_QA_REQUEST_BUDGET');
- const queue=[];let active=0,nextStart=0,timer=null;
+ const queue=[];let active=0,nextStart=0,timer=null,starting=false;
  function pump(){
-  if(timer!==null||active>=maxInFlight||!queue.length)return;
+  if(starting||timer!==null||active>=maxInFlight||!queue.length)return;
   const wait=nextStart-performance.now();
   if(wait>0){timer=setTimeout(()=>{timer=null;pump();},Math.ceil(wait));return;}
   const {task,signal,resolve,reject}=queue.shift();
   if(signal?.aborted){reject(signal.reason);pump();return;}
-  active++;nextStart=performance.now()+minStartGapMs;
-  Promise.resolve().then(()=>{signal?.throwIfAborted();return task();}).then(resolve,reject).finally(()=>{active--;pump();});
-  pump();
+  starting=true;
+  active++;
+  Promise.resolve().then(()=>{
+   starting=false;
+   try {
+    signal?.throwIfAborted();
+    nextStart=performance.now()+minStartGapMs;
+    return task();
+   } finally {
+    pump();
+   }
+  }).then(resolve,reject).finally(()=>{active--;pump();});
  }
  return (task,signal)=>new Promise((resolve,reject)=>{if(signal?.aborted){reject(signal.reason);return;}queue.push({task,signal,resolve,reject});pump();});
 }

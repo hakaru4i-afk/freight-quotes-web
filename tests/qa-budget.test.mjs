@@ -9,6 +9,15 @@ test('budget preserves every operation, caps active requests and spaces starts',
  const result=await Promise.all(Array.from({length:6},(_,i)=>budget(async()=>{starts.push(performance.now());peak=Math.max(peak,++active);await delay(85);active--;return i;})));
  assert.deepEqual(result,[0,1,2,3,4,5]);assert.equal(peak,2);for(let i=1;i<starts.length;i++)assert.ok(starts[i]-starts[i-1]>=24);
 });
+test('pacing starts when the operation runs even if the event loop delayed it',async()=>{
+ const budget=createQaRequestBudget({maxInFlight:2,minStartGapMs:25});
+ const first=budget(()=>performance.now());
+ const second=budget(()=>performance.now());
+ const unblockAt=performance.now()+45;
+ while(performance.now()<unblockAt) { /* let the original pacing timer expire before either operation starts */ }
+ const [firstStart,secondStart]=await Promise.all([first,second]);
+ assert.ok(secondStart-firstStart>=24);
+});
 test('failed and aborted requests do not block queued work',async()=>{
  const budget=createQaRequestBudget({maxInFlight:1,minStartGapMs:5});const controller=new AbortController();let called=false;
  const first=budget(async()=>{await delay(20);throw new Error('failure');});const second=budget(()=>{called=true;},controller.signal);const third=budget(()=>42);controller.abort();

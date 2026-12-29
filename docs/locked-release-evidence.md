@@ -43,6 +43,12 @@ Before first provisioning, confirm an exclusive staging administration window, e
 
 Use the protected prepare, probe and FULL stages in order. Keep ordinary mutating QA out of that window. A cancelled or interrupted probe is not a clean probe: retain its run-specific intent, reconcile only the matching staging fixture and verify physical Storage, database and broker state before retrying. A file hidden from API list/download or an HTTP success from lease finish does not independently demonstrate cleanup. Do not allow FULL until the probe and its cleanup evidence are bound to the same candidate and live deployments. Final closure additionally requires FULL 37/37 and independent acceptance.
 
+### Two-phase isolated Owner candidate QA
+
+After confirming the free quota and the published isolated candidate, the Owner can dispatch `owner_candidate_nov14` in the protected OIDC workflow. It runs both NOV14 paths, the associated read-performance checks and the compatibility reads. Dispatch `owner_candidate_business` with that run's `source_run_id` after it completes. The business phase verifies the first phase and creates fresh fixtures for the remaining groups. Both phases verify their runtime and session revocation.
+
+Dispatch `owner_candidate_verify` with the NOV14 run in `source_run_id` and the business run in `second_run_id`. The verifier checks the native Actions records, artifact digests, exact pair and workflow revision, and all 37 scenario reports within the existing 24-hour window. The resulting evidence is scoped to the isolated Owner candidate in Staging.
+
 
 ## Permanent version-linkage procedure (verified 2026-11-25)
 
