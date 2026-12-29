@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {rehearseOwnerReceiverCreate} from './maintenance-provider-owner-receiver-create-proof.mjs';
+
+const nonce='a'.repeat(24);
+const slug='fq-owner-create-proof-'+nonce;
+const marker='owner-receiver-create-'+nonce;
+const unrelated={slug:'freight-api-qa-rc20261110',id:'existing',version:98,status:'ACTIVE'};
+
+function provider(mode='collision') {
+  let probe,served,posts=0,deletes=0;
+  const fetcher=async(url,{method,headers,body,redirect})=>{
+    assert.equal(redirect,'error');
+    const target=new URL(url);
+    if(target.hostname==='ibclzdkxiozbzmniiygv.supabase.co'){
+      assert.equal(headers,undefined);
+      assert.equal(target.pathname,'/functions/v1/'+slug);
+      return new Response(served);
+    }
+    assert.equal(headers.Authorization,'Bearer fixture');
+    assert.equal(target.hostname,'api.supabase.com');
+    const path='/v1/projects/ibclzdkxiozbzmniiygv/functions';
+    if(method==='POST'){
+      assert.equal(target.pathname,path);
+      assert.equal(target.search,'');
+      posts++;
+      const request=JSON.parse(body);
+      assert.deepEqual(Object.keys(request).sort(),['body','name','slug','verify_jwt']);
+      assert.equal(request.name,slug);
+      assert.equal(request.slug,slug);
+      assert.equal(request.verify_jwt,false);
+      assert.ok(request.body.includes(JSON.stringify(posts===1?marker:marker+'-replacement')));
+      if(posts===2&&mode==='collision')return new Response(null,{status:409});
+      if(posts===2&&mode==='drift'){
+        probe={...probe,version:2};
+        return new Response(null,{status:409});
+      }
+      probe={slug,name:slug,id:'fixture-id',version:posts,status:'ACTIVE',verify_jwt:false,ezbr_sha256:'a'.repeat(64)};
+      served=posts===1?marker:marker+'-replacement';
+      if(mode==='ambiguous')throw Error('response lost');
+      return Response.json(probe,{status:201});
+    }
+    if(method==='DELETE'){
+      assert.equal(target.pathname,path+'/'+slug);
+      assert.equal(probe.id,'fixture-id');
+      deletes++;
+      probe=undefined;
+      return new Response(null,{status:204});
+    }
+    assert.equal(method,'GET');
+    if(target.pathname===path)return Response.json(probe?[unrelated,probe]:[unrelated]);
+    assert.equal(target.pathname,path+'/'+slug);
+    return probe?Response.json(probe):new Response(null,{status:404});
+  };
+  return {run:()=>rehearseOwnerReceiverCreate({token:'fixture',fetcher,wait:async()=>{},nonce}),
+    state:()=>({posts,deletes,probe})};
+}
+
+test('proves a collision is refused and removes only the owned temporary QA function',async()=>{
+  const mock=provider();
+  const result=await mock.run();
+  assert.equal(result.status,'OWNER_RECEIVER_CREATE_ONLY_CONFIRMED');
+  assert.equal(result.productionAuthorized,false);
+  assert.deepEqual(mock.state(),{posts:2,deletes:1,probe:undefined});
+});
+
+test('an upsert or same-id content drift fails the check and still removes its owned probe',async()=>{
+  for(const [mode,error] of [['upsert',/COLLISION_HTTP_201/],['drift',/COLLISION_CHANGED_PROBE/]]){
+    const mock=provider(mode);
+    await assert.rejects(mock.run(),error);
+    assert.deepEqual(mock.state(),{posts:2,deletes:1,probe:undefined});
+  }
+});
+
+test('an ambiguous first response never gives cleanup authority over an unowned function',async()=>{
+  const mock=provider('ambiguous');
+  await assert.rejects(mock.run(),/CLEANUP_IDENTITY/);
+  const {posts,deletes,probe}=mock.state();
+  assert.equal(posts,1);
+  assert.equal(deletes,0);
+  assert.equal(probe.id,'fixture-id');
+});

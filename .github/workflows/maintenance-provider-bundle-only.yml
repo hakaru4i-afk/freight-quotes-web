@@ -6,6 +6,7 @@ on:
       - '.github/workflows/maintenance-provider-bundle-only.yml'
       - 'scripts/release/maintenance-provider-staging*.mjs'
       - 'scripts/release/maintenance-provider-owner-dispatch-fixture*.mjs'
+      - 'scripts/release/maintenance-provider-owner-receiver-create-proof*.mjs'
   workflow_dispatch:
     inputs:
       mode:
@@ -17,6 +18,7 @@ on:
           - staging-scale
           - shared-staging-bundle
           - owner-receiver-fixture-bundle
+          - owner-receiver-create-proof
         default: compile-only
 permissions:
   contents: read
@@ -68,12 +70,19 @@ jobs:
           assert '--owner-dispatch-receiver-fixture-qa' in fixture
           assert 'maintenance-provider-owner-dispatch-fixture.mjs "$OWNER_RECEIVER_FIXTURE_PACKAGE_DIR"' in fixture
           assert 'actions/deploy-pages' not in fixture and 'id-token: write' not in fixture
+          create = protected.split('\n  provider-owner-receiver-create-proof:\n',1)[1]
+          assert "inputs.mode == 'owner-receiver-create-proof'" in create
+          assert "github.ref == 'refs/heads/main'" in create and 'github.ref_protected' in create
+          assert "github.triggering_actor == github.actor" in create
+          assert 'name: isolated-qa' in create and 'deployment: false' in create
+          assert 'run: node scripts/release/maintenance-provider-owner-receiver-create-proof.mjs' in create
+          assert 'BACKEND_RELEASE_TOKEN_V2' not in create and 'id-token: write' not in create
           PY
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: '24'
           package-manager-cache: false
-      - run: node --test scripts/release/maintenance-provider-staging.test.mjs scripts/release/maintenance-provider-owner-dispatch-fixture.test.mjs
+      - run: node --test scripts/release/maintenance-provider-staging.test.mjs scripts/release/maintenance-provider-owner-dispatch-fixture.test.mjs scripts/release/maintenance-provider-owner-receiver-create-proof.test.mjs
 
   provider-bundle-only:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && inputs.mode == 'compile-only'
@@ -219,3 +228,26 @@ jobs:
           OWNER_RECEIVER_FIXTURE_PACKAGE_DIR: ${{ runner.temp }}/fq-owner-receiver-fixture-package
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: node scripts/release/maintenance-provider-owner-dispatch-fixture.mjs "$OWNER_RECEIVER_FIXTURE_PACKAGE_DIR"
+
+  provider-owner-receiver-create-proof:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.mode == 'owner-receiver-create-proof'
+    environment:
+      name: isolated-qa
+      deployment: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify the temporary create-only probe
+        run: node --test scripts/release/maintenance-provider-owner-receiver-create-proof.test.mjs
+      - name: Check that the QA provider refuses to replace an owned probe on create
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/release/maintenance-provider-owner-receiver-create-proof.mjs
