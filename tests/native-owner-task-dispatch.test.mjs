@@ -51,11 +51,13 @@ function classifier(w){
  return block.match(/\n        run: \|\n([\s\S]*)$/)[1].replace(/^ {10}/gm,'');
 }
 function runtime(w){return w.match(/python3 - <<'PYGUARD'\n([\s\S]*?)\n          PYGUARD/)[1].replace(/^ {10}/gm,'');}
-function runClassifier(w,tuple,fixtureEnabled=''){
+function runClassifier(w,tuple,fixture={}){
  const [source,record,reg]=tuple;const dir=mkdtempSync(join(tmpdir(),'owner-classifier-test-'));const output=join(dir,'output');writeFileSync(output,'');
  try{
   const result=spawnSync('bash',['-c',classifier(w)],{env:{...process.env,TASK_SOURCE:source,TASK_RECORD_ID:record,TASK_REGISTER:reg,
-   OWNER_RECEIVER_FIXTURE_ENABLED:fixtureEnabled,GITHUB_OUTPUT:output,PYTHONOPTIMIZE:'1'},encoding:'utf8'});
+   FIXTURE_TITLE:'Owner dispatch QA probe',FIXTURE_DESCRIPTION:'Verify the isolated dispatch receiver',
+   FIXTURE_BASE_SHA:'a'.repeat(40),GITHUB_SHA:'a'.repeat(40),FIXTURE_QA_BROKER_WINDOW:'',...fixture,
+   GITHUB_OUTPUT:output,PYTHONOPTIMIZE:'1'},encoding:'utf8'});
   return {status:result.status,stderr:result.stderr,output:readFileSync(output,'utf8')};
  }finally{rmSync(dir,{recursive:true,force:true});}
 }
@@ -102,10 +104,20 @@ test('manual existing Codex workflow rejects native-shaped inputs before privile
  classifier(codexWorkflow);
 });
 test('only an exact fixture with verified seed readback can call the pinned receiver',()=>{
- const receiverJob=job(registerWorkflow,'claim-isolated-receiver');
- const seedJob=job(registerWorkflow,'prepare-isolated-receiver-fixture');
+ const wrapper=readFileSync(new URL('../.github/workflows/owner-receiver-fixture-probe.yml',import.meta.url),'utf8');
+ const outer=job(registerWorkflow,'reject-untrusted-ref');
+ const receiverJob=job(wrapper,'claim-isolated-receiver');
+ const seedJob=job(wrapper,'prepare-isolated-receiver-fixture');
+ assert.deepEqual([...registerWorkflow.matchAll(/^  (reject-untrusted-ref|classify-owner-source|register-task|register-existing-native-task):$/gm)].map(match=>match[1]),
+  ['reject-untrusted-ref','classify-owner-source','register-task','register-existing-native-task']);
+ assert.equal([...registerWorkflow.slice(registerWorkflow.indexOf('\njobs:')+1).matchAll(/^  [a-z][a-z0-9-]*:$/gm)].length,4);
+ assert.match(outer,/name: reject-untrusted-ref\n    needs: classify-owner-source/);
+ assert.match(outer,/!cancelled\(\).*github\.ref_protected.*github\.run_attempt == 1.*vars\.FREIGHT_QA_BROKER_WINDOW == ''/);
+ assert.match(outer,/needs\.classify-owner-source\.result == 'success' && needs\.classify-owner-source\.outputs\.kind == 'receiver-qa-probe'/);
+ assert.match(outer,/uses: hakaru4i-afk\/freight-quotes-web\/\.github\/workflows\/owner-receiver-fixture-probe\.yml@[a-f0-9]{40}$/m);
+ assert.doesNotMatch(outer,/secrets: inherit|issues: write|contents: write|pull-requests: write/);
+ assert.match(job(wrapper,'reject'),/permissions: \{\}[\s\S]*OWNER_DISPATCH_UNTRUSTED_REF[\s\S]*exit 1/);
  assert.match(receiverJob,/github\.ref_protected.*github\.run_attempt == 1.*vars\.FREIGHT_QA_BROKER_WINDOW == ''/);
- assert.match(receiverJob,/needs\.classify-owner-source\.result == 'success' && needs\.classify-owner-source\.outputs\.kind == 'receiver-qa-probe'/);
  assert.match(receiverJob,/needs\.prepare-isolated-receiver-fixture\.result == 'success'/);
  assert.match(seedJob,/environment:\n      name: isolated-qa/);
  assert.match(seedJob,/FQ_TASK25_DB_READ_TOKEN:/);
@@ -118,14 +130,17 @@ test('only an exact fixture with verified seed readback can call the pinned rece
  const allowed=runClassifier(registerWorkflow,fixture);
  assert.equal(allowed.status,0,allowed.stderr);
  assert.equal(allowed.output,'kind=receiver-qa-probe\n');
- for(const [w,row,enabled] of [
-  [codexWorkflow,fixture,'enabled'],
-  [registerWorkflow,[fixture[0],native[1],fixture[2]],'enabled'],
-  [registerWorkflow,[native[0],fixture[1],fixture[2]],'enabled'],
-  [registerWorkflow,[fixture[0],fixture[1],'updates'],'enabled'],
-  [registerWorkflow,['qa:owner-dispatch-receiver:v2',fixture[1],fixture[2]],'enabled']
+ for(const [w,row,override] of [
+  [codexWorkflow,fixture],
+  [registerWorkflow,[fixture[0],native[1],fixture[2]]],
+  [registerWorkflow,[native[0],fixture[1],fixture[2]]],
+  [registerWorkflow,[fixture[0],fixture[1],'updates']],
+  [registerWorkflow,['qa:owner-dispatch-receiver:v2',fixture[1],fixture[2]]],
+  [registerWorkflow,fixture,{FIXTURE_QA_BROKER_WINDOW:'open'}],
+  [registerWorkflow,fixture,{FIXTURE_TITLE:'Wrong title'}],
+  [registerWorkflow,fixture,{FIXTURE_BASE_SHA:'b'.repeat(40)}],
  ]){
-  const denied=runClassifier(w,row,enabled);
+  const denied=runClassifier(w,row,override);
   assert.notEqual(denied.status,0,row.join(' '));
   assert.equal(denied.output,'');
  }
