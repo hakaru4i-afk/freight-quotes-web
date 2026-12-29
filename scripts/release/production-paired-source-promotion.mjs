@@ -28,7 +28,8 @@ const cacheKeyLengths = {
     'portal-feedback-center-20261107.js', 'style.css', 'task2.css', 'ved-single-workspace-20261108.js',
   ].map(path => [path, 12])),
 };
-const contrastBlock = `
+export const contrastFollowingStyle = '\n\n<style id="qa011-owner-winner-actions">';
+export const contrastBlock = `
 
 <style id="staging-input-contrast">
 #root .cycle-login .auth-card input:not([type="hidden"]) {
@@ -95,9 +96,8 @@ function proveEntrypoint(before, after, prefix, readBlob) {
   const headStart = candidate.indexOf('<head>');
   const headEnd = candidate.indexOf('</head>');
   assert.ok(headStart >= 0 && blockAt > headStart && blockAt + contrastBlock.length < headEnd);
-  const followingStyle = '\n\n<style id="qa011-owner-winner-actions">';
-  assert.equal(previous.split(followingStyle).length, 2);
-  assert.ok(candidate.startsWith(followingStyle, blockAt + contrastBlock.length));
+  assert.equal(previous.split(contrastFollowingStyle).length, 2);
+  assert.ok(candidate.startsWith(contrastFollowingStyle, blockAt + contrastBlock.length));
   const withoutContrast = candidate.replace(contrastBlock, '');
 
   const assetReference = /\b(?:src|href)="\.\/([A-Za-z0-9_./-]+\.(?:js|mjs|css))(?:\?v=([a-f0-9]{12,40}))?"/g;

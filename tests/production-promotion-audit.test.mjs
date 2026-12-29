@@ -275,6 +275,50 @@ test('protected paired app proof checks the Stage cache for the existing reviewe
  assert.throws(()=>check({...fixture,report}),/PAIRED_APP_FEEDBACK_CACHE_SCOPE_MISMATCH/);
 });
 
+test('protected paired app proof permits only the reviewed contrast styles, cache keys and inline placement',()=>{
+ const baseline = tree('.', 'd72a1fc828068b02ffc4f900c50a2cc4fad2d862');
+ const reviewed = tree('.', '1f1e84b959ddef51684f522e80f081692888a70b');
+ const stages = [
+  'style.css','task2.css','offer-score-methodology-20261117.css','lw-contrast-canonical-20261111.css',
+  'lw-ved-shared-chat-20261109.css','owner-command-center-20261108.css','portal-contrast-accessibility-20261108.css',
+ ];
+ const {before,after} = pairedAppFixture();
+ const verifiedBlobs = new Map();
+ const read = id => {
+  const cached = readBlob(id);
+  if(cached) return cached;
+  if(!verifiedBlobs.has(id)) verifiedBlobs.set(id,execFileSync('git',['cat-file','blob',id],{maxBuffer:32*1024*1024}));
+  return verifiedBlobs.get(id);
+ };
+ const marker = '\n\n<style id="qa011-owner-winner-actions"></style>';
+ for(const [source,reference] of [[before,baseline],[after,reviewed]]){
+  for(const path of ['bundle.css',...stages,...stages.map(asset=>'test/'+asset)]) source.set(path,reference.get(path));
+  for(const [prefix,linked,length] of [['',['bundle.css'],16],['test/',stages,12]]){
+   const path = prefix+'index.html';
+   const body = read(source.get(path).slice(7)).toString('utf8');
+   const links = linked.map(asset=>`<link rel="stylesheet" href="./${asset}?v=${source.get(prefix+asset).slice(7,7+length)}">`).join('');
+   const inline = source===after ? promotedContrastMarkup : '';
+   source.set(path,blob(`<html><head>${links}${inline}${marker}</head>${body}</html>`));
+  }
+ }
+ const ordinary = auditPromotion(before,after,{readBlob:read});
+ const declaration = {...pairedDeclaration,reviewedContrastStyles:true};
+ const check = (oldTree,newTree,doc=declaration) => reviewProtectedPairedApplication(oldTree,newTree,read,ordinary,doc);
+ const reindex = (source,path,change) => new Map(source).set(path,blob(change(read(source.get(path).slice(7)).toString('utf8'))));
+
+ const result = check(before,after);
+ assert.deepEqual(result.review.map(row=>row.path),['test/owner-command-center-20261108.css','test/style.css']);
+ assert.deepEqual(result.failures,ordinary.failures);
+ assert.throws(()=>check(before,after,pairedDeclaration),/PAIRED_APP_UNDECLARED_HTML_DELTA/);
+ assert.throws(()=>check(before,new Map(after).set('style.css',blob('different linked source'))),/PAIRED_APP_CONTRAST_STYLE_BLOB_MISMATCH/);
+ assert.throws(()=>check(before,new Map(after).set('test/style.css',after.get('style.css'))),/PAIRED_APP_CONTRAST_STYLE_BLOB_MISMATCH/);
+ assert.throws(()=>check(before,reindex(after,'index.html',html=>html.replace('9f24efd3d5744bf5','9f24efd3d574'))),/PAIRED_APP_CACHE_BLOB_MISMATCH/);
+ assert.throws(()=>check(before,reindex(after,'test/index.html',html=>html.replace('29af039da9fd','06ccea195e7f'))),/PAIRED_APP_CACHE_BLOB_MISMATCH/);
+ assert.throws(()=>check(before,reindex(after,'index.html',html=>html.replace('#8997ad','#000000'))),/PAIRED_APP_UNDECLARED_HTML_DELTA/);
+ assert.throws(()=>check(before,reindex(after,'index.html',html=>html.replace(promotedContrastMarkup,'').replace('</head>',promotedContrastMarkup+'</head>'))),/PAIRED_APP_UNDECLARED_HTML_DELTA/);
+ assert.throws(()=>check(reindex(before,'index.html',html=>html.replace(marker,marker+marker)),after),/PAIRED_APP_CONTRAST_INSERTION_SCOPE_MISMATCH/);
+});
+
 test('build marker correction accepts exact bytes only and does not exempt unrelated runtime',()=>{
  const a='const info={currentVersion:"'+'a'.repeat(20)+'"}; function authorize(){return false;}';
  const b=a.replace('a'.repeat(20),'b'.repeat(20));
