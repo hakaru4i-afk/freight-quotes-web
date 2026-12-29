@@ -246,6 +246,7 @@ jobs:
         env:
           OWNER_RECEIVER_FIXTURE_PACKAGE_DIR: ${{ runner.temp }}/fq-owner-receiver-fixture-package
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
