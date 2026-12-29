@@ -133,6 +133,9 @@ test('isolated workflow separates native Owner credentials from branch writes an
   assert.match(intake,/environment: isolated-qa/);
   assert.match(intake,/id-token: write/);
   assert.doesNotMatch(intake,/contents: write/);
+  assert.doesNotMatch(intake+handoff,/FREIGHT_OWNER_TASK_STAGING_LOCK|FREIGHT_ISOLATED_CANDIDATE_LOCK/);
+  assert.match(intake,/current release pair/);
+  assert.match(intake,/locked-qa-runtime\.mjs select-and-attest/);
   assert.match(intake,/--owner-only --verify-revoked/);
   assert.match(handoff,/contents: write/);
   assert.doesNotMatch(handoff,/id-token: write|SUPABASE|environment: isolated-qa|issues: write/);

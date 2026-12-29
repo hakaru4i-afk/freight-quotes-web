@@ -1537,7 +1537,6 @@ jobs:
     env:
       QA_SESSIONS_FILE: /tmp/freight-ci-qa/sessions.json
       QA_BROWSER_BACKEND_PROOF_FILE: /tmp/freight-ci-owner-task-runtime.json
-      FREIGHT_OWNER_TASK_STAGING_LOCK: 'true'
     outputs:
       receipt_sha256: ${{ steps.started.outputs.receipt_sha256 }}
       issues: ${{ steps.started.outputs.issues }}
@@ -1551,7 +1550,7 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Verify protected intake and the exact approved lock
+      - name: Verify protected intake against the current release pair
         id: lock
         env:
           OWNER_TASK_SPECS: ${{ inputs.owner_task_specs }}
@@ -1628,8 +1627,6 @@ jobs:
       actions: read
       contents: write
       issues: read
-    env:
-      FREIGHT_OWNER_TASK_STAGING_LOCK: 'true'
     strategy:
       fail-fast: false
       matrix:
