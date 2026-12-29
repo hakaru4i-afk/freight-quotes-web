@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import vm from 'node:vm';
-import {attestCurrentManualPublication,captureManualPublication,manualAssetDigests,
- verifyManualPackage,verifyManualPublication} from '../scripts/release/locked-qa-manual-staging.mjs';
+import {attestCurrentManualPublication,attestSelectedManualPublication,captureManualPublication,manualAssetDigests,
+ reviewManualStagingPromotion,verifyManualPackage,verifyManualPublication,verifyManualReleaseAssets,
+ verifyServedAttestedManualAssets} from '../scripts/release/locked-qa-manual-staging.mjs';
+import {auditPromotion} from '../scripts/release/production-promotion-audit.mjs';
 
 const pages=process.env.FREIGHT_MANUAL_PAGES_DIR||fileURLToPath(new URL('..',import.meta.url));
 const asset=name=>readFileSync(join(pages,'test',name));
@@ -107,6 +110,85 @@ test('Manual Staging attestation refuses missing rollback bytes, served drift an
  await assert.rejects(captureManualPublication(pages,manualAssetDigests(pages),'synthetic-read-token',{
   fetcher:provider([],providerMetadata,{...health,qaRun:'rc20261110'})
  }),/API_HEALTH_SCOPE_INVALID/);
+});
+
+test('standard re-attestation uses the protected Manual proof and requires complete source and API evidence',async t=>{
+ const absent=mkdtempSync(join(tmpdir(),'manual-attestation-'));
+ t.after(()=>rmSync(absent,{recursive:true,force:true}));
+ const fail=()=>assert.fail('unexpected network read');
+ assert.equal(await attestSelectedManualPublication(absent,undefined,undefined,{fetcher:fail,read:fail}),undefined);
+ await assert.rejects(attestSelectedManualPublication(pages,undefined,undefined,{fetcher:fail,read:fail}),/PUBLICATION_PROOF_MISSING/);
+
+ const original=await attestCurrentManualPublication(pages,'synthetic-read-token',{fetcher:provider([]),read:readServed});
+ const requests=[];
+ const observed=await attestSelectedManualPublication(pages,original,'synthetic-read-token',{fetcher:provider(requests),read:readServed});
+ assert.deepEqual(observed,original);
+ assert.equal(requests.length,2);
+ await assert.rejects(attestSelectedManualPublication(pages,{...original,verifiedAssets:3},null,{fetcher:fail,read:fail}),/ATTESTATION_INVALID/);
+ await assert.rejects(attestSelectedManualPublication(pages,{...original,assets:{'test/manual-app.js':original.assets['test/manual-app.js']}},null,{fetcher:fail,read:fail}),/SOURCE_DRIFT/);
+ await assert.rejects(attestSelectedManualPublication(pages,original,'synthetic-read-token',{
+  fetcher:provider([],{...providerMetadata,version:122}),read:readServed
+ }),/API_CHANGED_DURING_PUBLICATION/);
+ await assert.rejects(attestSelectedManualPublication(absent,original,null,{fetcher:fail,read:fail}),/PROOF_WITHOUT_SOURCE/);
+ mkdirSync(join(absent,'test'));
+ writeFileSync(join(absent,'test','manual-app.js'),'partial');
+ await assert.rejects(attestSelectedManualPublication(absent,original,null,{fetcher:fail,read:fail}),/SOURCE_INCOMPLETE/);
+});
+
+test('release Manual assets require all attested bytes in the Staging namespace and recheck live readback',async()=>{
+ const receipt=await attestCurrentManualPublication(pages,'synthetic-read-token',{fetcher:provider([]),read:readServed});
+ const files=new Map(Object.keys(receipt.assets).map(name=>[name,readFileSync(join(pages,name))]));
+ assert.doesNotThrow(()=>verifyManualReleaseAssets(files,receipt));
+ assert.doesNotThrow(()=>verifyManualReleaseAssets(new Map(),undefined));
+ for(const [path,bytes] of files){
+  const root=path.slice('test/'.length);
+  assert.throws(()=>verifyManualReleaseAssets(new Map([[root,bytes]]),undefined),
+   {message:'MANUAL_STAGING_ASSET_AT_PRODUCTION_ROOT:'+root});
+ }
+ assert.throws(()=>verifyManualReleaseAssets(files,undefined),/PUBLICATION_PROOF_MISSING/);
+ const incomplete=new Map(files);incomplete.delete('test/manual-chat.js');
+ assert.throws(()=>verifyManualReleaseAssets(incomplete,receipt),/SOURCE_INCOMPLETE/);
+ assert.throws(()=>verifyManualReleaseAssets(new Map([...files,['test/manual-chat.js',Buffer.from('drift')]]),receipt),/RELEASE_ASSET_DRIFT/);
+ assert.throws(()=>verifyManualReleaseAssets(new Map([...files,['manual-app.js',files.get('test/manual-app.js')]]),receipt),/ASSET_AT_PRODUCTION_ROOT/);
+ assert.throws(()=>verifyManualReleaseAssets(new Map([...files,['test/manual/new.html',Buffer.from('extra')]]),receipt),/RELEASE_PATH_UNREVIEWED/);
+ assert.throws(()=>verifyManualReleaseAssets(files,{...receipt,api:{...receipt.api,function:'other'}}),/ATTESTATION_INVALID/);
+ await verifyServedAttestedManualAssets(receipt,readServed);
+ await assert.rejects(verifyServedAttestedManualAssets(receipt,async path=>path==='test/manual-chat.js'?Buffer.from('drift'):readServed(path)),/SERVED_ASSET_DRIFT/);
+});
+
+test('only the exact source-bound Manual scripts qualify as Staging-only',()=>{
+ const html='test/manual/index.html';
+ const files=new Map(Object.keys(manualAssetDigests(pages)).map(name=>[name,readFileSync(join(pages,name))]));
+ files.set('test/other.js',Buffer.from('export const other = true;'));
+ const ordinary=auditPromotion(new Map(),files);
+ const scoped=reviewManualStagingPromotion(files,files,ordinary);
+ assert.deepEqual(scoped.failures,[{path:'test/other.js',root:'other.js',reason:'MISSING_PRODUCTION_RUNTIME'}]);
+ assert.equal(scoped.promoted.filter(finding=>finding.mode==='verified-manual-staging-only-source').length,3);
+ assert.equal(scoped.status,'FAIL');
+ const builtinIssue={path:'test/other.js',root:'other.js',reason:'DIVERGENT_ENVIRONMENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW'};
+ const withReview={...ordinary,failures:ordinary.failures.filter(finding=>finding.path!=='test/other.js'),review:[builtinIssue]};
+ assert.equal(reviewManualStagingPromotion(files,files,withReview).status,'BLOCKED_DIVERGENT_RUNTIME');
+
+ const rootCopy=new Map([...files,['manual-app.js',files.get('test/manual-app.js')]]);
+ assert.equal(reviewManualStagingPromotion(rootCopy,rootCopy,ordinary),ordinary);
+ const partial=new Map(files);partial.delete(html);
+ assert.equal(reviewManualStagingPromotion(partial,partial,ordinary),ordinary);
+ for(const [name,replacement] of [
+  ['wrong location',text=>text.replace('../manual-app.js','../../manual-app.js')],
+  ['wrong cache key',text=>text.replace(/manual-app\.js\?v=[a-f0-9]{12}/,'manual-app.js?v=000000000000')],
+  ['inactive script',text=>text.replace(/<script type="module" src="\.\.\/manual-app\.js[^"]+"><\/script>/,'<!-- $& -->')],
+ ]){
+  const changed=new Map([...files,[html,Buffer.from(replacement(files.get(html).toString('utf8')))]]);
+  assert.equal(reviewManualStagingPromotion(changed,changed,ordinary),ordinary,name);
+ }
+ for(const [path,source] of [
+  ['global-view/view.mjs','import "../test/manual-chat.js";'],
+  ['app.js','import "./test/manual\\u002dapp.js";'],
+  ['test/portal-feedback-center-20261107.js','import "./manual-transport.js";'],
+ ]){
+  const dependency=new Map([...files,[path,Buffer.from(source)]]);
+  assert.equal(reviewManualStagingPromotion(dependency,dependency,ordinary),ordinary,path);
+ }
 });
 
 test('current Manual Staging verifier reads the live assets without a publication or rollback',async()=>{

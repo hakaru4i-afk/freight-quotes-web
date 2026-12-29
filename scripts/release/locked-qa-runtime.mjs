@@ -12,6 +12,7 @@ import {findStagingProof, verifyExpectedDeployment} from './locked-qa-provenance
 import {verifyScoringPair,verifyServedScoring} from './locked-offer-scoring.mjs';
 import {digest, qaFunction, qaProject, qaRun, requireCheck, sha64, stagingUrl} from './locked-release.mjs';
 import {readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
+import {attestSelectedManualPublication} from './locked-qa-manual-staging.mjs';
 
 // Only idempotent readback requests may retry a transient upstream transport failure.
 export async function request(url, headers, {read=fetch, pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}) {
@@ -277,9 +278,12 @@ async function main() {
   } else if (mode === 'attest') {
     staging = readJson(packagePath);
   } else throw Error('UNKNOWN_LOCKED_QA_COMMAND');
+  requireCheck(staging.frontendSha === lock.frontendSha && staging.backendSha === lock.backendSha, 'QA_STAGING_RECEIPT_IDENTITY_MISMATCH');
   const proof = verifyQaPackageProof(staging.package, lock, input, requiresRfqSchema(backend), requiresFqR01Schema(backend));
-  const runtime = await attestRuntime(lock, frontend, proof, process.env.SUPABASE_ACCESS_TOKEN, staging.deployment);
-  writeFileSync(receiptPath, JSON.stringify(runtime) + '\n', {flag: 'wx', mode: 0o600});
+  const token = process.env.SUPABASE_ACCESS_TOKEN;
+  const runtime = await attestRuntime(lock, frontend, proof, token, staging.deployment);
+  const manualStaging = await attestSelectedManualPublication(frontend, staging.manualStaging, token);
+  writeFileSync(receiptPath, JSON.stringify({...runtime, ...(manualStaging ? {manualStaging} : {})}) + '\n', {flag: 'wx', mode: 0o600});
 }
 
 // Start the CLI without top-level await: the dedicated route imports this module's hash verifier.
