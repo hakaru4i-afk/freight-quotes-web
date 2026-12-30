@@ -85,6 +85,13 @@ jobs:
               raise SystemExit("OWNER_SOURCE_INVALID")
           if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,120}", record):
               raise SystemExit("OWNER_RECORD_INVALID")
+          owner_467_source="github:freight-quotes-web:issue:6864729242"
+          owner_467_record="GH-FE-467"
+          if value==owner_467_source or record==owner_467_record:
+              base=os.environ.get("FIXTURE_BASE_SHA", "")
+              if (value!=owner_467_source or record!=owner_467_record or not re.fullmatch(r"[a-f0-9]{40}", base) or
+                  base!=os.environ.get("GITHUB_SHA")):
+                  raise SystemExit("OWNER_467_DISPATCH_BASE_UNVERIFIED")
           if value.lower().startswith("qa:owner-dispatch-receiver") or record.upper()=="OWNER-DISPATCH-QA-PROBE":
               if (value!="qa:owner-dispatch-receiver:v1" or record!="OWNER-DISPATCH-QA-PROBE" or
                   os.environ["TASK_REGISTER"]!="developments" or os.environ.get("FIXTURE_TITLE")!="Owner dispatch QA probe" or
