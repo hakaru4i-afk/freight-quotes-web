@@ -557,9 +557,9 @@ on the resulting pair before publication.
 [Protected Staging attestation](https://github.com/hakaru4i-afk/freight-quotes-web/actions/runs/52392220676)
 · [Historical isolated E2E](https://github.com/hakaru4i-afk/freight-quotes-web/actions/runs/52513608247)
 
-## Candidate based on the published SH92 Frontend
+## Earlier candidate based on the published SH92 Frontend
 
-The new candidate is `df37acc9dc9b9142f94143f4f7e988051cf1145d` with tree
+The earlier candidate is `df37acc9dc9b9142f94143f4f7e988051cf1145d` with tree
 `72b332db7ebdcf4703e0ebd58884289ee6bdb331`. Its sole parent is the Frontend commit
 served by SH92, `fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a`.
 [Candidate source diff](https://github.com/hakaru4i-afk/freight-quotes-web/compare/fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a...df37acc9dc9b9142f94143f4f7e988051cf1145d)
@@ -574,3 +574,23 @@ revocation. The protected packager's offline Manual source check passed against
 the complete candidate Pages inventory. The integration branch retains the exact
 candidate and adds this provenance entry to the development tree. The candidate
 still requires independent source selection and acceptance as a new pair.
+
+## Current SH92-based Frontend candidate for independent review
+
+Commit `cbf3fb61fac25519268758dd1fbf15f766a181f5`, tree
+`a0328de808151f14b494b0e9fed72208abc3c6ec`, supersedes the earlier SH92 candidate.
+Its sole parent is the published SH92 Frontend commit
+`fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a`.
+[Candidate source diff](https://github.com/hakaru4i-afk/freight-quotes-web/compare/fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a...cbf3fb61fac25519268758dd1fbf15f766a181f5)
+
+The candidate keeps periodic requests removed and repairs the manual Start,
+Cancel and Owner Resolve controls for late bids. A successful write replaces a
+pending read with one bounded readback. The rendered controls require the same
+order and user context as the loaded data. Incomplete acknowledgments and failed
+readback require a successful manual refresh before another write.
+
+Twenty-four focused tests exercised the three page entrypoints locally with a
+simulated API. All five Staging asset contract tests passed. The protected
+packager checked the offline Manual source layout across 903 Pages assets.
+Independent selection of the exact Frontend and Backend and protected Staging
+acceptance are pending.
