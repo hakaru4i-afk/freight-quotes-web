@@ -252,7 +252,7 @@ test('uncertain intake acknowledgements recover once with identical authenticate
     assert.equal(sends.length,2);
     assert.equal(sends[0].raw,sends[1].raw);
     assert.equal(sends[0].intakeOidc,sends[1].intakeOidc);
-    assert.equal(mock.calls.filter(call=>call.url.startsWith(oidcOrigin)).length,1);
+    assert.equal(mock.calls.filter(call=>new URL(call.url).origin===oidcOrigin).length,1);
     assert.equal(result.nativeIntake.requestDigest,intakeDigest);
   }
   const unknown=mockIntake({single:true,result:()=>new Response(null,{status:503})});
