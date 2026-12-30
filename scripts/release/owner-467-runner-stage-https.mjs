@@ -1,10 +1,12 @@
+import {setTimeout as delay} from 'node:timers/promises';
 import {requireCheck} from './locked-release.mjs';
 
 const base='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-owner-467-runner-dispatch-qa';
 const endpoints=Object.freeze({
   reserve:{path:'/reserve',audience:'freight-owner-467-runner-reserve',type:'application/zip'},
   ack:{path:'/ack',audience:'freight-owner-467-runner-ack',type:'application/json'},
-  eligible:{path:'/eligible',audience:'freight-owner-467-bot-sink',type:'application/json'}
+  eligible:{path:'/eligible',audience:'freight-owner-467-bot-sink',type:'application/json'},
+  finalize:{path:'/finalize',audience:'freight-owner-467-runner-finalize',type:'application/zip'}
 });
 const positive=value=>Number.isSafeInteger(value)&&value>0;
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -31,8 +33,8 @@ function requirePurpose(token,audience){
   check(claims?.aud===audience,'OIDC_PURPOSE_UNVERIFIED');
 }
 
-async function boundedJson(response){
-  check(response?.status===200,'HTTP_UNVERIFIED');
+async function boundedJson(response,status=200){
+  check(response?.status===status,'HTTP_UNVERIFIED');
   check(response.body&&/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(response.headers.get('content-type')??''),
     'CONTENT_TYPE_UNVERIFIED');
   const size=response.headers.get('content-length');
@@ -58,8 +60,8 @@ async function boundedJson(response){
 
 // These callbacks implement the launcher and sink transport contracts. The
 // launcher and sink independently verify their corresponding receipt fields.
-export function createOwner467RunnerStageAdapters(fetcher=fetch){
-  check(typeof fetcher==='function','CONFIGURATION_UNVERIFIED');
+export function createOwner467RunnerStageAdapters(fetcher=fetch,wait=delay){
+  check(typeof fetcher==='function'&&typeof wait==='function','CONFIGURATION_UNVERIFIED');
 
   async function post(action,token,body,headers={}){
     const endpoint=endpoints[action];
@@ -70,6 +72,11 @@ export function createOwner467RunnerStageAdapters(fetcher=fetch){
         signal:AbortSignal.timeout(75000),
         headers:{Authorization:'Bearer '+token,Accept:'application/json','Content-Type':endpoint.type,...headers},body});
     }catch{throw Error('OWNER_467_STAGE_HTTPS_TRANSPORT_UNVERIFIED');}
+    if(action==='eligible'&&response?.status===409){
+      const error=await boundedJson(response,409);
+      check(exactFields(error,['error'])&&error.error==='RUNNER_ACK_PENDING','HTTP_UNVERIFIED');
+      throw Error('OWNER_467_STAGE_HTTPS_ACK_PENDING');
+    }
     return boundedJson(response);
   }
 
@@ -92,12 +99,27 @@ export function createOwner467RunnerStageAdapters(fetcher=fetch){
       return post('ack',input.oidcToken,
         JSON.stringify({nonce,requestDigest,dispatchKey,epoch,githubStatus,postedAtMs,acknowledgedAtMs,githubResponseBase64}));
     },
-    readEligibility(input){
+    async readEligibility(input){
       check(exactFields(input,['oidcToken','nonce','launcherRunId','sinkRunId'])&&typeof input.nonce==='string'&&
         opaqueNonce.test(input.nonce)&&positive(input.launcherRunId)&&positive(input.sinkRunId)&&
         input.sinkRunId!==input.launcherRunId,'ELIGIBILITY_REQUEST_UNVERIFIED');
       const {nonce,launcherRunId,sinkRunId}=input;
-      return post('eligible',input.oidcToken,JSON.stringify({nonce,launcherRunId,sinkRunId}));
+      const body=JSON.stringify({nonce,launcherRunId,sinkRunId});
+      for(let attempt=0;;attempt++){
+        try {return await post('eligible',input.oidcToken,body);}
+        catch(error){
+          if(attempt===2||error?.message!=='OWNER_467_STAGE_HTTPS_ACK_PENDING')throw error;
+          await wait(1500*(attempt+1));
+        }
+      }
+    },
+    finalize(input){
+      check(exactFields(input,['oidcToken','sourceRunId','launcherRunId','artifactId','archiveBytes'])&&
+        [input.sourceRunId,input.launcherRunId,input.artifactId].every(positive)&&input.sourceRunId!==input.launcherRunId&&
+        boundedBytes(input.archiveBytes,65536),'FINALIZE_REQUEST_UNVERIFIED');
+      return post('finalize',input.oidcToken,new Uint8Array(input.archiveBytes),
+        {'X-FQ-Source-Run-Id':String(input.sourceRunId),'X-FQ-Launcher-Run-Id':String(input.launcherRunId),
+          'X-FQ-Artifact-Id':String(input.artifactId)});
     }
   });
 }

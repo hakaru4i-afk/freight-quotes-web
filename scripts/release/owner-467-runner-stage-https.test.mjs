@@ -7,6 +7,7 @@ const oidc=audience=>'eyJhbGciOiJSUzI1NiJ9.'+Buffer.from(JSON.stringify({aud:aud
 const reserveToken=oidc('freight-owner-467-runner-reserve');
 const ackToken=oidc('freight-owner-467-runner-ack');
 const eligibleToken=oidc('freight-owner-467-bot-sink');
+const finalizerToken=oidc('freight-owner-467-runner-finalize');
 const nonce='0b255cac-8a46-48f4-83fa-22654d4aa692';
 const dispatchKey='17ae1c47-371f-409a-8fea-3b97b21f3a8b';
 const opaqueZip=Uint8Array.of(80,75,3,4,1,2,3);
@@ -15,6 +16,7 @@ const reserve={oidcToken:reserveToken,sourceRunId:501000,artifactId:701001,archi
 const ack={oidcToken:ackToken,nonce,requestDigest:'c'.repeat(64),dispatchKey,epoch:'2',githubStatus:200,
   postedAtMs:1798532701000,acknowledgedAtMs:1798532701020,githubResponseBytes:rawAck};
 const eligible={oidcToken:eligibleToken,nonce,launcherRunId:501001,sinkRunId:501002};
+const finalize={oidcToken:finalizerToken,sourceRunId:501002,launcherRunId:501001,artifactId:701002,archiveBytes:opaqueZip};
 
 function fixture(respond=()=>Response.json({verified:true})){
   const requests=[];
@@ -25,14 +27,15 @@ function fixture(respond=()=>Response.json({verified:true})){
   return {adapters,requests};
 }
 
-test('only the three fixed POST routes receive their respective signed-purpose bearer, with no redirects',async()=>{
+test('only the four fixed POST routes receive their respective signed-purpose bearer, with no redirects',async()=>{
   const {adapters,requests}=fixture();
   assert.deepEqual(await adapters.reserve(reserve),{verified:true});
   assert.deepEqual(await adapters.acknowledge(ack),{verified:true});
   assert.deepEqual(await adapters.readEligibility(eligible),{verified:true});
-  assert.equal(requests.length,3);
+  assert.deepEqual(await adapters.finalize(finalize),{verified:true});
+  assert.equal(requests.length,4);
   for(const [index,endpoint,token,media] of [[0,'/reserve',reserveToken,'application/zip'],
-    [1,'/ack',ackToken,'application/json'],[2,'/eligible',eligibleToken,'application/json']]){
+    [1,'/ack',ackToken,'application/json'],[2,'/eligible',eligibleToken,'application/json'],[3,'/finalize',finalizerToken,'application/zip']]){
     const {url,options}=requests[index];
     assert.equal(url,base+endpoint);
     assert.equal(options.method,'POST');
@@ -48,10 +51,31 @@ test('only the three fixed POST routes receive their respective signed-purpose b
   assert.notEqual(reserveRequest.body,opaqueZip);
   assert.equal(reserveRequest.headers['X-FQ-Source-Run-Id'],'501000');
   assert.equal(reserveRequest.headers['X-FQ-Artifact-Id'],'701001');
+  const finalizeRequest=requests[3].options;
+  assert.deepEqual(finalizeRequest.body,opaqueZip);
+  assert.notEqual(finalizeRequest.body,opaqueZip);
+  assert.equal(finalizeRequest.headers['X-FQ-Source-Run-Id'],'501002');
+  assert.equal(finalizeRequest.headers['X-FQ-Launcher-Run-Id'],'501001');
+  assert.equal(finalizeRequest.headers['X-FQ-Artifact-Id'],'701002');
   const {oidcToken:_token,githubResponseBytes:_raw,...expectedAck}=ack;
   assert.deepEqual(JSON.parse(requests[1].options.body),{...expectedAck,githubResponseBase64:'+/8AAQ=='});
   assert.deepEqual(JSON.parse(requests[2].options.body),{nonce,launcherRunId:501001,sinkRunId:501002});
   assert.doesNotMatch(requests[1].options.body+requests[2].options.body,/(?:oidcToken|githubResponseBytes)/);
+});
+
+test('only a pending read-only ACK can be checked again, up to three requests',async()=>{
+  let requests=0;
+  const waits=[];
+  const adapters=createOwner467RunnerStageAdapters(async()=>{
+    requests++;
+    return Response.json({error:'RUNNER_ACK_PENDING'},{status:409});
+  },async delay=>{waits.push(delay);});
+  await assert.rejects(adapters.readEligibility(eligible),/ACK_PENDING/);
+  assert.equal(requests,3);
+  assert.deepEqual(waits,[1500,3000]);
+  await assert.rejects(adapters.acknowledge(ack),/HTTP_UNVERIFIED/);
+  await assert.rejects(adapters.finalize(finalize),/HTTP_UNVERIFIED/);
+  assert.equal(requests,5);
 });
 
 test('invalid scope, extra input, malformed bearer or wrong OIDC purpose cannot make an HTTPS request',async()=>{
