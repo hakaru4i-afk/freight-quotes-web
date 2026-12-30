@@ -17,6 +17,8 @@ on:
       - 'tests/locked-qa-storage-readback.test.mjs'
       - 'tests/locked-qa-task-handoff.test.mjs'
       - 'tests/isolated-owner-task-handoff.test.mjs'
+      - 'scripts/release/owner-472-native-transport.mjs'
+      - 'scripts/release/owner-472-native-transport.test.mjs'
       - 'tests/manual-staging-owner-access.test.mjs'
       - 'test/staging-transport-20261111.js'
   workflow_dispatch:
@@ -95,7 +97,7 @@ jobs:
           set -euo pipefail
           git sparse-checkout disable
           git restore --source=HEAD --worktree -- .
-          node --test tests/locked-staging.test.mjs tests/locked-qa-package.test.mjs tests/locked-qa-rollback.test.mjs tests/locked-qa-pages-rollback.test.mjs tests/task25-qa-transport.test.mjs tests/locked-qa-task25-route.test.mjs tests/compose-release-tree.test.mjs tests/locked-qa-checkpoint-lease.test.mjs tests/locked-qa-owner-init.test.mjs tests/locked-qa-storage-readback.test.mjs tests/locked-qa-task-handoff.test.mjs tests/isolated-owner-task-handoff.test.mjs tests/manual-staging-owner-access.test.mjs
+          node --test tests/locked-staging.test.mjs tests/locked-qa-package.test.mjs tests/locked-qa-rollback.test.mjs tests/locked-qa-pages-rollback.test.mjs tests/task25-qa-transport.test.mjs tests/locked-qa-task25-route.test.mjs tests/compose-release-tree.test.mjs tests/locked-qa-checkpoint-lease.test.mjs tests/locked-qa-owner-init.test.mjs tests/locked-qa-storage-readback.test.mjs tests/locked-qa-task-handoff.test.mjs tests/isolated-owner-task-handoff.test.mjs tests/manual-staging-owner-access.test.mjs scripts/release/owner-472-native-transport.test.mjs
       - name: Read-only complete live production inventory preflight (no credentials or deployment)
         run: node --input-type=module -e 'import {captureRoot} from "./scripts/release/locked-staging.mjs"; console.log("LIVE_ROOT_INVENTORY_PASS",(await captureRoot()).size)'
       - name: Verify staging pooler TLS before manual QA probe (no credentials)
