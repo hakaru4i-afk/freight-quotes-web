@@ -42,7 +42,7 @@ jobs:
       actions: read
       contents: read
       id-token: write
-    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-reserve-authority.yml@0b4a5aae87b360229cba5d032a793be83a39bc55
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-reserve-authority.yml@0ca9aa4bfb4efd734fb51dcab6254de64064d646
   finalize-owner-467:
     name: finalize-owner-467
     if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.confirmation == 'FINALIZE OWNER 467 IN QA' && inputs.action == 'finalize'
@@ -50,4 +50,4 @@ jobs:
       actions: read
       contents: read
       id-token: write
-    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-finalize-authority.yml@0b4a5aae87b360229cba5d032a793be83a39bc55
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-finalize-authority.yml@0ca9aa4bfb4efd734fb51dcab6254de64064d646
