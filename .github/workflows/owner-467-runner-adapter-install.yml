@@ -1,0 +1,118 @@
+name: Install isolated Owner 467 runner adapter
+run-name: Owner 467 QA adapter install / ${{ github.run_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Create only the new freight-owner-467-runner-dispatch-qa function in isolated QA
+        required: true
+        type: choice
+        default: CANCEL
+        options:
+          - CANCEL
+          - install
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: owner-portal-production-release
+  cancel-in-progress: false
+
+jobs:
+  install-owner-467-runner-adapter:
+    name: install-owner-467-runner-adapter
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.mode == 'install'
+    environment:
+      name: isolated-qa
+      deployment: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
+      INSTALL_ROOT: ${{ runner.temp }}/owner-467-runner-adapter
+      ADAPTER_BACKEND: ${{ github.workspace }}/owner-467-runner-backend
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          ref: 26452864a2310982d33738302b7615aa372619a3
+          path: owner-467-runner-backend
+          token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v6.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify the exact protected source checkouts
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test -z "$QA_BROKER_WINDOW"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C "$ADAPTER_BACKEND" rev-parse HEAD)" = 26452864a2310982d33738302b7615aa372619a3
+          test -z "$(git -C "$ADAPTER_BACKEND" status --porcelain --untracked-files=all)"
+          mkdir -m 0700 "$INSTALL_ROOT"
+          node --test scripts/release/owner-467-runner-adapter-install-workflow.test.mjs
+      - name: Resolve protected Owner runner adapter pins
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          node tests/task12-ci-environment-policy.mjs
+          node scripts/release/owner-467-runner-adapter-install-cli.mjs prepare "$ADAPTER_BACKEND" "$INSTALL_ROOT/pins.json"
+      - name: Prepare the pinned adapter build tool
+        env:
+          npm_config_cache: ${{ runner.temp }}/owner-467-runner-adapter/npm-cache
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$ADAPTER_BACKEND"
+          test "$(npm exec --yes --package=esbuild@0.25.12 -- esbuild --version)" = 0.25.12
+      - name: Build two isolated Owner runner adapter packages
+        env:
+          npm_config_cache: ${{ runner.temp }}/owner-467-runner-adapter/npm-cache
+          npm_config_offline: 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$ADAPTER_BACKEND"
+          EDGE_PACKAGE_DIR="$INSTALL_ROOT/package" node scripts/release/build-edge-package.mjs --owner-467-runner-dispatch-qa "$INSTALL_ROOT/pins.json"
+          EDGE_PACKAGE_DIR="$INSTALL_ROOT/rebuild" node scripts/release/build-edge-package.mjs --owner-467-runner-dispatch-qa "$INSTALL_ROOT/pins.json"
+      - name: Bind approved pins and exact package bytes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          node scripts/release/owner-467-runner-adapter-install-cli.mjs approve "$ADAPTER_BACKEND" "$INSTALL_ROOT/pins.json" "$INSTALL_ROOT/package" "$INSTALL_ROOT/rebuild" "$INSTALL_ROOT/approved.json"
+      - name: Create and verify only the isolated Owner runner adapter
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          node scripts/release/owner-467-runner-adapter-install-cli.mjs install "$ADAPTER_BACKEND" "$INSTALL_ROOT/pins.json" "$INSTALL_ROOT/package" "$INSTALL_ROOT/approved.json" "$INSTALL_ROOT/install-receipt.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: success()
+        with:
+          name: owner-467-runner-adapter-install-receipt-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/owner-467-runner-adapter/install-receipt.json
+          if-no-files-found: error
+          retention-days: 7
