@@ -4,7 +4,7 @@ import test from 'node:test';
 
 const workflow=readFileSync(new URL('../../.github/workflows/owner-467-runner-adapter-install.yml',import.meta.url),'utf8');
 const actionLock=JSON.parse(readFileSync(new URL('../../.github/actions-runtime-lock.json',import.meta.url),'utf8'));
-const backend='26452864a2310982d33738302b7615aa372619a3';
+const backend='a185e97939b0f135835a7422a4b2d8aec0f660c3';
 const cli='node scripts/release/owner-467-runner-adapter-install-cli.mjs';
 const install='Create and verify only the isolated Owner runner adapter';
 const build='Build two isolated Owner runner adapter packages';

@@ -43,7 +43,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: hakaru4i-afk/freight-quotes
-          ref: 26452864a2310982d33738302b7615aa372619a3
+          ref: a185e97939b0f135835a7422a4b2d8aec0f660c3
           path: owner-467-runner-backend
           token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
           persist-credentials: false
@@ -59,7 +59,7 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test -z "$QA_BROKER_WINDOW"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git -C "$ADAPTER_BACKEND" rev-parse HEAD)" = 26452864a2310982d33738302b7615aa372619a3
+          test "$(git -C "$ADAPTER_BACKEND" rev-parse HEAD)" = a185e97939b0f135835a7422a4b2d8aec0f660c3
           test -z "$(git -C "$ADAPTER_BACKEND" status --porcelain --untracked-files=all)"
           install_root="$RUNNER_TEMP/owner-467-runner-adapter"
           mkdir -m 0700 "$install_root"
