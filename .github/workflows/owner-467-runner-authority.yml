@@ -1,0 +1,32 @@
+name: Owner 467 protected QA runner dispatch
+on:
+  workflow_call:
+permissions: {}
+jobs:
+  authorize-launch:
+    name: authorize-launch
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' && github.workflow_ref == 'hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-runner-dispatch.yml@refs/heads/main' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && vars.FREIGHT_QA_BROKER_WINDOW == '' && github.event.inputs.confirmation == 'DISPATCH OWNER 467 IN QA'
+    environment:
+      name: isolated-qa
+      deployment: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      actions: write
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: 403b659433707268ef16dccf9bb0e48476da2d8d
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify the reviewed launcher source
+        run: test "$(git rev-parse HEAD)" = 403b659433707268ef16dccf9bb0e48476da2d8d
+      - name: Submit one protected Owner 467 dispatch to isolated QA
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/release/owner-467-runner-entrypoint.mjs launch

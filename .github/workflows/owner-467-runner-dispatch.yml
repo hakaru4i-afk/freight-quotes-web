@@ -1,0 +1,32 @@
+name: Owner 467 protected QA runner dispatch
+run-name: Owner 467 runner dispatch / ${{ github.run_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Protected branch restoration run ID
+        required: true
+        type: string
+      artifact_id:
+        description: Exact branch restoration artifact ID
+        required: true
+        type: string
+      confirmation:
+        description: Authorize one dispatch in isolated QA
+        required: true
+        type: choice
+        options: [CANCEL, DISPATCH OWNER 467 IN QA]
+        default: CANCEL
+permissions: {}
+concurrency:
+  group: isolated-owner-467-external-authority
+  cancel-in-progress: false
+jobs:
+  launch-owner-467:
+    name: launch-owner-467
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.confirmation == 'DISPATCH OWNER 467 IN QA'
+    permissions:
+      actions: write
+      contents: read
+      id-token: write
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-runner-authority.yml@dcb9e44cefa702150374fbffc3b9de185a77528a

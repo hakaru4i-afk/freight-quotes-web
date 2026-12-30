@@ -149,6 +149,8 @@ async function readArchive(artifact,token,fetcher){
   });
 }
 
+export {json as readOwner467AuthenticatedJson,readArchive as downloadOwner467VerifiedArchive,decodeReport as decodeOwner467Archive};
+
 async function verifyHandoff(read,scope,run,proof){
   check(proof?.issueId===issueId&&proof.issueNumber===467&&proof.branch===branch&&proof.baseSha===scope.head&&
     proof.productionAuthorized===false,'TASK_SCOPE');
