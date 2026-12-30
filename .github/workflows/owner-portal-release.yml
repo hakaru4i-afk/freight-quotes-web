@@ -124,7 +124,14 @@ jobs:
             ''
           ].join('\n\n'));
 
-          if(!reviewFiles){
+          const alreadyPublished=report.baseline.frontendSha===lock.frontendSha&&report.baseline.backendSha===lock.backendSha;
+          if(alreadyPublished){
+            const live=await readCurrentSite();
+            assert.equal(live.publicationState,'PUBLISHED','PRODUCTION_SOURCE_PAIR_NOT_PUBLISHED');
+            assert.equal(manifestIdentity(live),report.baseline.manifestSha256,'A04_LIVE_BASELINE_CHANGED');
+            console.log('PRODUCTION_SOURCE_REVIEW_ALREADY_PUBLISHED');
+            if(env.GITHUB_STEP_SUMMARY)appendFileSync(env.GITHUB_STEP_SUMMARY,'Production serves the exact locked pair.\n');
+          }else if(!reviewFiles){
             console.log('PRODUCTION_SOURCE_REVIEW_PENDING');
             if(env.GITHUB_STEP_SUMMARY)appendFileSync(env.GITHUB_STEP_SUMMARY,'The exact pair is awaiting independent source review.\n');
           }else{
