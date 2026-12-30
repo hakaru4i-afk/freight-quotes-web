@@ -1,0 +1,36 @@
+name: Owner 467 protected QA runner finalization
+run-name: Owner 467 runner finalize / ${{ github.run_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      launcher_run_id:
+        description: Exact successful protected launcher run ID
+        required: true
+        type: string
+      source_run_id:
+        description: Exact successful bot handoff run ID
+        required: true
+        type: string
+      artifact_id:
+        description: Exact bot handoff artifact ID
+        required: true
+        type: string
+      confirmation:
+        description: Close the acknowledged dispatch in isolated QA
+        required: true
+        type: choice
+        options: [CANCEL, FINALIZE OWNER 467 IN QA]
+        default: CANCEL
+permissions: {}
+concurrency:
+  group: isolated-owner-467-external-authority
+  cancel-in-progress: false
+jobs:
+  finalize-owner-467:
+    name: finalize-owner-467
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.confirmation == 'FINALIZE OWNER 467 IN QA'
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-runner-finalize-authority.yml@dcb9e44cefa702150374fbffc3b9de185a77528a
