@@ -33,4 +33,4 @@ jobs:
       actions: read
       contents: read
       id-token: write
-    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-runner-finalize-authority.yml@c13c495df2b7ce76d70b6ff9996149858e78f046
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-runner-finalize-authority.yml@1c1f949d8f0fbbcc5cfeda5cf59d8cbe509f373d

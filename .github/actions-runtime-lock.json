@@ -63,12 +63,12 @@
     "path": ".github/workflows/owner-467-finalize-authority.yml",
     "sha256": "9f5cc02d91df029f9a1102a92b5b69d51d3d5e6146958e551c528f811ff0231f"
   },
-  "hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-runner-authority.yml@c13c495df2b7ce76d70b6ff9996149858e78f046": {
+  "hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-runner-authority.yml@1c1f949d8f0fbbcc5cfeda5cf59d8cbe509f373d": {
     "path": ".github/workflows/owner-467-runner-authority.yml",
-    "sha256": "160ddd16f52621720f5a752dcd37047ecb03e9b2b581555096eafd358e6fc14c"
+    "sha256": "9a111947a6462045faae1cf998574554b8a10b69d123f1cdd8d6223fd6b4ee40"
   },
-  "hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-runner-finalize-authority.yml@c13c495df2b7ce76d70b6ff9996149858e78f046": {
+  "hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-runner-finalize-authority.yml@1c1f949d8f0fbbcc5cfeda5cf59d8cbe509f373d": {
     "path": ".github/workflows/owner-467-runner-finalize-authority.yml",
-    "sha256": "069b4d6645bc536af2005cecd55647ce9240a1b2bdc9cce04676a7e7af33a1c2"
+    "sha256": "3f59492eb8830d4e6aa86ce80e50eb0d6b329cddd610d7f686706f94c53b4bea"
   }
 }
