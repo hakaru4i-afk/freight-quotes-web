@@ -1,6 +1,6 @@
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {digest,requireCheck,sha40} from './locked-release.mjs';
+import {digest,requireCheck,sha40,validateLock} from './locked-release.mjs';
 
 const reviewPath = 'release/owner-single-intake-build-review.v2.json';
 const callerPath = '.github/workflows/isolated-qa-oidc-browser.yml';
@@ -18,10 +18,7 @@ function trackedBlob(root,commit,path) {
   return match[1];
 }
 
-// The registered direct job is defined by the exact trusted FE checkout.
-// Resolve the workflow revision there so review can precede its final merge SHA.
-export function reviewedOwnerIntakeWorkflowPins(lock,root=releaseRoot) {
-  const head = git(root,['rev-parse','HEAD']);
+function readReview(root,head) {
   if (!git(root,['ls-tree',head,'--name-only','--',reviewPath])) return undefined;
   trackedBlob(root,head,reviewPath);
   const review = JSON.parse(git(root,['show',head+':'+reviewPath]));
@@ -29,7 +26,15 @@ export function reviewedOwnerIntakeWorkflowPins(lock,root=releaseRoot) {
     fields.every(field=>Object.hasOwn(review,field))&&review.schemaVersion===2&&review.workflowId===workflowId&&
     [review.frontendSha,review.backendSha,review.callerBlob].every(value=>typeof value==='string'&&sha40.test(value)&&!/^0+$/.test(value)),
   'OWNER_INTAKE_BUILD_REVIEW_INVALID');
-  if (lock.frontendSha!==review.frontendSha||lock.backendSha!==review.backendSha) return undefined;
+  return review;
+}
+
+// The registered direct job is defined by the exact trusted FE checkout.
+// Resolve the workflow revision there so review can precede its final merge SHA.
+export function reviewedOwnerIntakeWorkflowPins(lock,root=releaseRoot) {
+  const head = git(root,['rev-parse','HEAD']);
+  const review = readReview(root,head);
+  if (!review||lock.frontendSha!==review.frontendSha||lock.backendSha!==review.backendSha) return undefined;
   git(root,['merge-base','--is-ancestor',head,'refs/remotes/origin/main']);
   requireCheck(trackedBlob(root,head,callerPath)===review.callerBlob,'OWNER_INTAKE_WORKFLOW_BLOB_MISMATCH');
   const callerSource = git(root,['show',head+':'+callerPath]);
@@ -41,6 +46,15 @@ export function reviewedOwnerIntakeWorkflowPins(lock,root=releaseRoot) {
     job?.includes('\n    runs-on: ubuntu-24.04') && job.includes('\n    environment: isolated-qa') &&
     job.includes('\n      id-token: write') && !/^    uses:/m.test(job), 'OWNER_INTAKE_DIRECT_JOB_MISMATCH');
   return Object.freeze({workflowId,workflowPath:callerPath,workflowSha:head,jobName,runNamePrefix});
+}
+
+export function readReviewedOwnerIntakeLock(root=releaseRoot) {
+  const head=git(root,['rev-parse','HEAD']);
+  const review=readReview(root,head);
+  requireCheck(review,'OWNER_INTAKE_BUILD_REVIEW_REQUIRED');
+  const lock=validateLock({frontendSha:review.frontendSha,backendSha:review.backendSha});
+  requireCheck(reviewedOwnerIntakeWorkflowPins(lock,root),'OWNER_INTAKE_BUILD_REVIEW_REQUIRED');
+  return lock;
 }
 
 export const ownerIntakeWorkflowPinsDigest = pins=>pins&&digest(JSON.stringify(pins));

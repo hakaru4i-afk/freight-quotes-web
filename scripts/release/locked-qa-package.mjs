@@ -34,9 +34,15 @@ function qaInput(source, lock) {
   if(requiresFqR01Schema(source))files.push(['fq-r01-reviewed-isolated-migration',digest(reviewedFqR01Sql(source))]);
   const pins = reviewedOwnerIntakeWorkflowPins(lock);
   const ownerIntakeWorkflowPinsSha256 = ownerIntakeWorkflowPinsDigest(pins);
-  if(pins)requireCheck(readFileSync(join(directory,'index.ts'),'utf8').includes('declare const OWNER_SINGLE_INTAKE_REVIEWED_WORKFLOWS:'),
-    'OWNER_INTAKE_BACKEND_CAPABILITY_MISSING');
-  const flags = pins ? [...buildFlags,'--define:OWNER_SINGLE_INTAKE_REVIEWED_WORKFLOWS='+JSON.stringify(pins)] : buildFlags;
+  if(pins){
+    const entry=readFileSync(join(directory,'index.ts'),'utf8');
+    requireCheck(entry.includes('declare const OWNER_SINGLE_INTAKE_REVIEWED_WORKFLOWS:'),
+      'OWNER_INTAKE_BACKEND_CAPABILITY_MISSING');
+    requireCheck(entry.includes('declare const ISOLATED_STORAGE_UPLOAD_ADMISSION_REQUIRED:'),
+      'ISOLATED_STORAGE_ADMISSION_CAPABILITY_MISSING');
+  }
+  const flags = pins ? [...buildFlags,'--define:OWNER_SINGLE_INTAKE_REVIEWED_WORKFLOWS='+JSON.stringify(pins),
+    '--define:ISOLATED_STORAGE_UPLOAD_ADMISSION_REQUIRED=true'] : buildFlags;
   const inputSha256 = digest(JSON.stringify({sourceCommit:lock.backendSha,esbuildVersion,buildFlags:flags,recipeSha256,
     target:[qaProject,qaFunction,qaRun],files,ownerIntakeWorkflowPinsSha256}));
   return {inputSha256,flags,ownerIntakeWorkflowPinsSha256};

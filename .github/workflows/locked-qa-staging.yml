@@ -59,6 +59,10 @@ on:
         description: "Use the isolated Owner task pair in STAGING ONLY, RECOVER STAGING or PREPARE STAGING TASK HANDOFF"
         type: boolean
         default: false
+      owner_single_task_staging:
+        description: "STAGING ONLY или RECOVER STAGING: отдельно принятая пара для одной задачи Владельца"
+        type: boolean
+        default: false
       isolated_candidate:
         description: "STAGING ONLY or RECOVER STAGING: use the reviewed isolated candidate pin"
         type: boolean
@@ -66,7 +70,8 @@ on:
 
 env:
   FREIGHT_ISOLATED_CANDIDATE_LOCK: ${{ (inputs.confirmation == 'STAGING ONLY' || inputs.confirmation == 'RECOVER STAGING') && inputs.isolated_candidate && 'true' || 'false' }}
-  FREIGHT_OWNER_TASK_STAGING_LOCK: ${{ (inputs.confirmation == 'STAGING ONLY' || inputs.confirmation == 'RECOVER STAGING' || inputs.confirmation == 'PREPARE STAGING TASK HANDOFF') && inputs.owner_task_staging && 'true' || 'false' }}
+  FREIGHT_OWNER_SINGLE_TASK_STAGING_LOCK: ${{ (inputs.confirmation == 'STAGING ONLY' || inputs.confirmation == 'RECOVER STAGING') && inputs.owner_single_task_staging && 'true' || 'false' }}
+  FREIGHT_OWNER_TASK_STAGING_LOCK: ${{ (inputs.confirmation == 'STAGING ONLY' || inputs.confirmation == 'RECOVER STAGING' || inputs.confirmation == 'PREPARE STAGING TASK HANDOFF') && (inputs.owner_task_staging || inputs.owner_single_task_staging && inputs.confirmation != 'PREPARE STAGING TASK HANDOFF') && 'true' || 'false' }}
 permissions:
   contents: read
 concurrency:

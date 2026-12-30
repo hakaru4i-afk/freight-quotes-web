@@ -6,6 +6,9 @@ import {join} from 'node:path';
 import test from 'node:test';
 import {ownerIntakeWorkflowPinsDigest,reviewedOwnerIntakeWorkflowPins} from '../scripts/release/locked-qa-owner-intake-build.mjs';
 import {verifyQaPackageProof} from '../scripts/release/locked-qa-package.mjs';
+import {ownerSingleIntakeScope,readQaStagingLock} from '../scripts/release/locked-qa-owner-staging-lock.mjs';
+import {verifyRunReceipt,web} from '../scripts/release/locked-release.mjs';
+
 
 const reviewPath='release/owner-single-intake-build-review.v2.json';
 const callerPath='.github/workflows/isolated-qa-oidc-browser.yml';
@@ -93,4 +96,31 @@ test('ordinary QA proofs do not accept unexpected Owner intake pin metadata',()=
   assert.equal(verifyQaPackageProof(plainProof,lock,plainProof.qaInputSha256),plainProof);
   assert.throws(()=>verifyQaPackageProof({...plainProof,ownerIntakeWorkflowPinsSha256:'d'.repeat(64)},lock,
     plainProof.qaInputSha256),/OWNER_INTAKE_QA_PROOF_PINS_MISMATCH/);
+});
+
+test('v2 Staging selects the reviewed exact pair without changing the historical lock and cannot authorize Production',t=>{
+  const sample=fixture(t);
+  const {root,review,git,write,commit}=sample;
+  const legacy={frontendSha:'a'.repeat(40),backendSha:'b'.repeat(40)};
+  write('owner-task-staging-lock.json',JSON.stringify(legacy));
+  write(reviewPath,JSON.stringify(review));
+  const head=commit('Synthetic scoped Staging review');
+  git('update-ref','refs/remotes/origin/main',head);
+  const context={
+    GITHUB_ACTIONS:'true',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_REPOSITORY:web,
+    GITHUB_REF:'refs/heads/main',GITHUB_REF_PROTECTED:'true',GITHUB_RUN_ATTEMPT:'1',
+    GITHUB_ACTOR:'hakaru4i-afk',GITHUB_ACTOR_ID:'349383214',GITHUB_TRIGGERING_ACTOR:'hakaru4i-afk',
+    GITHUB_WORKFLOW_REF:web+'/.github/workflows/locked-qa-staging.yml@refs/heads/main',
+    FREIGHT_OWNER_TASK_STAGING_LOCK:'true',
+  };
+  assert.deepEqual(readQaStagingLock(context,root),legacy);
+  const stage={...context,FREIGHT_OWNER_SINGLE_TASK_STAGING_LOCK:'true'};
+  assert.deepEqual(readQaStagingLock(stage,root),lock);
+  const intake={...stage,GITHUB_WORKFLOW_REF:web+'/'+callerPath+'@refs/heads/main'};
+  assert.throws(()=>readQaStagingLock(intake,root),/OWNER_INTAKE_STAGING_CONFIRMATION_REQUIRED/);
+  assert.deepEqual(readQaStagingLock({...intake,OWNER_TASK_CONFIRMATION:'ONE NEW OWNER TASK'},root),lock);
+  assert.throws(()=>readQaStagingLock({...stage,FREIGHT_ISOLATED_CANDIDATE_LOCK:'true'},root),/OWNER_INTAKE_STAGING_CONTEXT_REQUIRED/);
+  assert.throws(()=>readQaStagingLock({...stage,GITHUB_RUN_ATTEMPT:'2'},root),/OWNER_INTAKE_STAGING_CONTEXT_REQUIRED/);
+  assert.throws(()=>verifyRunReceipt(lock,'e2e',{scope:ownerSingleIntakeScope,productionAuthorized:false},{}),
+    /ISOLATED_CANDIDATE_CANNOT_AUTHORIZE_RELEASE/);
 });

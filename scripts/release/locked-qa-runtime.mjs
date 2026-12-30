@@ -11,7 +11,7 @@ import {legacyQaSchemaQuery} from './locked-qa-legacy-schema.mjs';
 import {findStagingProof, verifyExpectedDeployment} from './locked-qa-provenance.mjs';
 import {verifyScoringPair,verifyServedScoring} from './locked-offer-scoring.mjs';
 import {digest, qaFunction, qaProject, qaRun, requireCheck, sha64, stagingUrl} from './locked-release.mjs';
-import {readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
+import {ownerSingleIntakeScope,readOwnerSingleIntakeLock,readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
 import {attestSelectedManualPublication} from './locked-qa-manual-staging.mjs';
 
 // Only idempotent readback requests may retry a transient upstream transport failure.
@@ -279,6 +279,9 @@ async function main() {
     staging = readJson(packagePath);
   } else throw Error('UNKNOWN_LOCKED_QA_COMMAND');
   requireCheck(staging.frontendSha === lock.frontendSha && staging.backendSha === lock.backendSha, 'QA_STAGING_RECEIPT_IDENTITY_MISMATCH');
+  const single=readOwnerSingleIntakeLock();
+  requireCheck(single ? staging.scope===ownerSingleIntakeScope&&staging.productionAuthorized===false :
+    staging.scope!==ownerSingleIntakeScope,'OWNER_INTAKE_STAGING_RECEIPT_SCOPE_MISMATCH');
   const proof = verifyQaPackageProof(staging.package, lock, input, requiresRfqSchema(backend), requiresFqR01Schema(backend));
   const token = process.env.SUPABASE_ACCESS_TOKEN;
   const runtime = await attestRuntime(lock, frontend, proof, token, staging.deployment);

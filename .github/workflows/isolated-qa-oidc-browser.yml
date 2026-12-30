@@ -1542,6 +1542,7 @@ jobs:
       QA_SESSIONS_FILE: /tmp/freight-ci-qa/sessions.json
       QA_BROWSER_BACKEND_PROOF_FILE: /tmp/freight-ci-owner-task-runtime.json
       FREIGHT_OWNER_TASK_STAGING_LOCK: 'true'
+      FREIGHT_OWNER_SINGLE_TASK_STAGING_LOCK: ${{ inputs.owner_task_confirmation == 'ONE NEW OWNER TASK' && 'true' || 'false' }}
       OWNER_TASK_CONFIRMATION: ${{ inputs.owner_task_confirmation }}
     outputs:
       receipt_sha256: ${{ steps.started.outputs.receipt_sha256 }}
@@ -1635,6 +1636,7 @@ jobs:
       issues: read
     env:
       FREIGHT_OWNER_TASK_STAGING_LOCK: 'true'
+      FREIGHT_OWNER_SINGLE_TASK_STAGING_LOCK: ${{ inputs.owner_task_confirmation == 'ONE NEW OWNER TASK' && 'true' || 'false' }}
       OWNER_TASK_CONFIRMATION: ${{ inputs.owner_task_confirmation }}
     strategy:
       fail-fast: false

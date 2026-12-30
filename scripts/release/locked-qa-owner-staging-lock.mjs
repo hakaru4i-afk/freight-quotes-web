@@ -1,6 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {readLock, requireCheck, sha64, validateLock, web} from './locked-release.mjs';
+import {readReviewedOwnerIntakeLock} from './locked-qa-owner-intake-build.mjs';
 
 const stagingWorkflows = ['locked-qa-staging.yml', 'isolated-qa-oidc-browser.yml'];
 const candidateWorkflows = [...stagingWorkflows, 'release-stabilization.yml', 'locked-backend-regression.yml'];
@@ -26,7 +27,20 @@ export function readIsolatedCandidate(env = process.env, directory = '.') {
   return {taskIdentity, dispatchDigest, lock: validateLock(lock)};
 }
 
+export const ownerSingleIntakeScope = 'isolated-owner-intake-v2';
+export function readOwnerSingleIntakeLock(env=process.env,directory='.') {
+  if(env.FREIGHT_OWNER_SINGLE_TASK_STAGING_LOCK!=='true')return null;
+  requireCheck(env.FREIGHT_OWNER_TASK_STAGING_LOCK==='true'&&env.FREIGHT_ISOLATED_CANDIDATE_LOCK!=='true'&&
+    protectedWorkflow(env,stagingWorkflows)&&env.GITHUB_RUN_ATTEMPT==='1','OWNER_INTAKE_STAGING_CONTEXT_REQUIRED');
+  if(env.GITHUB_WORKFLOW_REF.includes('/isolated-qa-oidc-browser.yml@')) {
+    requireCheck(env.OWNER_TASK_CONFIRMATION==='ONE NEW OWNER TASK','OWNER_INTAKE_STAGING_CONFIRMATION_REQUIRED');
+  }
+  return readReviewedOwnerIntakeLock(directory);
+}
+
 export function readQaStagingLock(env = process.env, directory = '.') {
+  const single=readOwnerSingleIntakeLock(env,directory);
+  if(single)return single;
   const candidate = readIsolatedCandidate(env, directory);
   if (candidate) return candidate.lock;
   if (env.FREIGHT_OWNER_TASK_STAGING_LOCK !== 'true') return readLock(join(directory, 'release-lock.json'));
