@@ -25,7 +25,7 @@ test('archive is the single terminal filter; individual active statuses remain a
 });
 test('closed tasks do not display old development progress or handoff; published tasks cannot be relaunched from the card',()=>{
  assert.match(source,/const progressPanel=!archived&&execution\?/);
- assert.match(source,/const handoff=Boolean\(!archived&&!publishedProof&&/);
+ assert.match(source,/const handoff=Boolean\(!nativeDispatchFinalized&&!archived&&!publishedProof&&/);
  assert.match(source,/const githubRegistered=Boolean\(!archived&&!publishedProof&&/);
  assert.match(source,/const releaseEligible=data.owner&&!publishedProof&&!alreadyPublished&&/);
  assert.match(source,/const workflowPanel=!data.owner\|\|archived\|\|publishedProof\?/);
