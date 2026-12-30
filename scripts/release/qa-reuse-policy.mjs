@@ -162,7 +162,7 @@ function exactQuoteCalendarRepair({sourceWorkflowSha,targetWorkflowSha,sourceLoc
 const logisticRepairSource='1bc2ef07893cad8be7d1b9413f9d3a062c466f30';
 // Self digest over the exact policy with this one literal zeroed; fail closed
 // on any unknown future edit, including an edit to the executing policy itself.
-const logisticPolicyDigest='78432fd3693db22e587a4b3eeb33d9fdff2b80e9d23ec5ab38749533f15e5f28';
+const logisticPolicyDigest='ee70e17602b61665bf2675e457e3bf96c613b3e08c7f3b7bbc89df94cd708dbd';
 const logisticRepairLock=Object.freeze({frontendSha:'57fd98d54f3962551cfa94e00d4089b8187a9ce5',backendSha:'c013b4110fcb73cf3b351763e53ced872722018f'});
 function reviewedPolicyBlob(){
  const policyBytes=readFileSync(new URL(import.meta.url));
@@ -260,15 +260,17 @@ function exactSh91QuotaContinuation({targetWorkflowSha,sourceLock,targetLock,fro
  const baseline=diff(git,sh91QuotaCheckpointWorkflow,sh91QuotaReviewedTip);
  if(JSON.stringify(baseline.map(entry=>`${entry.status} ${entry.path}`).sort())!==JSON.stringify(prior)||
     !baseline.every(entry=>entry.newMode==='100644'&&entry.oldMode===(entry.status==='A'?'000000':'100644')))return false;
- // The geocode test changes only MAP50; NOV14 keeps its prior interaction and
- // explicitly excludes the new circuit cooldown retry. No runtime or workflow changes.
+ // The geocode test and catalog input corrections apply only to the ordinary
+ // exact-pair MAP50 scenario. NOV14 and all other carried groups retain their
+ // original fixtures and interactions. Runtime and workflow bytes stay unchanged.
  const expected=new Map([
   ['scripts/release/qa-select-retry.mjs',['9589664a7a1e7135218b0f1d8d318fcac03ea4f8','4ccf66109dba67234606555960146c6b61ec9687']],
   ['scripts/release/qa-reuse-policy.mjs',['0d43cbf2704bdb7e06488ac4fe029dcf9107e921',policyBlob]],
   ['scripts/release/locked-release.mjs',['5a5c5ea7af8b0a5fb3b52c87a5f91daccc243b70','468778c7f159da593df860cb9415b5415b83d313']],
   ['tests/map50-real-scenario.mjs',['4cee4a2ca03f2b2552db81647e06bcb857014a6a','7bfaaf9d8682033b2b836ed7ac6eb24fca1d69d8']],
+  ['tests/task12-isolated-browser.e2e.mjs',['8ac648538f15ad58c42b56120dc9fa06fc16f782','96f5a9875638198cb2023eaa865f822a319989ef']],
   ['tests/qa-exact-pair-continuation.test.mjs',['5438ee29a7e7dcee0fc3533e71578be779ab9b45','07f39d5e1aeca18bbd6ec745a785ff8f1b8dc5bd']],
-  ['tests/qa-sh91-quota-continuation.test.mjs',[null,'487e2027ec44dffd546300264df7f37a54fc9eee']]
+  ['tests/qa-sh91-quota-continuation.test.mjs',[null,'3bc9ad53581f4542f6de6e9541a406df63ee8783']]
  ]);
  const changes=diff(git,sh91QuotaReviewedTip,targetWorkflowSha);
  if(changes.length!==expected.size||new Set(changes.map(entry=>entry.path)).size!==expected.size)return false;

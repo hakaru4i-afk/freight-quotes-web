@@ -16,6 +16,7 @@ const policy='scripts/release/qa-reuse-policy.mjs';
 const publisher='scripts/release/locked-release.mjs';
 const testPath='tests/qa-sh91-quota-continuation.test.mjs';
 const map50='tests/map50-real-scenario.mjs';
+const browser='tests/task12-isolated-browser.e2e.mjs';
 const historicalTest='tests/qa-exact-pair-continuation.test.mjs';
 const previous=[
  ['M','.github/workflows/locked-backend-regression.yml'],
@@ -23,12 +24,13 @@ const previous=[
  ['M','scripts/release/locked-browser-fixtures.mjs'],
  ['M',publisher],['M','tests/issue47-owner-cabinets.test.mjs'],['M','tests/locked-release.test.mjs']
 ];
-const extension=[['M',selector],['M',policy],['M',publisher],['M',map50],['M',historicalTest],['A',testPath]];
+const extension=[['M',selector],['M',policy],['M',publisher],['M',map50],['M',browser],['M',historicalTest],['A',testPath]];
 const priorBlobs={
  [selector]:'9589664a7a1e7135218b0f1d8d318fcac03ea4f8',
  [policy]:'0d43cbf2704bdb7e06488ac4fe029dcf9107e921',
  [publisher]:'5a5c5ea7af8b0a5fb3b52c87a5f91daccc243b70',
  [map50]:'4cee4a2ca03f2b2552db81647e06bcb857014a6a',
+ [browser]:'8ac648538f15ad58c42b56120dc9fa06fc16f782',
  [historicalTest]:'5438ee29a7e7dcee0fc3533e71578be779ab9b45'
 };
 const raw=rows=>rows.map(([status,path])=>`:${status==='A'?'000000':'100644'} 100644 1234567 abcdef0 ${status}\0${path}\0`).join('');
@@ -36,7 +38,7 @@ const blob=path=>{
  const bytes=readFileSync(new URL('../'+path,import.meta.url));
  return createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
 };
-function exactGit({extra=[], wrongBlob='', brokenAncestry=false}={}){
+function exactGit({extra=[], wrongBlob='', wrongPriorBlob='', brokenAncestry=false}={}){
  return (command,...args)=>{
   if(command==='show'&&args[0].endsWith(':release-lock.json'))return JSON.stringify(lock);
   if(command==='merge-base'){
@@ -54,7 +56,7 @@ function exactGit({extra=[], wrongBlob='', brokenAncestry=false}={}){
   if(command==='rev-parse'){
    if(args[0].endsWith(':test'))return 'b'.repeat(40);
    const [commit,path]=args[0].split(':');
-   if(commit===reviewed)return priorBlobs[path];
+   if(commit===reviewed)return path===wrongPriorBlob?'a'.repeat(40):priorBlobs[path];
    assert.equal(commit,target);
    return path===wrongBlob?'a'.repeat(40):blob(path);
   }
@@ -121,22 +123,27 @@ test('pending artifacts, absent cleanup, changed runtime and unreviewed Git chan
  assert.throws(()=>selectRetry({...input,git,receipt:{...receipt,kind:'pending-retry-source-v1'}}),/full-retry-source-v1/);
  assert.throws(()=>selectRetry({...input,git,job:{...real,steps:real.steps.slice(0,-1)}}),/RETRY_SOURCE_STEP_NOT_PASSED/);
  assert.throws(()=>selectRetry({...input,git,runtime:{...runtime,deployment:{...runtime.deployment,version:100}}}),/REUSE_RUNTIME_CHANGED/);
- for(const path of [selector,publisher,testPath,map50,historicalTest])assert.throws(()=>selectRetry({...input,git:exactGit({wrongBlob:path})}),/REUSE_SH91_QUOTA_UNREVIEWED_TRANSITION/);
- for(const path of ['.github/workflows/isolated-qa-oidc-browser.yml','tests/task12-isolated-browser.e2e.mjs'])
+ for(const path of [selector,publisher,testPath,map50,browser,historicalTest])assert.throws(()=>selectRetry({...input,git:exactGit({wrongBlob:path})}),/REUSE_SH91_QUOTA_UNREVIEWED_TRANSITION/);
+ assert.throws(()=>selectRetry({...input,git:exactGit({wrongPriorBlob:browser})}),/REUSE_SH91_QUOTA_UNREVIEWED_TRANSITION/);
+ for(const path of ['.github/workflows/isolated-qa-oidc-browser.yml','test/app.js'])
   assert.throws(()=>selectRetry({...input,git:exactGit({extra:[['M',path]]})}),/REUSE_SH91_QUOTA_UNREVIEWED_TRANSITION/);
  assert.throws(()=>selectRetry({...input,git:exactGit({brokenAncestry:true})}),/UNREVIEWED_DESCENT/);
 });
 
-test('the incomplete selected retry is neither a fresh base nor a completed retry',()=>{
- const retryRun={...run,id:52642414033,head_sha:'9cdbf70d51b57b232803b0c23c6dbef7d365447d'};
- const retryJobs=jobs.map(entry=>({...entry,run_id:retryRun.id,head_sha:retryRun.head_sha}));
- assert.throws(()=>selectRealQaJob(inventory(retryJobs),{run:retryRun,workflowSha:target}),/RETRY_UNEXPECTED_AUXILIARY_JOB/);
-
- const incompleteJob={...retryJobs[0],steps:real.steps.map(step=>step.name==='Record exact full-run retry source'?{...step,conclusion:'skipped'}:step)};
- const retryReceipt={...receipt,kind:'selected-retry-result-v1',runId:String(retryRun.id),workflowSha:retryRun.head_sha};
- const retryInput={...input,run:retryRun,job:incompleteJob,receipt:retryReceipt,workflowSha:retryRun.head_sha};
- assert.throws(()=>selectRetry(retryInput),/RETRY_SOURCE_STEP_NOT_PASSED:Record exact full-run retry source/);
- assert.throws(()=>selectRetry({...retryInput,job:retryJobs[0]}),/full-retry-source-v1/);
+test('the two incomplete selected retries cannot supply either proof',()=>{
+ for(const [id,head_sha] of [
+  [52642414033,'9cdbf70d51b57b232803b0c23c6dbef7d365447d'],
+  [52647078631,'737d28d1663bfaef69afe4869b7da160fed3f2e2']
+ ]){
+  const retryRun={...run,id,head_sha};
+  const retryJobs=jobs.map(entry=>({...entry,run_id:id,head_sha}));
+  assert.throws(()=>selectRealQaJob(inventory(retryJobs),{run:retryRun,workflowSha:target}),/RETRY_UNEXPECTED_AUXILIARY_JOB/);
+  const incompleteJob={...retryJobs[0],steps:real.steps.map(step=>step.name==='Record exact full-run retry source'?{...step,conclusion:'skipped'}:step)};
+  const retryReceipt={...receipt,kind:'selected-retry-result-v1',runId:String(id),workflowSha:head_sha};
+  const retryInput={...input,run:retryRun,job:incompleteJob,receipt:retryReceipt,workflowSha:head_sha};
+  assert.throws(()=>selectRetry(retryInput),/RETRY_SOURCE_STEP_NOT_PASSED:Record exact full-run retry source/);
+  assert.throws(()=>selectRetry({...retryInput,job:retryJobs[0]}),/full-retry-source-v1/);
+ }
 
  const plan=selectRetry({...input,git:exactGit()});
  const partial=Object.fromEntries(Object.keys(outcomes).map(name=>[name,plan.retry.includes(name)?'success':'skipped']));
