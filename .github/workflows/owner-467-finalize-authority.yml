@@ -1,0 +1,37 @@
+name: Owner 467 protected QA finalization
+on:
+  workflow_call:
+permissions: {}
+jobs:
+  authorize-finalization:
+    name: authorize-finalization
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && vars.FREIGHT_QA_BROKER_WINDOW == '' && github.event.inputs.confirmation == 'FINALIZE OWNER 467 IN QA' && github.event.inputs.action == 'finalize'
+    environment:
+      name: isolated-qa
+      deployment: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: 8971a4b4fe5145cc2446f7cf1522816af0b1a413
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify the immutable source and isolated evidence guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 8971a4b4fe5145cc2446f7cf1522816af0b1a413
+          node --test scripts/release/owner-467-external-authorizer.test.mjs
+      - name: Verify the source archive and request one isolated QA finalization
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
+        run: node scripts/release/owner-467-external-authorizer.mjs finalize
