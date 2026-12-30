@@ -4,6 +4,7 @@ import {pathToFileURL} from 'node:url';
 import {digest,ghJson,qaProject,qaFunction,requireCheck} from './locked-release.mjs';
 import {readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
 import {assertQaBeforeDeploy,captureQaRollback,openRollback,qaRollbackProvider,requiresHistoricalQaRegion,requiresQaStagingRollback,restoreQaApi,sealRollback} from './locked-qa-rollback.mjs';
+import {requireGuardedStorageRollback} from './locked-qa-protected-storage-rollback.mjs';
 import {captureQaPages,packageQaRecovery,verifyQaRecoveredPages,verifyRootFiles,assertRecoverablePages} from './locked-qa-pages-rollback.mjs';
 import {attestCurrentManualPublication,captureManualPublication,verifyManualPackage,verifyManualPublication} from './locked-qa-manual-staging.mjs';
 import {task25} from './locked-qa-task25.mjs';
@@ -46,11 +47,12 @@ async function verifyAnonymousDenial(lock) {
  requireCheck(denial.status===401||denial.status===403,'QA_PRIVATE_REGISTER_ACCESS_NOT_DENIED');
 }
 
-export async function deployQa(api,lock,proof,token,snapshot){
+export async function deployQa(api,lock,proof,token,snapshot,origin){
  requireCheck(token,'QA_PROVIDER_CREDENTIAL_REQUIRED');
  requireCheck(requiresQaStagingRollback(lock),'QA_ROLLBACK_PAIR_REQUIRED');
  requireCheck(proof.sourceCommit===lock.backendSha&&digest(readFileSync(join(api,'index.ts')))===proof.entrySha256&&
   digest(readFileSync(join(api,'deno.json')))===proof.configSha256,'QA_PACKAGE_LOCK_MISMATCH');
+ requireGuardedStorageRollback(proof,snapshot,{origin});
  const base='https://api.supabase.com/v1/projects/'+qaProject+'/functions/';
  const previous=await (await provider(base+qaFunction,token)).json();
  requireCheck(previous.slug===qaFunction&&previous.status==='ACTIVE'&&previous.verify_jwt===false,'EXISTING_ISOLATED_QA_REQUIRED');
@@ -85,8 +87,9 @@ async function planQaRollback(source,api,snapshotFile,pages,lock,env){
  requireCheck(token,'QA_PROVIDER_CREDENTIAL_REQUIRED');
  const snapshot=await captureQaRollback(qaRollbackProvider(provider,token),proof);
  snapshot.pages=await captureQaPages(snapshot);
- snapshot.manualStaging=await captureManualPublication(pages,snapshot.pages.assets,token);
  const origin=runReceipt(lock,'qa-staging');
+ requireGuardedStorageRollback(proof,snapshot,{origin});
+ snapshot.manualStaging=await captureManualPublication(pages,snapshot.pages.assets,token);
  writeFileSync(snapshotFile,sealRollback(snapshot,origin,token),{flag:'wx',mode:0o600});
  writeFileSync(join(dirname(snapshotFile),'rollback-origin.json'),JSON.stringify(origin)+'\n',{flag:'wx'});
  console.log('QA_ROLLBACK_SNAPSHOT_SEALED',snapshot.previous.version,snapshot.previous.ezbr_sha256);
@@ -102,11 +105,12 @@ async function prepareStagingApi(source,api,receipt,lock,env,snapshotFile) {
  const input=qaInputSha256(source,lock);
  requireCheck(requiresQaStagingRollback(lock),'QA_ROLLBACK_PAIR_REQUIRED');
  requireCheck(snapshotFile,'QA_ROLLBACK_SNAPSHOT_REQUIRED');
- const snapshot=openRollback(readFileSync(snapshotFile),runReceipt(lock,'qa-staging'),env.SUPABASE_ACCESS_TOKEN);
+ const origin=runReceipt(lock,'qa-staging');
+ const snapshot=openRollback(readFileSync(snapshotFile),origin,env.SUPABASE_ACCESS_TOKEN);
  requireCheck(snapshot.manualStaging?.scope==='manual-staging-publication','MANUAL_STAGING_PUBLICATION_PROOF_MISSING');
  const proof=verifyQaPackageProof(snapshot.planned,lock,input,rfqRequired,fqR01Required);
  // deployQa reuses an already identical provider package without a POST.
- const deployment=await deployQa(api,lock,proof,env.SUPABASE_ACCESS_TOKEN,snapshot);
+ const deployment=await deployQa(api,lock,proof,env.SUPABASE_ACCESS_TOKEN,snapshot,origin);
  writeFileSync(receipt,JSON.stringify({...runReceipt(lock,'qa-staging'),package:proof,deployment,manualStaging:snapshot.manualStaging,rfqSchema:{required:rfqRequired,verified:rfqRequired,mode:'isolated-runtime'},fqR01Schema:{required:fqR01Required,verified:fqR01Required,mode:'isolated-runtime'}})+'\n',{flag:'wx',mode:0o600});
 }
 
@@ -162,7 +166,7 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
   const snapshot=openRollback(readFileSync(a),origin,token);
   await assertRecoverablePages(snapshot.pages,lock);
   verifyRootFiles(await captureRoot(),snapshot.pages.root);
-  const restored=await restoreQaApi(qaRollbackProvider(provider,token),snapshot);
+  const restored=await restoreQaApi(qaRollbackProvider(provider,token),snapshot,{origin});
   const receipt=await packageQaRecovery(snapshot.pages,restored,c);
   writeFileSync(d,JSON.stringify(receipt)+'\n',{flag:'wx'});
   console.log('QA_PREVIOUS_API_AND_SCHEMA_VERIFIED',restored.version);

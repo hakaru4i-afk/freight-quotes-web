@@ -1,6 +1,7 @@
 import {createCipheriv,createDecipheriv,createHmac,randomBytes} from 'node:crypto';
 import {digest,qaFunction,qaProject,qaRun,requireCheck,sha40,sha64} from './locked-release.mjs';
 import {matchesTask25Pair,task25,task25FunctionUrl} from './locked-qa-task25.mjs';
+import {requireGuardedStorageRollback} from './locked-qa-protected-storage-rollback.mjs';
 
 // Every exact shared Staging pair needs an authenticated rollback before a change.
 // This predicate does not grant access to the historical dedicated task 2.5 lane.
@@ -116,7 +117,8 @@ export async function assertQaBeforeDeploy(client,snapshot){
  requireCheck(sameDeployment(snapshot.previous,await client.metadata()),'QA_DEPLOYMENT_CHANGED_SINCE_BACKUP');
 }
 
-export async function restoreQaApi(client,snapshot,{pause=ms=>new Promise(done=>setTimeout(done,ms))}={}){
+export async function restoreQaApi(client,snapshot,{pause=ms=>new Promise(done=>setTimeout(done,ms)),origin}={}){
+ requireGuardedStorageRollback(snapshot.planned,snapshot,{origin});
  const previous=snapshot.previous,current=await client.metadata();
  requireCheck(providerIdentity(current)&&current.id===previous.id,'QA_ROLLBACK_PROVIDER_DRIFT');
  const files=new Map(names.map(name=>[name,Buffer.from(snapshot.files[name],'base64')]));
