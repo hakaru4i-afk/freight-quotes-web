@@ -5,7 +5,7 @@ import {approveOwner467RunnerInstall,installOwner467RunnerWithApproval,prepareOw
 
 const repo='hakaru4i-afk/freight-quotes-web',repoId=1437417858,owner={login:'hakaru4i-afk',id:349383214,type:'User'};
 const repository={id:repoId,full_name:repo},head='f'.repeat(40),backendSha='26452864a2310982d33738302b7615aa372619a3';
-const reusableSha='c13c495df2b7ce76d70b6ff9996149858e78f046';
+const reusableSha='1c1f949d8f0fbbcc5cfeda5cf59d8cbe509f373d';
 const filename='owner-467-runner-adapter-install.yml',workflow='.github/workflows/'+filename,jobName='install-owner-467-runner-adapter';
 const project='ibclzdkxiozbzmniiygv',schema='freight_qa_rc20261110',slug='freight-owner-467-runner-dispatch-qa';
 const github='https://api.github.com/repos/'+repo+'/',provider=`https://api.supabase.com/v1/projects/${project}/functions`;
@@ -107,13 +107,15 @@ function fixture({driftBeforeCreate=false}={}){
 function successorFixture(){
   const f=fixture();
   f.event.inputs.mode='rebind';
-  f.activeRun.run_number=5;
+  f.activeRun.run_number=6;
   const history=f.responses.get('actions/workflows/845/runs?per_page=50');
   const previous=[
     [52689341267,3,163062089823,'35f42b2fa538d4f1f9a3c7a2255744ab1d3f6036',18214604555,
       'sha256:392a2dac27ad98fdb04c1b4652cf5c9353f751b6c6b8735d5af6967bcb0ed8ae'],
     [52690654988,4,163066385405,'6ea3cd658ab2dfbe52e7f0413e83d490e8c2b32f',18216685284,
-      'sha256:080a21005bef52dd6852ecb237a8b197d23f7b80925374b87648c90039b7e01f']
+      'sha256:080a21005bef52dd6852ecb237a8b197d23f7b80925374b87648c90039b7e01f'],
+    [52692791431,5,163073330137,'1f6017d66a04504534af7449e2c74f1f7790da16',18217120931,
+      'sha256:fc43d5465adc76bfa929924d1a6791d4726fdab8cd8a36714650877412465d94']
   ];
   const skippedRun={...f.run(803,2),status:'completed',conclusion:'skipped'};
   history.workflow_runs.push(skippedRun);
@@ -182,7 +184,7 @@ test('native history must be complete and earlier first attempts must prove the 
   }
 });
 
-test('successor preparation and approval accept only the two exact completed protected predecessors',async()=>{
+test('successor preparation and approval accept only the exact completed protected predecessors',async()=>{
   const f=successorFixture();
   assert.deepEqual(await f.prepare(),pins);
   assert.equal((await f.approve()).mode,'rebind');
@@ -205,8 +207,8 @@ test('successor refuses a missing or altered prior success, an extra prior effec
   }
 });
 
-test('successor checks both artifact metadata pins before provider or local write claim',async()=>{
-  for(const index of [0,1]){
+test('successor checks each artifact metadata pin before provider or local write claim',async()=>{
+  for(const index of [0,1,2]){
     const f=successorFixture();
     f.reviewed[index].artifact.digest='sha256:'+'1'.repeat(64);
     const approval=await f.approve();

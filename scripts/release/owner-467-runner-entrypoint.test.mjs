@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {crc32} from 'node:zlib';
 import test from 'node:test';
 import {runOwner467RunnerEntrypoint} from './owner-467-runner-entrypoint.mjs';
+import {createOwner467RunnerGitHub} from './owner-467-runner-github.mjs';
 
 const repo={id:1437417858,full_name:'hakaru4i-afk/freight-quotes-web'};
 const owner={id:349383214,login:'hakaru4i-afk',type:'User'};
@@ -10,6 +11,7 @@ const bot={id:41898282,login:'github-actions[bot]',type:'Bot'};
 const root='https://api.github.com/repos/'+repo.full_name;
 const stage='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-owner-467-runner-dispatch-qa';
 const issuer='https://pipelines.actions.githubusercontent.com';
+const regionalIssuer='https://run-actions-2-azure-eastus.actions.githubusercontent.com';
 const storage='https://productionresultssa0.blob.core.windows.net';
 const token='synthetic-actions.'+'x'.repeat(768)+'.fixture';
 const requestToken='synthetic_oidc_request_token';
@@ -57,7 +59,7 @@ function zip(value,name){
   return Buffer.concat([local,member,data,directory,member,end]);
 }
 
-function fixture(action,{envPatch={},inputPatch={},runPatch={},proofPatch={},artifactPatch={},badCaller=false,
+function fixture(action,{envPatch={},inputPatch={},runPatch={},proofPatch={},artifactPatch={},badCaller=false,oidcIssuer=issuer,
   badStorageRedirect=false,stageFinalizePatch={}}={}){
   const requests=[],written=[];
   const principal=action==='sink'?bot:owner;
@@ -66,7 +68,7 @@ function fixture(action,{envPatch={},inputPatch={},runPatch={},proofPatch={},art
     GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:inner[action],GITHUB_ACTOR:principal.login,
     GITHUB_ACTOR_ID:String(principal.id),GITHUB_TRIGGERING_ACTOR:principal.login,GITHUB_RUN_ID:String(ids[action]),
     RUNNER_ENVIRONMENT:'github-hosted',RUNNER_TEMP:'/runner-temporary',GITHUB_TOKEN:token,
-    ACTIONS_ID_TOKEN_REQUEST_URL:issuer+'/example/oidctoken?api-version=2',ACTIONS_ID_TOKEN_REQUEST_TOKEN:requestToken,...envPatch};
+    ACTIONS_ID_TOKEN_REQUEST_URL:oidcIssuer+'/example/oidctoken?api-version=2',ACTIONS_ID_TOKEN_REQUEST_TOKEN:requestToken,...envPatch};
   const inputs=action==='sink'?{nonce,source_launcher_run_id:String(ids.launch)}:action==='launch'?
     {source_run_id:String(ids.restore),artifact_id:String(artifactIds.restore),confirmation:'DISPATCH OWNER 467 IN QA'}:
     {launcher_run_id:String(ids.launch),source_run_id:String(ids.sink),artifact_id:String(artifactIds.sink),confirmation:'FINALIZE OWNER 467 IN QA'};
@@ -90,9 +92,10 @@ function fixture(action,{envPatch={},inputPatch={},runPatch={},proofPatch={},art
     const parsed=new URL(url),headers=new Headers(options.headers);
     const site=parsed.origin;
     requests.push({site,path:parsed.pathname,method:options.method??'GET',headers,body:options.body});
-    if(site===issuer){
+    if(site===oidcIssuer){
       assert.equal(headers.get('Authorization'),'Bearer '+requestToken);
       assert.equal(options.redirect,'error');
+      assert.equal(parsed.searchParams.get('api-version'),'2');
       return Response.json({value:oidc(parsed.searchParams.get('audience'))});
     }
     if(site===storage){
@@ -190,6 +193,45 @@ test('launch wires exact GitHub restoration bytes, distinct-purpose OIDC and the
   assert.equal(requests.filter(request=>request.method==='POST'&&request.site==='https://api.github.com').length,1);
   assert.equal(requests.filter(request=>request.site===issuer).length,2);
   assert.deepEqual(written,[]);
+});
+
+test('native regional GitHub Actions OIDC preserves the launcher audiences and request headers',async()=>{
+  const {run,requests}=fixture('launch',{oidcIssuer:regionalIssuer});
+  assert.equal((await run()).status,'OWNER_467_EXTERNAL_DISPATCH_ACK_RECORDED');
+  const issued=requests.filter(item=>item.site===regionalIssuer);
+  assert.equal(issued.length,2);
+  assert.ok(issued.every(item=>item.method==='GET'&&item.headers.get('Authorization')==='Bearer '+requestToken));
+});
+
+test('OIDC bearer stays within the approved GitHub HTTPS origins and purposes',async()=>{
+  const audience='freight-owner-467-runner-reserve';
+  let requests=0;
+  const github=(url,credential=requestToken)=>createOwner467RunnerGitHub({
+    env:{GITHUB_TOKEN:token,ACTIONS_ID_TOKEN_REQUEST_URL:url,ACTIONS_ID_TOKEN_REQUEST_TOKEN:credential},
+    async fetcher(target,options){
+      requests++;
+      assert.equal(new URL(target).origin,new URL(url).origin);
+      assert.equal(new URL(target).searchParams.get('audience'),audience);
+      assert.equal(new Headers(options.headers).get('Authorization'),'Bearer '+requestToken);
+      assert.equal(options.redirect,'error');
+      return Response.json({value:oidc(audience)});
+    }
+  });
+  for(const url of [
+    regionalIssuer+'.example.test/id',regionalIssuer.replace('https:','http:')+'/id',regionalIssuer+':8443/id',
+    regionalIssuer+'/id#fragment',regionalIssuer.replace('https://','https://user:pass@')+'/id',
+    regionalIssuer.replace('run-actions-2','run-actions-extra')+'/id',
+    regionalIssuer.replace('azure-eastus','azure-eastus.other')+'/id',
+    regionalIssuer.replace('azure-eastus','other-eastus')+'/id','https://foreign.actions.githubusercontent.com/id'
+  ]) await assert.rejects(github(url).requestOidc(audience),/OIDC_URL_UNVERIFIED/);
+  await assert.rejects(github(regionalIssuer+'/id','').requestOidc(audience),/OIDC_URL_UNVERIFIED/);
+  await assert.rejects(github(regionalIssuer+'/id').requestOidc('other-purpose'),/OIDC_PURPOSE_UNVERIFIED/);
+  assert.equal(requests,0);
+  for(const origin of [issuer,'https://token.actions.githubusercontent.com',regionalIssuer,
+    'https://run-actions-3-azure-westus2.actions.githubusercontent.com']){
+    assert.equal(await github(origin+'/id').requestOidc(audience),oidc(audience));
+  }
+  assert.equal(requests,4);
 });
 
 test('sink only uses eligibility and same-repo reads, then writes exactly the credential-free artifact member',async()=>{
