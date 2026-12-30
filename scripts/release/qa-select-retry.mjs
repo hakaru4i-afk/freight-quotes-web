@@ -14,7 +14,8 @@ const names=Object.keys(qaGroupDependencies);
 // retain the exact inventory of their original workflow.
 const legacyRetryAuxiliaryJobs=new Set(['maintenance-rehearsal']);
 const reviewedRetryAuxiliaryJobs=Object.freeze(['broker-probe','maintenance-rehearsal','task25-probe','task25-readback-diagnostic']);
-const currentRetryAuxiliaryJobs=Object.freeze(['broker-probe','isolated-owner-task-handoff','isolated-owner-task-intake','maintenance-rehearsal','task25-probe','task25-readback-diagnostic','verify-isolated-candidate-phases']);
+const preOwner472RetryAuxiliaryJobs=Object.freeze(['broker-probe','isolated-owner-task-handoff','isolated-owner-task-intake','maintenance-rehearsal','task25-probe','task25-readback-diagnostic','verify-isolated-candidate-phases']);
+const currentRetryAuxiliaryJobs=Object.freeze([...preOwner472RetryAuxiliaryJobs,'isolated-owner-472-ack-courier','isolated-owner-472-native-send'].sort());
 // The only reviewed cross-revision source with this exact five-job inventory.
 // All run metadata and every job are still bound below; verifyReuseGit,
 // runtime, receipt validation and freshness remain mandatory afterward.
@@ -44,7 +45,9 @@ export function selectRealQaJob(inventory,{run,workflowSha}={}){
   assert.equal(run.path,'.github/workflows/isolated-qa-oidc-browser.yml');
   assert.equal(run.actor?.login,'hakaru4i-afk');assert.equal(run.triggering_actor?.login,'hakaru4i-afk');
   assert.equal(run.status,'completed');assert.ok(['success','failure'].includes(run.conclusion),'RETRY_SOURCE_NOT_COMPLETED');
-  assert.deepEqual(auxiliary.map(j=>j.name).sort(),reviewedSource?reviewedRetryAuxiliaryJobs:currentRetryAuxiliaryJobs,'RETRY_CURRENT_JOB_INVENTORY_MISMATCH');
+  const checkpointInventory=run.head_sha===exactPairCheckpointSha||run.head_sha===sh91QuotaCheckpointWorkflow;
+  const expectedAuxiliary=reviewedSource?reviewedRetryAuxiliaryJobs:checkpointInventory?preOwner472RetryAuxiliaryJobs:currentRetryAuxiliaryJobs;
+  assert.deepEqual(auxiliary.map(j=>j.name).sort(),expectedAuxiliary,'RETRY_CURRENT_JOB_INVENTORY_MISMATCH');
   for(const j of inventory.jobs){
    assert.equal(j.run_id,run.id);assert.equal(j.run_attempt,run.run_attempt);assert.equal(j.head_sha,run.head_sha);
    assert.equal(j.status,'completed');assert.equal(j.conclusion,j.name==='real-qa'?run.conclusion:'skipped','RETRY_UNEXPECTED_AUXILIARY_JOB');

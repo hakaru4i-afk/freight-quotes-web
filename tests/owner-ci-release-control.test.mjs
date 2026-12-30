@@ -229,13 +229,16 @@ test('visible QA card only observes continuation, never dispatches a second QA',
 test('normal Owner QA uses the existing protected route without the abandoned local diagnostic job',()=>{
  const workflow=readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
  assert.doesNotMatch(workflow,/^  local-owner-qa:/m);
- const real=workflow.slice(workflow.indexOf('  real-qa:\n'));
+ const real=workflow.slice(workflow.indexOf('  real-qa:\n')).split(/\n  [a-z][a-z0-9-]*:\n/,1)[0];
  assert.ok(real.startsWith('  real-qa:'));
  assert.match(real,/environment: isolated-qa/);
  assert.ok(real.includes("github.ref == 'refs/heads/main'"));
  assert.ok(real.includes("github.actor == 'hakaru4i-afk'"));
  assert.ok(real.includes("github.triggering_actor == 'hakaru4i-afk'"));
- assert.match(workflow,/group: owner-portal-production-release/);
+ assert.equal(workflow.match(/^  group: (.+)$/m)?.[1],
+  "${{ inputs.diagnostic_mode == 'owner_472_native_ack_courier' && format('owner-472-ack-courier-{0}', inputs.source_run_id) || 'owner-portal-production-release' }}");
+ assert.match(workflow,/^  cancel-in-progress: false$/m);
+ assert.ok(real.includes("inputs.diagnostic_mode != 'owner_472_native_ack_courier'"));
 });
 
 test('candidate owner uses the standard classification contract, with no second write on failure',async()=>{

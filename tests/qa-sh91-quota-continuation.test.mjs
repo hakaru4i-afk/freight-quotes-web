@@ -33,6 +33,12 @@ const priorBlobs={
  [browser]:'8ac648538f15ad58c42b56120dc9fa06fc16f782',
  [historicalTest]:'5438ee29a7e7dcee0fc3533e71578be779ab9b45'
 };
+// These blobs belong to the reviewed historical target, not the working tree.
+const historicalTargetBlobs={
+ [selector]:'4ccf66109dba67234606555960146c6b61ec9687',
+ [publisher]:'468778c7f159da593df860cb9415b5415b83d313',
+ [testPath]:'3bc9ad53581f4542f6de6e9541a406df63ee8783'
+};
 const raw=rows=>rows.map(([status,path])=>`:${status==='A'?'000000':'100644'} 100644 1234567 abcdef0 ${status}\0${path}\0`).join('');
 const blob=path=>{
  const bytes=readFileSync(new URL('../'+path,import.meta.url));
@@ -58,7 +64,7 @@ function exactGit({extra=[], wrongBlob='', wrongPriorBlob='', brokenAncestry=fal
    const [commit,path]=args[0].split(':');
    if(commit===reviewed)return path===wrongPriorBlob?'a'.repeat(40):priorBlobs[path];
    assert.equal(commit,target);
-   return path===wrongBlob?'a'.repeat(40):blob(path);
+   return path===wrongBlob?'a'.repeat(40):historicalTargetBlobs[path]??blob(path);
   }
   throw Error('UNEXPECTED_GIT_CALL:'+command);
  };

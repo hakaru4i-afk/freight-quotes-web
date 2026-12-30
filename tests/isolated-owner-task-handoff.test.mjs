@@ -285,7 +285,13 @@ test('v2 receipt binds exact run, body, fresh CRM identity, and current scoped C
 
 test('isolated workflow separates native Owner credentials from branch writes and skips general E2E', () => {
   const source = readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
-  const [intake,handoff] = source.split('\n  isolated-owner-task-intake:\n')[1].split('\n  isolated-owner-task-handoff:\n');
+  const job = name => {
+    const body = source.split('\n  '+name+':\n')[1];
+    assert.ok(body, 'Missing workflow job '+name);
+    return body.split(/\n  [a-z][a-z0-9-]*:\n/, 1)[0];
+  };
+  const intake = job('isolated-owner-task-intake');
+  const handoff = job('isolated-owner-task-handoff');
   assert.match(source,/inputs\.diagnostic_mode != 'owner_task_intake'/);
   assert.match(intake,/environment: isolated-qa/);
   assert.match(intake,/id-token: write/);
