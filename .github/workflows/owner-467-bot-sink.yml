@@ -29,14 +29,14 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          ref: 403b659433707268ef16dccf9bb0e48476da2d8d
+          ref: d6271d5c37d724e9ee833490a0a944eecaa926aa
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: '24'
           package-manager-cache: false
       - name: Verify the reviewed bot source
-        run: test "$(git rev-parse HEAD)" = 403b659433707268ef16dccf9bb0e48476da2d8d
+        run: test "$(git rev-parse HEAD)" = d6271d5c37d724e9ee833490a0a944eecaa926aa
       - name: Verify exact Owner 467 bot handoff
         env:
           GITHUB_TOKEN: ${{ github.token }}
