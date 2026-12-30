@@ -4,17 +4,20 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
 import {digest,qaProject,requireCheck,sha40,web} from './locked-release.mjs';
-import {createOwner467RunnerAdapterInstaller} from './owner-467-runner-adapter-install.mjs';
+import {createOwner467RunnerAdapterInstaller,createOwner467RunnerAdapterReplacer} from './owner-467-runner-adapter-install.mjs';
 import {invalidWorkflowPush} from './owner-467-runner-github.mjs';
+import {decodeOwner467Archive,downloadOwner467VerifiedArchive} from './owner-467-external-authorizer.mjs';
 
 const repoId=1437417858,ownerId=349383214,owner='hakaru4i-afk',schema='freight_qa_rc20261110';
 const slug='freight-owner-467-runner-dispatch-qa';
 const backendSha='26452864a2310982d33738302b7615aa372619a3';
-const registeredSha='9c739bccf086c45072eee5d403f56199a877f4ff';
-const reusableSha='dcb9e44cefa702150374fbffc3b9de185a77528a';
-const entrypointSha='403b659433707268ef16dccf9bb0e48476da2d8d';
+const registeredSha='5b99e109e9e2c07b1ba45731e56bf5f0db4f9fe1';
+const reusableSha='c13c495df2b7ce76d70b6ff9996149858e78f046';
+const entrypointSha='d6271d5c37d724e9ee833490a0a944eecaa926aa';
 const filename='owner-467-runner-adapter-install.yml',workflow='.github/workflows/'+filename,jobName='install-owner-467-runner-adapter';
 const runName=id=>`Owner 467 QA adapter install / ${id}`;
+const initialInstallation=Object.freeze({runId:52689341267,jobId:163062089823,head:'35f42b2fa538d4f1f9a3c7a2255744ab1d3f6036',
+  artifactId:18214604555,digest:'sha256:392a2dac27ad98fdb04c1b4652cf5c9353f751b6c6b8735d5af6967bcb0ed8ae'});
 const sourceStep='Verify the exact protected source checkouts';
 const toolStep='Prepare the pinned adapter build tool';
 const buildStep='Build two isolated Owner runner adapter packages';
@@ -26,13 +29,13 @@ const controlFiles=[workflow,'scripts/release/owner-467-runner-adapter-install-c
   'scripts/release/owner-467-runner-github.mjs','scripts/release/locked-qa-runtime.mjs','scripts/release/locked-release.mjs',
   'tests/task12-ci-environment-policy.mjs'];
 const registered=[
-  ['owner-467-runner-dispatch.yml',473918043,'Owner 467 protected QA runner dispatch','41a7b975428d58d67cd307b9220fca1538a1bc9d'],
-  ['owner-467-bot-sink.yml',473918038,'Owner 467 protected QA bot handoff','c2f10b6f923b3dad7812506320546e499057d690'],
-  ['owner-467-runner-finalize.yml',473918047,'Owner 467 protected QA runner finalization','810b79cfa83655bb7dff5db7adc7bb84b16a3919']
+  ['owner-467-runner-dispatch.yml',473918043,'Owner 467 protected QA runner dispatch','77fff75b0f093e5d7c97f86b3a9f1fc021fc030c'],
+  ['owner-467-bot-sink.yml',473918038,'Owner 467 protected QA bot handoff','397517a392660eaddad077d10ca93a1850fb757c'],
+  ['owner-467-runner-finalize.yml',473918047,'Owner 467 protected QA runner finalization','734e0fa6109896de20f5107a0eb92b2b0c5a6d39']
 ];
 const reused=[
-  ['owner-467-runner-authority.yml','9cb827bff753795206589f70c1f2b096dfc45789'],
-  ['owner-467-runner-finalize-authority.yml','b2181748543c754d6e3b9f272300b9c49623bacb']
+  ['owner-467-runner-authority.yml','fa583a87ef1889b9abb6f6442f64be7206423685'],
+  ['owner-467-runner-finalize-authority.yml','94a5a7c8b011fa38c183ed6970bc60b5dcf7540c']
 ];
 const adapterSource='src/owner-467-runner-dispatch-qa/';
 const backendFiles=[...['deno.json','evidence.mjs','handler.mjs','index.ts'].map(name=>adapterSource+name),
@@ -52,9 +55,9 @@ function authorize(env,event,phase){
     env.GITHUB_REF_PROTECTED==='true'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_ACTOR===owner&&
     env.GITHUB_ACTOR_ID===String(ownerId)&&env.GITHUB_TRIGGERING_ACTOR===owner&&env.GITHUB_RUN_ATTEMPT==='1'&&
     env.RUNNER_ENVIRONMENT==='github-hosted'&&env.QA_BROKER_WINDOW===''&&/^[1-9][0-9]{0,15}$/.test(env.GITHUB_RUN_ID)&&positive(runId)&&
-    sha40.test(env.GITHUB_SHA??'')&&['main','refs/heads/main'].includes(event?.ref)&&event.inputs?.mode==='install'&&
+    sha40.test(env.GITHUB_SHA??'')&&['main','refs/heads/main'].includes(event?.ref)&&['install','rebind'].includes(event.inputs?.mode)&&
     Object.keys(event.inputs).length===1,'CONTEXT_DENIED');
-  return {runId,workflowSha:env.GITHUB_SHA};
+  return {runId,workflowSha:env.GITHUB_SHA,mode:event.inputs.mode};
 }
 
 function githubReader(token,fetcher){
@@ -119,6 +122,7 @@ async function observeInstallHistory(read,scope,workflowId,phase,verifyHistorica
   check(job.status==='in_progress'&&job.conclusion===null&&active?.status==='in_progress'&&active.conclusion==null&&
     prerequisites[phase].every(name=>completed(soleStep(job,name),'success')),'ACTIVE_INSTALL_JOB_UNCONFIRMED');
 
+  let initialVerified=false;
   for(const entry of catalogue){
     if(entry.id===current.id)continue;
     if(entry.run_number>current.run_number){
@@ -134,6 +138,16 @@ async function observeInstallHistory(read,scope,workflowId,phase,verifyHistorica
       'PRIOR_CREATE_POSSIBLE');
       continue;
     }
+    if(scope.mode==='rebind'&&previous.id===initialInstallation.runId){
+      check(sourceRun(previous,workflowId)&&previous.head_sha===initialInstallation.head&&previous.status==='completed'&&
+        previous.conclusion==='success'&&previous.run_number===entry.run_number&&previous.head_sha===entry.head_sha,
+      'INITIAL_INSTALL_UNVERIFIED');
+      const installed=await jobsFor(previous);
+      check(installed.id===initialInstallation.jobId&&installed.status==='completed'&&installed.conclusion==='success'&&
+        completed(soleStep(installed,phases.install),'success'),'INITIAL_INSTALL_UNVERIFIED');
+      initialVerified=true;
+      continue;
+    }
     check(sourceRun(previous,workflowId)&&previous.id===entry.id&&previous.run_number===entry.run_number&&
       previous.head_sha===entry.head_sha&&previous.status==='completed'&&verifyHistoricalSource(previous.head_sha,scope.workflowSha),
     'PRIOR_INSTALL_RUN_UNCONFIRMED');
@@ -141,6 +155,7 @@ async function observeInstallHistory(read,scope,workflowId,phase,verifyHistorica
     check(prior.status==='completed'&&((prior.conclusion==='skipped'&&prior.steps.every(step=>completed(step,'skipped')))||
       completed(soleStep(prior,phases.install),'skipped')),'PRIOR_CREATE_POSSIBLE');
   }
+  check(scope.mode!=='rebind'||initialVerified,'INITIAL_INSTALL_UNVERIFIED');
   return job.id;
 }
 
@@ -230,18 +245,50 @@ export async function installOwner467RunnerWithApproval({env,event,git,pins,prim
   check(isDeepStrictEqual(observed.pins,pins),'REVIEWED_PINS_CHANGED');
   const packageApproval=reviewedPackage(primary,observed.pins,git);
   const current=now();
-  check(approval?.status==='OWNER_467_RUNNER_INSTALL_APPROVAL_VERIFIED'&&Object.keys(approval).length===7&&
+  check(approval?.status==='OWNER_467_RUNNER_INSTALL_APPROVAL_VERIFIED'&&Object.keys(approval).length===8&&
     Object.entries(observed.scope).every(([key,value])=>approval[key]===value)&&positive(approval.observedMs)&&
     current>=approval.observedMs&&current-approval.observedMs<=60000&&isDeepStrictEqual(approval.packageApproval,packageApproval),'APPROVAL_CHANGED');
-  const install=createOwner467RunnerAdapterInstaller({verifyInstallApproval:async submitted=>{
+  const claim=async submitted=>{
     check(submitted===approval,'APPROVAL_CHANGED');
     await claimWriteAttempt({...observed.scope,packageProofSha256:packageApproval.packageProofSha256});
-    return packageApproval;
-  },beforeCreate:async()=>{
+  };
+  const confirmMain=async()=>{
     const read=githubReader(env.GITHUB_TOKEN,fetcher);
     verifyProtectedMain(await read('branches/main'),observed.scope.workflowSha);
-  },fetcher});
-  return install({evidence:approval,packageProofBytes:primary.packageProofBytes,entry:primary.entry,token:env.SUPABASE_ACCESS_TOKEN});
+  };
+  const candidate={evidence:approval,packageProofBytes:primary.packageProofBytes,entry:primary.entry,token:env.SUPABASE_ACCESS_TOKEN};
+  if(observed.scope.mode==='rebind'){
+    const previous=await previousAdapter(env.GITHUB_TOKEN,fetcher);
+    const replace=createOwner467RunnerAdapterReplacer({verifyReplacementApproval:async submitted=>{
+      await claim(submitted);
+      return {approval:{...packageApproval,status:'OWNER_467_RUNNER_REPLACEMENT_APPROVED'},previous};
+    },beforeReplace:confirmMain,fetcher});
+    const {status,previous:replaced,...installation}=await replace(candidate);
+    check(status==='OWNER_467_RUNNER_ADAPTER_REPLACED'&&replaced?.id===previous.id&&replaced.version===previous.version,
+      'REPLACEMENT_UNVERIFIED');
+    return {...installation,status:'OWNER_467_RUNNER_ADAPTER_INSTALLED'};
+  }
+  const install=createOwner467RunnerAdapterInstaller({verifyInstallApproval:async submitted=>{
+    await claim(submitted);
+    return packageApproval;
+  },beforeCreate:confirmMain,fetcher});
+  return install(candidate);
+}
+
+async function previousAdapter(token,fetcher){
+  const prior=initialInstallation;
+  const read=githubReader(token,fetcher);
+  const [artifact]=exactList(await read(`actions/runs/${prior.runId}/artifacts?per_page=100`),'artifacts',1);
+  check(artifact?.id===prior.artifactId&&artifact.name==='owner-467-runner-adapter-install-receipt-attempt-1'&&
+    artifact.expired===false&&artifact.digest===prior.digest&&artifact.size_in_bytes===580&&
+    artifact.workflow_run?.id===prior.runId&&artifact.workflow_run.head_sha===prior.head&&artifact.workflow_run.head_branch==='main'&&
+    artifact.workflow_run.repository_id===repoId&&artifact.workflow_run.head_repository_id===repoId,'INITIAL_ARTIFACT_UNVERIFIED');
+  const archive=await downloadOwner467VerifiedArchive(artifact,token,fetcher);
+  const receipt=decodeOwner467Archive(archive,'install-receipt.json');
+  check(receipt?.status==='OWNER_467_RUNNER_ADAPTER_INSTALLED'&&receipt.project===qaProject&&receipt.schema===schema&&
+    receipt.slug===slug&&receipt.sourceCommit===backendSha&&receipt.adapterReadbackVerified===true&&receipt.productionAuthorized===false,
+  'INITIAL_ARTIFACT_UNVERIFIED');
+  return receipt;
 }
 
 function readBoundedFile(path,max){

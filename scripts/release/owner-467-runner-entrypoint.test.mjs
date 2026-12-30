@@ -11,7 +11,7 @@ const root='https://api.github.com/repos/'+repo.full_name;
 const stage='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-owner-467-runner-dispatch-qa';
 const issuer='https://pipelines.actions.githubusercontent.com';
 const storage='https://productionresultssa0.blob.core.windows.net';
-const token='ghs_synthetic_runner_token';
+const token='synthetic-actions.'+'x'.repeat(768)+'.fixture';
 const requestToken='synthetic_oidc_request_token';
 const nonce='0b255cac-8a46-48f4-83fa-22654d4aa692';
 const dispatchKey='17ae1c47-371f-409a-8fea-3b97b21f3a8b';
@@ -222,6 +222,16 @@ test('wrong event, raw immutable reference or OIDC origin cannot reach a Stage e
     const f=fixture(action,opts);
     await assert.rejects(f.run(),error);
     assert.ok(!f.requests.some(item=>item.method==='POST'));
+    assert.deepEqual(f.written,[]);
+  }
+});
+
+test('rejects unsafe and overlong Actions credentials before any authenticated request',async()=>{
+  for(const invalid of ['a'.repeat(7),'a'.repeat(8193),token+'\n',token+'\r\nInjected: header',
+    'Bearer '+token,'opaque<fixture>','opaque=fixture',new String(token)]){
+    const f=fixture('launch',{envPatch:{GITHUB_TOKEN:invalid}});
+    await assert.rejects(f.run(),/GITHUB_CONFIGURATION/);
+    assert.deepEqual(f.requests,[]);
     assert.deepEqual(f.written,[]);
   }
 });

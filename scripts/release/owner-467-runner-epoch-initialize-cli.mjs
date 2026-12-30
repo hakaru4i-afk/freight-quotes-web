@@ -18,6 +18,7 @@ const artifactName = 'owner-467-runner-adapter-install-receipt-attempt-1';
 const epochTitle = 'Owner 467 QA runner epoch / ';
 const nativeJob = 'initialize-owner-467-runner-epoch';
 const writeStep = 'Initialize only the isolated Owner runner epoch';
+const tokenFormatFailure = Object.freeze({runId:52689439964,jobId:163062417255,head:'35f42b2fa538d4f1f9a3c7a2255744ab1d3f6036'});
 const schema = 'freight_qa_rc20261110';
 const runtime = 'freight-api-qa-rc20261110';
 const slug = 'freight-owner-467-runner-dispatch-qa';
@@ -66,15 +67,25 @@ async function checkNativeHistory(nativeRead,epoch,env){
       continue;
     }
     check(previous.workflow_id===epoch.id&&previous.path===epochPath&&
-      previous.display_title===epochTitle+previous.id&&previous.head_sha===env.GITHUB_SHA&&previous.head_branch==='main'&&
+      previous.display_title===epochTitle+previous.id&&previous.head_branch==='main'&&
       previous.event==='workflow_dispatch'&&previous.run_attempt===1&&previous.status==='completed','PRIOR_EPOCH_UNVERIFIED');
     const inventory=await nativeRead(inventoryPath);
     const jobs=inventory?.jobs;
     const prior=jobs?.[0];
     const writes=prior?.steps?.filter(step=>step.name===writeStep);
     check(Array.isArray(jobs)&&jobs.length===1&&inventory.total_count===1&&prior.name===nativeJob&&
-      prior.run_id===previous.id&&prior.run_attempt===1&&prior.head_sha===previous.head_sha&&prior.status==='completed'&&
-      (prior.conclusion==='skipped'||(writes?.length===1&&writes[0].conclusion==='skipped')),'PRIOR_EPOCH_WRITE_POSSIBLE');
+      prior.run_id===previous.id&&prior.run_attempt===1&&prior.head_sha===previous.head_sha&&prior.status==='completed','PRIOR_EPOCH_UNVERIFIED');
+    if(previous.id===tokenFormatFailure.runId&&prior.id===tokenFormatFailure.jobId&&previous.head_sha===tokenFormatFailure.head){
+      // The exact native log showed GITHUB_CONFIGURATION before any provider client was created.
+      // The new run still requires an independent empty epoch and exact, locked database readback.
+      const artifacts=await nativeRead(previousPath+'/artifacts?per_page=100');
+      check(previous.conclusion==='failure'&&prior.conclusion==='failure'&&writes?.length===1&&writes[0].status==='completed'&&
+        writes[0].conclusion==='failure'&&artifacts?.total_count===0&&Array.isArray(artifacts.artifacts)&&artifacts.artifacts.length===0,
+      'PRIOR_EPOCH_WRITE_POSSIBLE');
+      continue;
+    }
+    check(previous.head_sha===env.GITHUB_SHA&&(prior.conclusion==='skipped'||(writes?.length===1&&writes[0].conclusion==='skipped')),
+      'PRIOR_EPOCH_WRITE_POSSIBLE');
   }
 }
 

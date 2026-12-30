@@ -28,6 +28,13 @@ export function githubUtc(value){
   return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value)?Date.parse(value):NaN;
 }
 
+// Actions installation tokens are opaque. Validate their bounded Bearer header
+// syntax without assuming a particular prefix, length, or number of segments.
+export function isOwner467RunnerGithubToken(value){
+  return typeof value==='string'&&value.length>=8&&value.length<=8192&&
+    /^[A-Za-z0-9._~+\/-]+=*$/.test(value)&&!/\s/.test(value);
+}
+
 function exactReusablePin(source,path,outer){
   const prefix='    uses: '+web+'/'+path+'@';
   const lines=source.split(/\r?\n/);
@@ -54,7 +61,7 @@ async function boundedSource(response){
 
 export function createOwner467RunnerGitHub({env,fetcher}){
   const token=env.GITHUB_TOKEN;
-  check(typeof token==='string'&&/^[A-Za-z0-9_]{8,512}$/.test(token)&&typeof fetcher==='function','GITHUB_CONFIGURATION');
+  check(isOwner467RunnerGithubToken(token)&&typeof fetcher==='function','GITHUB_CONFIGURATION');
   const read=async path=>{
     check(typeof path==='string'&&(runRoute.test(path)||trustedWorkflowRoutes.includes(path)||
       ['/branches/main','/issues/467','/git/ref/heads/'+branch].includes(path)),'GITHUB_ROUTE_DENIED');
