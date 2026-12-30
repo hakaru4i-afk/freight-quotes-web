@@ -15,6 +15,7 @@ const decimal=/^[1-9][0-9]{0,15}$/;
 const opaqueNonce=/^[A-Za-z0-9_-]{22,128}$/;
 const jwt=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const limit=4096;
+const pendingAckDelaysMs=[2000,8000];
 const check=(condition,code)=>requireCheck(condition,'OWNER_467_STAGE_HTTPS_'+code);
 const exactFields=(value,keys)=>value&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&
   keys.every(key=>Object.hasOwn(value,key));
@@ -108,8 +109,8 @@ export function createOwner467RunnerStageAdapters(fetcher=fetch,wait=delay){
       for(let attempt=0;;attempt++){
         try {return await post('eligible',input.oidcToken,body);}
         catch(error){
-          if(attempt===2||error?.message!=='OWNER_467_STAGE_HTTPS_ACK_PENDING')throw error;
-          await wait(1500*(attempt+1));
+          if(attempt===pendingAckDelaysMs.length||error?.message!=='OWNER_467_STAGE_HTTPS_ACK_PENDING')throw error;
+          await wait(pendingAckDelaysMs[attempt]);
         }
       }
     },

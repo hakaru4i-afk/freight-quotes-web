@@ -63,7 +63,7 @@ test('only the four fixed POST routes receive their respective signed-purpose be
   assert.doesNotMatch(requests[1].options.body+requests[2].options.body,/(?:oidcToken|githubResponseBytes)/);
 });
 
-test('only a pending read-only ACK can be checked again, up to three requests',async()=>{
+test('only a pending read-only ACK can be checked again, with time for the protected receipt upload',async()=>{
   let requests=0;
   const waits=[];
   const adapters=createOwner467RunnerStageAdapters(async()=>{
@@ -72,7 +72,7 @@ test('only a pending read-only ACK can be checked again, up to three requests',a
   },async delay=>{waits.push(delay);});
   await assert.rejects(adapters.readEligibility(eligible),/ACK_PENDING/);
   assert.equal(requests,3);
-  assert.deepEqual(waits,[1500,3000]);
+  assert.deepEqual(waits,[2000,8000]);
   await assert.rejects(adapters.acknowledge(ack),/HTTP_UNVERIFIED/);
   await assert.rejects(adapters.finalize(finalize),/HTTP_UNVERIFIED/);
   assert.equal(requests,5);
