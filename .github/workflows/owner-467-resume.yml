@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       confirmation:
-        description: Restore only the existing server-issued branch for #467
+        description: Restore or fast-forward only the server-issued branch for #467
         type: choice
-        options: ['CANCEL', 'RESTORE OWNER 467 BRANCH']
+        options: ['CANCEL', 'RESTORE OWNER 467 BRANCH', 'FAST-FORWARD OWNER 467 BRANCH']
         default: 'CANCEL'
 permissions: {}
 concurrency:
@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   restore-owner-467-branch:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.confirmation == 'RESTORE OWNER 467 BRANCH'
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && vars.FREIGHT_QA_BROKER_WINDOW == '' && (inputs.confirmation == 'RESTORE OWNER 467 BRANCH' || inputs.confirmation == 'FAST-FORWARD OWNER 467 BRANCH')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment:

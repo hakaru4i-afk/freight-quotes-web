@@ -28,6 +28,14 @@ const intakeDigest='sha256:6fb38bfe70d6e581067ae728e5c4f6fdbfdeda956c64ac5bd3930
 const stageDigest='sha256:7da4dd8af19a3ec018e9115f9a406c8cdfce133be9d9db79e9a7f3f258bdb2a9';
 const pastPrHead='de2999c56f7ce16fccda77c61349f69943810e7a';
 const pastMerge='82f1b016817776bb1926ede9b1b8627e10dbbccd';
+const restored={run:52692924323,job:163073766812,base:'1f6017d66a04504534af7449e2c74f1f7790da16',id:18215494327,
+  digest:'sha256:6bc263820aec6c6c225ac26bd1faf1f5e58835c7e1e617c68f397e5d8bce4483'};
+const workflowId=473538694,workflowTitle='Protected existing Owner 467 branch restoration';
+const sourceStep='Verify the exact reviewed sources and exercise the branch guard';
+const effectStep='Reconcile the original intake and restore the missing exact ref';
+const uploadStep='Record the exact branch and protected base';
+const updatePath='/git/refs/heads/'+branch;
+const clock=Date.parse('2026-12-30T06:30:00Z');
 const scope={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repository.id),
   GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_JOB:'restore-owner-467-branch',
   GITHUB_REF:'refs/heads/main',GITHUB_REF_PROTECTED:'true',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR:owner.login,
@@ -53,15 +61,15 @@ const jobRecord=(id,name,run,sha)=>({id,name,status:'completed',conclusion:'succ
 const zipRecord=(id,name,digest,size,run,sha)=>({id,name,expired:false,digest,size_in_bytes:size,
   workflow_run:{id:run,head_sha:sha,head_branch:'main',repository_id:repository.id,head_repository_id:repository.id}});
 
-function fixture(scenario='valid'){
+function fixture(scenario='valid',advancing=false){
   const posts=[];
   const observed={catalogue:0,pages:0,artifacts:[]};
-  let created=false,mainReads=0;
+  let created=false,mainReads=0,refReads=0;
   const fetcher=async(url,request)=>{
     const parsed=new URL(url);
     assert.equal(request.redirect,'error');
     if(parsed.hostname==='hakaru4i-afk.github.io'){
-      assert.equal(parsed.href,stagingUrl+'active-runtime-pair.json?locked-qa=1798574400000');
+      assert.equal(parsed.href,stagingUrl+'active-runtime-pair.json?locked-qa='+clock);
       assert.equal(request.headers,undefined);
       assert.equal(request.method,undefined);
       observed.pages++;
@@ -79,13 +87,27 @@ function fixture(scenario='valid'){
       assert.match(body.query,/FROM freight_qa_rc20261110\.owner_register_execution/);
       assert.doesNotMatch(body.query,/\b(UPDATE|DELETE|INSERT|CREATE|GRANT)\b/);
       const result={...row,...(scenario==='journal'?{journal_exists:true}:{}),...(scenario==='policy'?{priority:'P0'}:{}),
-        ...(scenario==='role'?{sender_role:'admin'}:{})};
+        ...(scenario==='role'?{sender_role:'admin'}:{}),intent_exists:scenario==='intent',
+        phase:scenario==='frozen'?'frozen-standard':'1',epoch:scenario==='epoch-drift'?'2':'1'};
       return Response.json([result],{status:201});
     }
     assert.ok(url.startsWith(github+'/'));
     assert.equal(request.headers.authorization,'Bearer fixture-github-token');
     const path=url.slice(github.length);
+    if(path===updatePath){
+      assert.equal(advancing,true);
+      assert.equal(request.method,'PATCH');
+      assert.deepEqual(JSON.parse(request.body),{sha:base,force:false});
+      assert.equal(observed.catalogue,2);
+      assert.equal(refReads,2);
+      posts.push(path);
+      created=true;
+      if(scenario==='advance-unknown')throw Error('response lost');
+      if(scenario==='advance-nack')return Response.json({message:'Reference update denied'},{status:422});
+      return Response.json({ref,object:{type:'commit',sha:base}});
+    }
     if(path==='/git/refs'){
+      assert.equal(advancing,false);
       assert.equal(request.method,'POST');
       assert.deepEqual(JSON.parse(request.body),{ref,sha:base});
       assert.equal(observed.pages,2);
@@ -96,6 +118,12 @@ function fixture(scenario='valid'){
       return Response.json({ref},{status:201});
     }
     assert.equal(request.method,'GET');
+    if(path==='/git/ref/heads/'+branch&&advancing){
+      refReads++;
+      const drift=scenario==='already-new'||(scenario==='last-ref-drift'&&refReads===2);
+      const sha=drift?base:created&&scenario!=='readback-drift'?base:restored.base;
+      return Response.json({ref,object:{type:'commit',sha}});
+    }
     if(path==='/git/ref/heads/'+branch)return created||scenario==='occupied'?Response.json({ref,object:{type:'commit',sha:base}}):
       Response.json({}, {status:404});
     if(path==='/branches/main')return Response.json({name:'main',protected:true,
@@ -106,7 +134,27 @@ function fixture(scenario='valid'){
       head:{ref:branch,sha:pastPrHead,repo:repository},merge_commit_sha:pastMerge});
     if(path==='/compare/'+pastMerge+'...'+base+'?per_page=1&page=2')return Response.json({status:'ahead',behind_by:0,
       base_commit:{sha:pastMerge},merge_base_commit:{sha:pastMerge}});
-    if(path==='/actions/runs/'+runId)return Response.json({...commonRun,id:runId,path:workflow,head_sha:base,status:'in_progress',conclusion:null});
+    if(path==='/compare/'+restored.base+'...'+base+'?per_page=1&page=2')return Response.json({status:scenario==='not-descendant'?'diverged':'ahead',
+      behind_by:0,base_commit:{sha:restored.base},merge_base_commit:{sha:restored.base}});
+    if(path==='/actions/runs/'+runId)return Response.json({...commonRun,id:runId,path:workflow,workflow_id:workflowId,
+      display_title:workflowTitle,head_sha:base,status:'in_progress',conclusion:null});
+    if(path==='/actions/runs/'+runId+'/attempts/1/jobs?per_page=100')return Response.json({total_count:1,jobs:[{
+      ...jobRecord(999,'restore-owner-467-branch',runId,base),status:'in_progress',conclusion:null,steps:[
+        {name:sourceStep,status:'completed',conclusion:'success'},
+        {name:effectStep,status:scenario==='active-job-drift'?'queued':'in_progress',conclusion:null}]
+    }]});
+    const restoredPath='/actions/runs/'+restored.run;
+    if(path===restoredPath)return Response.json({...commonRun,id:restored.run,path:workflow,workflow_id:workflowId,
+      actor:{...owner,type:'User'},triggering_actor:{...owner,type:'User'},display_title:workflowTitle,head_sha:restored.base,
+      status:'completed',conclusion:scenario==='prior-run-failed'?'failure':'success'});
+    if(path===restoredPath+'/attempts/1/jobs?per_page=100')return Response.json({total_count:1,jobs:[{
+      ...jobRecord(restored.job,'restore-owner-467-branch',restored.run,restored.base),steps:[
+        {name:effectStep,status:'completed',conclusion:'success'},
+        {name:uploadStep,status:'completed',conclusion:scenario==='prior-job-failed'?'failure':'success'}]
+    }]});
+    if(path===restoredPath+'/artifacts?per_page=100')return Response.json({total_count:1,artifacts:[
+      zipRecord(restored.id,'owner-467-branch-proof-attempt-1',scenario==='prior-artifact-drift'?'sha256:'+'1'.repeat(64):restored.digest,
+        773,restored.run,restored.base)]});
     const originalPath='/actions/runs/'+originalRun;
     const stagePath='/actions/runs/'+stageRun;
     if(path===originalPath)return Response.json({...commonRun,id:originalRun,path:'.github/workflows/isolated-qa-oidc-browser.yml',
@@ -139,11 +187,19 @@ function fixture(scenario='valid'){
       assert.equal(name,'isolated-owner-task-intake.json');
       return scenario==='intake-receipt'?{...intake,tasks:[intake.tasks[0],{...intakeTask,identityDigest:'0'.repeat(64)}]}:intake;
     }
+    if(artifact.id===restored.id){
+      assert.equal(name,'owner-467-branch-proof.json');
+      return {status:'OWNER_467_BRANCH_RECONCILED',runId:restored.run,workflowSha:restored.base,baseSha:restored.base,
+        branch,issueId:6864729242,issueNumber:467,issueUrl:'https://github.com/'+repo+'/issues/467',
+        nativeIdentityDigest:scenario==='prior-proof-drift'?'0'.repeat(64):identityDigest,
+        branchVerified:true,crmDispatchVerified:false,productionAuthorized:false};
+    }
     assert.equal(artifact.id,stageArtifactId);
     assert.equal(name,'locked-staging-attestation.json');
     return scenario==='stage-receipt'?{...stage,activeRuntimePair:{...stagePair,apiVersion:97}}:stage;
   };
-  const run=(patch={})=>restore({env:scope,event,fetcher,now:()=>Date.parse('2026-12-29T20:00:00Z'),loadArtifact,...patch});
+  const selectedEvent=advancing?{...event,inputs:{confirmation:'FAST-FORWARD OWNER 467 BRANCH'}}:event;
+  const run=(patch={})=>restore({env:scope,event:selectedEvent,fetcher,now:()=>clock,loadArtifact,...patch});
   return {run,posts,observed};
 }
 
@@ -165,6 +221,46 @@ test('creates only the canonical branch at the protected base and reconciles amb
       [stageArtifactId,'locked-staging-attestation.json']
     ]);
     assert.equal(result.productionAuthorized,false);
+  }
+});
+
+test('fast-forwards exactly one existing canonical ref after fresh native and Staging checks',async()=>{
+  const f=fixture('valid',true);
+  const result=await f.run();
+  assert.deepEqual(f.posts,[updatePath]);
+  assert.equal(result.status,'OWNER_467_BRANCH_RECONCILED');
+  assert.equal(result.branch,branch);
+  assert.equal(result.baseSha,base);
+  assert.equal(result.refOperation,'fast-forward');
+  assert.equal(result.previousBaseSha,restored.base);
+  assert.equal(result.previousRestoreRunId,restored.run);
+  assert.equal(result.previousRestoreArtifactId,restored.id);
+  assert.equal(result.updateStatus,200);
+  assert.equal(result.crmDispatchVerified,false);
+  assert.equal(result.productionAuthorized,false);
+  assert.equal(f.observed.catalogue,3);
+  assert.deepEqual(f.observed.artifacts.at(-1),[restored.id,'owner-467-branch-proof.json']);
+});
+
+test('fast-forward refuses stale evidence, moved refs, non-descendants and existing CRM dispatch state',async()=>{
+  const cases=[['not-descendant','RESTORATION_ANCESTRY_CHANGED'],['prior-run-failed','RESTORATION_RUN_CHANGED'],
+    ['prior-job-failed','RESTORATION_JOB_CHANGED'],['prior-artifact-drift','RESTORATION_ARTIFACT_CHANGED'],
+    ['prior-proof-drift','RESTORATION_RECEIPT_CHANGED'],['already-new','EXISTING_BRANCH_CHANGED'],
+    ['last-ref-drift','EXISTING_BRANCH_CHANGED'],['main-drift','MAIN_CHANGED'],['active-job-drift','ACTIVE_RESTORE_JOB_CHANGED'],['journal','CRM_TASK_CHANGED'],
+    ['intent','CRM_DISPATCH_STATE_CHANGED'],['frozen','CRM_DISPATCH_STATE_CHANGED'],['epoch-drift','CRM_DISPATCH_STATE_CHANGED']];
+  for(const [scenario,code] of cases){
+    const f=fixture(scenario,true);
+    await assert.rejects(f.run(),new RegExp(code));
+    assert.deepEqual(f.posts,[]);
+  }
+});
+
+test('fast-forward never repeats an uncertain or unverified update',async()=>{
+  for(const [scenario,code] of [['advance-unknown','BRANCH_ADVANCE_OUTCOME_UNKNOWN'],['advance-nack','BRANCH_ADVANCE_ACK_UNVERIFIED'],
+    ['readback-drift','BRANCH_RECONCILIATION_REQUIRED']]){
+    const f=fixture(scenario,true);
+    await assert.rejects(f.run(),new RegExp(code));
+    assert.deepEqual(f.posts,[updatePath]);
   }
 });
 
