@@ -12,7 +12,7 @@ const repoId=1437417858,ownerId=349383214,owner='hakaru4i-afk',schema='freight_q
 const slug='freight-owner-467-runner-dispatch-qa';
 const backendSha='a185e97939b0f135835a7422a4b2d8aec0f660c3';
 const historicalBackendSha='26452864a2310982d33738302b7615aa372619a3';
-const registeredSha='74043ad63766f89f6ee224db526516307f5aa28d';
+const registeredSha='7f4c0c4121d18f682f0917f2cd3bc49652b6c301';
 const reusableSha='15f2420c9fd841537f2f0b26925da2ec35add08c';
 const entrypointSha='1ca2830245af28f1e7493474648f0c156b362b61';
 const filename='owner-467-runner-adapter-install.yml',workflow='.github/workflows/'+filename,jobName='install-owner-467-runner-adapter';
@@ -39,7 +39,7 @@ const controlFiles=[workflow,'scripts/release/owner-467-runner-adapter-install-c
   'tests/task12-ci-environment-policy.mjs'];
 const registered=[
   ['owner-467-runner-dispatch.yml',473918043,'Owner 467 protected QA runner dispatch','5e2591f75115b438cfededc04a2633083c95c5a8'],
-  ['owner-467-bot-sink.yml',473918038,'Owner 467 protected QA bot handoff','fbcd36800333056cb576c237cf230f00bd3ab297'],
+  ['owner-467-bot-sink.yml',473918038,'Owner 467 protected QA bot handoff','d532e1af8f72c2e1eabc43cd7eaec8f10c173a9f'],
   ['owner-467-runner-finalize.yml',473918047,'Owner 467 protected QA runner finalization','dd9cb1a43003798b8d02152ad3408eb5c445d4c3']
 ];
 const reused=[
