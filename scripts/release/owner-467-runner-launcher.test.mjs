@@ -13,7 +13,7 @@ const runId=501001,jobId=601001,sourceRunId=501000,artifactId=701001,sinkRunId=5
 const nonce='0b255cac-8a46-48f4-83fa-22654d4aa692';
 const dispatchKey='17ae1c47-371f-409a-8fea-3b97b21f3a8b';
 const requestDigest='c'.repeat(64);
-const reserveToken='synthetic.reserve.jwt',ackToken='synthetic.ack.jwt',githubToken='ghs_synthetic_provider_only';
+const reserveToken='synthetic.reserve.jwt',ackToken='synthetic.ack.jwt',githubToken='provider-only.opaque_fixture';
 const reservedMs=1798532700101,firstDispatchAtMs=1798532701000,sendExpiresAtMs=reservedMs+90000;
 const dispatchBody={ref:'main',inputs:{nonce,source_launcher_run_id:String(runId)}};
 const dispatchDigest=createHash('sha256').update(JSON.stringify({inputs:dispatchBody.inputs,ref:'main'})).digest('hex');
@@ -120,7 +120,8 @@ test('only the first exact protected Owner launcher with affirmative inputs may 
   for(const patch of [
     {env:{...env,GITHUB_ACTOR:'github-actions[bot]',GITHUB_ACTOR_ID:'41898282'}},{env:{...env,GITHUB_RUN_ATTEMPT:'2'}},
     {env:{...env,GITHUB_WORKFLOW_SHA:'d'.repeat(40)}},{env:{...env,GITHUB_REF_PROTECTED:'false'}},
-    {env:{...env,GITHUB_TOKEN:''}},{event:{...event,inputs:{...event.inputs,confirmation:'CANCEL'}}},
+    {env:{...env,GITHUB_TOKEN:''}},{env:{...env,GITHUB_TOKEN:githubToken+'\n'}},
+    {event:{...event,inputs:{...event.inputs,confirmation:'CANCEL'}}},
     {event:{...event,inputs:{...event.inputs,dispatch_key:dispatchKey}}},
     {event:{...event,inputs:{...event.inputs,source_run_id:String(sinkRunId)}}},
     {source:{...source,archiveBytes:new Uint8Array(65537)}}

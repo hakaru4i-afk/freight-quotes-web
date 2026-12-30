@@ -1,5 +1,6 @@
 import {setTimeout as sleep} from 'node:timers/promises';
 import {digest,qaProject,requireCheck,sha40,web} from './locked-release.mjs';
+import {isOwner467RunnerGithubToken} from './owner-467-runner-github.mjs';
 
 const workflow='.github/workflows/owner-467-runner-dispatch.yml';
 const sinkWorkflow='.github/workflows/owner-467-bot-sink.yml';
@@ -31,7 +32,7 @@ function protectedLauncher(review,env,event,source){
     env.GITHUB_JOB===job&&env.GITHUB_REF===main&&env.GITHUB_REF_PROTECTED==='true'&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&
     env.GITHUB_ACTOR===owner.login&&env.GITHUB_ACTOR_ID===String(owner.id)&&env.GITHUB_TRIGGERING_ACTOR===owner.login&&
     env.RUNNER_ENVIRONMENT==='github-hosted'&&env.GITHUB_RUN_ATTEMPT==='1'&&decimal.test(env.GITHUB_RUN_ID)&&positive(runId)&&
-    typeof env.GITHUB_TOKEN==='string'&&/^[A-Za-z0-9_]{8,512}$/.test(env.GITHUB_TOKEN),'CONTEXT_UNVERIFIED');
+    isOwner467RunnerGithubToken(env.GITHUB_TOKEN),'CONTEXT_UNVERIFIED');
 
   const inputs=event?.inputs;
   check(['main',main].includes(event?.ref)&&exactFields(inputs,['source_run_id','artifact_id','confirmation'])&&
