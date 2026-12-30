@@ -83,8 +83,8 @@
         "sha256": "25135c8dc74b165f5dca54bcf3a6de8d36157961248280a197b5a5fa6b836ed3"
       },
       "late-bid-staging.js": {
-        "gitBlob": "447b037d674dc38b2d2608a95a4e014501322ecf",
-        "sha256": "a40954e7d5cd36ce7d9fd055529e6a37bdf343e81c428e431c61890fe81268d2"
+        "gitBlob": "74ea556f09ce9dbf3e40a78779319a85d97b3ce1",
+        "sha256": "c59ef149f17d0b2e1c04e86208ac731b940697f980b87b98b738f5a673ddc109"
       },
       "lw-pending-tasks-all-roles-20261109.js": {
         "gitBlob": "00a87e924c73f29845e2732654c6085dfc48b3b9",
@@ -190,7 +190,7 @@
       "backendBuildMeaning": "API /health reports original build identifier; v68 contains formal export patch, verified by active code digest"
     }
   },
-  "lateBidUiSha": "447b037d674dc38b2d2608a95a4e014501322ecf",
+  "lateBidUiSha": "74ea556f09ce9dbf3e40a78779319a85d97b3ce1",
   "candidateStatus": "PUBLISHED_STAGING_PARTIAL",
   "isolatedQaApi": {
     "function": "freight-api-qa-issue47qa",
@@ -617,7 +617,7 @@
     "global-view/view.mjs": "3d4ac5870449dcb0e66a0dff7f8d6418080ae6f835877c0d627f9e2f8f13a6c9",
     "incoterms-place-label-fix-20261107.js": "d35b05b901f1efd234070087f121933cd39b0d0953b90b71ac04fbb132967fae",
     "issue28-document-navigation-20261107.js": "c345e8a70f49fb2dd732d2bc026a0a25195d28beb7beb40cffb70649abcf7093",
-    "late-bid-staging-3ff2c9ab03f5.js": "a40954e7d5cd36ce7d9fd055529e6a37bdf343e81c428e431c61890fe81268d2",
+    "late-bid-staging-3ff2c9ab03f5.js": "c59ef149f17d0b2e1c04e86208ac731b940697f980b87b98b738f5a673ddc109",
     "lw-approved-dark-20261108.css": "1fb30c728691ea7459ef0622d3fe510f080f8cdc79cea9add5431863681e9748",
     "lw-approved-dark-20261108.js": "fcae5ead0dbbbcbaa600c2db03689890e0b7a244eec540ee5ef878df71bb0029",
     "lw-contrast-canonical-20261111.css": "baa6f2c1087e6b7322dd702fff2e1f4ae0fc821f040c83e46c3d977f9cd49347",
