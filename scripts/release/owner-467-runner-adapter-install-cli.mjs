@@ -11,9 +11,9 @@ import {decodeOwner467Archive,downloadOwner467VerifiedArchive} from './owner-467
 const repoId=1437417858,ownerId=349383214,owner='hakaru4i-afk',schema='freight_qa_rc20261110';
 const slug='freight-owner-467-runner-dispatch-qa';
 const backendSha='26452864a2310982d33738302b7615aa372619a3';
-const registeredSha='5b99e109e9e2c07b1ba45731e56bf5f0db4f9fe1';
-const reusableSha='c13c495df2b7ce76d70b6ff9996149858e78f046';
-const entrypointSha='d6271d5c37d724e9ee833490a0a944eecaa926aa';
+const registeredSha='c7adbacec23a8e362d4b54d8a92bf22aca6016f4';
+const reusableSha='1c1f949d8f0fbbcc5cfeda5cf59d8cbe509f373d';
+const entrypointSha='05f5825f4dc84cb2878ba7be211014f802bcc1be';
 const filename='owner-467-runner-adapter-install.yml',workflow='.github/workflows/'+filename,jobName='install-owner-467-runner-adapter';
 const runName=id=>`Owner 467 QA adapter install / ${id}`;
 const initialInstallation=Object.freeze({runId:52689341267,runNumber:3,jobId:163062089823,head:'35f42b2fa538d4f1f9a3c7a2255744ab1d3f6036',
@@ -35,13 +35,13 @@ const controlFiles=[workflow,'scripts/release/owner-467-runner-adapter-install-c
   'scripts/release/owner-467-runner-github.mjs','scripts/release/locked-qa-runtime.mjs','scripts/release/locked-release.mjs',
   'tests/task12-ci-environment-policy.mjs'];
 const registered=[
-  ['owner-467-runner-dispatch.yml',473918043,'Owner 467 protected QA runner dispatch','77fff75b0f093e5d7c97f86b3a9f1fc021fc030c'],
-  ['owner-467-bot-sink.yml',473918038,'Owner 467 protected QA bot handoff','397517a392660eaddad077d10ca93a1850fb757c'],
-  ['owner-467-runner-finalize.yml',473918047,'Owner 467 protected QA runner finalization','734e0fa6109896de20f5107a0eb92b2b0c5a6d39']
+  ['owner-467-runner-dispatch.yml',473918043,'Owner 467 protected QA runner dispatch','d8c3eda08f3fa60e85a3ac64f43d30249c6d0ce4'],
+  ['owner-467-bot-sink.yml',473918038,'Owner 467 protected QA bot handoff','fe8d92910198142dd8cf775112f84c2d2c39930c'],
+  ['owner-467-runner-finalize.yml',473918047,'Owner 467 protected QA runner finalization','2a8bc46acd913e76c7332d732fc4e540b937dd0d']
 ];
 const reused=[
-  ['owner-467-runner-authority.yml','fa583a87ef1889b9abb6f6442f64be7206423685'],
-  ['owner-467-runner-finalize-authority.yml','94a5a7c8b011fa38c183ed6970bc60b5dcf7540c']
+  ['owner-467-runner-authority.yml','e146954b907dcf8a634fbc1b26c7e57212db82c6'],
+  ['owner-467-runner-finalize-authority.yml','46e0dee89fa83ec84287695770d72493984d3327']
 ];
 const adapterSource='src/owner-467-runner-dispatch-qa/';
 const backendFiles=[...['deno.json','evidence.mjs','handler.mjs','index.ts'].map(name=>adapterSource+name),
