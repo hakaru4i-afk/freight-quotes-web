@@ -1,12 +1,62 @@
 import {fetchWithRetry} from './helpers/fetch-with-retry.mjs';
 import assert from'node:assert/strict';import{readFile,writeFile}from'node:fs/promises';import{createHash,randomUUID}from'node:crypto';
+
+async function clickRenderedGeocodeRetry(page,order,pointId){
+ const stop=Date.now()+10000;
+ do{
+  const clicked=await page.evaluate(({order,pointId})=>{
+   const root=document.querySelector('#task2-root');
+   if(root?.querySelector('#t2-select')?.value!==order||root.getAttribute('aria-busy')==='true')return false;
+   const forms=[...root.querySelectorAll('global-route-view .gv-geocode-form')].filter(form=>form.dataset.geoId===pointId);
+   const [form]=forms;
+   const details=form?.parentElement;
+   if(forms.length!==1||details?.tagName!=='DETAILS')return false;
+   const visible=element=>element?.isConnected&&element.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&element.getClientRects().length>0;
+   if(!details.open){
+    const summary=details.querySelector(':scope > summary');
+    if(!visible(summary))return false;
+    summary.click();
+   }
+   const button=form.querySelector('button[data-geo-retry]');
+   if(!visible(button)||button.disabled||button.dataset.geoRetry!==pointId||
+     button.textContent.trim()!=='Повторить геокодирование')return false;
+   button.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+   if(!visible(button)||button.disabled)return false;
+   button.click();
+   return true;
+  },{order,pointId});
+  if(clicked)return;
+  // Only retry a missing, hidden or stale control before clicking anything
+  // that writes. An uncertain click or write must fail the scenario.
+  await page.waitForTimeout(100);
+ }while(Date.now()<stop);
+ throw Error('MAP50_VISIBLE_GEOCODE_RETRY_CONTROL_TIMEOUT');
+}
+
+async function retryRenderedOwnerPoint(page,order,pointId){
+ const [response]=await Promise.all([
+  page.waitForResponse(r=>{
+   if(!new URL(r.url()).pathname.endsWith('/api/task2')||r.request().method()!=='POST')return false;
+   const body=r.request().postDataJSON();
+   return body?.action==='geocode_retry'&&body.order===order&&body.pointId===pointId&&!body.queryText&&!body.candidateId;
+  },{timeout:60000}),
+  clickRenderedGeocodeRetry(page,order,pointId),
+ ]);
+ assert.equal(response.status(),200);
+ await page.waitForTimeout(400);
+}
+
 export async function map50Scenario({page,actor,base,sessions,rec,report,evidenceDir}){
  const owner=JSON.parse(await readFile(evidenceDir+'/browser-results-owner.json','utf8')).roles[0],order=owner.createdOrder,winner=owner.selection.winnerActor;rec.mapOrder=order;
  async function api(who,path,body){const r=await fetchWithRetry(base+path+(path.includes('?')?'&':'?')+'forceFunctionRegion=eu-central-1',{method:body?'POST':'GET',headers:{Origin:'https://hakaru4i-afk.github.io','Content-Type':'application/json',...(who?{Authorization:'Bearer '+sessions[who]}:{})},body:body?JSON.stringify(body):undefined});return{status:r.status,data:await r.json()};}
  const detail=async who=>api(who,'/api/task2?order='+encodeURIComponent(order));let d=(await detail(actor)).data;
  await page.locator('.cabinet-sidebar nav a[href="#approved-shipments"]').first().evaluate(el=>el.click());await page.locator('#t2-select').selectOption(order,{timeout:60000});const map=page.locator('global-route-view').first();await map.waitFor({state:'visible',timeout:60000});
  if(actor==='owner'){
-  for(const p of d.plannedGeocodes.owner.filter(p=>p.status!=='resolved')){const response=page.waitForResponse(r=>r.url().includes('/api/task2')&&r.request().method()==='POST'&&r.request().postDataJSON()?.action==='geocode_retry',{timeout:60000});const form=page.locator('.gv-geocode-form[data-geo-id="'+p.id+'"]');await form.locator('..').locator('summary').click();await form.getByRole('button',{name:'Повторить геокодирование',exact:true}).click();assert.equal((await response).status(),200);await page.waitForTimeout(400);}
+  const ordinaryMap50=process.env.QA_MAP50==='true'&&process.env.QA_NOV14_RAIL!=='true';
+  for(const p of d.plannedGeocodes.owner.filter(p=>p.status!=='resolved')){
+   if(ordinaryMap50){await retryRenderedOwnerPoint(page,order,p.id);continue;}
+   const response=page.waitForResponse(r=>r.url().includes('/api/task2')&&r.request().method()==='POST'&&r.request().postDataJSON()?.action==='geocode_retry',{timeout:60000});const form=page.locator('.gv-geocode-form[data-geo-id="'+p.id+'"]');await form.locator('..').locator('summary').click();await form.getByRole('button',{name:'Повторить геокодирование',exact:true}).click();assert.equal((await response).status(),200);await page.waitForTimeout(400);
+  }
   d=(await detail(actor)).data;
   for(const p of d.plannedGeocodes.owner.filter(p=>p.status==='ambiguous')){
    const candidate=p.candidates.find(c=>c.objectType==='station')||p.candidates[0];assert.ok(candidate);
@@ -15,21 +65,11 @@ export async function map50Scenario({page,actor,base,sessions,rec,report,evidenc
   d=(await detail(actor)).data;
   const remaining=d.plannedGeocodes.owner.filter(p=>p.status!=='resolved');
   const [unresolved]=remaining;
-  if(process.env.QA_MAP50==='true'&&process.env.QA_NOV14_RAIL!=='true'&&remaining.length===1&&
+  if(ordinaryMap50&&remaining.length===1&&
     unresolved.point_role==='origin'&&unresolved.status==='unavailable'&&unresolved.reason==='PROVIDER_CIRCUIT_OPEN'){
    const cooldownMs=30000;
    await page.waitForTimeout(cooldownMs);
-   const form=page.locator('.gv-geocode-form[data-geo-id="'+unresolved.id+'"]');
-   const details=form.locator('..');
-   if(!await details.evaluate(el=>el.open))await details.locator('summary').click();
-   const response=page.waitForResponse(r=>{
-    if(!r.url().includes('/api/task2')||r.request().method()!=='POST')return false;
-    const body=r.request().postDataJSON();
-    return body?.action==='geocode_retry'&&body.pointId===unresolved.id&&!body.queryText&&!body.candidateId;
-   },{timeout:60000});
-   await form.getByRole('button',{name:'Повторить геокодирование',exact:true}).click();
-   assert.equal((await response).status(),200);
-   await page.waitForTimeout(400);
+   await retryRenderedOwnerPoint(page,order,unresolved.id);
    d=(await detail(actor)).data;
    const observed=d.plannedGeocodes.owner.find(p=>p.id===unresolved.id);
    assert.ok(observed,'The retried Owner origin must remain present in server readback');
