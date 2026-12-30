@@ -312,7 +312,8 @@ export function verifyE2eReceipt(lock, pair, e2eBytes, run, backendReceipt) {
       const base=cumulative.find(x=>x.scope==='base'),retry=cumulative.find(x=>x.scope==='retry');
       if(reuse){
         requireCheck(base.workflowSha!==retry.workflowSha&&retry.workflowSha===pair.workflowSha,'CUMULATIVE_REUSE_WORKFLOW_MISMATCH');
-        verifyReuseRelease({proof:reuse,sourceWorkflowSha:base.workflowSha,targetWorkflowSha:retry.workflowSha,lock,groupSources});
+        verifyReuseRelease({proof:reuse,sourceWorkflowSha:base.workflowSha,targetWorkflowSha:retry.workflowSha,
+          sourceRunId:base.runId,sourceAttempt:base.attempt,lock,groupSources});
       }else{
         requireCheck(base.workflowSha===retry.workflowSha,'DYNAMIC_CUMULATIVE_PROVENANCE_INVALID');
         verifyDynamicCompilerRevision(base.workflowSha,pair.workflowSha,base.runId,retry.runId);

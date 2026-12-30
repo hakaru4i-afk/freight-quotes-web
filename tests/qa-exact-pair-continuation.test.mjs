@@ -21,6 +21,12 @@ const previousPaths=[
  ['M','tests/owner-offer-status-clarity-sh70.test.mjs']
 ];
 const extension=[['M',selector],['M',policy],['A',regression]];
+// Model the older reviewed commit's bytes. Later selector or test changes
+// must not cause the historical proof fixture to point at the current files.
+const historicalExtensionBlobs={
+ [selector]:'9589664a7a1e7135218b0f1d8d318fcac03ea4f8',
+ [regression]:'5438ee29a7e7dcee0fc3533e71578be779ab9b45'
+};
 const raw=rows=>rows.map(([status,path])=>`:${status==='A'?'000000':'100644'} 100644 1234567 abcdef0 ${status}\0${path}\0`).join('');
 const fileBlob=path=>{
  const bytes=readFileSync(new URL('../'+path,import.meta.url));
@@ -42,7 +48,7 @@ function reviewedGit({extra=[], wrongBlob='', brokenAncestry=false}={}){
   if(command==='rev-parse'){
    if(args[0].endsWith(':test'))return 'b'.repeat(40);
    const path=args[0].slice(41);
-   return path===wrongBlob?'a'.repeat(40):fileBlob(path);
+   return path===wrongBlob?'a'.repeat(40):historicalExtensionBlobs[path]??fileBlob(path);
   }
   throw Error('UNEXPECTED_GIT_CALL:'+command);
  };

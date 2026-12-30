@@ -162,7 +162,7 @@ function exactQuoteCalendarRepair({sourceWorkflowSha,targetWorkflowSha,sourceLoc
 const logisticRepairSource='1bc2ef07893cad8be7d1b9413f9d3a062c466f30';
 // Self digest over the exact policy with this one literal zeroed; fail closed
 // on any unknown future edit, including an edit to the executing policy itself.
-const logisticPolicyDigest='87eda57b60532d806ff643735a07e0d3651b4d4a87e4bc46008fb399886bd143';
+const logisticPolicyDigest='7ed4342460dd11221c3306ad08142772c1bf4bb02aafdfe4f8c02a655d4179ab';
 const logisticRepairLock=Object.freeze({frontendSha:'57fd98d54f3962551cfa94e00d4089b8187a9ce5',backendSha:'c013b4110fcb73cf3b351763e53ced872722018f'});
 function reviewedPolicyBlob(){
  const policyBytes=readFileSync(new URL(import.meta.url));
@@ -237,7 +237,50 @@ function exactPairCheckpointContinuation({sourceWorkflowSha,targetWorkflowSha,so
    git('rev-parse',targetWorkflowSha+':'+path).trim()===blob;
  });
 }
-export function verifyReuseGit({sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock},git=gitDefault){
+export const sh91QuotaCheckpointWorkflow='709b534eb4cdec903dee690a73ca0d0cec630d83';
+const sh91QuotaReviewedTip='d891a5f6601b324dd1778d8d1063181c1450dfda';
+const sh91QuotaLock=Object.freeze({frontendSha:'fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a',backendSha:'6cddebe066eebe6d1c07876d7349eae9acf023d2'});
+export function isSh91QuotaCheckpoint(workflowSha,runId,attempt){
+ return workflowSha===sh91QuotaCheckpointWorkflow&&String(runId)==='52632948970'&&String(attempt)==='1';
+}
+function exactSh91QuotaContinuation({targetWorkflowSha,sourceLock,targetLock,frontendChanges},git){
+ if(frontendChanges.length||[sourceLock,targetLock].some(lock=>lock.frontendSha!==sh91QuotaLock.frontendSha||lock.backendSha!==sh91QuotaLock.backendSha))return false;
+ const policyBlob=reviewedPolicyBlob();
+ if(!policyBlob)return false;
+ // The intervening protected commits changed only backup evidence and
+ // Frontend regression fixtures. These two commits fix their actual blobs.
+ const prior=[
+  'M .github/workflows/locked-backend-regression.yml',
+  'A scripts/release/fixtures/sh91-quota/owner-command-center-browser.test.mjs',
+  'M scripts/release/locked-browser-fixtures.mjs',
+  'M scripts/release/locked-release.mjs',
+  'M tests/issue47-owner-cabinets.test.mjs',
+  'M tests/locked-release.test.mjs'
+ ].sort();
+ const baseline=diff(git,sh91QuotaCheckpointWorkflow,sh91QuotaReviewedTip);
+ if(JSON.stringify(baseline.map(entry=>`${entry.status} ${entry.path}`).sort())!==JSON.stringify(prior)||
+    !baseline.every(entry=>entry.newMode==='100644'&&entry.oldMode===(entry.status==='A'?'000000':'100644')))return false;
+ // The geocode test changes only MAP50; NOV14 keeps its prior interaction and
+ // explicitly excludes the new circuit cooldown retry. No runtime or workflow changes.
+ const expected=new Map([
+  ['scripts/release/qa-select-retry.mjs',['9589664a7a1e7135218b0f1d8d318fcac03ea4f8','4ccf66109dba67234606555960146c6b61ec9687']],
+  ['scripts/release/qa-reuse-policy.mjs',['0d43cbf2704bdb7e06488ac4fe029dcf9107e921',policyBlob]],
+  ['scripts/release/locked-release.mjs',['5a5c5ea7af8b0a5fb3b52c87a5f91daccc243b70','468778c7f159da593df860cb9415b5415b83d313']],
+  ['tests/map50-real-scenario.mjs',['4cee4a2ca03f2b2552db81647e06bcb857014a6a','00b4c4916ff23907440d3d77e9cb70583648a0fd']],
+  ['tests/qa-exact-pair-continuation.test.mjs',['5438ee29a7e7dcee0fc3533e71578be779ab9b45','07f39d5e1aeca18bbd6ec745a785ff8f1b8dc5bd']],
+  ['tests/qa-sh91-quota-continuation.test.mjs',[null,'3a9af01c523dd2b6acd19788594eba49b4579b23']]
+ ]);
+ const changes=diff(git,sh91QuotaReviewedTip,targetWorkflowSha);
+ if(changes.length!==expected.size||new Set(changes.map(entry=>entry.path)).size!==expected.size)return false;
+ const blob=(commit,path)=>git('rev-parse',commit+':'+path).trim();
+ return changes.every(({path,status,oldMode,newMode})=>{
+  const [before,after]=expected.get(path)??[];
+  return Boolean(after)&&status===(before?'M':'A')&&oldMode===(before?'100644':'000000')&&newMode==='100644'&&
+   (!before||blob(sh91QuotaReviewedTip,path)===before)&&blob(targetWorkflowSha,path)===after;
+ });
+}
+
+export function verifyReuseGit({sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock,sourceRunId,sourceAttempt},git=gitDefault){
  validateLock(sourceLock);validateLock(targetLock);
  assert.ok(sha.test(sourceWorkflowSha)&&sha.test(targetWorkflowSha)&&sourceWorkflowSha!==targetWorkflowSha,'REUSE_WORKFLOW_IDENTITY_INVALID');
  const review=sourceLock.backendSha===targetLock.backendSha?null:backendReview({sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock},git);
@@ -255,7 +298,13 @@ export function verifyReuseGit({sourceWorkflowSha,targetWorkflowSha,sourceLock,t
  if(logisticTransportRepair)invalidated.add('LOGISTIC_DOCUMENT');
  const stage12BudgetContinuation=!review&&exactStage12BudgetContinuation({sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock,workflowChanges,frontendChanges},git);
  const exactPairContinuation=!review&&exactPairCheckpointContinuation({sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock,frontendChanges},git);
- for(const entry of review||quoteCalendarRepair||logisticTransportRepair||stage12BudgetContinuation||exactPairContinuation?[]:[...workflowChanges,...frontendChanges]){
+ const quotaContinuation=sourceWorkflowSha===sh91QuotaCheckpointWorkflow;
+ if(quotaContinuation){
+  assert.ok(isSh91QuotaCheckpoint(sourceWorkflowSha,sourceRunId,sourceAttempt),'REUSE_SH91_QUOTA_CHECKPOINT_IDENTITY_REQUIRED');
+  assert.ok(!review&&exactSh91QuotaContinuation({targetWorkflowSha,sourceLock,targetLock,frontendChanges},git),'REUSE_SH91_QUOTA_UNREVIEWED_TRANSITION');
+  invalidated.add('MAP50');
+ }
+ for(const entry of review||quoteCalendarRepair||logisticTransportRepair||stage12BudgetContinuation||exactPairContinuation||quotaContinuation?[]:[...workflowChanges,...frontendChanges]){
   assert.ok(entry.status==='M'&&entry.oldMode==='100644'&&entry.newMode==='100644','REUSE_UNREVIEWED_CHANGE:'+entry.path);
   // One reviewed test-only transition from the failed full FQ-R01 run.
   // Never authorize a different baseline, changed lock, runtime or workflow.
@@ -274,6 +323,7 @@ export function verifyReuseGit({sourceWorkflowSha,targetWorkflowSha,sourceLock,t
  const targetTree=git('rev-parse',targetLock.frontendSha+':test').trim();
  assert.ok(sha.test(sourceTree)&&sourceTree===targetTree,'REUSE_STAGING_TREE_CHANGED');
  return {kind:'qa-reuse-v1',sourceWorkflowSha,targetWorkflowSha,sourceLock,targetLock,
+  ...(quotaContinuation?{sourceRunId:String(sourceRunId),sourceAttempt:String(sourceAttempt)}:{}),
   workflowChanges:workflowChanges.map(x=>x.path).sort(),frontendChanges:frontendChanges.map(x=>x.path).sort(),
   stagingTree:sourceTree,invalidated:[...invalidated].sort(),...(review?{backendReview:review}:{})};
 }
@@ -327,9 +377,9 @@ export function verifyReuseRuntime(source,target,proof){
  }
  return true;
 }
-export function verifyReuseRelease({proof,sourceWorkflowSha,targetWorkflowSha,lock,groupSources},git=gitDefault){
+export function verifyReuseRelease({proof,sourceWorkflowSha,targetWorkflowSha,sourceRunId,sourceAttempt,lock,groupSources},git=gitDefault){
  assert.ok(proof?.kind==='qa-reuse-v1','REUSE_RELEASE_PROOF_MISSING');
- const expected=verifyReuseGit({sourceWorkflowSha,targetWorkflowSha,sourceLock:proof.sourceLock,targetLock:lock},git);
+ const expected=verifyReuseGit({sourceWorkflowSha,targetWorkflowSha,sourceRunId,sourceAttempt,sourceLock:proof.sourceLock,targetLock:lock},git);
  assert.deepEqual(proof,expected,'REUSE_RELEASE_PROOF_CHANGED');
  for(const name of expected.invalidated)assert.equal(groupSources[name],'retry','REUSE_CHANGED_GROUP_CARRIED:'+name);
  return true;

@@ -12,7 +12,30 @@ export async function map50Scenario({page,actor,base,sessions,rec,report,evidenc
    const candidate=p.candidates.find(c=>c.objectType==='station')||p.candidates[0];assert.ok(candidate);
    const form=page.locator('.gv-geocode-form[data-geo-id="'+p.id+'"]');await form.locator('..').locator('summary').click();await form.locator('[name="candidateId"]').selectOption(candidate.candidateId);await form.locator('[name="reason"]').fill('Synthetic confirmed station selection for MAP50');await form.locator('[name="confirmed"]').check();const saved=page.waitForResponse(r=>r.url().includes('/api/task2')&&r.request().method()==='POST'&&r.request().postDataJSON()?.candidateId===candidate.candidateId);await form.getByRole('button',{name:'Сохранить уточнение',exact:true}).click();assert.equal((await saved).status(),200);await page.waitForTimeout(500);
   }
-  d=(await detail(actor)).data;assert.ok(d.plannedGeocodes.owner.every(p=>p.status==='resolved'));
+  d=(await detail(actor)).data;
+  const remaining=d.plannedGeocodes.owner.filter(p=>p.status!=='resolved');
+  const [unresolved]=remaining;
+  if(process.env.QA_MAP50==='true'&&process.env.QA_NOV14_RAIL!=='true'&&remaining.length===1&&
+    unresolved.point_role==='origin'&&unresolved.status==='unavailable'&&unresolved.reason==='PROVIDER_CIRCUIT_OPEN'){
+   const cooldownMs=30000;
+   await page.waitForTimeout(cooldownMs);
+   const form=page.locator('.gv-geocode-form[data-geo-id="'+unresolved.id+'"]');
+   const details=form.locator('..');
+   if(!await details.evaluate(el=>el.open))await details.locator('summary').click();
+   const response=page.waitForResponse(r=>{
+    if(!r.url().includes('/api/task2')||r.request().method()!=='POST')return false;
+    const body=r.request().postDataJSON();
+    return body?.action==='geocode_retry'&&body.pointId===unresolved.id&&!body.queryText&&!body.candidateId;
+   },{timeout:60000});
+   await form.getByRole('button',{name:'Повторить геокодирование',exact:true}).click();
+   assert.equal((await response).status(),200);
+   await page.waitForTimeout(400);
+   d=(await detail(actor)).data;
+   const observed=d.plannedGeocodes.owner.find(p=>p.id===unresolved.id);
+   assert.ok(observed,'The retried Owner origin must remain present in server readback');
+   rec.ownerGeocodeCircuitRetry={role:'origin',cooldownMs,status:observed.status,reason:observed.reason??null};
+  }
+  assert.ok(d.plannedGeocodes.owner.every(p=>p.status==='resolved'));
   const p=d.plannedGeocodes.owner[0],before=p.original_text;
   for(const[body,status]of [[{queryText:'Беларусь, Шэньчжэнь',reason:'Synthetic country conflict for MAP50',confirmed:true},'not_found'],[{},'resolved']]){const r=await api('owner','/api/task2',{action:'geocode_retry',order,pointId:p.id,...body});assert.equal(r.status,200);assert.equal(r.data.result.status,status);}
   const checked=(await detail('owner')).data.plannedGeocodes.owner.find(q=>q.id===p.id);assert.equal(checked.original_text,before);

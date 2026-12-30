@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {ghJson,readLock,validId,web,requireFreshTime} from './locked-release.mjs';
 import {downloadVerifiedArtifact,verifyRuntime} from './locked-cumulative-evidence.mjs';
 import {planGroupRetry,qaGroupDependencies} from './qa-impact-plan.mjs';
-import {verifyReuseGit,verifyReuseRuntime,verifyReviewedBackendSource} from './qa-reuse-policy.mjs';
+import {verifyReuseGit,verifyReuseRuntime,verifyReviewedBackendSource,isSh91QuotaCheckpoint,sh91QuotaCheckpointWorkflow} from './qa-reuse-policy.mjs';
 const names=Object.keys(qaGroupDependencies);
 // Ordinary protected QA must have exactly one real job. All other jobs must be
 // skipped and bound to the same run, attempt and SHA. Reviewed historical runs
@@ -31,9 +31,12 @@ export function selectRealQaJob(inventory,{run,workflowSha}={}){
  const auxiliary=inventory.jobs.filter(j=>j.name!=='real-qa');
  assert.equal(real.length,1,'RETRY_REAL_JOB_NOT_UNIQUE');
  const reviewedSource=reviewedLogisticSource(run)||reviewedStage12BudgetSource(run);
+ const quotaCheckpoint=run?.conclusion==='failure'&&isSh91QuotaCheckpoint(run.head_sha,run.id,run.run_attempt);
  if(run?.head_sha===exactPairCheckpointSha&&run.head_sha!==workflowSha)
   assert.ok(reviewedExactPairCheckpoint(run),'RETRY_EXACT_PAIR_CHECKPOINT_IDENTITY_REQUIRED');
- if(run&&(run.head_sha===workflowSha||reviewedSource||reviewedExactPairCheckpoint(run))){
+ if(run?.head_sha===sh91QuotaCheckpointWorkflow&&run.head_sha!==workflowSha)
+  assert.ok(quotaCheckpoint,'RETRY_SH91_QUOTA_CHECKPOINT_IDENTITY_REQUIRED');
+ if(run&&(run.head_sha===workflowSha||reviewedSource||reviewedExactPairCheckpoint(run)||quotaCheckpoint)){
   assert.match(workflowSha,/^[a-f0-9]{40}$/,'RETRY_SOURCE_WORKFLOW_INVALID');
   assert.ok(validId(run.id)&&validId(run.run_attempt));
   assert.equal(run.repository?.full_name,web);assert.equal(run.head_repository?.full_name,web);
@@ -71,7 +74,12 @@ export function selectRetry({run,job,receipt,lock,runtime,workflowSha,now=Date.n
  verifyRuntime(receipt.before,receipt.after);
  let reuse;
  if(run.head_sha===workflowSha){assert.deepEqual(receipt.lock,lock);verifyRuntime(receipt.before,runtime);}
- else{reuse=verifyReuseGit({sourceWorkflowSha:run.head_sha,targetWorkflowSha:workflowSha,sourceLock:receipt.lock,targetLock:lock},git);if(reuse.backendReview)verifyReviewedBackendSource(reuse.backendReview,backendGit);verifyReuseRuntime(receipt.before,runtime,reuse);}
+ else{
+  reuse=verifyReuseGit({sourceWorkflowSha:run.head_sha,targetWorkflowSha:workflowSha,sourceLock:receipt.lock,targetLock:lock,sourceRunId:String(run.id),sourceAttempt:String(run.run_attempt)},git);
+  if(reuse.sourceRunId)assert.equal(run.conclusion,'failure','RETRY_SH91_QUOTA_CHECKPOINT_NOT_FAILED');
+  if(reuse.backendReview)verifyReviewedBackendSource(reuse.backendReview,backendGit);
+  verifyReuseRuntime(receipt.before,runtime,reuse);
+ }
  for(const p of [receipt.before,receipt.after])requireFreshTime(p.observedAt,Date.parse(run.run_started_at),Date.parse(run.updated_at));
  assert.ok(Date.parse(receipt.before.observedAt)<=Date.parse(receipt.after.observedAt));
  assert.deepEqual(Object.keys(receipt.outcomes).sort(),names.slice().sort());
