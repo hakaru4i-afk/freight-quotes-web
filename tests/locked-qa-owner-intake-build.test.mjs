@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -8,9 +8,9 @@ import {ownerIntakeWorkflowPinsDigest,reviewedOwnerIntakeWorkflowPins} from '../
 import {verifyQaPackageProof} from '../scripts/release/locked-qa-package.mjs';
 
 const reviewPath='release/owner-single-intake-build-review.v2.json';
-const callerPath='.github/workflows/owner-single-intake.yml';
-const reusablePath='.github/workflows/owner-single-intake-authority.yml';
-const repository='hakaru4i-afk/freight-quotes-web';
+const callerPath='.github/workflows/isolated-qa-oidc-browser.yml';
+const callerSource=readFileSync(new URL('../'+callerPath,import.meta.url),'utf8');
+const runNamePrefix='Isolated Owner single task intake';
 const lock={frontendSha:'e'.repeat(40),backendSha:'f'.repeat(40)};
 
 function fixture(t) {
@@ -26,17 +26,14 @@ function fixture(t) {
   git('init','-q');
   mkdirSync(join(root,'.github','workflows'),{recursive:true});
   mkdirSync(join(root,'release'));
-  write(reusablePath,'name: Synthetic proof fixture\non: workflow_call\n');
-  const reusableSha=commit('Synthetic reusable workflow');
-  const reusableBlob=git('rev-parse',reusableSha+':'+reusablePath);
-  const callerSource='jobs:\n  owner-single-intake:\n    uses: '+repository+'/'+reusablePath+'@'+reusableSha+'\n';
   write(callerPath,callerSource);
-  const review={schemaVersion:2,...lock,workflowId:12345,callerBlob:git('hash-object',callerPath),reusableSha,reusableBlob};
-  git('update-ref','refs/remotes/origin/main',reusableSha);
+  const caller=commit('Synthetic existing direct caller');
+  const review={schemaVersion:2,...lock,workflowId:418947981,callerBlob:git('hash-object',callerPath)};
+  git('update-ref','refs/remotes/origin/main',caller);
   return {root,review,callerSource,write,commit,git};
 }
 
-test('trusted current caller and reviewed immutable reusable bind the isolated package to one exact pair',t=>{
+test('the protected reviewed direct workflow binds the isolated package to one exact pair',t=>{
   const sample=fixture(t);
   const {root,review,git,write,commit}=sample;
   assert.equal(reviewedOwnerIntakeWorkflowPins(lock,root),undefined);
@@ -46,8 +43,7 @@ test('trusted current caller and reviewed immutable reusable bind the isolated p
   git('update-ref','refs/remotes/origin/main',head);
   const pins=reviewedOwnerIntakeWorkflowPins(lock,root);
   assert.deepEqual(pins,{workflowId:review.workflowId,workflowPath:callerPath,workflowSha:head,
-    jobWorkflowPath:reusablePath,jobWorkflowSha:review.reusableSha,
-    jobName:'owner-single-intake / intake',runNamePrefix:'Owner single CRM intake'});
+    jobName:'isolated-owner-task-intake',runNamePrefix});
   assert.equal(Object.isFrozen(pins),true);
   assert.equal(reviewedOwnerIntakeWorkflowPins({...lock,frontendSha:'a'.repeat(40)},root),undefined);
   assert.equal(reviewedOwnerIntakeWorkflowPins({...lock,backendSha:'b'.repeat(40)},root),undefined);
@@ -64,7 +60,7 @@ test('trusted current caller and reviewed immutable reusable bind the isolated p
   assert.notEqual(ownerIntakeWorkflowPinsDigest(pins),ownerIntakeWorkflowPinsDigest(next));
 });
 
-test('rejects a caller or child blob change, missing ancestry, or a separately reviewed mutable child ref',t=>{
+test('rejects a caller blob change, missing ancestry, wrong native ID or drifted direct job',t=>{
   const sample=fixture(t);
   const {root,review,git,write,commit}=sample;
   write(reviewPath,JSON.stringify(review));
@@ -79,16 +75,17 @@ test('rejects a caller or child blob change, missing ancestry, or a separately r
   assert.throws(()=>reviewedOwnerIntakeWorkflowPins(lock,root),/OWNER_INTAKE_WORKFLOW_BLOB_MISMATCH/);
 
   write(callerPath,sample.callerSource);
-  write(reviewPath,JSON.stringify({...review,reusableBlob:'a'.repeat(40)}));
-  const wrongReusable=commit('Synthetic mismatched reusable review');
-  git('update-ref','refs/remotes/origin/main',wrongReusable);
-  assert.throws(()=>reviewedOwnerIntakeWorkflowPins(lock,root),/OWNER_INTAKE_WORKFLOW_BLOB_MISMATCH/);
+  write(reviewPath,JSON.stringify({...review,workflowId:1}));
+  const wrongId=commit('Synthetic wrong workflow ID');
+  git('update-ref','refs/remotes/origin/main',wrongId);
+  assert.throws(()=>reviewedOwnerIntakeWorkflowPins(lock,root),/OWNER_INTAKE_BUILD_REVIEW_INVALID/);
 
-  write(callerPath,sample.callerSource.replace('@'+review.reusableSha,'@refs/heads/main'));
+  write(callerPath,sample.callerSource.replace(runNamePrefix,'Other single task title'));
   write(reviewPath,JSON.stringify({...review,callerBlob:git('hash-object',callerPath)}));
-  const floating=commit('Synthetic floating reusable reference');
+  const floating=commit('Synthetic wrong title on independently pinned bytes');
   git('update-ref','refs/remotes/origin/main',floating);
-  assert.throws(()=>reviewedOwnerIntakeWorkflowPins(lock,root),/OWNER_INTAKE_REUSABLE_PIN_MISMATCH/);
+  assert.throws(()=>reviewedOwnerIntakeWorkflowPins(lock,root),/OWNER_INTAKE_DIRECT_JOB_MISMATCH/);
+  assert.ok(callerSource.includes("inputs.diagnostic_mode == 'owner_task_intake' && 'Isolated Owner task intake'"));
 });
 
 test('ordinary QA proofs do not accept unexpected Owner intake pin metadata',()=>{
