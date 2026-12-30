@@ -556,3 +556,21 @@ Full source review, production promotion and the mandatory checks must be verifi
 on the resulting pair before publication.
 [Protected Staging attestation](https://github.com/hakaru4i-afk/freight-quotes-web/actions/runs/52392220676)
 · [Historical isolated E2E](https://github.com/hakaru4i-afk/freight-quotes-web/actions/runs/52513608247)
+
+## Candidate based on the published SH92 Frontend
+
+The new candidate is `df37acc9dc9b9142f94143f4f7e988051cf1145d` with tree
+`72b332db7ebdcf4703e0ebd58884289ee6bdb331`. Its sole parent is the Frontend commit
+served by SH92, `fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a`.
+[Candidate source diff](https://github.com/hakaru4i-afk/freight-quotes-web/compare/fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a...df37acc9dc9b9142f94143f4f7e988051cf1145d)
+
+The delta keeps SH92's on-demand refresh behavior and removes the remaining
+periodic requests from the Staging sidecars and Manual access monitor. It carries
+the reviewed scoring logic and Owner classification flow. Manual Staging retains
+the deadline-only handoff where its canonical API supports that contract.
+
+Local validation passed 22 focused tests, including access denial and session
+revocation. The protected packager's offline Manual source check passed against
+the complete candidate Pages inventory. The integration branch retains the exact
+candidate and adds this provenance entry to the development tree. The candidate
+still requires independent source selection and acceptance as a new pair.
