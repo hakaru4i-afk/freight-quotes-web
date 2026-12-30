@@ -158,7 +158,7 @@ test('guarded Storage rollback only accepts the reviewed active baseline and its
  const planned={ownerIntakeWorkflowPinsSha256:digest('owner workflow pins'),fqR01SchemaRequired:false};
  const oldApi='reviewed guarded API bytes',oldConfig='{}';
  const review={
-  schemaVersion:1,scope:'isolated-storage-all-application-put-rollback',project:qaProject,
+  schemaVersion:1,scope:'isolated-storage-all-application-write-rollback',project:qaProject,
   apiFunction:qaFunction,qaRun,frontendSha:'1'.repeat(40),backendSha:'2'.repeat(40),
   apiDeploymentId:[qaProject,id,100].join('_'),apiBundleSha256:digest('guarded provider bundle'),
   entrySha256:digest(oldApi),configSha256:digest(oldConfig),

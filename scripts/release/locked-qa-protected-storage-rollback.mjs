@@ -25,7 +25,7 @@ function readReview(root) {
   const [project,id,version,extra] = typeof review?.apiDeploymentId==='string' ?
     review.apiDeploymentId.split('_') : [];
   requireCheck(review && Object.keys(review).length===fields.length && fields.every(key=>Object.hasOwn(review,key)) &&
-    review.schemaVersion===1 && review.scope==='isolated-storage-all-application-put-rollback' &&
+    review.schemaVersion===1 && review.scope==='isolated-storage-all-application-write-rollback' &&
     review.project===qaProject && review.apiFunction===qaFunction && review.qaRun===qaRun && project===qaProject &&
     /^[a-f0-9-]{36}$/.test(id??'') && /^[1-9][0-9]{0,14}$/.test(version??'') && extra===undefined &&
     [review.frontendSha,review.backendSha].every(value=>typeof value==='string'&&sha40.test(value)&&!/^0+$/.test(value)) &&
@@ -34,7 +34,7 @@ function readReview(root) {
   return review;
 }
 
-// The reviewed active baseline must equivalently guard every application PUT
+// The reviewed active baseline must guard uploads and legacy deletions
 // covered by the selected package. The review pins its actual served bytes;
 // a Task2-only draft or the old unguarded archive cannot satisfy this contract.
 export function requireGuardedStorageRollback(planned,snapshot,{origin,root=releaseRoot}={}) {
