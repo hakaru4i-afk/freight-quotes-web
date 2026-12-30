@@ -126,3 +126,21 @@ test('pending artifacts, absent cleanup, changed runtime and unreviewed Git chan
   assert.throws(()=>selectRetry({...input,git:exactGit({extra:[['M',path]]})}),/REUSE_SH91_QUOTA_UNREVIEWED_TRANSITION/);
  assert.throws(()=>selectRetry({...input,git:exactGit({brokenAncestry:true})}),/UNREVIEWED_DESCENT/);
 });
+
+test('the incomplete selected retry is neither a fresh base nor a completed retry',()=>{
+ const retryRun={...run,id:52642414033,head_sha:'9cdbf70d51b57b232803b0c23c6dbef7d365447d'};
+ const retryJobs=jobs.map(entry=>({...entry,run_id:retryRun.id,head_sha:retryRun.head_sha}));
+ assert.throws(()=>selectRealQaJob(inventory(retryJobs),{run:retryRun,workflowSha:target}),/RETRY_UNEXPECTED_AUXILIARY_JOB/);
+
+ const incompleteJob={...retryJobs[0],steps:real.steps.map(step=>step.name==='Record exact full-run retry source'?{...step,conclusion:'skipped'}:step)};
+ const retryReceipt={...receipt,kind:'selected-retry-result-v1',runId:String(retryRun.id),workflowSha:retryRun.head_sha};
+ const retryInput={...input,run:retryRun,job:incompleteJob,receipt:retryReceipt,workflowSha:retryRun.head_sha};
+ assert.throws(()=>selectRetry(retryInput),/RETRY_SOURCE_STEP_NOT_PASSED:Record exact full-run retry source/);
+ assert.throws(()=>selectRetry({...retryInput,job:retryJobs[0]}),/full-retry-source-v1/);
+
+ const plan=selectRetry({...input,git:exactGit()});
+ const partial=Object.fromEntries(Object.keys(outcomes).map(name=>[name,plan.retry.includes(name)?'success':'skipped']));
+ Object.assign(partial,{MAP50:'failure',SITE_AUDIT:'skipped'});
+ assert.throws(()=>verifySelectedOutcomes(plan,partial),/RETRY_REQUIRED_GROUP_NOT_PASSED/);
+ assert.throws(()=>reconcileGroups(outcomes,partial,plan),/QA_RETRY_NOT_PASSED:MAP50/);
+});
