@@ -127,7 +127,10 @@ test('both read-only modes verify exact archive with no bearer issuance or callb
     assert.equal(result.productionAuthorized,false);
     assert.equal(result.adapterSlug,'freight-owner-467-external-dispatch-qa');
     assert.equal(reads.filter(read=>read===api+'/actions/runs/45').length,2);
-    assert.ok(!reads.some(read=>read.includes('token.actions.githubusercontent.com')||read.includes('would-be-unsafe.invalid')));
+    assert.ok(!reads.some(url=>{
+      const {hostname}=new URL(url);
+      return hostname==='token.actions.githubusercontent.com'||hostname==='would-be-unsafe.invalid';
+    }));
   }
 });
 
@@ -166,7 +169,10 @@ test('invalid principal, wrong source archive, digest or branch never reaches OI
     [{proofPatch:{issueId:552}},/TASK_SCOPE/],[{sourcePatch:{triggering_actor:{...owner,id:1}}},/SOURCE_RUN/]]){
     const {invoke,reads}=fixture('reserve',changes);
     await assert.rejects(invoke(async()=>assert.fail('wrong evidence should never invoke callback')),expected);
-    assert.ok(!reads.some(read=>read.includes('token.actions.githubusercontent.com')||read.includes('unsafe.invalid')));
+    assert.ok(!reads.some(url=>{
+      const {hostname}=new URL(url);
+      return hostname==='token.actions.githubusercontent.com'||hostname==='unsafe.invalid';
+    }));
   }
 });
 
@@ -183,7 +189,7 @@ test('both actions post the verified ZIP to one purpose-specific Staging route a
     assert.equal(result.callbackInvoked,true);
     assert.equal(result.productionAuthorized,false);
     assert.equal(posts.length,1);
-    assert.equal(reads.filter(url=>url.includes('token.actions.githubusercontent.com')).length,1);
+    assert.equal(reads.filter(url=>new URL(url).hostname==='token.actions.githubusercontent.com').length,1);
     assert.doesNotMatch(JSON.stringify(result),/synthetic\.signed\.identity|synthetic-read-token|synthetic-request-token/);
   }
 });
@@ -222,6 +228,6 @@ test('one send at most on uncertain, rejected, malformed, oversized or incorrect
       return true;
     });
     assert.equal(posts.length,1);
-    assert.ok(!reads.some(url=>url.startsWith('https://unsafe.invalid')));
+    assert.ok(!reads.some(url=>new URL(url).hostname==='unsafe.invalid'));
   }
 });
