@@ -1,9 +1,10 @@
-import {readFileSync,writeFileSync} from 'node:fs';
+import {lstatSync,mkdirSync,readFileSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
 import {isAbsolute,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {setTimeout as delay} from 'node:timers/promises';
 import {sha40,web} from './locked-release.mjs';
 import {createOwner467BotSinkVerifier} from './owner-467-bot-sink.mjs';
-import {createOwner467RunnerLauncher} from './owner-467-runner-launcher.mjs';
+import {createOwner467RunnerLauncher,owner467RunnerDispatchArtifact,owner467RunnerDispatchMember} from './owner-467-runner-launcher.mjs';
 import {createOwner467RunnerStageAdapters} from './owner-467-runner-stage-https.mjs';
 import {bot,branch,check,createOwner467RunnerGitHub,githubApi,githubUtc,matchingRepository,owner,positive,workflowPaths}
   from './owner-467-runner-github.mjs';
@@ -15,6 +16,9 @@ const main='refs/heads/main';
 const integer=/^[1-9][0-9]{0,15}$/;
 const hash=/^[a-f0-9]{64}$/;
 const sinkMember='owner-467-bot-handoff.json';
+const launcherJob='launch-owner-467 / authorize-launch';
+const launcherAuthorityPath='.github/workflows/owner-467-runner-authority.yml';
+const launcherAckWaits=[0,2000,4000,8000,16000,22000,28000];
 const routes=Object.freeze({
   launch:{job:'authorize-launch',title:'Owner 467 runner dispatch / ',confirmation:'DISPATCH OWNER 467 IN QA',
     inputKeys:['source_run_id','artifact_id','confirmation']},
@@ -55,7 +59,7 @@ function context(action,env,event){
     const launcherRunId=numeric(inputs.source_launcher_run_id);
     check(typeof inputs.nonce==='string'&&/^[A-Za-z0-9_-]{22,128}$/.test(inputs.nonce)&&launcherRunId!==runId&&
       typeof env.RUNNER_TEMP==='string'&&isAbsolute(env.RUNNER_TEMP),'SINK_INPUT_UNVERIFIED');
-    return {head,runId};
+    return {head,runId,launcherRunId};
   }
   check(inputs.confirmation===mode.confirmation,'CONFIRMATION_UNVERIFIED');
   const sourceRunId=numeric(inputs.source_run_id),artifactId=numeric(inputs.artifact_id);
@@ -149,33 +153,123 @@ async function currentBranch(github,head){
     ref.object.sha===head,'CURRENT_HANDOFF_UNVERIFIED');
 }
 
-async function requireCompletedLauncher(github,scope,pins){
+async function launcherRun(github,scope,pins){
   const id=scope.launcherRunId;
-  const [run,list]=await Promise.all([github.read(runPath(id)),github.read(jobsPath(id))]);
+  const run=await github.read(runPath(id));
   check(runIdentity(run,{id,path:workflowPaths.launch,workflowId:pins.runnerWorkflowId,principal:owner,head:scope.head,
-    title:routes.launch.title+id})&&run.status==='completed'&&run.conclusion==='success','LAUNCHER_RUN_UNVERIFIED');
-  const jobs=exactJobs(list,run);
-  const found=jobs.filter(job=>job.name==='launch-owner-467 / authorize-launch'&&job.status==='completed'&&job.conclusion==='success');
-  check(found.length===1&&jobs.every(job=>job===found[0]||(job.status==='completed'&&job.conclusion==='skipped')),
-    'LAUNCHER_JOB_UNVERIFIED');
+    title:routes.launch.title+id}),'LAUNCHER_RUN_UNVERIFIED');
+  return run;
 }
 
-export async function runOwner467RunnerEntrypoint({action,env,event,fetcher=fetch,now=Date.now,wait,saveReceipt=writeFileSync}){
-  const scope=context(action,env,event);
+function completedLauncherJob(run,list){
+  check(run.status==='completed'&&run.conclusion==='success','LAUNCHER_RUN_UNVERIFIED');
+  const jobs=exactJobs(list,run);
+  const found=jobs.filter(job=>job.name===launcherJob&&job.status==='completed'&&job.conclusion==='success');
+  check(found.length===1&&jobs.every(job=>job===found[0]||(job.status==='completed'&&job.conclusion==='skipped')),
+    'LAUNCHER_JOB_UNVERIFIED');
+  return found[0];
+}
+
+async function requireCompletedLauncher(github,scope,pins){
+  const [run,list]=await Promise.all([launcherRun(github,scope,pins),github.read(jobsPath(scope.launcherRunId))]);
+  completedLauncherJob(run,list);
+}
+
+async function waitForLauncherAcknowledgement(github,scope,pins,now,wait){
+  const deadline=now()+90000;
+  // The launcher needs only the bot run identity to record the ACK. The bot
+  // can wait for that step in GitHub without polling the Stage endpoint.
+  for(const ms of launcherAckWaits){
+    check(now()+ms<deadline,'LAUNCHER_ACK_TIMEOUT');
+    if(ms>0)await wait(ms);
+    const run=await launcherRun(github,scope,pins);
+    const references=run.referenced_workflows;
+    const pendingReference=run.status==='in_progress'&&
+      (references===undefined||(Array.isArray(references)&&references.length===0));
+    check(pendingReference||(Array.isArray(references)&&references.length===1&&
+      references[0]?.path===web+'/'+launcherAuthorityPath+'@'+pins.launcherJobSha&&
+      references[0].sha===pins.launcherJobSha),'LAUNCHER_PIN_UNVERIFIED');
+    if(run.status==='completed'){
+      const job=completedLauncherJob(run,await github.read(jobsPath(run.id)));
+      const requiredSteps=['Submit one protected Owner 467 dispatch to isolated QA',archiveSources.sink.upload,
+        'Acknowledge the verified Owner 467 dispatch in isolated QA'];
+      const steps=Array.isArray(job.steps)?job.steps.filter(step=>requiredSteps.includes(step?.name)):[];
+      check(steps.length===requiredSteps.length&&steps.every((step,index)=>step.name===requiredSteps[index]&&
+        step.status==='completed'&&step.conclusion==='success'),'LAUNCHER_ACK_STEPS_UNVERIFIED');
+      check(now()<deadline,'LAUNCHER_ACK_TIMEOUT');
+      return;
+    }
+    check(run.status==='in_progress'&&run.conclusion===null,'LAUNCHER_RUN_UNVERIFIED');
+  }
+  check(false,'LAUNCHER_ACK_TIMEOUT');
+}
+
+function launchFiles(env,runId){
+  check(typeof env.RUNNER_TEMP==='string'&&isAbsolute(env.RUNNER_TEMP),'RUNNER_TEMP_UNVERIFIED');
+  const directory=join(env.RUNNER_TEMP,'owner-467-dispatch-'+runId);
+  const privateDirectory=join(env.RUNNER_TEMP,'owner-467-dispatch-state-'+runId);
+  return {directory,privateDirectory,pending:join(privateDirectory,'pending-ack.json'),claimed:join(privateDirectory,'claimed-ack.json'),
+    receipt:join(directory,owner467RunnerDispatchMember)};
+}
+
+function consumePending(files){
+  try{
+    // Both paths are inside the private directory made before reservation.
+    // There is no second claimant after this atomic rename.
+    renameSync(files.pending,files.claimed);
+    try{
+      const state=lstatSync(files.claimed);
+      check(state.isFile()&&state.size>0&&state.size<=4096,'PENDING_ACK_UNVERIFIED');
+      return JSON.parse(readFileSync(files.claimed,'utf8'));
+    }finally{unlinkSync(files.claimed);}
+  }catch{throw Error('OWNER_467_RUNNER_ENTRY_PENDING_ACK_UNVERIFIED');}
+}
+
+async function uploadedDispatch(github,scope,artifactId,now){
+  const records=await github.read(runPath(scope.runId)+'/artifacts?per_page=100');
+  const artifacts=records?.artifacts;
+  const artifact=artifacts?.[0];
+  const origin=artifact?.workflow_run;
+  const observed=now();
+  check(Array.isArray(artifacts)&&artifacts.length===1&&records.total_count===1&&artifact.id===artifactId&&
+    artifact.name===owner467RunnerDispatchArtifact&&artifact.expired===false&&githubUtc(artifact.created_at)<=observed&&
+    githubUtc(artifact.expires_at)>observed&&positive(artifact.size_in_bytes)&&artifact.size_in_bytes<=65536&&
+    /^sha256:[a-f0-9]{64}$/.test(artifact.digest??'')&&origin?.id===scope.runId&&origin.head_sha===scope.head&&
+    origin.head_branch==='main'&&origin.repository_id===1437417858&&origin.head_repository_id===1437417858,'DISPATCH_ARTIFACT_UNVERIFIED');
+  return (await github.archive(artifact,owner467RunnerDispatchMember)).proof;
+}
+
+export async function runOwner467RunnerEntrypoint({action,env,event,fetcher=fetch,now=Date.now,wait=delay,saveReceipt=writeFileSync}){
+  const scope=context(action==='launch-ack'?'launch':action,env,event);
   const github=createOwner467RunnerGitHub({env,fetcher});
   const reviewed=await github.reviewPins(scope.head);
-  const stage=createOwner467RunnerStageAdapters(fetcher,wait);
-  if(action==='launch'){
-    const source=await sourceArchive(github,'restore',scope,reviewed,now);
-    verifyRestore(source.proof,scope);
+  const stage=createOwner467RunnerStageAdapters(fetcher);
+  if(action==='launch'||action==='launch-ack'){
+    const files=launchFiles(env,scope.runId);
     const launch=createOwner467RunnerLauncher({reviewed,readGitHub:github.read,requestOidc:github.requestOidc,
       reserve:stage.reserve,acknowledge:stage.acknowledge,postGitHub:fetcher,now,wait});
-    return launch({env,event,source:{sourceRunId:scope.sourceRunId,artifactId:scope.artifactId,archiveBytes:source.bytes}});
+    if(action==='launch-ack'){
+      const artifactId=numeric(env.OWNER_467_DISPATCH_ARTIFACT_ID);
+      const pending=consumePending(files);
+      const artifact=await uploadedDispatch(github,scope,artifactId,now);
+      return launch.confirm({env,event,pending,artifact});
+    }
+    const source=await sourceArchive(github,'restore',scope,reviewed,now);
+    verifyRestore(source.proof,scope);
+    mkdirSync(files.directory,{mode:0o700});
+    mkdirSync(files.privateDirectory,{mode:0o700});
+    const {pending,published}=await launch.send({env,event,
+      source:{sourceRunId:scope.sourceRunId,artifactId:scope.artifactId,archiveBytes:source.bytes}});
+    writeFileSync(files.pending,JSON.stringify(pending)+'\n',{flag:'wx',mode:0o600});
+    writeFileSync(files.receipt,JSON.stringify(published)+'\n',{flag:'wx',mode:0o600});
+    return Object.freeze({status:'OWNER_467_GITHUB_DISPATCH_RECEIPT_READY',launcherRunId:scope.runId,
+      sinkRunId:published.sinkRunId,dispatchFinalized:false,productionAuthorized:false});
   }
 
   if(action==='sink'){
     const verify=createOwner467BotSinkVerifier({reviewed:{workflowId:reviewed.sinkWorkflowId,workflowSha:scope.head},
-      readGitHub:github.read,requestOidc:github.requestOidc,readEligibility:stage.readEligibility});
+      readGitHub:github.read,requestOidc:github.requestOidc,readEligibility:stage.readEligibility,
+      waitForLauncherAcknowledgement:()=>waitForLauncherAcknowledgement(github,scope,reviewed,now,wait)});
     const proof=await verify({env,event});
     saveReceipt(join(env.RUNNER_TEMP,sinkMember),JSON.stringify(proof)+'\n',{flag:'wx',mode:0o600});
     return proof;

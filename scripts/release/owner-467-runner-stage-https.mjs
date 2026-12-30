@@ -1,4 +1,3 @@
-import {setTimeout as delay} from 'node:timers/promises';
 import {requireCheck} from './locked-release.mjs';
 
 const base='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-owner-467-runner-dispatch-qa';
@@ -60,8 +59,8 @@ async function boundedJson(response,status=200){
 
 // These callbacks implement the launcher and sink transport contracts. The
 // launcher and sink independently verify their corresponding receipt fields.
-export function createOwner467RunnerStageAdapters(fetcher=fetch,wait=delay){
-  check(typeof fetcher==='function'&&typeof wait==='function','CONFIGURATION_UNVERIFIED');
+export function createOwner467RunnerStageAdapters(fetcher=fetch){
+  check(typeof fetcher==='function','CONFIGURATION_UNVERIFIED');
 
   async function post(action,token,body,headers={}){
     const endpoint=endpoints[action];
@@ -99,19 +98,12 @@ export function createOwner467RunnerStageAdapters(fetcher=fetch,wait=delay){
       return post('ack',input.oidcToken,
         JSON.stringify({nonce,requestDigest,dispatchKey,epoch,githubStatus,postedAtMs,acknowledgedAtMs,githubResponseBase64}));
     },
-    async readEligibility(input){
+    readEligibility(input){
       check(exactFields(input,['oidcToken','nonce','launcherRunId','sinkRunId'])&&typeof input.nonce==='string'&&
         opaqueNonce.test(input.nonce)&&positive(input.launcherRunId)&&positive(input.sinkRunId)&&
         input.sinkRunId!==input.launcherRunId,'ELIGIBILITY_REQUEST_UNVERIFIED');
       const {nonce,launcherRunId,sinkRunId}=input;
-      const body=JSON.stringify({nonce,launcherRunId,sinkRunId});
-      for(let attempt=0;;attempt++){
-        try {return await post('eligible',input.oidcToken,body);}
-        catch(error){
-          if(attempt===2||error?.message!=='OWNER_467_STAGE_HTTPS_ACK_PENDING')throw error;
-          await wait(1500*(attempt+1));
-        }
-      }
+      return post('eligible',input.oidcToken,JSON.stringify({nonce,launcherRunId,sinkRunId}));
     },
     finalize(input){
       check(exactFields(input,['oidcToken','sourceRunId','launcherRunId','artifactId','archiveBytes'])&&

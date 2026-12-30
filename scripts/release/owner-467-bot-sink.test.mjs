@@ -29,9 +29,10 @@ const eligible={status:'OWNER_467_BOT_HANDOFF_ELIGIBLE',sinkRunId,launcherRunId,
   requestDigest,branch,phase:'1',epoch:'2',productionAuthorized:false};
 const runPath='/actions/runs/'+sinkRunId;
 const jobsPath=runPath+'/attempts/1/jobs?per_page=100';
+const acknowledgedLauncher=[runPath,jobsPath,'launcher-ack',runPath,jobsPath];
 
-function fixture({runPatch={},jobPatch={},secondJobPatch={},extraJob=false,eligibilityPatch={},issuePatch={},refPatch={},
-  mainPatch={},token=oidcToken,eligibilityFailure=false,oidcFailure=false}={}){
+function fixture({runPatch={},jobPatch={},secondJobPatch={},thirdJobPatch={},extraJob=false,eligibilityPatch={},issuePatch={},refPatch={},
+  mainPatch={},token=oidcToken,eligibilityFailure=false,oidcFailure=false,launcherFailure=false}={}){
   const calls=[];
   let jobsReads=0;
   const verify=createOwner467BotSinkVerifier({reviewed,
@@ -40,7 +41,7 @@ function fixture({runPatch={},jobPatch={},secondJobPatch={},extraJob=false,eligi
       if(route===runPath)return {...run,...runPatch};
       if(route===jobsPath){
         jobsReads++;
-        const entries=[{...job,...jobPatch,...(jobsReads===2?secondJobPatch:{})}];
+        const entries=[{...job,...jobPatch,...(jobsReads===2&&secondJobPatch),...(jobsReads===3&&thirdJobPatch)}];
         if(extraJob)entries.push({...job,id:jobId+1});
         return {total_count:entries.length,jobs:entries};
       }
@@ -51,6 +52,10 @@ function fixture({runPatch={},jobPatch={},secondJobPatch={},extraJob=false,eligi
         ...issuePatch};
       if(route==='/git/ref/heads/'+branch)return {ref:'refs/heads/'+branch,object:{type:'commit',sha:reviewed.workflowSha},...refPatch};
       assert.fail('unexpected GitHub path');
+    },
+    async waitForLauncherAcknowledgement(){
+      calls.push('launcher-ack');
+      if(launcherFailure)throw Error('OWNER_467_RUNNER_ENTRY_LAUNCHER_ACK_TIMEOUT');
     },
     async requestOidc(audience){
       calls.push('oidc');
@@ -71,7 +76,7 @@ function fixture({runPatch={},jobPatch={},secondJobPatch={},extraJob=false,eligi
 test('real bot role and native jobs precede one signed eligibility request and read-only handoff evidence',async()=>{
   const f=fixture();
   const proof=await f.verify();
-  assert.deepEqual(f.calls,[runPath,jobsPath,'oidc','eligibility','/branches/main','/issues/467','/git/ref/heads/'+branch,runPath,jobsPath]);
+  assert.deepEqual(f.calls,[...acknowledgedLauncher,'oidc','eligibility','/branches/main','/issues/467','/git/ref/heads/'+branch,runPath,jobsPath]);
   assert.deepEqual(proof,{status:'OWNER_467_BOT_HANDOFF_READBACK_VERIFIED',issueId:6864729242,issueNumber:467,branch,
     workflowSha:reviewed.workflowSha,launcherRunId,sinkRunId,jobId,requestDigest,phase:'1',epoch:'2',
     githubWrites:0,crmWrites:0,dispatchFinalized:false,productionAuthorized:false});
@@ -110,6 +115,15 @@ test('cannot mint a token for a different native workflow, source tree, actor or
   }
 });
 
+test('a failed launcher wait or a changed sink job cannot request an eligibility token',async()=>{
+  const failed=fixture({launcherFailure:true});
+  await assert.rejects(failed.verify(),/LAUNCHER_ACK_TIMEOUT/);
+  assert.deepEqual(failed.calls,[runPath,jobsPath,'launcher-ack']);
+  const changed=fixture({secondJobPatch:{id:jobId+1}});
+  await assert.rejects(changed.verify(),/GITHUB_JOB_CHANGED/);
+  assert.deepEqual(changed.calls,acknowledgedLauncher);
+});
+
 test('an opaque nonce never substitutes for the eligibility ACK bound to this launcher and exact sink run',async()=>{
   for(const eligibilityPatch of [
     {status:'PENDING_ACK'},{sinkRunId:sinkRunId+1},{launcherRunId:launcherRunId+1},{nonce:'a'.repeat(32)},
@@ -118,15 +132,15 @@ test('an opaque nonce never substitutes for the eligibility ACK bound to this la
   ]){
     const f=fixture({eligibilityPatch});
     await assert.rejects(f.verify(),/ELIGIBILITY_UNVERIFIED/);
-    assert.deepEqual(f.calls,[runPath,jobsPath,'oidc','eligibility']);
+    assert.deepEqual(f.calls,[...acknowledgedLauncher,'oidc','eligibility']);
   }
 });
 
 test('authority failures never disclose the bearer or nonce and never read a branch',async()=>{
   for(const [opts,error,expected] of [
-    [{oidcFailure:true},/OIDC_REQUEST_FAILED/,[runPath,jobsPath,'oidc']],
-    [{token:'not-signed'},/OIDC_TOKEN_UNVERIFIED/,[runPath,jobsPath,'oidc']],
-    [{eligibilityFailure:true},/ELIGIBILITY_READ_FAILED/,[runPath,jobsPath,'oidc','eligibility']]
+    [{oidcFailure:true},/OIDC_REQUEST_FAILED/,[...acknowledgedLauncher,'oidc']],
+    [{token:'not-signed'},/OIDC_TOKEN_UNVERIFIED/,[...acknowledgedLauncher,'oidc']],
+    [{eligibilityFailure:true},/ELIGIBILITY_READ_FAILED/,[...acknowledgedLauncher,'oidc','eligibility']]
   ]){
     const f=fixture(opts);
     await assert.rejects(f.verify(),err=>{
@@ -147,7 +161,7 @@ test('the reviewed main, open Owner issue, canonical branch and still-current na
     await assert.rejects(f.verify(),/NATIVE_BRANCH_UNVERIFIED/);
     assert.equal(f.calls.filter(x=>x==='eligibility').length,1);
   }
-  const f=fixture({secondJobPatch:{id:jobId+1}});
+  const f=fixture({thirdJobPatch:{id:jobId+1}});
   await assert.rejects(f.verify(),/GITHUB_JOB_CHANGED/);
   assert.equal(f.calls.filter(x=>x==='eligibility').length,1);
 });

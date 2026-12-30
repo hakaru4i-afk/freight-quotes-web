@@ -63,19 +63,13 @@ test('only the four fixed POST routes receive their respective signed-purpose be
   assert.doesNotMatch(requests[1].options.body+requests[2].options.body,/(?:oidcToken|githubResponseBytes)/);
 });
 
-test('only a pending read-only ACK can be checked again, up to three requests',async()=>{
-  let requests=0;
-  const waits=[];
-  const adapters=createOwner467RunnerStageAdapters(async()=>{
-    requests++;
-    return Response.json({error:'RUNNER_ACK_PENDING'},{status:409});
-  },async delay=>{waits.push(delay);});
+test('a pending ACK never triggers repeated Stage eligibility, acknowledgment or finalization requests',async()=>{
+  const {adapters,requests}=fixture(()=>Response.json({error:'RUNNER_ACK_PENDING'},{status:409}));
   await assert.rejects(adapters.readEligibility(eligible),/ACK_PENDING/);
-  assert.equal(requests,3);
-  assert.deepEqual(waits,[1500,3000]);
+  assert.equal(requests.length,1);
   await assert.rejects(adapters.acknowledge(ack),/HTTP_UNVERIFIED/);
   await assert.rejects(adapters.finalize(finalize),/HTTP_UNVERIFIED/);
-  assert.equal(requests,5);
+  assert.equal(requests.length,3);
 });
 
 test('invalid scope, extra input, malformed bearer or wrong OIDC purpose cannot make an HTTPS request',async()=>{

@@ -10,10 +10,11 @@ import {decodeOwner467Archive,downloadOwner467VerifiedArchive} from './owner-467
 
 const repoId=1437417858,ownerId=349383214,owner='hakaru4i-afk',schema='freight_qa_rc20261110';
 const slug='freight-owner-467-runner-dispatch-qa';
-const backendSha='26452864a2310982d33738302b7615aa372619a3';
-const registeredSha='c7adbacec23a8e362d4b54d8a92bf22aca6016f4';
-const reusableSha='1c1f949d8f0fbbcc5cfeda5cf59d8cbe509f373d';
-const entrypointSha='05f5825f4dc84cb2878ba7be211014f802bcc1be';
+const backendSha='a185e97939b0f135835a7422a4b2d8aec0f660c3';
+const historicalBackendSha='26452864a2310982d33738302b7615aa372619a3';
+const registeredSha='7f4c0c4121d18f682f0917f2cd3bc49652b6c301';
+const reusableSha='15f2420c9fd841537f2f0b26925da2ec35add08c';
+const entrypointSha='1ca2830245af28f1e7493474648f0c156b362b61';
 const filename='owner-467-runner-adapter-install.yml',workflow='.github/workflows/'+filename,jobName='install-owner-467-runner-adapter';
 const runName=id=>`Owner 467 QA adapter install / ${id}`;
 const initialInstallation=Object.freeze({runId:52689341267,runNumber:3,jobId:163062089823,head:'35f42b2fa538d4f1f9a3c7a2255744ab1d3f6036',
@@ -22,7 +23,9 @@ const previousRebind=Object.freeze({runId:52690654988,runNumber:4,jobId:16306638
   artifactId:18216685284,digest:'sha256:080a21005bef52dd6852ecb237a8b197d23f7b80925374b87648c90039b7e01f',size:580});
 const branchRecoveryRebind=Object.freeze({runId:52692791431,runNumber:5,jobId:163073330137,head:'1f6017d66a04504534af7449e2c74f1f7790da16',
   artifactId:18217120931,digest:'sha256:fc43d5465adc76bfa929924d1a6791d4726fdab8cd8a36714650877412465d94',size:580});
-const reviewedHistory=[initialInstallation,previousRebind,branchRecoveryRebind];
+const regionalOidcRebind=Object.freeze({runId:52694215306,runNumber:6,jobId:163078006854,head:'2bcceae020f6d3fdf61dfeb4ee2559dc0b2c3dc0',
+  artifactId:18217351279,digest:'sha256:c1fa432f754bc81e4ba2399b10b45544e4f123e4fbafa7b3ad6a511a9552f0c1',size:580});
+const reviewedHistory=[initialInstallation,previousRebind,branchRecoveryRebind,regionalOidcRebind];
 const sourceStep='Verify the exact protected source checkouts';
 const toolStep='Prepare the pinned adapter build tool';
 const buildStep='Build two isolated Owner runner adapter packages';
@@ -35,13 +38,13 @@ const controlFiles=[workflow,'scripts/release/owner-467-runner-adapter-install-c
   'scripts/release/owner-467-runner-github.mjs','scripts/release/locked-qa-runtime.mjs','scripts/release/locked-release.mjs',
   'tests/task12-ci-environment-policy.mjs'];
 const registered=[
-  ['owner-467-runner-dispatch.yml',473918043,'Owner 467 protected QA runner dispatch','d8c3eda08f3fa60e85a3ac64f43d30249c6d0ce4'],
-  ['owner-467-bot-sink.yml',473918038,'Owner 467 protected QA bot handoff','fe8d92910198142dd8cf775112f84c2d2c39930c'],
-  ['owner-467-runner-finalize.yml',473918047,'Owner 467 protected QA runner finalization','2a8bc46acd913e76c7332d732fc4e540b937dd0d']
+  ['owner-467-runner-dispatch.yml',473918043,'Owner 467 protected QA runner dispatch','5e2591f75115b438cfededc04a2633083c95c5a8'],
+  ['owner-467-bot-sink.yml',473918038,'Owner 467 protected QA bot handoff','d532e1af8f72c2e1eabc43cd7eaec8f10c173a9f'],
+  ['owner-467-runner-finalize.yml',473918047,'Owner 467 protected QA runner finalization','dd9cb1a43003798b8d02152ad3408eb5c445d4c3']
 ];
 const reused=[
-  ['owner-467-runner-authority.yml','e146954b907dcf8a634fbc1b26c7e57212db82c6'],
-  ['owner-467-runner-finalize-authority.yml','46e0dee89fa83ec84287695770d72493984d3327']
+  ['owner-467-runner-authority.yml','ee884b983d974d0a0872ed28e0895bb69d3615b3'],
+  ['owner-467-runner-finalize-authority.yml','ec4d7b9c193d8018b356d70813dbebf67428bf64']
 ];
 const adapterSource='src/owner-467-runner-dispatch-qa/';
 const backendFiles=[...['deno.json','evidence.mjs','handler.mjs','index.ts'].map(name=>adapterSource+name),
@@ -313,7 +316,7 @@ async function readPriorReceipt(artifact,token,fetcher){
   const archive=await downloadOwner467VerifiedArchive(artifact,token,fetcher);
   const receipt=decodeOwner467Archive(archive,'install-receipt.json');
   check(receipt?.status==='OWNER_467_RUNNER_ADAPTER_INSTALLED'&&receipt.project===qaProject&&receipt.schema===schema&&
-    receipt.slug===slug&&receipt.sourceCommit===backendSha&&receipt.adapterReadbackVerified===true&&receipt.productionAuthorized===false&&
+    receipt.slug===slug&&receipt.sourceCommit===historicalBackendSha&&receipt.adapterReadbackVerified===true&&receipt.productionAuthorized===false&&
     typeof receipt.id==='string'&&Number.isSafeInteger(receipt.version)&&receipt.version>=0,'PRIOR_ARTIFACT_UNVERIFIED');
   return receipt;
 }
