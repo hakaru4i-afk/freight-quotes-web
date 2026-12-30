@@ -39,7 +39,7 @@ function fixture({driftBeforeCreate=false}={}){
   const responses=new Map([
     ['branches/main',{name:'main',protected:true,commit:{sha:head}}],
     ['actions/workflows/'+filename,{id:845,name:'Install isolated Owner 467 runner adapter',path:workflow,state:'active'}],
-    ['actions/workflows/845/runs?branch=main&event=workflow_dispatch&per_page=50',list('workflow_runs',[activeRun,priorRun])],
+    ['actions/workflows/845/runs?per_page=50',list('workflow_runs',[activeRun,priorRun])],
     ['actions/runs/802',activeRun],['actions/runs/801/attempts/1',priorRun],['actions/runs/801/attempts/1/jobs?per_page=100',list('jobs',[priorJob])],
     ...installations.map(([name,id,title])=>['actions/workflows/'+name,{id,name:title,path:'.github/workflows/'+name,state:'active'}])
   ]);
@@ -136,7 +136,7 @@ test('wrong current protected workflow, repo, actor, or exact native job fail be
 
 test('native history must be complete and earlier first attempts must prove the create step was skipped',async()=>{
   for(const [modify,code] of [
-    [f=>{const list=f.responses.get('actions/workflows/845/runs?branch=main&event=workflow_dispatch&per_page=50');
+    [f=>{const list=f.responses.get('actions/workflows/845/runs?per_page=50');
       list.workflow_runs.pop();list.total_count--;},/INSTALL_HISTORY_GAP/],
     [f=>{f.priorJob.steps[0].conclusion='failure';},/PRIOR_CREATE_POSSIBLE/],
     [f=>{f.responses.get('actions/runs/801/attempts/1').run_attempt=2;},/HISTORY_UNCONFIRMED|PRIOR_INSTALL_RUN_UNCONFIRMED/],
@@ -144,6 +144,19 @@ test('native history must be complete and earlier first attempts must prove the 
   ]){
     const f=fixture();modify(f);
     await assert.rejects(f.prepare(),code);
+    assert.deepEqual(f.operations,[]);
+  }
+});
+
+test('a failed workflow syntax push counts only if verified with no jobs and no artifacts',async()=>{
+  for(const [jobs,artifacts] of [[[],[]],[[{id:12345}],[]],[[],[{id:12345}]]]){
+    const f=fixture();
+    const run=f.responses.get('actions/runs/801/attempts/1');
+    Object.assign(run,{name:workflow,event:'push',head_branch:'feature/owner-467'});
+    f.responses.set('actions/runs/801/attempts/1/jobs?per_page=100',{total_count:jobs.length,jobs});
+    f.responses.set('actions/runs/801/artifacts?per_page=100',{total_count:artifacts.length,artifacts});
+    if(jobs.length||artifacts.length)await assert.rejects(f.prepare(),/PRIOR_CREATE_POSSIBLE/);
+    else await f.prepare();
     assert.deepEqual(f.operations,[]);
   }
 });

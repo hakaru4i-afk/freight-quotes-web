@@ -5,6 +5,7 @@ import {pathToFileURL} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
 import {digest,qaProject,requireCheck,sha40,web} from './locked-release.mjs';
 import {createOwner467RunnerAdapterInstaller} from './owner-467-runner-adapter-install.mjs';
+import {invalidWorkflowPush} from './owner-467-runner-github.mjs';
 
 const repoId=1437417858,ownerId=349383214,owner='hakaru4i-afk',schema='freight_qa_rc20261110';
 const slug='freight-owner-467-runner-dispatch-qa';
@@ -22,7 +23,8 @@ const phases={prepare:'Resolve protected Owner runner adapter pins',approve:'Bin
 const prerequisites={prepare:[sourceStep],approve:[sourceStep,phases.prepare,toolStep,buildStep],
   install:[sourceStep,phases.prepare,toolStep,buildStep,phases.approve]};
 const controlFiles=[workflow,'scripts/release/owner-467-runner-adapter-install-cli.mjs','scripts/release/owner-467-runner-adapter-install.mjs',
-  'scripts/release/locked-qa-runtime.mjs','scripts/release/locked-release.mjs','tests/task12-ci-environment-policy.mjs'];
+  'scripts/release/owner-467-runner-github.mjs','scripts/release/locked-qa-runtime.mjs','scripts/release/locked-release.mjs',
+  'tests/task12-ci-environment-policy.mjs'];
 const registered=[
   ['owner-467-runner-dispatch.yml',473918043,'Owner 467 protected QA runner dispatch','41a7b975428d58d67cd307b9220fca1538a1bc9d'],
   ['owner-467-bot-sink.yml',473918038,'Owner 467 protected QA bot handoff','c2f10b6f923b3dad7812506320546e499057d690'],
@@ -97,8 +99,9 @@ const soleStep=(job,name)=>{
 const completed=(step,outcome)=>step?.status==='completed'&&step.conclusion===outcome;
 
 async function observeInstallHistory(read,scope,workflowId,phase,verifyHistoricalSource){
-  const catalogue=exactList(await read(`actions/workflows/${workflowId}/runs?branch=main&event=workflow_dispatch&per_page=50`),'workflow_runs',50);
-  check(catalogue.every(run=>sourceRun(run,workflowId))&&new Set(catalogue.map(run=>run.run_number)).size===catalogue.length,'HISTORY_UNCONFIRMED');
+  const catalogue=exactList(await read(`actions/workflows/${workflowId}/runs?per_page=50`),'workflow_runs',50);
+  check(catalogue.every(run=>sourceRun(run,workflowId)||invalidWorkflowPush(run,workflowId,workflow))&&
+    new Set(catalogue.map(run=>run.run_number)).size===catalogue.length,'HISTORY_UNCONFIRMED');
   const current=await read('actions/runs/'+scope.runId);
   const listed=catalogue.find(run=>run.id===scope.runId);
   check(sourceRun(current,workflowId)&&current.id===scope.runId&&current.head_sha===scope.workflowSha&&current.status==='in_progress'&&
@@ -123,6 +126,14 @@ async function observeInstallHistory(read,scope,workflowId,phase,verifyHistorica
       continue;
     }
     const previous=await read(`actions/runs/${entry.id}/attempts/1`);
+    if(invalidWorkflowPush(previous,workflowId,workflow)){
+      const [jobs,artifacts]=await Promise.all([
+        read(`actions/runs/${entry.id}/attempts/1/jobs?per_page=100`),read(`actions/runs/${entry.id}/artifacts?per_page=100`)]);
+      check(invalidWorkflowPush(entry,workflowId,workflow)&&previous.id===entry.id&&previous.run_number===entry.run_number&&
+        previous.head_sha===entry.head_sha&&exactList(jobs,'jobs',100).length===0&&exactList(artifacts,'artifacts',100).length===0,
+      'PRIOR_CREATE_POSSIBLE');
+      continue;
+    }
     check(sourceRun(previous,workflowId)&&previous.id===entry.id&&previous.run_number===entry.run_number&&
       previous.head_sha===entry.head_sha&&previous.status==='completed'&&verifyHistoricalSource(previous.head_sha,scope.workflowSha),
     'PRIOR_INSTALL_RUN_UNCONFIRMED');

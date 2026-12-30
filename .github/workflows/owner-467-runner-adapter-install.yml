@@ -32,7 +32,6 @@ jobs:
     timeout-minutes: 15
     env:
       QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
-      INSTALL_ROOT: ${{ runner.temp }}/owner-467-runner-adapter
       ADAPTER_BACKEND: ${{ github.workspace }}/owner-467-runner-backend
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -61,7 +60,9 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C "$ADAPTER_BACKEND" rev-parse HEAD)" = 26452864a2310982d33738302b7615aa372619a3
           test -z "$(git -C "$ADAPTER_BACKEND" status --porcelain --untracked-files=all)"
-          mkdir -m 0700 "$INSTALL_ROOT"
+          install_root="$RUNNER_TEMP/owner-467-runner-adapter"
+          mkdir -m 0700 "$install_root"
+          printf 'INSTALL_ROOT=%s\n' "$install_root" >> "$GITHUB_ENV"
           node --test scripts/release/owner-467-runner-adapter-install-workflow.test.mjs
       - name: Resolve protected Owner runner adapter pins
         env:
