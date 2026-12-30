@@ -42,8 +42,9 @@ const sinkRoute='/actions/workflows/owner-467-bot-sink.yml';
 const providerBytes=Buffer.from(JSON.stringify(providerReceipt,null,2)+'\n');
 
 function fixture({reservationPatch={},runPatch={},jobPatch={},sinkPatch={},mainDrift=false,jobDrift=false,initialTime=reservedMs+50,
-  providerPatch={},providerVariant,ackPatch={},ackFailure=false,identicalOidc=false,reserveFailure=false}={}){
-  let time=initialTime,refReads=0,jobReads=0;
+  providerPatch={},providerVariant,ackPatch={},ackFailure=false,identicalOidc=false,reserveFailure=false,uploadCompleted=true,
+  mainDriftAfterUpload=false}={}){
+  let time=initialTime,refReads=0,jobReads=0,uploaded=false;
   const calls=[];
   const launch=createOwner467RunnerLauncher({reviewed,now:()=>time,
     async wait(milliseconds){calls.push('wait:'+milliseconds);time+=milliseconds;},
@@ -52,10 +53,12 @@ function fixture({reservationPatch={},runPatch={},jobPatch={},sinkPatch={},mainD
       if(route===runRoute)return {...run,...runPatch};
       if(route===jobsRoute){
         const entry={...job,...jobPatch,...(++jobReads===2&&jobDrift?{id:jobId+1}:{})};
+        if(uploaded)entry.steps=[{name:'Run actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f',
+          status:'completed',conclusion:'success'}];
         return {total_count:1,jobs:[entry]};
       }
       if(route==='/branches/main')return {name:'main',protected:true,
-        commit:{sha:++refReads===2&&mainDrift?'d'.repeat(40):reviewed.workflowSha}};
+        commit:{sha:(++refReads===2&&mainDrift)||(uploaded&&mainDriftAfterUpload)?'d'.repeat(40):reviewed.workflowSha}};
       if(route===sinkRoute)return {id:reviewed.sinkWorkflowId,path:sinkPath,state:'active',...sinkPatch};
       assert.fail('unexpected route');
     },
@@ -102,7 +105,15 @@ function fixture({reservationPatch={},runPatch={},jobPatch={},sinkPatch={},mainD
       return {...ack,...ackPatch};
     },
   });
-  return {calls,launch:(patch={})=>launch({env,event,source,...patch})};
+  const send=(patch={})=>launch.send({env,event,source,...patch});
+  const confirm=(pending,artifact)=>{
+    uploaded=uploadCompleted;
+    return launch.confirm({env,event,pending,artifact});
+  };
+  return {calls,send,confirm,async launch(patch){
+    const {pending,published}=await send(patch);
+    return confirm(pending,published);
+  }};
 }
 
 test('sends the exact reserved opaque input once with only the local Actions token, then uses a separate OIDC for the raw ACK',async()=>{
@@ -110,10 +121,32 @@ test('sends the exact reserved opaque input once with only the local Actions tok
   assert.deepEqual(await f.launch(),{status:ack.status,launcherRunId:runId,sinkRunId,requestDigest,phase:'1',epoch:'2',
     dispatchFinalized:false,productionAuthorized:false});
   assert.deepEqual(f.calls,[runRoute,jobsRoute,'/branches/main',sinkRoute,'freight-owner-467-runner-reserve','reserve','wait:849',
-    runRoute,jobsRoute,'/branches/main',sinkRoute,'post','freight-owner-467-runner-ack','ack']);
+    runRoute,jobsRoute,'/branches/main',sinkRoute,'post',runRoute,jobsRoute,'/branches/main',sinkRoute,'freight-owner-467-runner-ack','ack']);
   await assert.rejects(f.launch(),/ALREADY_INVOKED/);
   assert.equal(f.calls.filter(call=>call==='post').length,1);
   assert.equal(f.calls.filter(call=>call==='ack').length,1);
+});
+
+test('preserves actual bytes before any ACK and rejects an unverified upload or changed receipt',async()=>{
+  for(const [options,modify,error] of [
+    [{uploadCompleted:false},value=>value,/UPLOAD_UNVERIFIED/],
+    [{mainDriftAfterUpload:true},value=>value,/GITHUB_MAIN_CHANGED/],
+    [{},value=>({...value,githubResponseBase64:Buffer.from(JSON.stringify(providerReceipt)).toString('base64')}),/UPLOADED_RECEIPT_UNVERIFIED/],
+    [{},value=>({...value,workflowSha:'d'.repeat(40)}),/UPLOADED_RECEIPT_UNVERIFIED/]
+  ]){
+    const f=fixture(options);
+    const {published,pending}=await f.send();
+    assert.deepEqual(Buffer.from(published.githubResponseBase64,'base64'),providerBytes);
+    assert.equal(published.githubResponseSha256,createHash('sha256').update(providerBytes).digest('hex'));
+    for(const secret of [nonce,requestDigest,reserveToken,ackToken,githubToken]){
+      assert.equal(JSON.stringify(published).includes(secret),false);
+    }
+    assert.ok(!f.calls.includes('freight-owner-467-runner-ack'));
+    await assert.rejects(f.confirm(pending,modify(published)),error);
+    await assert.rejects(f.confirm(pending,published),/ACK_ALREADY_INVOKED/);
+    assert.equal(f.calls.filter(call=>call==='post').length,1);
+    assert.ok(!f.calls.includes('ack'));
+  }
 });
 
 test('only the first exact protected Owner launcher with affirmative inputs may ask for a reservation',async()=>{

@@ -1,9 +1,9 @@
-import {readFileSync,writeFileSync} from 'node:fs';
+import {lstatSync,mkdirSync,readFileSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
 import {isAbsolute,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {sha40,web} from './locked-release.mjs';
 import {createOwner467BotSinkVerifier} from './owner-467-bot-sink.mjs';
-import {createOwner467RunnerLauncher} from './owner-467-runner-launcher.mjs';
+import {createOwner467RunnerLauncher,owner467RunnerDispatchArtifact,owner467RunnerDispatchMember} from './owner-467-runner-launcher.mjs';
 import {createOwner467RunnerStageAdapters} from './owner-467-runner-stage-https.mjs';
 import {bot,branch,check,createOwner467RunnerGitHub,githubApi,githubUtc,matchingRepository,owner,positive,workflowPaths}
   from './owner-467-runner-github.mjs';
@@ -160,17 +160,66 @@ async function requireCompletedLauncher(github,scope,pins){
     'LAUNCHER_JOB_UNVERIFIED');
 }
 
+function launchFiles(env,runId){
+  check(typeof env.RUNNER_TEMP==='string'&&isAbsolute(env.RUNNER_TEMP),'RUNNER_TEMP_UNVERIFIED');
+  const directory=join(env.RUNNER_TEMP,'owner-467-dispatch-'+runId);
+  const privateDirectory=join(env.RUNNER_TEMP,'owner-467-dispatch-state-'+runId);
+  return {directory,privateDirectory,pending:join(privateDirectory,'pending-ack.json'),claimed:join(privateDirectory,'claimed-ack.json'),
+    receipt:join(directory,owner467RunnerDispatchMember)};
+}
+
+function consumePending(files){
+  try{
+    // Both paths are inside the private directory made before reservation.
+    // There is no second claimant after this atomic rename.
+    renameSync(files.pending,files.claimed);
+    try{
+      const state=lstatSync(files.claimed);
+      check(state.isFile()&&state.size>0&&state.size<=4096,'PENDING_ACK_UNVERIFIED');
+      return JSON.parse(readFileSync(files.claimed,'utf8'));
+    }finally{unlinkSync(files.claimed);}
+  }catch{throw Error('OWNER_467_RUNNER_ENTRY_PENDING_ACK_UNVERIFIED');}
+}
+
+async function uploadedDispatch(github,scope,artifactId,now){
+  const records=await github.read(runPath(scope.runId)+'/artifacts?per_page=100');
+  const artifacts=records?.artifacts;
+  const artifact=artifacts?.[0];
+  const origin=artifact?.workflow_run;
+  const observed=now();
+  check(Array.isArray(artifacts)&&artifacts.length===1&&records.total_count===1&&artifact.id===artifactId&&
+    artifact.name===owner467RunnerDispatchArtifact&&artifact.expired===false&&githubUtc(artifact.created_at)<=observed&&
+    githubUtc(artifact.expires_at)>observed&&positive(artifact.size_in_bytes)&&artifact.size_in_bytes<=65536&&
+    /^sha256:[a-f0-9]{64}$/.test(artifact.digest??'')&&origin?.id===scope.runId&&origin.head_sha===scope.head&&
+    origin.head_branch==='main'&&origin.repository_id===1437417858&&origin.head_repository_id===1437417858,'DISPATCH_ARTIFACT_UNVERIFIED');
+  return (await github.archive(artifact,owner467RunnerDispatchMember)).proof;
+}
+
 export async function runOwner467RunnerEntrypoint({action,env,event,fetcher=fetch,now=Date.now,wait,saveReceipt=writeFileSync}){
-  const scope=context(action,env,event);
+  const scope=context(action==='launch-ack'?'launch':action,env,event);
   const github=createOwner467RunnerGitHub({env,fetcher});
   const reviewed=await github.reviewPins(scope.head);
   const stage=createOwner467RunnerStageAdapters(fetcher,wait);
-  if(action==='launch'){
-    const source=await sourceArchive(github,'restore',scope,reviewed,now);
-    verifyRestore(source.proof,scope);
+  if(action==='launch'||action==='launch-ack'){
+    const files=launchFiles(env,scope.runId);
     const launch=createOwner467RunnerLauncher({reviewed,readGitHub:github.read,requestOidc:github.requestOidc,
       reserve:stage.reserve,acknowledge:stage.acknowledge,postGitHub:fetcher,now,wait});
-    return launch({env,event,source:{sourceRunId:scope.sourceRunId,artifactId:scope.artifactId,archiveBytes:source.bytes}});
+    if(action==='launch-ack'){
+      const artifactId=numeric(env.OWNER_467_DISPATCH_ARTIFACT_ID);
+      const pending=consumePending(files);
+      const artifact=await uploadedDispatch(github,scope,artifactId,now);
+      return launch.confirm({env,event,pending,artifact});
+    }
+    const source=await sourceArchive(github,'restore',scope,reviewed,now);
+    verifyRestore(source.proof,scope);
+    mkdirSync(files.directory,{mode:0o700});
+    mkdirSync(files.privateDirectory,{mode:0o700});
+    const {pending,published}=await launch.send({env,event,
+      source:{sourceRunId:scope.sourceRunId,artifactId:scope.artifactId,archiveBytes:source.bytes}});
+    writeFileSync(files.pending,JSON.stringify(pending)+'\n',{flag:'wx',mode:0o600});
+    writeFileSync(files.receipt,JSON.stringify(published)+'\n',{flag:'wx',mode:0o600});
+    return Object.freeze({status:'OWNER_467_GITHUB_DISPATCH_RECEIPT_READY',launcherRunId:scope.runId,
+      sinkRunId:published.sinkRunId,dispatchFinalized:false,productionAuthorized:false});
   }
 
   if(action==='sink'){

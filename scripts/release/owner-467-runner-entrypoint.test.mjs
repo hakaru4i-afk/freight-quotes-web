@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {mkdtempSync,readFileSync,readdirSync,rmSync,statSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {crc32} from 'node:zlib';
-import test from 'node:test';
+import test,{after} from 'node:test';
 import {runOwner467RunnerEntrypoint} from './owner-467-runner-entrypoint.mjs';
 import {createOwner467RunnerGitHub} from './owner-467-runner-github.mjs';
+import {owner467RunnerDispatchArtifact,owner467RunnerDispatchMember} from './owner-467-runner-launcher.mjs';
 
 const repo={id:1437417858,full_name:'hakaru4i-afk/freight-quotes-web'};
 const owner={id:349383214,login:'hakaru4i-afk',type:'User'};
@@ -46,6 +50,8 @@ const now=Date.parse('2026-12-30T04:50:05Z');
 const iso=offset=>new Date(now+offset).toISOString().replace('.000Z','Z');
 const sha256=buffer=>createHash('sha256').update(buffer).digest('hex');
 const oidc=aud=>'eyJhbGciOiJSUzI1NiJ9.'+Buffer.from(JSON.stringify({aud})).toString('base64url')+'.synthetic';
+const launcherTemps=[];
+after(()=>{for(const directory of launcherTemps)rmSync(directory,{recursive:true,force:true});});
 
 function zip(value,name){
   const data=Buffer.from(JSON.stringify(value)),member=Buffer.from(name),checksum=crc32(data);
@@ -60,14 +66,18 @@ function zip(value,name){
 }
 
 function fixture(action,{envPatch={},inputPatch={},runPatch={},proofPatch={},artifactPatch={},badCaller=false,oidcIssuer=issuer,
-  badStorageRedirect=false,stageFinalizePatch={}}={}){
+  badStorageRedirect=false,stageFinalizePatch={},stageAckFailure=false}={}){
   const requests=[],written=[];
   const principal=action==='sink'?bot:owner;
+  const runnerTemp=action==='launch'?mkdtempSync(join(tmpdir(),'owner-runner-receipt-test-')):'/runner-temporary';
+  if(action==='launch')launcherTemps.push(runnerTemp);
+  const launchDirectory=join(runnerTemp,'owner-467-dispatch-'+ids.launch);
+  let uploaded;
   const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:repo.full_name,GITHUB_REPOSITORY_ID:String(repo.id),GITHUB_REF:'refs/heads/main',
     GITHUB_REF_PROTECTED:'true',GITHUB_WORKFLOW_SHA:head,GITHUB_SHA:head,GITHUB_WORKFLOW_REF:repo.full_name+'/'+paths[action]+'@refs/heads/main',
     GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:inner[action],GITHUB_ACTOR:principal.login,
     GITHUB_ACTOR_ID:String(principal.id),GITHUB_TRIGGERING_ACTOR:principal.login,GITHUB_RUN_ID:String(ids[action]),
-    RUNNER_ENVIRONMENT:'github-hosted',RUNNER_TEMP:'/runner-temporary',GITHUB_TOKEN:token,
+    RUNNER_ENVIRONMENT:'github-hosted',RUNNER_TEMP:runnerTemp,GITHUB_TOKEN:token,
     ACTIONS_ID_TOKEN_REQUEST_URL:oidcIssuer+'/example/oidctoken?api-version=2',ACTIONS_ID_TOKEN_REQUEST_TOKEN:requestToken,...envPatch};
   const inputs=action==='sink'?{nonce,source_launcher_run_id:String(ids.launch)}:action==='launch'?
     {source_run_id:String(ids.restore),artifact_id:String(artifactIds.restore),confirmation:'DISPATCH OWNER 467 IN QA'}:
@@ -100,7 +110,7 @@ function fixture(action,{envPatch={},inputPatch={},runPatch={},proofPatch={},art
     }
     if(site===storage){
       assert.equal(headers.has('Authorization'),false);
-      return new Response(sourceBytes);
+      return new Response(parsed.pathname==='/dispatch.zip'?uploaded.bytes:sourceBytes);
     }
     if(url.startsWith(stage+'/')){
       const route=url.slice(stage.length);
@@ -117,6 +127,7 @@ function fixture(action,{envPatch={},inputPatch={},runPatch={},proofPatch={},art
         assert.equal(headers.get('Authorization'),'Bearer '+oidc('freight-owner-467-runner-ack'));
         assert.deepEqual(JSON.parse(options.body),{nonce,requestDigest,dispatchKey,epoch:'2',githubStatus:200,
           postedAtMs:now,acknowledgedAtMs:now,githubResponseBase64:Buffer.from(JSON.stringify(nativeResponse)).toString('base64')});
+        if(stageAckFailure)return Response.json({error:'RUNNER_EVIDENCE_UNCONFIRMED'},{status:409});
         return Response.json({status:'OWNER_467_EXTERNAL_DISPATCH_ACK_RECORDED',runId:ids.sink,requestDigest,phase:'1',
           epoch:'2',dispatchFinalized:false,productionAuthorized:false,sender:'protected-runner'});
       }
@@ -159,6 +170,13 @@ function fixture(action,{envPatch={},inputPatch={},runPatch={},proofPatch={},art
       assert.deepEqual(JSON.parse(options.body),{...body,return_run_details:true});
       return Response.json(nativeResponse);
     }
+    if(route==='/actions/runs/'+ids.launch+'/artifacts?per_page=100'){
+      return Response.json({total_count:uploaded?1:0,artifacts:uploaded?[uploaded.metadata]:[]});
+    }
+    if(route==='/actions/artifacts/8103/zip'){
+      assert.ok(uploaded);
+      return new Response(null,{status:302,headers:{location:storage+'/dispatch.zip?sig=fixture'}});
+    }
     if(route==='/actions/runs/'+ids[primarySource]+'/artifacts?per_page=100'){
       return Response.json({total_count:1,artifacts:[archive]});
     }
@@ -174,6 +192,7 @@ function fixture(action,{envPatch={},inputPatch={},runPatch={},proofPatch={},art
     const common={run_attempt:1,head_sha:head,status:active?'in_progress':'completed',conclusion:active?null:'success'};
     if(found[2]){
       const steps=verifyStep[name]?[verifyStep[name],uploadStep[name]].map(step=>({name:step,status:'completed',conclusion:'success'})):[];
+      if(name==='launch'&&uploaded)steps.push({name:uploadStep.sink,status:'completed',conclusion:'success'});
       return Response.json({total_count:1,jobs:[{...common,name:jobs[name],id:jobIds[name],run_id:ids[name],steps,
         started_at:iso(-17000),completed_at:iso(-15000)}]});
     }
@@ -181,9 +200,26 @@ function fixture(action,{envPatch={},inputPatch={},runPatch={},proofPatch={},art
       display_title:titles[name],repository:repo,head_repository:repo,actor,triggering_actor:actor,
       run_started_at:iso(-18000),updated_at:iso(-14000),...(name===primarySource?runPatch:{})});
   };
-  const run=()=>runOwner467RunnerEntrypoint({action,env,event,fetcher,now:()=>now,
+  const invoke=(mode=action,extra={})=>runOwner467RunnerEntrypoint({action:mode,env:{...env,...extra},event,fetcher,now:()=>now,
     saveReceipt:(filename,data,options)=>written.push({filename,data,options})});
-  return {run,requests,written,finalized};
+  const publish=(transform=value=>value)=>{
+    const path=join(launchDirectory,owner467RunnerDispatchMember);
+    assert.deepEqual(readdirSync(launchDirectory),[owner467RunnerDispatchMember]);
+    assert.equal(statSync(path).mode&0o777,0o600);
+    const original=JSON.parse(readFileSync(path,'utf8'));
+    const bytes=zip(transform(original),owner467RunnerDispatchMember);
+    uploaded={bytes,metadata:{id:8103,name:owner467RunnerDispatchArtifact,size_in_bytes:bytes.length,
+      digest:'sha256:'+sha256(bytes),expired:false,created_at:iso(0),expires_at:iso(600000),
+      workflow_run:{id:ids.launch,head_sha:head,head_branch:'main',repository_id:repo.id,head_repository_id:repo.id}}};
+    return original;
+  };
+  const acknowledge=()=>invoke('launch-ack',{OWNER_467_DISPATCH_ARTIFACT_ID:'8103'});
+  return {invoke,publish,acknowledge,requests,written,finalized,async run(){
+    const result=await invoke();
+    if(action!=='launch')return result;
+    publish();
+    return acknowledge();
+  }};
 }
 
 test('launch wires exact GitHub restoration bytes, distinct-purpose OIDC and the native Actions token',async()=>{
@@ -201,6 +237,32 @@ test('native regional GitHub Actions OIDC preserves the launcher audiences and r
   const issued=requests.filter(item=>item.site===regionalIssuer);
   assert.equal(issued.length,2);
   assert.ok(issued.every(item=>item.method==='GET'&&item.headers.get('Authorization')==='Bearer '+requestToken));
+});
+
+test('requires a published exact receipt and keeps its non-secret original bytes after a denied ACK',async()=>{
+  const noUpload=fixture('launch');
+  assert.equal((await noUpload.invoke()).status,'OWNER_467_GITHUB_DISPATCH_RECEIPT_READY');
+  await assert.rejects(noUpload.acknowledge(),/DISPATCH_ARTIFACT_UNVERIFIED/);
+  assert.ok(!noUpload.requests.some(item=>item.path.endsWith('/ack')));
+
+  const changed=fixture('launch');
+  await changed.invoke();
+  changed.publish(value=>({...value,postedAtMs:value.postedAtMs+1}));
+  await assert.rejects(changed.acknowledge(),/UPLOADED_RECEIPT_UNVERIFIED/);
+  assert.ok(!changed.requests.some(item=>item.path.endsWith('/ack')));
+
+  const denied=fixture('launch',{stageAckFailure:true});
+  await denied.invoke();
+  assert.ok(!denied.requests.some(item=>item.path.endsWith('/ack')));
+  const published=denied.publish();
+  assert.equal(published.githubStatus,200);
+  assert.equal(published.githubResponseSha256,sha256(Buffer.from(published.githubResponseBase64,'base64')));
+  for(const secret of [token,requestToken,nonce,requestDigest]) assert.ok(!JSON.stringify(published).includes(secret));
+  await assert.rejects(denied.acknowledge(),/SERVER_ACK_OUTCOME_UNVERIFIED/);
+  await assert.rejects(denied.acknowledge(),/PENDING_ACK_UNVERIFIED/);
+  assert.deepEqual(denied.publish(),published);
+  assert.equal(denied.requests.filter(item=>item.path.endsWith('/ack')).length,1);
+  assert.equal(denied.requests.filter(item=>item.path.endsWith('/dispatches')).length,1);
 });
 
 test('OIDC bearer stays within the approved GitHub HTTPS origins and purposes',async()=>{

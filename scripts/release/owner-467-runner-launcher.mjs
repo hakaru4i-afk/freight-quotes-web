@@ -6,6 +6,9 @@ const workflow='.github/workflows/owner-467-runner-dispatch.yml';
 const sinkWorkflow='.github/workflows/owner-467-bot-sink.yml';
 const job='authorize-launch';
 const githubJob='launch-owner-467 / '+job;
+const uploadStep='Run actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f';
+export const owner467RunnerDispatchArtifact='owner-467-github-dispatch-receipt-attempt-1';
+export const owner467RunnerDispatchMember='github-post-receipt.json';
 const owner={login:'hakaru4i-afk',id:349383214};
 const repoId=1437417858;
 const main='refs/heads/main';
@@ -24,7 +27,7 @@ const check=(condition,code)=>requireCheck(condition,'OWNER_467_RUNNER_LAUNCH_'+
 const exactFields=(value,names)=>value&&!Array.isArray(value)&&Object.keys(value).length===names.length&&
   names.every(name=>Object.hasOwn(value,name));
 
-function protectedLauncher(review,env,event,source){
+function protectedLauncher(review,env,event){
   const head=review.workflowSha;
   const runId=Number(env?.GITHUB_RUN_ID);
   check(env?.GITHUB_ACTIONS==='true'&&env.GITHUB_REPOSITORY===web&&env.GITHUB_REPOSITORY_ID===String(repoId)&&
@@ -36,15 +39,13 @@ function protectedLauncher(review,env,event,source){
 
   const inputs=event?.inputs;
   check(['main',main].includes(event?.ref)&&exactFields(inputs,['source_run_id','artifact_id','confirmation'])&&
-    inputs.confirmation==='DISPATCH OWNER 467 IN QA'&&exactFields(source,['sourceRunId','artifactId','archiveBytes'])&&
-    positive(source.sourceRunId)&&source.sourceRunId!==runId&&positive(source.artifactId)&&
-    inputs.source_run_id===String(source.sourceRunId)&&inputs.artifact_id===String(source.artifactId)&&
-    source.archiveBytes instanceof Uint8Array&&source.archiveBytes.byteLength>0&&source.archiveBytes.byteLength<=65536,
+    inputs.confirmation==='DISPATCH OWNER 467 IN QA'&&[inputs.source_run_id,inputs.artifact_id].every(value=>
+      typeof value==='string'&&decimal.test(value)&&positive(Number(value)))&&Number(inputs.source_run_id)!==runId,
     'RESTORATION_SOURCE_UNVERIFIED');
-  return runId;
+  return {runId,sourceRunId:Number(inputs.source_run_id),artifactId:Number(inputs.artifact_id)};
 }
 
-async function activeLauncher(read,review,runId){
+async function activeLauncher(read,review,runId,requireUpload=false){
   const runPath='/actions/runs/'+runId;
   const [run,inventory]=await Promise.all([read(runPath),read(runPath+'/attempts/1/jobs?per_page=100')]);
   check(run?.id===runId&&run.workflow_id===review.runnerWorkflowId&&run.path===workflow&&run.head_sha===review.workflowSha&&
@@ -58,6 +59,10 @@ async function activeLauncher(read,review,runId){
   const active=jobs.filter(entry=>entry.name===githubJob&&entry.status==='in_progress'&&entry.conclusion===null);
   check(active.length===1&&jobs.every(entry=>entry===active[0]||(entry.status==='completed'&&entry.conclusion==='skipped')),
     'GITHUB_JOB_UNVERIFIED');
+  if(requireUpload){
+    const uploads=active[0].steps?.filter(step=>step?.name===uploadStep);
+    check(uploads?.length===1&&uploads[0].status==='completed'&&uploads[0].conclusion==='success','UPLOAD_UNVERIFIED');
+  }
   return active[0].id;
 }
 
@@ -124,7 +129,11 @@ async function providerReceipt(response,launcherRunId,restorationRunId){
     throw Error('OWNER_467_RUNNER_LAUNCH_PROVIDER_OUTCOME_UNVERIFIED');
   }
   check(length>0,'PROVIDER_RESPONSE_UNVERIFIED');
-  const rawBytes=Buffer.concat(chunks,length);
+  return validateProviderBytes(Buffer.concat(chunks,length),launcherRunId,restorationRunId);
+}
+
+function validateProviderBytes(rawBytes,launcherRunId,restorationRunId){
+  check(rawBytes instanceof Uint8Array&&rawBytes.length>0&&rawBytes.length<=4096,'PROVIDER_RESPONSE_UNVERIFIED');
   let json;
   let parsed;
   try{
@@ -138,6 +147,26 @@ async function providerReceipt(response,launcherRunId,restorationRunId){
     memberLabelCount(json)===3&&parsed.run_url===api+'/actions/runs/'+runId&&parsed.html_url==='https://github.com/'+web+'/actions/runs/'+runId,
     'PROVIDER_RESPONSE_UNVERIFIED');
   return {runId,rawBytes:new Uint8Array(rawBytes)};
+}
+
+function verifyUploadedReceipt(artifact,state,scope,review){
+  check(exactFields(state,['runId','sourceRunId','artifactId','jobId','workflowSha','launcherJobSha','nonce','requestDigest','epoch',
+    'firstDispatchAtMs','sendExpiresAtMs','expiresMs','reserveOidcSha256','publishedSha256'])&&
+    state.runId===scope.runId&&state.sourceRunId===scope.sourceRunId&&state.artifactId===scope.artifactId&&positive(state.jobId)&&
+    state.workflowSha===review.workflowSha&&state.launcherJobSha===review.launcherJobSha&&uuid.test(state.nonce??'')&&
+    [state.requestDigest,state.reserveOidcSha256,state.publishedSha256].every(value=>typeof value==='string'&&sha256.test(value))&&
+    typeof state.epoch==='string'&&decimal.test(state.epoch)&&[state.firstDispatchAtMs,state.sendExpiresAtMs,state.expiresMs].every(positive)&&
+    state.firstDispatchAtMs<state.sendExpiresAtMs&&state.sendExpiresAtMs<=state.expiresMs,'PENDING_ACK_UNVERIFIED');
+  check(exactFields(artifact,['kind','githubStatus','workflowSha','launcherRunId','sinkRunId','postedAtMs','acknowledgedAtMs',
+    'githubResponseSha256','githubResponseBase64'])&&artifact.kind==='owner-runner-github-post-receipt-v1'&&artifact.githubStatus===200&&
+    artifact.workflowSha===review.workflowSha&&artifact.launcherRunId===scope.runId&&positive(artifact.sinkRunId)&&
+    typeof artifact.githubResponseBase64==='string'&&artifact.githubResponseBase64.length<=Math.ceil(4096/3)*4&&
+    digest(JSON.stringify(artifact))===state.publishedSha256,'UPLOADED_RECEIPT_UNVERIFIED');
+  const raw=Buffer.from(artifact.githubResponseBase64,'base64');
+  check(raw.toString('base64')===artifact.githubResponseBase64&&digest(raw)===artifact.githubResponseSha256,'UPLOADED_RECEIPT_UNVERIFIED');
+  const receipt=validateProviderBytes(raw,scope.runId,scope.sourceRunId);
+  check(receipt.runId===artifact.sinkRunId,'UPLOADED_RECEIPT_UNVERIFIED');
+  return receipt;
 }
 
 function verifyServerAck(ack,receipt,reservation){
@@ -173,12 +202,16 @@ export function createOwner467RunnerLauncher({reviewed,readGitHub,requestOidc,re
   };
 
   let started=false;
-  return async function launch({env,event,source}={}){
-    const runId=protectedLauncher(review,env,event,source);
+  let acknowledged=false;
+  async function send({env,event,source}={}){
+    const scope=protectedLauncher(review,env,event);
+    const {runId,sourceRunId,artifactId}=scope;
+    check(exactFields(source,['sourceRunId','artifactId','archiveBytes'])&&source.sourceRunId===sourceRunId&&
+      source.artifactId===artifactId&&source.archiveBytes instanceof Uint8Array&&source.archiveBytes.byteLength>0&&
+      source.archiveBytes.byteLength<=65536,'RESTORATION_SOURCE_UNVERIFIED');
     check(!started,'ALREADY_INVOKED');
     started=true;
     const providerToken=env.GITHUB_TOKEN;
-    const {sourceRunId,artifactId}=source;
     const archiveBytes=new Uint8Array(source.archiveBytes);
     const [jobId]=await Promise.all([activeLauncher(read,review,runId),verifyGitHubTarget(read,review)]);
     const reserveOidc=await identity('reserve');
@@ -207,18 +240,36 @@ export function createOwner467RunnerLauncher({reviewed,readGitHub,requestOidc,re
     }catch{throw Error('OWNER_467_RUNNER_LAUNCH_PROVIDER_OUTCOME_UNVERIFIED');}
     const receipt=await providerReceipt(response,runId,sourceRunId);
     const acknowledgedAtMs=now();
-    check(positive(acknowledgedAtMs)&&acknowledgedAtMs>=postedAtMs&&acknowledgedAtMs-postedAtMs<=10000&&
-      acknowledgedAtMs<=reservation.sendExpiresAtMs,'ACK_WINDOW_UNVERIFIED');
+    const published=Object.freeze({kind:'owner-runner-github-post-receipt-v1',githubStatus:200,workflowSha:review.workflowSha,
+      launcherRunId:runId,sinkRunId:receipt.runId,postedAtMs,acknowledgedAtMs,githubResponseSha256:digest(receipt.rawBytes),
+      githubResponseBase64:Buffer.from(receipt.rawBytes).toString('base64')});
+    const pending=Object.freeze({...scope,jobId,workflowSha:review.workflowSha,launcherJobSha:review.launcherJobSha,
+      nonce:reservation.nonce,requestDigest:reservation.requestDigest,epoch:reservation.epoch,firstDispatchAtMs:reservation.firstDispatchAtMs,
+      sendExpiresAtMs:reservation.sendExpiresAtMs,expiresMs:reservation.expiresMs,reserveOidcSha256:digest(reserveOidc),
+      publishedSha256:digest(JSON.stringify(published))});
+    return {published,pending};
+  }
 
+  async function confirm({env,event,pending,artifact}={}){
+    const scope=protectedLauncher(review,env,event);
+    check(!acknowledged,'ACK_ALREADY_INVOKED');
+    acknowledged=true;
+    const receipt=verifyUploadedReceipt(artifact,pending,scope,review);
+    const {postedAtMs,acknowledgedAtMs}=artifact;
+    check(positive(postedAtMs)&&positive(acknowledgedAtMs)&&postedAtMs>=pending.firstDispatchAtMs&&
+      acknowledgedAtMs>=postedAtMs&&acknowledgedAtMs-postedAtMs<=10000&&acknowledgedAtMs<=pending.sendExpiresAtMs,'ACK_WINDOW_UNVERIFIED');
+    const [jobId]=await Promise.all([activeLauncher(read,review,scope.runId,true),verifyGitHubTarget(read,review)]);
+    check(jobId===pending.jobId,'GITHUB_JOB_CHANGED');
     const ackOidc=await identity('ack');
-    check(ackOidc!==reserveOidc&&now()<reservation.expiresMs,'ACK_AUTHORITY_UNVERIFIED');
+    check(digest(ackOidc)!==pending.reserveOidcSha256&&now()<pending.expiresMs,'ACK_AUTHORITY_UNVERIFIED');
     let ack;
     try{
-      ack=await acknowledge(Object.freeze({oidcToken:ackOidc,nonce:reservation.nonce,requestDigest:reservation.requestDigest,
-        dispatchKey,epoch:reservation.epoch,githubStatus:200,postedAtMs,acknowledgedAtMs,githubResponseBytes:receipt.rawBytes}));
+      ack=await acknowledge(Object.freeze({oidcToken:ackOidc,nonce:pending.nonce,requestDigest:pending.requestDigest,
+        dispatchKey,epoch:pending.epoch,githubStatus:200,postedAtMs,acknowledgedAtMs,githubResponseBytes:receipt.rawBytes}));
     }catch{throw Error('OWNER_467_RUNNER_LAUNCH_SERVER_ACK_OUTCOME_UNVERIFIED');}
-    verifyServerAck(ack,receipt,reservation);
-    return Object.freeze({status:ack.status,launcherRunId:runId,sinkRunId:receipt.runId,requestDigest:reservation.requestDigest,
-      phase:'1',epoch:reservation.epoch,dispatchFinalized:false,productionAuthorized:false});
-  };
+    verifyServerAck(ack,receipt,pending);
+    return Object.freeze({status:ack.status,launcherRunId:scope.runId,sinkRunId:receipt.runId,requestDigest:pending.requestDigest,
+      phase:'1',epoch:pending.epoch,dispatchFinalized:false,productionAuthorized:false});
+  }
+  return Object.freeze({send,confirm});
 }
