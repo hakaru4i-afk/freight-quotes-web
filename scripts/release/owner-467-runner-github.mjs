@@ -18,6 +18,7 @@ export const invalidWorkflowPush=(run,workflowId,path)=>positive(run?.id)&&posit
   run.workflow_id===workflowId&&run.path===path&&run.name===path&&run.event==='push'&&run.run_attempt===1&&
   run.status==='completed'&&run.conclusion==='failure'&&[run.repository,run.head_repository].every(matchingRepository);
 const actionsIssuerOrigins=new Set(['https://pipelines.actions.githubusercontent.com','https://token.actions.githubusercontent.com']);
+const regionalActionsIssuerOrigin=/^https:\/\/run-actions-[1-9][0-9]*-azure-[a-z][a-z0-9]*\.actions\.githubusercontent\.com$/;
 const audiences=new Set(['freight-owner-467-runner-reserve','freight-owner-467-runner-ack',
   'freight-owner-467-bot-sink','freight-owner-467-runner-finalize']);
 const trustedWorkflowRoutes=Object.values(workflowPaths).map(path=>'/actions/workflows/'+path.split('/').at(-1));
@@ -106,7 +107,7 @@ export function createOwner467RunnerGitHub({env,fetcher}){
     let url;
     try{url=new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL);}
     catch{throw Error('OWNER_467_RUNNER_ENTRY_OIDC_URL_UNVERIFIED');}
-    check(actionsIssuerOrigins.has(url.origin)&&!url.username&&!url.password&&!url.hash&&
+    check((actionsIssuerOrigins.has(url.origin)||regionalActionsIssuerOrigin.test(url.origin))&&!url.username&&!url.password&&!url.hash&&
       typeof env.ACTIONS_ID_TOKEN_REQUEST_TOKEN==='string'&&env.ACTIONS_ID_TOKEN_REQUEST_TOKEN.length>0,'OIDC_URL_UNVERIFIED');
     url.searchParams.set('audience',audience);
     try{
