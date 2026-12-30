@@ -12,9 +12,11 @@ const workflow='.github/workflows/owner-467-external-dispatch.yml';
 const reserveSource='.github/workflows/owner-467-resume.yml';
 const nativeSource='.github/workflows/owner-register-task-dispatch.yml';
 const issueUrl='https://github.com/'+web+'/issues/467';
+const callbackBase='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-owner-467-external-dispatch-qa/';
 const plannedRuntime=Object.freeze({project:'ibclzdkxiozbzmniiygv',schema:'freight_qa_rc20261110',
   runtime:'freight-api-qa-rc20261110',adapterSlug:'freight-owner-467-external-dispatch-qa',issueId});
-const branch=/^owner-task\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const branch='owner-task/17ae1c47-371f-409a-8fea-3b97b21f3a8b';
+const nativeIdentityDigest='429f22c30514a0a56e6ed30356102ac6b66a1c92927b6b649d812a3e7ac6bb32';
 const digest=/^[a-f0-9]{64}$/;
 const positive=value=>Number.isSafeInteger(value)&&value>0;
 const isOwner=value=>value?.id===ownerId&&value.login===ownerLogin;
@@ -22,9 +24,11 @@ const isRepo=value=>value?.id===repoId&&value.full_name===web;
 const check=(condition,code)=>requireCheck(condition,'OWNER_467_AUTHORIZER_'+code);
 const scopes=Object.freeze({
   reserve:Object.freeze({job:'authorize-reservation',outer:'reserve-owner-467',audience:'freight-owner-467-reserve',path:reserveSource,
-    archive:'owner-467-branch-proof-attempt-1',member:'owner-467-branch-proof.json'}),
+    archive:'owner-467-branch-proof-attempt-1',member:'owner-467-branch-proof.json',confirmation:'DISPATCH OWNER 467 IN QA',
+    callback:'dispatch',receiptStatus:'OWNER_467_EXTERNAL_DISPATCH_ACK_RECORDED'}),
   finalize:Object.freeze({job:'authorize-finalization',outer:'finalize-owner-467',audience:'freight-owner-467-finalize',path:nativeSource,
-    archive:'owner-existing-native-handoff-attempt-1',member:'native-owner-handoff.json'}),
+    archive:'owner-existing-native-handoff-attempt-1',member:'native-owner-handoff.json',confirmation:'FINALIZE OWNER 467 IN QA',
+    callback:'finalize',receiptStatus:'OWNER_467_EXTERNAL_DISPATCH_FINALIZED'}),
 });
 
 function scopeFor(action,env,event){
@@ -35,7 +39,7 @@ function scopeFor(action,env,event){
     env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_ACTOR===ownerLogin&&env.GITHUB_ACTOR_ID===String(ownerId)&&
     env.GITHUB_TRIGGERING_ACTOR===ownerLogin&&env.GITHUB_RUN_ATTEMPT==='1'&&env.RUNNER_ENVIRONMENT==='github-hosted'&&env.QA_BROKER_WINDOW===''&&
     /^[1-9][0-9]{0,15}$/.test(env.GITHUB_RUN_ID??'')&&positive(runId)&&sha40.test(env.GITHUB_SHA??'')&&
-    ['main',main].includes(event?.ref)&&inputs?.action===action&&inputs.confirmation==='VERIFY OWNER 467 AUTHORITY'&&
+    ['main',main].includes(event?.ref)&&inputs?.action===action&&inputs.confirmation===scope.confirmation&&
     Object.keys(inputs).length===4&&['source_run_id','artifact_id'].every(key=>typeof inputs[key]==='string'&&/^[1-9][0-9]{0,15}$/.test(inputs[key]))&&
     positive(sourceRunId)&&sourceRunId!==runId&&positive(artifactId)&&env.GITHUB_TOKEN,'CONTEXT');
   return {...scope,action,runId,sourceRunId,artifactId,head:env.GITHUB_SHA};
@@ -45,15 +49,19 @@ async function json(url,token,fetcher){
   const response=await fetcher(url,{method:'GET',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json',
     'X-GitHub-Api-Version':'2022-11-28'},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});
   check(response.status===200&&response.body,'READ_HTTP_'+response.status);
+  return readJsonBody(response,1024*1024,'READ');
+}
+
+async function readJsonBody(response,limit,label){
   let length=0;
   const chunks=[];
   for await(const part of response.body){
     length+=part.byteLength;
-    check(length<=1024*1024,'READ_LIMIT');
+    check(length<=limit,label+'_LIMIT');
     chunks.push(part);
   }
   try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,length)));}
-  catch{throw Error('OWNER_467_AUTHORIZER_READ_JSON');}
+  catch{throw Error('OWNER_467_AUTHORIZER_'+label+'_JSON');}
 }
 
 function matchesRun(run,id,path,head){
@@ -142,11 +150,11 @@ async function readArchive(artifact,token,fetcher){
 }
 
 async function verifyHandoff(read,scope,run,proof){
-  check(proof?.issueId===issueId&&proof.issueNumber===467&&branch.test(proof.branch??'')&&proof.baseSha===scope.head&&
+  check(proof?.issueId===issueId&&proof.issueNumber===467&&proof.branch===branch&&proof.baseSha===scope.head&&
     proof.productionAuthorized===false,'TASK_SCOPE');
   if(scope.action==='reserve'){
     check(proof.status==='OWNER_467_BRANCH_RECONCILED'&&proof.runId===run.id&&proof.workflowSha===scope.head&&proof.issueUrl===issueUrl&&
-      digest.test(proof.nativeIdentityDigest??'')&&proof.branchVerified===true&&proof.crmDispatchVerified===false,'RESTORE_PROOF');
+      proof.nativeIdentityDigest===nativeIdentityDigest&&proof.branchVerified===true&&proof.crmDispatchVerified===false,'RESTORE_PROOF');
   }else{
     check(proof.schemaVersion===1&&proof.kind==='existing_native_owner_handoff'&&proof.verifiedExisting===true&&proof.githubWrites===0&&
       proof.actualAdoptionVerified===false&&proof.workflowRunId===String(run.id)&&proof.workflowHead===scope.head&&proof.attempt===1&&
@@ -172,8 +180,32 @@ async function purposeToken(env,scope,fetcher){
   return signed.value;
 }
 
-// Only a future reviewed code integration may supply this callback. No environment
-// variable, workflow input or downloaded artifact can configure its destination.
+async function postStagingCallback(action,request,binding,fetcher){
+  const scope=scopes[action];
+  let response;
+  try{
+    response=await fetcher(callbackBase+scope.callback,{method:'POST',redirect:'error',cache:'no-store',
+      signal:AbortSignal.timeout(75000),headers:{Authorization:'Bearer '+request.oidcToken,'Content-Type':'application/zip',
+        'X-FQ-Source-Run-Id':String(request.sourceRunId),'X-FQ-Artifact-Id':String(request.artifactId)},body:request.archiveBytes});
+  }catch{
+    // The server may have acted before a transport failure. Never issue a second POST.
+    throw Error('OWNER_467_AUTHORIZER_CALLBACK_OUTCOME_UNVERIFIED');
+  }
+  check(response.status===200,'CALLBACK_HTTP_'+response.status);
+  check(response.body&&/^application\/json(?: *; *charset=utf-8)?$/i.test(response.headers.get('content-type')??''),
+    'CALLBACK_CONTENT_TYPE');
+  const receipt=await readJsonBody(response,4096,'CALLBACK');
+  const fields=['status','runId','requestDigest','phase','epoch','dispatchFinalized','productionAuthorized'];
+  const finalize=action==='finalize';
+  check(receipt&&Object.keys(receipt).length===fields.length&&fields.every(key=>Object.hasOwn(receipt,key))&&
+    receipt.status===scope.receiptStatus&&positive(receipt.runId)&&typeof receipt.requestDigest==='string'&&
+    digest.test(receipt.requestDigest)&&receipt.phase==='1'&&typeof receipt.epoch==='string'&&
+    /^[1-9][0-9]{0,15}$/.test(receipt.epoch)&&positive(Number(receipt.epoch))&&receipt.dispatchFinalized===finalize&&
+    receipt.productionAuthorized===false&&(finalize
+      ? receipt.runId===request.sourceRunId&&receipt.requestDigest===binding.requestDigest
+      : receipt.runId!==request.sourceRunId&&receipt.runId!==binding.authorityRunId),'CALLBACK_RECEIPT');
+  return Object.freeze(receipt);
+}
 export async function inspectOwner467Authority({action,env,event,fetcher=fetch,now=Date.now,invokeVerifiedCallback}){
   const scope=scopeFor(action,env,event);
   check(invokeVerifiedCallback===undefined||typeof invokeVerifiedCallback==='function','CALLBACK_CONFIGURATION');
@@ -187,16 +219,25 @@ export async function inspectOwner467Authority({action,env,event,fetcher=fetch,n
   if(invokeVerifiedCallback){
     const oidcToken=await purposeToken(env,scope,fetcher);
     await invokeVerifiedCallback(scope.action,Object.freeze({oidcToken,sourceRunId:scope.sourceRunId,artifactId:scope.artifactId,
-      archiveBytes:new Uint8Array(bytes)}),plannedRuntime);
+      archiveBytes:new Uint8Array(bytes)}),plannedRuntime,Object.freeze({authorityRunId:scope.runId,requestDigest:proof.dispatchRequestDigest}));
   }
   return Object.freeze({status:'OWNER_467_AUTHORITY_EVIDENCE_CHECKED',action,runId:scope.runId,sourceRunId:scope.sourceRunId,
     artifactId:scope.artifactId,artifactDigest:artifact.digest,workflowSha:scope.head,callbackInvoked:invokeVerifiedCallback!==undefined,
     ...plannedRuntime,productionAuthorized:false});
 }
 
+export async function runOwner467Authority({action,env,event,fetcher=fetch,now=Date.now}){
+  let receipt;
+  const verified=await inspectOwner467Authority({action,env,event,fetcher,now,
+    invokeVerifiedCallback:async (verifiedAction,request,_runtime,binding)=>{
+      receipt=await postStagingCallback(verifiedAction,request,binding,fetcher);
+    }});
+  return Object.freeze({...verified,status:receipt.status,receipt});
+}
+
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   try{
-    const checked=await inspectOwner467Authority({action:process.argv[2],env:process.env,event:JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'))});
+    const checked=await runOwner467Authority({action:process.argv[2],env:process.env,event:JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'))});
     console.log(JSON.stringify(checked));
   }catch(error){
     console.error(/^OWNER_467_AUTHORIZER_[A-Z0-9_]+$/.test(error?.message??'')?error.message:'OWNER_467_AUTHORIZER_FAILED');

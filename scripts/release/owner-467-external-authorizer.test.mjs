@@ -2,13 +2,15 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {crc32} from 'node:zlib';
 import test from 'node:test';
-import {inspectOwner467Authority} from './owner-467-external-authorizer.mjs';
+import {inspectOwner467Authority,runOwner467Authority} from './owner-467-external-authorizer.mjs';
 
 const repo='hakaru4i-afk/freight-quotes-web',api='https://api.github.com/repos/'+repo;
 const head='a'.repeat(40),workflow='.github/workflows/owner-467-external-dispatch.yml';
 const owner={id:349383214,login:'hakaru4i-afk'},repository={id:1437417858,full_name:repo};
 const issueId=6864729242,issueUrl='https://github.com/'+repo+'/issues/467';
-const dispatchKey='00000000-0000-4000-8000-000000000057',branch='owner-task/'+dispatchKey;
+const dispatchKey='17ae1c47-371f-409a-8fea-3b97b21f3a8b',branch='owner-task/'+dispatchKey;
+const identityDigest='429f22c30514a0a56e6ed30356102ac6b66a1c92927b6b649d812a3e7ac6bb32';
+const callbackBase='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-owner-467-external-dispatch-qa/';
 const now=Date.parse('2027-01-03T22:30:00Z'),time=delta=>new Date(now+delta).toISOString().replace('.000Z','Z');
 const list=(key,values)=>({total_count:values.length,[key]:values});
 function zip(proof,name){
@@ -31,7 +33,7 @@ const job=(id,run_id,name,steps=[],overrides={})=>({id,run_id,name,steps,head_sh
 const step=name=>({name,status:'completed',conclusion:'success'});
 const skip={status:'completed',conclusion:'skipped'};
 
-function fixture(action,{envPatch={},inputPatch={},metaPatch={},proofPatch={},sourcePatch={},drift=false,badRedirect=false,wrongMember=false}={}){
+function fixture(action,{envPatch={},inputPatch={},metaPatch={},proofPatch={},sourcePatch={},drift=false,badRedirect=false,wrongMember=false,cbResult,receiptPatch={}}={}){
   const reserve=action==='reserve',jobName=reserve?'authorize-reservation':'authorize-finalization';
   const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repository.id),
     GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_SHA:head,GITHUB_JOB:jobName,GITHUB_RUN_ID:'45',
@@ -39,13 +41,13 @@ function fixture(action,{envPatch={},inputPatch={},metaPatch={},proofPatch={},so
     GITHUB_ACTOR_ID:String(owner.id),GITHUB_TRIGGERING_ACTOR:owner.login,GITHUB_RUN_ATTEMPT:'1',RUNNER_ENVIRONMENT:'github-hosted',
     QA_BROKER_WINDOW:'',GITHUB_TOKEN:'synthetic-read-token',ACTIONS_ID_TOKEN_REQUEST_URL:'https://token.actions.githubusercontent.com/test/request',
     ACTIONS_ID_TOKEN_REQUEST_TOKEN:'synthetic-request-token',OWNER_467_CALLBACK_URL:'https://would-be-unsafe.invalid',...envPatch};
-  const event={ref:'main',inputs:{action,source_run_id:'46',artifact_id:'61',confirmation:'VERIFY OWNER 467 AUTHORITY',...inputPatch}};
+  const event={ref:'main',inputs:{action,source_run_id:'46',artifact_id:'61',confirmation:reserve?'DISPATCH OWNER 467 IN QA':'FINALIZE OWNER 467 IN QA',...inputPatch}};
   const control=run(45,workflow,'Owner 467 external dispatch / '+action+' / 45',{workflow_id:999,status:'in_progress',conclusion:null});
   const source=reserve?run(46,'.github/workflows/owner-467-resume.yml','Protected existing Owner 467 branch restoration',sourcePatch)
     :run(46,'.github/workflows/owner-register-task-dispatch.yml','Owner task '+dispatchKey,{workflow_id:426365717,...sourcePatch});
   const member=reserve?'owner-467-branch-proof.json':'native-owner-handoff.json';
   const proof=reserve?{status:'OWNER_467_BRANCH_RECONCILED',runId:46,workflowSha:head,baseSha:head,branch,issueId,issueNumber:467,issueUrl,
-    nativeIdentityDigest:'b'.repeat(64),branchVerified:true,crmDispatchVerified:false,productionAuthorized:false}
+    nativeIdentityDigest:identityDigest,branchVerified:true,crmDispatchVerified:false,productionAuthorized:false}
     :{kind:'existing_native_owner_handoff',schemaVersion:1,verifiedExisting:true,githubWrites:0,productionAuthorized:false,
       actualAdoptionVerified:false,workflowRunId:'46',workflowHead:head,attempt:1,baseSha:head,branchHead:head,branch,issueId,issueNumber:467,
       sourceKey:'github:freight-quotes-web:issue:'+issueId,recordId:'GH-FE-467',dispatchRequestDigest:'c'.repeat(64),issueUpdatedAt:time(-90000)};
@@ -68,10 +70,31 @@ function fixture(action,{envPatch={},inputPatch={},metaPatch={},proofPatch={},so
     '/issues/467':{id:issueId,number:467,state:'open',user:owner,repository_url:api,html_url:issueUrl,updated_at:time(-90000)},
     ['/git/ref/heads/'+branch]:{ref:'refs/heads/'+branch,object:{type:'commit',sha:head}},
   };
-  const reads=[];
+  const reads=[],posts=[];
   const fetcher=async(url,request)=>{
     const target=new URL(url),headers=new Headers(request.headers);
     reads.push(target.href);
+    if(target.origin==='https://ibclzdkxiozbzmniiygv.supabase.co'){
+      assert.equal(url,callbackBase+(reserve?'dispatch':'finalize'));
+      assert.equal(request.method,'POST');
+      assert.equal(request.redirect,'error');
+      assert.equal(request.cache,'no-store');
+      assert.deepEqual(Object.fromEntries(headers),{
+        authorization:'Bearer synthetic.signed.identity','content-type':'application/zip',
+        'x-fq-artifact-id':'61','x-fq-source-run-id':'46'
+      });
+      assert.deepEqual(Buffer.from(request.body),bytes);
+      posts.push(target.href);
+      if(cbResult==='transport')throw Error('provider failure with synthetic.signed.identity');
+      if(cbResult==='too-large')return Response.json({text:'x'.repeat(4096)});
+      if(cbResult==='non-json')return new Response('{}',{headers:{'Content-Type':'text/plain'}});
+      if(cbResult==='bad-json')return new Response('synthetic.signed.identity',{headers:{'Content-Type':'application/json'}});
+      if(cbResult==='rejected')return new Response('synthetic.signed.identity',{status:409});
+      if(cbResult==='redirect')return new Response(null,{status:302,headers:{Location:'https://unsafe.invalid/'}});
+      return Response.json({status:reserve?'OWNER_467_EXTERNAL_DISPATCH_ACK_RECORDED':'OWNER_467_EXTERNAL_DISPATCH_FINALIZED',
+        runId:reserve?53:46,requestDigest:'c'.repeat(64),phase:'1',epoch:'4',dispatchFinalized:!reserve,productionAuthorized:false,
+        ...receiptPatch});
+    }
     if(target.origin==='https://token.actions.githubusercontent.com'){
       assert.equal(headers.get('Authorization'),'Bearer synthetic-request-token');
       assert.equal(target.searchParams.get('audience'),'freight-owner-467-'+action);
@@ -89,7 +112,9 @@ function fixture(action,{envPatch={},inputPatch={},metaPatch={},proofPatch={},so
     assert.ok(Object.hasOwn(responses,path),path);
     return Response.json(responses[path]);
   };
-  return {reads,bytes,invoke:invokeVerifiedCallback=>inspectOwner467Authority({action,env,event,fetcher,now:()=>now,invokeVerifiedCallback})};
+  const args={action,env,event,fetcher,now:()=>now};
+  return {reads,bytes,posts,invoke:invokeVerifiedCallback=>inspectOwner467Authority({...args,invokeVerifiedCallback}),
+    execute:()=>runOwner467Authority(args)};
 }
 
 test('both read-only modes verify exact archive with no bearer issuance or callback selection from env',async()=>{
@@ -135,10 +160,68 @@ test('invalid principal, wrong source archive, digest or branch never reaches OI
     assert.deepEqual(reads,[]);
   }
   for(const [changes,expected] of [[{inputPatch:{source_run_id:'45'}},/CONTEXT/],[{drift:true},/CURRENT_HANDOFF/],
+    [{proofPatch:{branch:'owner-task/00000000-0000-4000-8000-000000000057'}},/TASK_SCOPE/],
+    [{proofPatch:{nativeIdentityDigest:'0'.repeat(64)}},/RESTORE_PROOF/],
     [{badRedirect:true},/ARCHIVE_REDIRECT/],[{wrongMember:true},/ARCHIVE_MEMBER/],[{metaPatch:{digest:'sha256:'+'d'.repeat(64)}},/SOURCE_ARTIFACT_DIGEST_MISMATCH/],
     [{proofPatch:{issueId:552}},/TASK_SCOPE/],[{sourcePatch:{triggering_actor:{...owner,id:1}}},/SOURCE_RUN/]]){
     const {invoke,reads}=fixture('reserve',changes);
     await assert.rejects(invoke(async()=>assert.fail('wrong evidence should never invoke callback')),expected);
     assert.ok(!reads.some(read=>read.includes('token.actions.githubusercontent.com')||read.includes('unsafe.invalid')));
+  }
+});
+
+test('both actions post the verified ZIP to one purpose-specific Staging route and return a bounded safe receipt',async()=>{
+  for(const [action,status,runId] of [['reserve','OWNER_467_EXTERNAL_DISPATCH_ACK_RECORDED',53],
+    ['finalize','OWNER_467_EXTERNAL_DISPATCH_FINALIZED',46]]){
+    const {execute,reads,posts}=fixture(action);
+    const result=await execute();
+    assert.equal(result.status,status);
+    assert.equal(result.receipt.runId,runId);
+    assert.equal(result.receipt.dispatchFinalized,action==='finalize');
+    assert.equal(result.sourceRunId,46);
+    assert.equal(result.artifactId,61);
+    assert.equal(result.callbackInvoked,true);
+    assert.equal(result.productionAuthorized,false);
+    assert.equal(posts.length,1);
+    assert.equal(reads.filter(url=>url.includes('token.actions.githubusercontent.com')).length,1);
+    assert.doesNotMatch(JSON.stringify(result),/synthetic\.signed\.identity|synthetic-read-token|synthetic-request-token/);
+  }
+});
+
+test('CANCEL, the former evidence label and the opposite phase confirmation cannot read or post',async()=>{
+  for(const [action,confirmation] of [['reserve','CANCEL'],['reserve','VERIFY OWNER 467 AUTHORITY'],
+    ['reserve','FINALIZE OWNER 467 IN QA'],['finalize','DISPATCH OWNER 467 IN QA']]){
+    const {execute,reads,posts}=fixture(action,{inputPatch:{confirmation}});
+    await assert.rejects(execute(),/AUTHORIZER_CONTEXT/);
+    assert.deepEqual(reads,[]);
+    assert.deepEqual(posts,[]);
+  }
+});
+
+test('one send at most on uncertain, rejected, malformed, oversized or incorrectly bound responses',async()=>{
+  for(const [action,variant,expected] of [
+    ['reserve',{cbResult:'transport'},/CALLBACK_OUTCOME_UNVERIFIED/],
+    ['reserve',{cbResult:'rejected'},/CALLBACK_HTTP_409/],
+    ['reserve',{cbResult:'redirect'},/CALLBACK_HTTP_302/],
+    ['reserve',{cbResult:'non-json'},/CALLBACK_CONTENT_TYPE/],
+    ['reserve',{cbResult:'bad-json'},/CALLBACK_JSON/],
+    ['reserve',{cbResult:'too-large'},/CALLBACK_LIMIT/],
+    ['reserve',{receiptPatch:{runId:46}},/CALLBACK_RECEIPT/],
+    ['reserve',{receiptPatch:{runId:45}},/CALLBACK_RECEIPT/],
+    ['reserve',{receiptPatch:{dispatchFinalized:true}},/CALLBACK_RECEIPT/],
+    ['reserve',{receiptPatch:{extra:'synthetic.signed.identity'}},/CALLBACK_RECEIPT/],
+    ['reserve',{receiptPatch:{epoch:4}},/CALLBACK_RECEIPT/],
+    ['finalize',{receiptPatch:{runId:53}},/CALLBACK_RECEIPT/],
+    ['finalize',{receiptPatch:{requestDigest:'d'.repeat(64)}},/CALLBACK_RECEIPT/],
+    ['finalize',{receiptPatch:{productionAuthorized:true}},/CALLBACK_RECEIPT/]
+  ]){
+    const {execute,reads,posts}=fixture(action,variant);
+    await assert.rejects(execute(),error=>{
+      assert.match(error.message,expected);
+      assert.doesNotMatch(error.message,/synthetic\.signed\.identity/);
+      return true;
+    });
+    assert.equal(posts.length,1);
+    assert.ok(!reads.some(url=>url.startsWith('https://unsafe.invalid')));
   }
 });
