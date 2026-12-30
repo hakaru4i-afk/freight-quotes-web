@@ -81,6 +81,22 @@ const synthetic=[
 ];
 const native=['github:freight-quotes-web:issue:923456','GH-FE-99999','developments'];
 const fixture=['qa:owner-dispatch-receiver:v1','OWNER-DISPATCH-QA-PROBE','developments'];
+test('native Owner 467 must run at the exact dispatch base before emitting a job classification',()=>{
+ const exact=['github:freight-quotes-web:issue:6864729242','GH-FE-467','developments'];
+ const admitted=runClassifier(registerWorkflow,exact);
+ assert.equal(admitted.status,0,admitted.stderr);
+ assert.equal(admitted.output,'kind=native\n');
+ for(const [row,env] of [[exact,{GITHUB_SHA:'b'.repeat(40)}],[exact,{FIXTURE_BASE_SHA:''}],
+  [[exact[0],native[1],exact[2]],{}],[[native[0],exact[1],exact[2]],{}]]){
+  const denied=runClassifier(registerWorkflow,row,env);
+  assert.notEqual(denied.status,0);
+  assert.equal(denied.output,'');
+  assert.match(denied.stderr,/OWNER_467_DISPATCH_BASE_UNVERIFIED/);
+ }
+ const unrelated=runClassifier(registerWorkflow,native,{FIXTURE_BASE_SHA:'b'.repeat(40)});
+ assert.equal(unrelated.status,0,unrelated.stderr);
+ assert.equal(unrelated.output,'kind=native\n');
+});
 const malformed=[
  ['github:freight-quotes-web:issue:923456','DEV-999','developments'],['Github:invalid','DEV-999','developments'],
  ['record:synthetic:work','GH-FE-999','developments'],['record:synthetic:work','gH-X','developments'],
