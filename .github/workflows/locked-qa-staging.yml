@@ -14,6 +14,7 @@ on:
       - '.github/workflows/isolated-qa-oidc-browser.yml'
       - 'tests/locked-staging.test.mjs'
       - 'tests/locked-qa-package.test.mjs'
+      - 'scripts/release/staging-classification-login-probe.sql'
       - 'tests/locked-qa-storage-readback.test.mjs'
       - 'tests/locked-qa-task-handoff.test.mjs'
       - 'tests/isolated-owner-task-handoff.test.mjs'
@@ -24,7 +25,7 @@ on:
       confirmation:
         description: "Выбрать STAGING ONLY для подготовки теста; Production не разрешается"
         type: choice
-        options: ['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION', 'RECOVER STAGING', 'PREPARE ISOLATED 2.5', 'RECONCILE QA CHECKPOINT', 'PROBE QA LOCK SESSION', 'PROBE OWNER INIT LOCK', 'VERIFY STAGING STORAGE BYTES', 'PREPARE STAGING TASK HANDOFF', 'VERIFY MANUAL STAGING']
+        options: ['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION', 'RECOVER STAGING', 'PREPARE ISOLATED 2.5', 'RECONCILE QA CHECKPOINT', 'PROBE QA LOCK SESSION', 'PROBE OWNER INIT LOCK', 'VERIFY STAGING STORAGE BYTES', 'PREPARE STAGING TASK HANDOFF', 'VERIFY MANUAL STAGING', 'PROBE CLASSIFICATION LOGIN']
         default: 'CANCEL'
         required: true
       selection_commit:
@@ -771,6 +772,48 @@ jobs:
             SELECT 1/0;
           \endif
           SQL
+  classification-login-probe:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && inputs.confirmation == 'PROBE CLASSIFICATION LOGIN' && inputs.selection_commit == '' && inputs.selection_sha256 == '' && inputs.adopted_pair == '' && inputs.recovery_run == '' && inputs.recovery_attempt == '' && inputs.storage_inventory_sha256 == '' && inputs.task_dispatch_digests == '' && inputs.owner_task_staging != true && inputs.isolated_candidate != true && vars.FREIGHT_QA_BROKER_WINDOW == ''
+    environment: isolated-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the isolated classification login and catalog grants
+        shell: bash
+        env:
+          PGPASSWORD: ${{ secrets.FQ_STAGING_CLASSIFICATION_WRITER_PASSWORD }}
+          PGHOST: *fq_staging_pooler
+          PGPORT: *fq_staging_pooler_port
+          PGDATABASE: postgres
+          PGUSER: fq_staging_classification_writer.ibclzdkxiozbzmniiygv
+          PGSSLMODE: verify-full
+          PGGSSENCMODE: disable
+          PGCONNECT_TIMEOUT: '8'
+          FQ_STAGING_CA_SHA256: *fq_staging_ca_sha
+          FQ_STAGING_CA_PEM: *fq_staging_ca
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -n "${PGPASSWORD:-}" || { echo 'STAGING_CLASSIFICATION_SECRET_UNAVAILABLE'; exit 1; }
+          command -v psql >/dev/null || { echo 'STAGING_CLASSIFICATION_PSQL_UNAVAILABLE'; exit 1; }
+          umask 077
+          ca_file="$(mktemp "${RUNNER_TEMP}/fq-classification-ca.XXXXXX")"
+          trap 'rm -f -- "$ca_file"' EXIT
+          printf '%s' "$FQ_STAGING_CA_PEM" > "$ca_file"
+          printf '%s  %s\n' "$FQ_STAGING_CA_SHA256" "$ca_file" | sha256sum --check --status
+          unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS PGPASSFILE PGSSLNEGOTIATION
+          export PGSSLROOTCERT="$ca_file"
+          if ! timeout 18s psql -X -w -q -v ON_ERROR_STOP=1 -f scripts/release/staging-classification-login-probe.sql 2>/dev/null; then
+            echo 'STAGING_CLASSIFICATION_LOGIN_PROBE_FAILED'
+            exit 1
+          fi
+
   task25-route:
     if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-prepare' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'PREPARE ISOLATED 2.5'
     environment: isolated-qa

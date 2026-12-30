@@ -222,7 +222,7 @@ test('locked staging and portable evidence use independent hosted Linux runners 
 
 test('mobile staging dispatch requires an explicit selection and defaults to no deployment',()=>{
  const workflow=readFileSync(new URL('../.github/workflows/locked-qa-staging.yml',import.meta.url),'utf8');
- assert.match(workflow,/options: \['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION', 'RECOVER STAGING', 'PREPARE ISOLATED 2\.5', 'RECONCILE QA CHECKPOINT', 'PROBE QA LOCK SESSION', 'PROBE OWNER INIT LOCK', 'VERIFY STAGING STORAGE BYTES', 'PREPARE STAGING TASK HANDOFF', 'VERIFY MANUAL STAGING'\]/);
+ assert.match(workflow,/options: \['CANCEL', 'STAGING ONLY', 'PREPARE SELECTION', 'RECOVER STAGING', 'PREPARE ISOLATED 2\.5', 'RECONCILE QA CHECKPOINT', 'PROBE QA LOCK SESSION', 'PROBE OWNER INIT LOCK', 'VERIFY STAGING STORAGE BYTES', 'PREPARE STAGING TASK HANDOFF', 'VERIFY MANUAL STAGING', 'PROBE CLASSIFICATION LOGIN'\]/);
  assert.match(workflow,/default: 'CANCEL'/);
  assert.match(workflow,/inputs\.confirmation == 'STAGING ONLY'/);
  assert.doesNotMatch(workflow,/inputs\.confirmation == 'CANCEL'/);
@@ -428,4 +428,24 @@ test('one-shot Owner init lock proof is isolated, protected and checks distinct 
  const sql=readFileSync('scripts/release/locked-qa-owner-lock-probe.sql','utf8');
  for(const required of ["SESSION_USER".toLowerCase()+" <> 'fq_staging_qa_lock'","SECURITY DEFINER SET search_path=pg_catalog","LOCK TABLE freight_qa_rc20261110.settings IN SHARE ROW EXCLUSIVE MODE NOWAIT","LOCK TABLE freight_qa_rc20261110.settings IN ROW EXCLUSIVE MODE NOWAIT","EXCEPTION WHEN lock_not_available","REVOKE ALL ON FUNCTION","GRANT EXECUTE ON FUNCTION"]) assert.ok(sql.includes(required),required);
  assert.doesNotMatch(sql,/GRANT\s+(INSERT|UPDATE|DELETE|ALL)|EXECUTE\s+format\(|INSERT INTO|DELETE FROM|UPDATE freight_/i);
+});
+
+test('scoped classification login probe is an explicit protected read-only Staging choice',()=>{
+ const workflow=readFileSync('.github/workflows/locked-qa-staging.yml','utf8');
+ const probe=workflow.split('\n  classification-login-probe:\n')[1].split('\n  task25-route:\n')[0];
+ for(const required of [
+  "github.event_name == 'workflow_dispatch'", "github.ref == 'refs/heads/main'", 'github.ref_protected',
+  "github.actor_id == '349383214'", 'github.triggering_actor == github.actor', 'github.run_attempt == 1',
+  "inputs.confirmation == 'PROBE CLASSIFICATION LOGIN'", 'inputs.owner_task_staging != true', 'inputs.isolated_candidate != true',
+  'environment: isolated-qa', 'persist-credentials: false', 'PGHOST: *fq_staging_pooler', 'PGPORT: *fq_staging_pooler_port',
+  'PGUSER: fq_staging_classification_writer.ibclzdkxiozbzmniiygv', 'PGSSLMODE: verify-full', 'PGGSSENCMODE: disable',
+  'FQ_STAGING_CA_SHA256: *fq_staging_ca_sha', 'FQ_STAGING_CLASSIFICATION_WRITER_PASSWORD',
+ ]) assert.ok(probe.includes(required),required);
+ assert.equal([...probe.matchAll(/timeout 18s psql -X -w -q -v ON_ERROR_STOP=1/g)].length,1);
+ assert.doesNotMatch(probe,/contents: write|id-token: write|SUPABASE_ACCESS_TOKEN|FQ_STAGING_QA_LOCK_PASSWORD/);
+ const sql=readFileSync('scripts/release/staging-classification-login-probe.sql','utf8');
+ assert.match(sql,/BEGIN READ ONLY;[\s\S]*ROLLBACK;/);
+ assert.match(sql,/has_any_column_privilege/);
+ assert.match(sql,/routine\.prosecdef/);
+ assert.doesNotMatch(sql,/pg_(?:try_)?advisory|pg_sleep|SELECT\s+freight_qa_rc20261110_classification\./i);
 });
