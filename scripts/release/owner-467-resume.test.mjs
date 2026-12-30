@@ -104,7 +104,7 @@ function fixture(scenario='valid'){
       repository_url:github,state:scenario==='closed'?'closed':'open',user:owner,updated_at:'2026-12-29T19:00:00Z'});
     if(path==='/pulls/563')return Response.json({number:563,merged:true,state:'closed',user:owner,
       head:{ref:branch,sha:pastPrHead,repo:repository},merge_commit_sha:pastMerge});
-    if(path==='/compare/'+pastMerge+'...'+base+'?per_page=1')return Response.json({status:'ahead',behind_by:0,
+    if(path==='/compare/'+pastMerge+'...'+base+'?per_page=1&page=2')return Response.json({status:'ahead',behind_by:0,
       base_commit:{sha:pastMerge},merge_base_commit:{sha:pastMerge}});
     if(path==='/actions/runs/'+runId)return Response.json({...commonRun,id:runId,path:workflow,head_sha:base,status:'in_progress',conclusion:null});
     const originalPath='/actions/runs/'+originalRun;
