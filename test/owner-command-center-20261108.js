@@ -11,10 +11,10 @@ const localDate=v=>{if(!v)return "—";const d=new Date(v);return Number.isNaN(+
 const statusText=v=>({new:"Новая",open:"Открыта",accepted:"В работе",approved:"Допущена",selected:"Победитель выбран",awarded:"Победитель выбран",completed:"Завершено",archived:"Архив",annulled:"Аннулирована",pending:"Ожидает решения",active:"Активна",in_progress:"В работе",waiting_container:"Ожидается номер контейнера",claim:"Претензия",rejected:"Отклонена",no_response:"Нет ответа"})[String(v||"").toLowerCase()]||short(v)||"—";
 const icon=s=>'<span class="lw-cc-icon" aria-hidden="true">'+s+'</span>';
 let state={workload:null,registry:null,shipments:null,sl:null,development:null,notices:null,errors:[],loading:false,tab:"requests",updated:null};
-let queued=false,hasLoaded=false,inFlight=false;
+let queued=false,inFlight=false,initialOverview=null;
 function owner(){return document.querySelector('.cabinet-app[data-cabinet-role="owner"]')}
 function overview(){return owner()?.querySelector('.cabinet-panel[data-section="overview"]')}
-function visible(){const o=overview();return !!o&&!o.hidden}
+function visible(){const o=overview();return !!o&&!o.hidden&&!new URLSearchParams(location.search).has("ownerView")}
 function link(id,body,cls="",extra=""){return '<a class="'+cls+'" href="#'+safeRoute(id)+'" '+extra+'>'+body+'</a>'}
 async function request(path){
  const response=await fetch(path,{cache:"no-store"});
@@ -46,7 +46,6 @@ async function load(){
   ]);
   const data=normalize(outcomes);
   state={...state,...data,errors:outcomes.flatMap((x,i)=>x.status==="rejected"?[names[i]+": "+(x.reason?.message||"недоступно")]:[]),updated:new Date(),loading:false};
-  hasLoaded=true;
  }catch(e){state.errors=[String(e?.message||e)];state.loading=false}
  finally{inFlight=false;render()}
 }
@@ -172,7 +171,7 @@ function render(){
  const host=document.getElementById(ROOT_ID);if(!host)return;
  const stamp=state.updated?state.updated.toLocaleString("ru-RU",{timeZone:"Europe/Minsk",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}):"ожидаем";
  host.innerHTML=
- '<header class="lw-cc-hero"><div class="lw-cc-hero-image" aria-hidden="true"><span class="lw-cc-ship">▰▰▰</span><span class="lw-cc-train">▰▰</span><span class="lw-cc-plane">✈</span></div><div class="lw-cc-hero-content"><span class="lw-cc-brow">ЛОГИСТИКА · ЦЕНТР УПРАВЛЕНИЯ</span><h1>Кабинет владельца</h1><p>Заявки, ставки, исполнение и качество перевозчиков — в одном месте.</p><div class="lw-cc-hero-links">'+link("request-registry","Реестр заявок ↗","")+'<span>Обновлено: '+stamp+' · Минск</span></div></div></header>'+
+ '<header class="lw-cc-hero"><div class="lw-cc-hero-image" aria-hidden="true"><span class="lw-cc-ship">▰▰▰</span><span class="lw-cc-train">▰▰</span><span class="lw-cc-plane">✈</span></div><div class="lw-cc-hero-content"><span class="lw-cc-brow">ЛОГИСТИКА · ЦЕНТР УПРАВЛЕНИЯ</span><h1>Кабинет владельца</h1><p>Заявки, ставки, исполнение и качество перевозчиков — в одном месте.</p><div class="lw-cc-hero-links">'+link("request-registry","Реестр заявок ↗","")+'<span role="status">Обновлено: '+stamp+' · Минск</span><button class="btn secondary" type="button" data-lw-cc-refresh '+(state.loading?'disabled':'')+'>Обновить сводку</button></div></div></header>'+
  (state.errors.length?'<p class="lw-cc-warning" role="status">Часть данных недоступна: '+escapeHTML(state.errors.join("; "))+'</p>':"")+
  kpis()+'<div class="lw-cc-triad">'+transportMarkup()+routeMarkup()+slMarkup()+'</div><div class="lw-cc-work">'+tableMarkup()+urgentMarkup()+'</div>'+developmentMarkup()+actionsMarkup();
  const button=host.querySelector('[data-lw-cc-tab="'+state.tab+'"]');
@@ -235,43 +234,26 @@ function mount(){
  syncRolePanel(cab,true);
  const panel=overview();
  if(!panel)return; // Other sections still retain the Owner shell and role controls.
- const isShown=!panel.hidden;
+ const isShown=visible();
  if(!document.getElementById(ROOT_ID)){
   const element=document.createElement("div");element.id=ROOT_ID;element.setAttribute("aria-label","Операционная сводка владельца");
   panel.prepend(element);
  }
  if(!panel.dataset.lwCcReady)panel.dataset.lwCcReady="true";
- if(!hasLoaded&&!inFlight&&isShown)load();else if(!document.getElementById(ROOT_ID)?.innerHTML)render();
+ if(isShown&&initialOverview!==panel&&!inFlight){initialOverview=panel;void load()}else if(!document.getElementById(ROOT_ID)?.innerHTML)render();
 }
 function schedule(){if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;mount()})}
 document.addEventListener("click",event=>{
+ const refresh=event.target.closest?.("[data-lw-cc-refresh]");
+ if(refresh&&document.getElementById(ROOT_ID)?.contains(refresh)){void load();return}
  const tab=event.target.closest?.("[data-lw-cc-tab]");
  if(!tab||!document.getElementById(ROOT_ID)?.contains(tab))return;
  const key=tab.getAttribute("data-lw-cc-tab");
  if(!tabs.some(x=>x[0]===key))return;
  state.tab=key;render();
 });
-document.addEventListener("visibilitychange",()=>{if(!document.hidden&&visible())load()});
-for(const name of ["hashchange","focus","requests-updated","workload-updated"]){
- window.addEventListener(name,()=>{schedule();if(visible()&&hasLoaded)load()});
-}
+window.addEventListener("hashchange",schedule);
 new MutationObserver(schedule).observe(document.getElementById("root")||document.body,{childList:true,subtree:true});
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",schedule);else schedule();
-setInterval(()=>{if(!document.hidden&&visible())load()},90000);
- // Refresh only work-item statuses every 30 seconds, avoiding a full dashboard reload.
- let workPollBusy=false;
- setInterval(async()=>{
-  if(workPollBusy||document.hidden||!visible()||inFlight)return;
-  workPollBusy=true;
-  try{
-   const [result,notices]=await Promise.allSettled([request('/api/portal-feedback'),request('/api/portal-feedback?view=notices')]);
-   if(result.status==='fulfilled'&&result.value?.owner===true&&Array.isArray(result.value.items))
-    state.development=result.value.items;
-   if(notices.status==='fulfilled'&&Array.isArray(notices.value?.items))
-    state.notices=notices.value.items.filter(x=>typeof x?.taskId==='string'&&typeof x?.expectedResult==='string');
-   render();
-  }catch(_error){/* Keep the last verified snapshot; normal dashboard load reports connectivity. */}
-  finally{workPollBusy=false;}
- },30000);
 window.lwOwnerCommandVersion="owner-command-04";
 })();

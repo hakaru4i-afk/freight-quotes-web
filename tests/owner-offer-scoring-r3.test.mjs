@@ -8,10 +8,17 @@ const make=(id,extra={})=>({
  id,order_code:'WS26122',round_id:'r1',decision:'accepted',submitted_email:id,
  amount:5000,days:30,currency:'USD',weight:'1300',mode:'ЖД',
  departure_station:'Ningbo',origin:'Yuyao',destination:'Минск',
- route:'Хоргос - Достык - Минск',waypoints:'Хоргос, Достык',
+ route:'Хоргос - Достык - Минск',waypoints:'Погранпереход CN Хоргос; Достык',
  insurance:'included',extras:'none',...extra
 });
 const at='2026-11-17T14:00:00Z';
+function scoreWithVerifiedBorders(offers, verifiedIds){
+ const analysis=Object.fromEntries(offers.filter(offer=>verifiedIds.includes(offer.id)).map(offer=>[offer.id,{
+  borderEvidence:{version:1,confirmed:true,bidId:offer.id,roundId:offer.round_id,
+   orderCode:offer.order_code,route:offer.route,waypoints:offer.waypoints},
+ }]));
+ return scoreOffers(offers,{},at,analysis);
+}
 test('Seven criteria sum to 100 with agreed bands',()=>{
  assert.deepEqual(Object.values(OFFER_SCORE_WEIGHTS),[25,20,10,15,15,10,5]);
  assert.equal(Object.values(OFFER_SCORE_WEIGHTS).reduce((a,b)=>a+b),100);
@@ -30,7 +37,7 @@ test('Different currencies, rounds, transport and weights are never ranked toget
  }
 });
 test('Missing extras keep the mathematical score and do not invent a winner',()=>{
- const result=scoreOffers([make('A',{extras:''}),make('B',{amount:6000})],{},at);
+ const result=scoreWithVerifiedBorders([make('A',{extras:''}),make('B',{amount:6000})],['A','B']);
  assert.equal(result.A.score,90);
  assert.equal(result.B.score,96);
  assert.equal(result.A.uniqueBest,false);
@@ -49,10 +56,10 @@ test('Blocked, late unapproved, and expired bids are excluded',()=>{
  assert.equal(r.C.eligible,true);
 });
 test('Specific station, route, border, and conditions leaders require proof',()=>{
- const result=scoreOffers([
+ const result=scoreWithVerifiedBorders([
   make('A',{route:'',waypoints:'',departure_station:'',insurance:'',amount:4500,days:35}),
   make('B',{amount:5000,days:25})
- ],{},at);
+ ],['B']);
  assert.ok(result.B.tags.some(x=>/станц/i.test(x)));
  assert.ok(result.B.tags.some(x=>/маршрут/i.test(x)));
  assert.ok(result.B.tags.some(x=>/погран/i.test(x)));
@@ -108,9 +115,9 @@ test('Production and test use the integrated Owner React offer cards, no duplica
 
 test('80 and 90 points remain exact, with a single surcharge warning',()=>{
  const offers=[make('A',{extras:'',amount:5000}),make('B',{extras:'',amount:8000})];
- const r=scoreOffers(offers,{},at);
+ const r=scoreWithVerifiedBorders(offers,['A','B']);
  assert.equal(r.A.score,90);assert.equal(r.B.score,81);
- const q=scoreOffers([make('A',{extras:''}),make('B',{extras:'',amount:8500})],{},at);
+ const q=scoreWithVerifiedBorders([make('A',{extras:''}),make('B',{extras:'',amount:8500})],['A','B']);
  assert.equal(q.B.score,80);
  for(const a of [...Object.values(r),...Object.values(q)]){
   assert.equal(a.score,Object.values(a.breakdown).reduce((n,v)=>n+v,0));
@@ -118,7 +125,7 @@ test('80 and 90 points remain exact, with a single surcharge warning',()=>{
   assert.equal([a.category,a.statusExplanation,a.priceBasis,...a.tags,...a.notes].filter(x=>/доплат/i.test(x)).length,1);
  }
  assert.ok(r.A.tags.includes('Самая низкая заявленная цена'));
- const tie=scoreOffers([make('A',{extras:''}),make('B',{extras:''})],{},at);
+ const tie=scoreWithVerifiedBorders([make('A',{extras:''}),make('B',{extras:''})],['A','B']);
  assert.ok(tie.A.tags.includes('Равная предварительная оценка'));
  assert.equal(tie.A.isBalancedLeader,false);
 });
