@@ -18,7 +18,7 @@ const hash=/^[a-f0-9]{64}$/;
 const sinkMember='owner-467-bot-handoff.json';
 const launcherJob='launch-owner-467 / authorize-launch';
 const launcherAuthorityPath='.github/workflows/owner-467-runner-authority.yml';
-const launcherAckWaits=[0,2000,4000,8000,14000,20000];
+const launcherAckWaits=[0,2000,4000,8000,16000,22000,28000];
 const routes=Object.freeze({
   launch:{job:'authorize-launch',title:'Owner 467 runner dispatch / ',confirmation:'DISPATCH OWNER 467 IN QA',
     inputKeys:['source_run_id','artifact_id','confirmation']},
@@ -176,7 +176,7 @@ async function requireCompletedLauncher(github,scope,pins){
 }
 
 async function waitForLauncherAcknowledgement(github,scope,pins,now,wait){
-  const deadline=now()+60000;
+  const deadline=now()+90000;
   // The launcher needs only the bot run identity to record the ACK. The bot
   // can wait for that step in GitHub without polling the Stage endpoint.
   for(const ms of launcherAckWaits){
@@ -184,9 +184,11 @@ async function waitForLauncherAcknowledgement(github,scope,pins,now,wait){
     if(ms>0)await wait(ms);
     const run=await launcherRun(github,scope,pins);
     const references=run.referenced_workflows;
-    check(Array.isArray(references)&&references.length===1&&
+    const pendingReference=run.status==='in_progress'&&
+      (references===undefined||(Array.isArray(references)&&references.length===0));
+    check(pendingReference||(Array.isArray(references)&&references.length===1&&
       references[0]?.path===web+'/'+launcherAuthorityPath+'@'+pins.launcherJobSha&&
-      references[0].sha===pins.launcherJobSha,'LAUNCHER_PIN_UNVERIFIED');
+      references[0].sha===pins.launcherJobSha),'LAUNCHER_PIN_UNVERIFIED');
     if(run.status==='completed'){
       const job=completedLauncherJob(run,await github.read(jobsPath(run.id)));
       const requiredSteps=['Submit one protected Owner 467 dispatch to isolated QA',archiveSources.sink.upload,

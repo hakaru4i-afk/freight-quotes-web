@@ -69,7 +69,7 @@ function zip(value,name){
 
 function fixture(action,{envPatch={},inputPatch={},runPatch={},proofPatch={},artifactPatch={},badCaller=false,oidcIssuer=issuer,
   badStorageRedirect=false,stageFinalizePatch={},stageAckFailure=false,launcherDelayMs=0,launcherRunPatch={},
-  launcherStepNames=launcherSteps,stageEligibilityPending=false}={}){
+  launcherStepNames=launcherSteps,stageEligibilityPending=false,pendingLauncherReferences}={}){
   const requests=[],written=[];
   const principal=action==='sink'?bot:owner;
   const runnerTemp=action==='launch'?mkdtempSync(join(tmpdir(),'owner-runner-receipt-test-')):'/runner-temporary';
@@ -205,8 +205,9 @@ function fixture(action,{envPatch={},inputPatch={},runPatch={},proofPatch={},art
     return Response.json({...common,id:ids[name],workflow_id:workflowIds[name],path:paths[name],head_branch:'main',event:'workflow_dispatch',
       display_title:titles[name],repository:repo,head_repository:repo,actor,triggering_actor:actor,
       run_started_at:iso(-18000),updated_at:iso(-14000),...(name===primarySource?runPatch:{}),
-      ...(name==='launch'?{referenced_workflows:[{path:repo.full_name+'/.github/workflows/owner-467-runner-authority.yml@'+launcherPin,
-        sha:launcherPin,ref:null}],...launcherRunPatch}:{})});
+      ...(name==='launch'?{referenced_workflows:active&&pendingLauncherReferences!==undefined?pendingLauncherReferences:
+        [{path:repo.full_name+'/.github/workflows/owner-467-runner-authority.yml@'+launcherPin,sha:launcherPin,ref:null}],
+        ...launcherRunPatch}:{})});
   };
   const invoke=(mode=action,extra={})=>runOwner467RunnerEntrypoint({action:mode,env:{...env,...extra},event,fetcher,now:()=>now+elapsed,
     wait:async ms=>{elapsed+=ms;},
@@ -314,7 +315,7 @@ test('sink only uses eligibility and same-repo reads, then writes exactly the cr
 });
 
 test('the bot waits through a slow upload on GitHub and makes one Stage read with a fresh OIDC token',async()=>{
-  const {run,requests}=fixture('sink',{launcherDelayMs:12000});
+  const {run,requests}=fixture('sink',{launcherDelayMs:12000,pendingLauncherReferences:[]});
   assert.deepEqual(await run(),proof.sink);
   const launcherReads=requests.filter(item=>item.path.endsWith('/actions/runs/'+ids.launch));
   assert.deepEqual(launcherReads.map(item=>item.elapsed),[0,2000,6000,14000]);
@@ -329,10 +330,11 @@ test('the bot waits through a slow upload on GitHub and makes one Stage read wit
 
 test('an unfinished, failed or mismatched launcher cannot cause a Stage request',async()=>{
   for(const [options,error] of [
-    [{launcherDelayMs:70000},/LAUNCHER_ACK_TIMEOUT/],
+    [{launcherDelayMs:120000},/LAUNCHER_ACK_TIMEOUT/],
     [{launcherRunPatch:{conclusion:'failure'}},/LAUNCHER_RUN_UNVERIFIED/],
     [{launcherRunPatch:{run_attempt:2}},/LAUNCHER_RUN_UNVERIFIED/],
     [{launcherRunPatch:{referenced_workflows:[]}},/LAUNCHER_PIN_UNVERIFIED/],
+    [{launcherDelayMs:12000,pendingLauncherReferences:[{path:'wrong',sha:launcherPin}]},/LAUNCHER_PIN_UNVERIFIED/],
     [{launcherStepNames:[launcherSteps[0],launcherSteps[2],launcherSteps[1]]},/LAUNCHER_ACK_STEPS_UNVERIFIED/],
     [{launcherStepNames:launcherSteps.slice(0,2)},/LAUNCHER_ACK_STEPS_UNVERIFIED/]
   ]){
