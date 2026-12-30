@@ -19,8 +19,8 @@ const commit=value=>typeof value==='string'&&sha40.test(value)&&!/^0{40}$/.test(
 const exactFields=(value,fields)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===fields.length&&
   fields.every(key=>Object.hasOwn(value,key));
 
-function verifyPackage(approval,packageBytes,entry){
-  check(exactFields(approval,approvalFields)&&approval.status==='OWNER_467_RUNNER_INSTALL_APPROVED'&&approval.project===project&&
+function verifyPackage(approval,packageBytes,entry,status='OWNER_467_RUNNER_INSTALL_APPROVED'){
+  check(exactFields(approval,approvalFields)&&approval.status===status&&approval.project===project&&
     approval.slug===slug&&approval.schema===schema&&approval.productionAuthorized===false&&commit(approval.sourceCommit)&&
     [approval.packageProofSha256,approval.entrySha256,approval.reviewedWorkflowsSha256].every(value=>typeof value==='string'&&sha64.test(value)),
   'APPROVAL_UNVERIFIED');
@@ -82,10 +82,10 @@ function identity(row,active){
   return `${row.id}:${row.version}`;
 }
 
-async function verifySource(response,metadata,entry){
+async function readSource(response,metadata,maxBytes){
   const contentType=response.headers.get('content-type');
   check(contentType?.startsWith('multipart/form-data;'),'SOURCE_FORMAT_INVALID');
-  const bytes=await boundedBody(response,entry.length+16*1024);
+  const bytes=await boundedBody(response,maxBytes+16*1024);
   let form;
   try{form=await new Response(bytes,{headers:{'Content-Type':contentType}}).formData();}
   catch{throw Error('OWNER_467_RUNNER_INSTALL_SOURCE_FORMAT_INVALID');}
@@ -103,7 +103,44 @@ async function verifySource(response,metadata,entry){
     check(filename==='index.ts','SOURCE_PART_INVALID');
     downloaded=Buffer.from(await value.arrayBuffer());
   }
-  check(downloaded?.equals(entry),'SOURCE_BYTES_CHANGED');
+  check(downloaded&&downloaded.length<=maxBytes,'SOURCE_BYTES_CHANGED');
+  return downloaded;
+}
+
+async function verifySource(response,metadata,entry){
+  check((await readSource(response,metadata,entry.length)).equals(entry),'SOURCE_BYTES_CHANGED');
+}
+
+function packageInputs(packageProofBytes,entry,token){
+  check(Buffer.isBuffer(packageProofBytes)&&packageProofBytes.length>0&&packageProofBytes.length<=32*1024&&
+    Buffer.isBuffer(entry)&&entry.length>0&&entry.length<=providerLimit,'PACKAGE_SIZE_INVALID');
+  check(typeof token==='string'&&token.length>0&&token.length<=8192&&!/\s/.test(token),'TOKEN_REQUIRED');
+  return [Buffer.from(packageProofBytes),Buffer.from(entry)];
+}
+
+function managementProvider(token,fetcher){
+  return async(path,{body,sourceRead=false,allowAbsent=false}={})=>{
+    const method=body===undefined?'GET':'POST';
+    const headers={Authorization:'Bearer '+token,Accept:sourceRead?'multipart/form-data':'application/json'};
+    if(typeof body==='string')headers['Content-Type']='application/json';
+    let response;
+    try{response=await fetcher(management+path,{method,headers,body,redirect:'error',cache:'no-store',
+      signal:AbortSignal.timeout(method==='POST'?90000:15000)});}
+    catch{throw Error('OWNER_467_RUNNER_INSTALL_PROVIDER_TRANSPORT');}
+    if(allowAbsent&&response.status===404){void response.body?.cancel().catch(()=>{});return null;}
+    if(response.status!==200&&!(method==='POST'&&response.status===201)){
+      void response.body?.cancel().catch(()=>{});
+      throw Error('OWNER_467_RUNNER_INSTALL_PROVIDER_HTTP_'+response.status);
+    }
+    return sourceRead?response:providerJson(response);
+  };
+}
+
+function installReceipt(status,approval,current){
+  return {status,project:approval.project,slug:approval.slug,schema:approval.schema,
+    sourceCommit:approval.sourceCommit,packageProofSha256:approval.packageProofSha256,entrySha256:approval.entrySha256,
+    reviewedWorkflowsSha256:approval.reviewedWorkflowsSha256,id:current.id,version:current.version,adapterReadbackVerified:true,
+    productionAuthorized:false};
 }
 
 // The trusted caller verifies the exact installation approval and the native
@@ -115,28 +152,11 @@ export function createOwner467RunnerAdapterInstaller({verifyInstallApproval,befo
   let attempted=false;
   return async function install({evidence,packageProofBytes,entry,token}={}){
     check(!attempted,'CREATE_ALREADY_ATTEMPTED');
-    check(Buffer.isBuffer(packageProofBytes)&&packageProofBytes.length>0&&packageProofBytes.length<=32*1024&&
-      Buffer.isBuffer(entry)&&entry.length>0&&entry.length<=providerLimit,'PACKAGE_SIZE_INVALID');
-    check(typeof token==='string'&&token.length>0&&token.length<=8192&&!/\s/.test(token),'TOKEN_REQUIRED');
-    const packageCopy=Buffer.from(packageProofBytes),entryCopy=Buffer.from(entry);
+    const [packageCopy,entryCopy]=packageInputs(packageProofBytes,entry,token);
     const approval=Object.freeze({...await verifyInstallApproval(evidence)});
     const source=verifyPackage(approval,packageCopy,entryCopy);
     check(!attempted,'CREATE_ALREADY_ATTEMPTED');
-    const provider=async(path,{body,sourceRead=false,allowAbsent=false}={})=>{
-      const method=body===undefined?'GET':'POST';
-      const headers={Authorization:'Bearer '+token,Accept:sourceRead?'multipart/form-data':'application/json'};
-      if(body!==undefined)headers['Content-Type']='application/json';
-      let response;
-      try{response=await fetcher(management+path,{method,headers,body,redirect:'error',cache:'no-store',
-        signal:AbortSignal.timeout(method==='POST'?90000:15000)});}
-      catch{throw Error('OWNER_467_RUNNER_INSTALL_PROVIDER_TRANSPORT');}
-      if(allowAbsent&&response.status===404){void response.body?.cancel().catch(()=>{});return null;}
-      if(response.status!==200&&!(method==='POST'&&response.status===201)){
-        void response.body?.cancel().catch(()=>{});
-        throw Error('OWNER_467_RUNNER_INSTALL_PROVIDER_HTTP_'+response.status);
-      }
-      return sourceRead?response:providerJson(response);
-    };
+    const provider=managementProvider(token,fetcher);
     const before=inventory(await provider(''));
     const target='/'+slug;
     check(!before.some(row=>row.slug===slug)&&await provider(target,{allowAbsent:true})===null,'SLUG_ALREADY_EXISTS');
@@ -157,9 +177,69 @@ export function createOwner467RunnerAdapterInstaller({verifyInstallApproval,befo
     const after=inventory(await provider(''));
     check(isDeepStrictEqual(after.filter(row=>row.slug!==slug),before),'CATALOGUE_CHANGED');
     check(identity(after.find(row=>row.slug===slug),true)===expected,'TARGET_CHANGED');
-    return {status:'OWNER_467_RUNNER_ADAPTER_INSTALLED',project:approval.project,slug:approval.slug,schema:approval.schema,
-      sourceCommit:approval.sourceCommit,packageProofSha256:approval.packageProofSha256,entrySha256:approval.entrySha256,
-      reviewedWorkflowsSha256:approval.reviewedWorkflowsSha256,id:current.id,version:current.version,adapterReadbackVerified:true,
-      productionAuthorized:false};
+    return installReceipt('OWNER_467_RUNNER_ADAPTER_INSTALLED',approval,current);
+  };
+}
+
+const previousFields=['status','project','slug','schema','sourceCommit','packageProofSha256','entrySha256','reviewedWorkflowsSha256',
+  'id','version','adapterReadbackVerified','productionAuthorized'];
+
+function verifyPrevious(previous,approval){
+  check(exactFields(previous,previousFields)&&previous.status==='OWNER_467_RUNNER_ADAPTER_INSTALLED'&&previous.project===project&&
+    previous.slug===slug&&previous.schema===schema&&previous.adapterReadbackVerified===true&&previous.productionAuthorized===false&&
+    commit(previous.sourceCommit)&&typeof previous.id==='string'&&uuid.test(previous.id)&&Number.isSafeInteger(previous.version)&&
+    previous.version>=0&&previous.version<Number.MAX_SAFE_INTEGER&&
+    [previous.packageProofSha256,previous.entrySha256,previous.reviewedWorkflowsSha256].every(value=>typeof value==='string'&&sha64.test(value)),
+  'PREVIOUS_RECEIPT_UNVERIFIED');
+  check(previous.entrySha256!==approval.entrySha256&&previous.reviewedWorkflowsSha256!==approval.reviewedWorkflowsSha256,
+    'REPLACEMENT_PIN_UNCHANGED');
+}
+
+// Dedicated inactive QA adapter only. The caller serializes native operations
+// and revalidates the protected run immediately before writing. Provider deploy
+// is an upsert with no compare-and-swap: these reads only detect observed drift.
+export function createOwner467RunnerAdapterReplacer({verifyReplacementApproval,beforeReplace,fetcher=fetch}={}){
+  check(typeof verifyReplacementApproval==='function'&&typeof beforeReplace==='function'&&typeof fetcher==='function',
+    'TRUSTED_REPLACEMENT_FACTORY_REQUIRED');
+  let attempted=false;
+  return async function replace({evidence,packageProofBytes,entry,token}={}){
+    check(!attempted,'REPLACEMENT_ALREADY_ATTEMPTED');
+    const [packageCopy,entryCopy]=packageInputs(packageProofBytes,entry,token);
+    const verified=await verifyReplacementApproval(evidence);
+    const approval=Object.freeze({...verified?.approval}),previous=Object.freeze({...verified?.previous});
+    verifyPackage(approval,packageCopy,entryCopy,'OWNER_467_RUNNER_REPLACEMENT_APPROVED');
+    verifyPrevious(previous,approval);
+    check(!attempted,'REPLACEMENT_ALREADY_ATTEMPTED');
+
+    const provider=managementProvider(token,fetcher),target='/'+slug;
+    const oldIdentity=`${previous.id}:${previous.version}`;
+    const priorSnapshot=inventory(await provider(''));
+    check(identity(priorSnapshot.find(row=>row.slug===slug),true)===oldIdentity,'PREVIOUS_TARGET_CHANGED');
+    const current=await provider(target);
+    check(identity(current,true)===oldIdentity,'PREVIOUS_TARGET_CHANGED');
+    await beforeReplace();
+    const oldSource=await readSource(await provider(target+'/body',{sourceRead:true}),current,providerLimit);
+    check(digest(oldSource)===previous.entrySha256,'PREVIOUS_SOURCE_CHANGED');
+    check(identity(await provider(target),true)===oldIdentity,'PREVIOUS_TARGET_CHANGED');
+    check(!attempted,'REPLACEMENT_ALREADY_ATTEMPTED');
+    attempted=true;
+    const form=new FormData();
+    form.set('metadata',JSON.stringify({name:slug,entrypoint_path:'index.ts',verify_jwt:false}));
+    form.append('file',new Blob([entryCopy],{type:'application/octet-stream'}),'index.ts');
+    let updated;
+    try{updated=await provider('/deploy?slug='+slug,{body:form});}
+    catch{throw Error('OWNER_467_RUNNER_INSTALL_REPLACEMENT_OUTCOME_UNKNOWN');}
+    const expected=`${previous.id}:${previous.version+1}`;
+    check(identity(updated,true)===expected,'REPLACEMENT_IDENTITY_UNPROVEN');
+    const active=await provider(target);
+    check(identity(active,true)===expected,'TARGET_CHANGED');
+    await verifySource(await provider(target+'/body',{sourceRead:true}),active,entryCopy);
+    check(identity(await provider(target),true)===expected,'TARGET_CHANGED');
+    const after=inventory(await provider(''));
+    check(isDeepStrictEqual(after.filter(row=>row.slug!==slug),priorSnapshot.filter(row=>row.slug!==slug)),'CATALOGUE_CHANGED');
+    check(identity(after.find(row=>row.slug===slug),true)===expected,'TARGET_CHANGED');
+    return {...installReceipt('OWNER_467_RUNNER_ADAPTER_REPLACED',approval,active),
+      previous:{id:previous.id,version:previous.version,entrySha256:previous.entrySha256,packageProofSha256:previous.packageProofSha256,
+        reviewedWorkflowsSha256:previous.reviewedWorkflowsSha256}};
   };
 }
