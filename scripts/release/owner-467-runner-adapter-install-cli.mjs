@@ -20,7 +20,9 @@ const initialInstallation=Object.freeze({runId:52689341267,runNumber:3,jobId:163
   artifactId:18214604555,digest:'sha256:392a2dac27ad98fdb04c1b4652cf5c9353f751b6c6b8735d5af6967bcb0ed8ae',size:580});
 const previousRebind=Object.freeze({runId:52690654988,runNumber:4,jobId:163066385405,head:'6ea3cd658ab2dfbe52e7f0413e83d490e8c2b32f',
   artifactId:18216685284,digest:'sha256:080a21005bef52dd6852ecb237a8b197d23f7b80925374b87648c90039b7e01f',size:580});
-const reviewedHistory=[initialInstallation,previousRebind];
+const branchRecoveryRebind=Object.freeze({runId:52692791431,runNumber:5,jobId:163073330137,head:'1f6017d66a04504534af7449e2c74f1f7790da16',
+  artifactId:18217120931,digest:'sha256:fc43d5465adc76bfa929924d1a6791d4726fdab8cd8a36714650877412465d94',size:580});
+const reviewedHistory=[initialInstallation,previousRebind,branchRecoveryRebind];
 const sourceStep='Verify the exact protected source checkouts';
 const toolStep='Prepare the pinned adapter build tool';
 const buildStep='Build two isolated Owner runner adapter packages';
@@ -183,8 +185,9 @@ export function owner467RunnerInstallGitChecks(frontendDirectory,backendDirector
       fe('merge-base','--is-ancestor',reusableSha,workflowSha);
       fe('merge-base','--is-ancestor',entrypointSha,workflowSha);
       if(mode==='rebind'){
-        check(workflowSha!==previousRebind.head,'SUCCESSOR_SOURCE_UNVERIFIED');
-        fe('merge-base','--is-ancestor',previousRebind.head,workflowSha);
+        const installedHead=reviewedHistory.at(-1).head;
+        check(workflowSha!==installedHead,'SUCCESSOR_SOURCE_UNVERIFIED');
+        fe('merge-base','--is-ancestor',installedHead,workflowSha);
       }
       check(registered.every(([name,,,blob])=>fe('rev-parse',`${workflowSha}:.github/workflows/${name}`)===blob)&&
         reused.every(([name,blob])=>fe('rev-parse',`${reusableSha}:.github/workflows/${name}`)===blob&&
@@ -288,10 +291,13 @@ export async function installOwner467RunnerWithApproval({env,event,git,pins,prim
 async function previousAdapter(token,fetcher){
   const read=githubReader(token,fetcher);
   const artifacts=await Promise.all(reviewedHistory.map(prior=>readPriorArtifact(prior,read)));
-  const [initial,latest]=await Promise.all(artifacts.map(artifact=>readPriorReceipt(artifact,token,fetcher)));
-  check(latest.id===initial.id&&latest.version===initial.version+1&&latest.entrySha256!==initial.entrySha256&&
-    latest.reviewedWorkflowsSha256!==initial.reviewedWorkflowsSha256,'PRIOR_GENERATION_UNVERIFIED');
-  return latest;
+  const receipts=await Promise.all(artifacts.map(artifact=>readPriorReceipt(artifact,token,fetcher)));
+  check(receipts.slice(1).every((next,index)=>{
+    const prior=receipts[index];
+    return next.id===prior.id&&next.version===prior.version+1&&next.entrySha256!==prior.entrySha256&&
+      next.reviewedWorkflowsSha256!==prior.reviewedWorkflowsSha256;
+  }),'PRIOR_GENERATION_UNVERIFIED');
+  return receipts.at(-1);
 }
 
 async function readPriorArtifact(prior,read){
