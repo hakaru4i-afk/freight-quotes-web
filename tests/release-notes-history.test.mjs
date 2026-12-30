@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {releaseNotesFor, restoreReleaseHistory} from '../scripts/release/locked-release-notes.mjs';
 const lock={frontendSha:'a'.repeat(40),backendSha:'b'.repeat(40)};
 const version='SH-01.30.77 v';
@@ -27,4 +28,18 @@ test('repairs only known empty history entries; dates/order and other metadata s
  assert.deepEqual(old.changes,[]);
  assert.throws(()=>restoreReleaseHistory(history,{...cfg,restore:[repair,repair]}),/HISTORICAL_RELEASE_NOTES_INVALID/);
  assert.throws(()=>restoreReleaseHistory(history,{...cfg,restore:[{...repair,releaseRun:'unknown'}]}),/HISTORICAL_RELEASE_NOTES_INVALID/);
+});
+
+test('renames only the matched retired heading and preserves published release details',()=>{
+ const old={version:'SH-01.30.87 v',date:'2026-12-02',title:'Retired heading',changes:['Published change']};
+ const sameVersion={...old,title:'An independently revised title'};
+ const otherVersion={...old,version:'SH-01.30.86 v'};
+ const repair={version:old.version,releaseRun:'46862232895',title:'Классификация задач',changes:['Draft description'],
+  retiredTitleSha256:createHash('sha256').update(old.title).digest('hex')};
+ const cfg={...config(valid),restore:[repair]};
+ assert.deepEqual(restoreReleaseHistory([old,sameVersion,otherVersion],cfg),[
+  {...old,title:repair.title},sameVersion,otherVersion
+ ]);
+ assert.throws(()=>restoreReleaseHistory([old],{...cfg,restore:[{...repair,retiredTitleSha256:'invalid'}]}),
+  /HISTORICAL_RELEASE_NOTES_INVALID/);
 });
