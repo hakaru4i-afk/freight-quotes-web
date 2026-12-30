@@ -17,6 +17,7 @@ const pins={runnerWorkflowId:installations[0][1],sinkWorkflowId:installations[1]
   workflowSha:head,launcherJobSha:reusableSha,finalizerJobSha:reusableSha};
 const stepNames=['Verify the exact protected source checkouts','Resolve protected Owner runner adapter pins','Prepare the pinned adapter build tool',
   'Build two isolated Owner runner adapter packages','Bind approved pins and exact package bytes','Create and verify only the isolated Owner runner adapter'];
+const uploadStep='Run actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f';
 const selected=phase=>({prepare:1,approve:4,install:5})[phase];
 const packagePaths=[...['deno.json','evidence.mjs','handler.mjs','index.ts'].map(name=>'src/owner-467-runner-dispatch-qa/'+name),
   ...['database-target.mjs','native-owner-dispatch.mjs','owner-467-bot-receipt-readback.mjs','owner-467-external-authorization.mjs',
@@ -91,7 +92,7 @@ function fixture({driftBeforeCreate=false}={}){
     return new Response(form);
   };
   const common={env,event,git,fetcher,now:()=>clock};
-  return {responses,operations,priorJob,env,event,activeRun,pkg,
+  return {responses,operations,priorJob,env,event,activeRun,pkg,run,job,
     prepare:()=>{phase='prepare';return prepareOwner467RunnerInstallPins(common);},
     approve:(options={})=>{phase='approve';return approveOwner467RunnerInstall({...common,pins,primary:pkg(),rebuild:pkg(),...options});},
     install:(approval,options={})=>{phase='install';return installOwner467RunnerWithApproval({...common,pins,primary:pkg(),approval,
@@ -101,6 +102,39 @@ function fixture({driftBeforeCreate=false}={}){
         attempt=true;
       },...options});}
   };
+}
+
+function successorFixture(){
+  const f=fixture();
+  f.event.inputs.mode='rebind';
+  f.activeRun.run_number=5;
+  const history=f.responses.get('actions/workflows/845/runs?per_page=50');
+  const previous=[
+    [52689341267,3,163062089823,'35f42b2fa538d4f1f9a3c7a2255744ab1d3f6036',18214604555,
+      'sha256:392a2dac27ad98fdb04c1b4652cf5c9353f751b6c6b8735d5af6967bcb0ed8ae'],
+    [52690654988,4,163066385405,'6ea3cd658ab2dfbe52e7f0413e83d490e8c2b32f',18216685284,
+      'sha256:080a21005bef52dd6852ecb237a8b197d23f7b80925374b87648c90039b7e01f']
+  ];
+  const skippedRun={...f.run(803,2),status:'completed',conclusion:'skipped'};
+  history.workflow_runs.push(skippedRun);
+  f.responses.set('actions/runs/803/attempts/1',skippedRun);
+  f.responses.set('actions/runs/803/attempts/1/jobs?per_page=100',{total_count:1,jobs:[f.job(883,803,{
+    status:'completed',conclusion:'skipped',steps:[]
+  })]});
+  const reviewed=previous.map(([id,number,jobId,priorHead,artifactId,digest])=>{
+    const run={...f.run(id,number),head_sha:priorHead,status:'completed',conclusion:'success'};
+    const job=f.job(jobId,id,{head_sha:priorHead,status:'completed',conclusion:'success',
+      steps:[...stepNames,uploadStep].map(name=>({name,status:'completed',conclusion:'success'}))});
+    const artifact={id:artifactId,name:'owner-467-runner-adapter-install-receipt-attempt-1',expired:false,digest,size_in_bytes:580,
+      workflow_run:{id,head_sha:priorHead,head_branch:'main',repository_id:repoId,head_repository_id:repoId}};
+    history.workflow_runs.push(run);
+    f.responses.set(`actions/runs/${id}/attempts/1`,run);
+    f.responses.set(`actions/runs/${id}/attempts/1/jobs?per_page=100`,{total_count:1,jobs:[job]});
+    f.responses.set(`actions/runs/${id}/artifacts?per_page=100`,{total_count:1,artifacts:[artifact]});
+    return {run,job,artifact};
+  });
+  history.total_count=history.workflow_runs.length;
+  return {...f,history,reviewed};
 }
 
 test('three native phases bind registered workflow pins and identical builds to one create and readback',async()=>{
@@ -144,6 +178,39 @@ test('native history must be complete and earlier first attempts must prove the 
   ]){
     const f=fixture();modify(f);
     await assert.rejects(f.prepare(),code);
+    assert.deepEqual(f.operations,[]);
+  }
+});
+
+test('successor preparation and approval accept only the two exact completed protected predecessors',async()=>{
+  const f=successorFixture();
+  assert.deepEqual(await f.prepare(),pins);
+  assert.equal((await f.approve()).mode,'rebind');
+  assert.deepEqual(f.operations,[]);
+});
+
+test('successor refuses a missing or altered prior success, an extra prior effect and an extra job',async()=>{
+  for(const [mutate,code] of [
+    [f=>{f.activeRun.run_number--;f.history.workflow_runs.pop();f.history.total_count--;},/REVIEWED_INSTALL_HISTORY_UNVERIFIED/],
+    [f=>{f.reviewed[1].run.head_sha='d'.repeat(40);},/REVIEWED_INSTALL_HISTORY_UNVERIFIED/],
+    [f=>{f.reviewed[0].job.id++;},/REVIEWED_INSTALL_HISTORY_UNVERIFIED/],
+    [f=>{f.reviewed[1].job.steps.at(-1).conclusion='failure';},/REVIEWED_INSTALL_HISTORY_UNVERIFIED/],
+    [f=>{const jobs=f.responses.get('actions/runs/52690654988/attempts/1/jobs?per_page=100');
+      jobs.jobs.push({...f.reviewed[1].job,id:9});jobs.total_count++;},/INSTALL_JOB_UNCONFIRMED/],
+    [f=>{f.priorJob.steps[0].conclusion='success';},/PRIOR_CREATE_POSSIBLE/]
+  ]){
+    const f=successorFixture();mutate(f);
+    await assert.rejects(f.prepare(),code);
+    assert.deepEqual(f.operations,[]);
+  }
+});
+
+test('successor checks both artifact metadata pins before provider or local write claim',async()=>{
+  for(const index of [0,1]){
+    const f=successorFixture();
+    f.reviewed[index].artifact.digest='sha256:'+'1'.repeat(64);
+    const approval=await f.approve();
+    await assert.rejects(f.install(approval,{claimWriteAttempt:async()=>assert.fail('write claim before receipt verification')}),/PRIOR_ARTIFACT_UNVERIFIED/);
     assert.deepEqual(f.operations,[]);
   }
 });

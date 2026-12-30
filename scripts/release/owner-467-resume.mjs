@@ -158,13 +158,15 @@ export async function restoreOwner467Branch({env,event,fetcher=fetch,loadArtifac
     return current.updated_at;
   };
   const stagingRun='/actions/runs/'+staging.run;
+  // The comparison exposes ancestry on every page and file patches only on the first.
+  const ancestry='/compare/'+previous.merge+'...'+base+'?per_page=1&page=2';
   const [active,prior,priorJobs,artifacts,stageRun,stageJobs,stageArchives,pr,compare]=await Promise.all([
     read('/actions/runs/'+runId,'ACTIVE_RUN'),read('/actions/runs/'+original.run,'INTAKE_RUN'),
     read('/actions/runs/'+original.run+'/attempts/1/jobs?per_page=100','INTAKE_JOBS'),
     read('/actions/runs/'+original.run+'/artifacts?per_page=100','INTAKE_ARTIFACTS'),
     read(stagingRun,'STAGING_RUN'),read(stagingRun+'/attempts/1/jobs?per_page=100','STAGING_JOBS'),
     read(stagingRun+'/artifacts?per_page=100','STAGING_ARTIFACTS'),
-    read('/pulls/'+previous.pr,'PREVIOUS_PR'),read('/compare/'+previous.merge+'...'+base+'?per_page=1','MAIN_ANCESTRY')
+    read('/pulls/'+previous.pr,'PREVIOUS_PR'),read(ancestry,'MAIN_ANCESTRY')
   ]);
   check(matchesRun(active,runId,workflow,base)&&active.status==='in_progress'&&active.conclusion===null,'ACTIVE_RUN_CHANGED');
   check(matchesRun(prior,original.run,'.github/workflows/isolated-qa-oidc-browser.yml',original.base)&&
