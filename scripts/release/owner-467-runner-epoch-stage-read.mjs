@@ -97,10 +97,13 @@ async function json(response){
 
 function deployment(row,slug){
   const isCore=slug===runtime;
+  const hasNoLegacyMap=!isCore&&row?.version===0&&row.import_map==null&&
+    (row.import_map_path==null||row.import_map_path==='');
   check(row?.slug===slug&&row.status==='ACTIVE'&&typeof row.id==='string'&&uuid.test(row.id)&&
-    Number.isSafeInteger(row.version)&&row.version>=(isCore?1:0)&&typeof row.verify_jwt==='boolean'&&typeof row.import_map==='boolean'&&
+    Number.isSafeInteger(row.version)&&row.version>=(isCore?1:0)&&typeof row.verify_jwt==='boolean'&&
+    (typeof row.import_map==='boolean'||hasNoLegacyMap)&&
     (!isCore||(typeof row.ezbr_sha256==='string'&&sha256.test(row.ezbr_sha256))),'DEPLOYMENT_METADATA');
-  return Object.freeze({slug,id:row.id,version:row.version,status:row.status,verifyJwt:row.verify_jwt,importMap:row.import_map,
+  return Object.freeze({slug,id:row.id,version:row.version,status:row.status,verifyJwt:row.verify_jwt,importMap:hasNoLegacyMap?false:row.import_map,
     ...(isCore?{providerBundleSha256:row.ezbr_sha256}:{})});
 }
 
@@ -177,7 +180,7 @@ export function createOwner467RunnerEpochStageReaders({providerToken,readOnlyTok
       const afterRaw=await metadata();
       const after=deployment(afterRaw,slug);
       check(Object.entries(before).every(([key,value])=>after[key]===value)&&
-        ['entrypoint_path','import_map_path','source_sha256','ezbr_sha256'].every(key=>beforeRaw[key]===afterRaw[key]),'DEPLOYMENT_CHANGED');
+        ['entrypoint_path','import_map','import_map_path','source_sha256','ezbr_sha256'].every(key=>beforeRaw[key]===afterRaw[key]),'DEPLOYMENT_CHANGED');
       const observedAtMs=now();
       check(Number.isSafeInteger(observedAtMs)&&observedAtMs>0,'OBSERVED_TIME');
       return Object.freeze({project:qaProject,observedAtMs,before,after,bundleBytes});

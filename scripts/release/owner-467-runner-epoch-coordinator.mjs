@@ -9,6 +9,8 @@ const scope = Object.freeze({ project, schema, runtime, adapterSlug, issueId: 68
 const file = 'owner-467-runner-epoch-initialize.yml';
 const path = '.github/workflows/' + file;
 const jobName = 'initialize-owner-467-runner-epoch';
+const sourceStep = 'Verify the reviewed epoch sources';
+const writeStep = 'Initialize only the isolated Owner runner epoch';
 const mainRef = 'refs/heads/main';
 const management = 'https://api.supabase.com/v1/projects/' + project + '/database/query';
 const decimal = /^[1-9][0-9]{0,15}$/;
@@ -61,9 +63,14 @@ async function activeAuthority(readGithub, runId, workflowId, head) {
     [run.repository, run.head_repository].every(matchingRepository), 'ACTIVE_AUTHORITY');
   const jobs = inventory?.jobs;
   const job = jobs?.[0];
+  const steps = Array.isArray(job?.steps) ? job.steps : [];
+  const source = steps.filter(step => step?.name === sourceStep);
+  const write = steps.filter(step => step?.name === writeStep);
   check(Array.isArray(jobs) && jobs.length === 1 && inventory.total_count === 1 && positive(job?.id) &&
     job.name === jobName && job.run_id === runId && job.run_attempt === 1 && job.head_sha === head &&
-    job.status === 'in_progress' && job.conclusion === null, 'ACTIVE_JOB');
+    job.status === 'in_progress' && job.conclusion === null && source.length === 1 && write.length === 1 &&
+    source[0].status === 'completed' && source[0].conclusion === 'success' &&
+    write[0].status === 'in_progress' && write[0].conclusion === null, 'ACTIVE_JOB');
   return job.id;
 }
 

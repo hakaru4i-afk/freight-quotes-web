@@ -35,7 +35,10 @@ function fixture() {
     event: 'workflow_dispatch', run_attempt: 1, display_title: 'Owner 467 QA runner epoch / ' + runId,
     repository, head_repository: repository, actor: owner, triggering_actor: owner, status: 'in_progress', conclusion: null };
   const job = { id: 45324, name: jobName, run_id: runId, run_attempt: 1, head_sha: review.workflowSha,
-    status: 'in_progress', conclusion: null };
+    status: 'in_progress', conclusion: null, steps: [
+      { name: 'Verify the reviewed epoch sources', status: 'completed', conclusion: 'success' },
+      { name: 'Initialize only the isolated Owner runner epoch', status: 'in_progress', conclusion: null }
+    ] };
   const main = { name: 'main', protected: true, commit: { sha: review.workflowSha } };
   const proof = { ...review, status: 'OWNER_467_RUNNER_ADAPTER_READY', workflowRunId: install.runId, workflowAttempt: 1,
     protectedOwnerVerified: true, runtimeReadbackVerified: true, adapterReadbackVerified: true, syntheticProbe: false,
@@ -122,6 +125,8 @@ test('rejects exogenous authority, foreign plans and stale readiness before the 
     [f => { f.args.readOnlyToken = undefined; }, /PROVIDER_IDENTITY/],
     [f => { f.run.triggering_actor = { ...owner, id: 33 }; }, /ACTIVE_AUTHORITY/],
     [f => { f.job.conclusion = 'cancelled'; }, /ACTIVE_JOB/],
+    [f => { f.job.steps[0].conclusion = 'skipped'; }, /ACTIVE_JOB/],
+    [f => { f.job.steps[1].status = 'queued'; }, /ACTIVE_JOB/],
     [f => { f.main.protected = false; }, /ACTIVE_AUTHORITY/],
     [f => { f.proof.syntheticProbe = true; }, /READINESS_UNCONFIRMED/],
     [f => { f.proof.catalogue.observedAtMs -= 60001; }, /READINESS_EXPIRED/],

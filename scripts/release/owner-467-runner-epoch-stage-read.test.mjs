@@ -107,8 +107,14 @@ test('scope injection and shared credentials fail without any Management request
 });
 
 test('one stable Management metadata bracketing is mandatory, including JWT and the separate provider hash',async()=>{
+  const legacyRead=fixture({beforePatch:{import_map:undefined},afterPatch:{import_map:undefined}});
+  const legacyEvidence=await legacyRead.collectors.readStageDeployment({project,slug:adapter});
+  assert.equal(legacyEvidence.before.importMap,false);
   for(const [slug,opts,error] of [[runtime,{beforePatch:{ezbr_sha256:undefined}},/DEPLOYMENT_METADATA/],
     [runtime,{beforePatch:{version:0}},/DEPLOYMENT_METADATA/],[adapter,{beforePatch:{verify_jwt:null}},/DEPLOYMENT_METADATA/],
+    [adapter,{beforePatch:{import_map:undefined,import_map_path:'source/deno.json'}},/DEPLOYMENT_METADATA/],
+    [adapter,{beforePatch:{import_map:undefined,version:1}},/DEPLOYMENT_METADATA/],
+    [adapter,{beforePatch:{import_map:undefined}},/DEPLOYMENT_CHANGED/],
     [adapter,{afterPatch:{version:1}},/DEPLOYMENT_CHANGED/],[runtime,{afterPatch:{ezbr_sha256:'b'.repeat(64)}},/DEPLOYMENT_CHANGED/],
     [runtime,{afterPatch:{entrypoint_path:'other/index.ts'}},/DEPLOYMENT_CHANGED/],
     [adapter,{afterPatch:{import_map:true}},/DEPLOYMENT_CHANGED/],
