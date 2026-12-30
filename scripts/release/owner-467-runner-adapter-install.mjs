@@ -109,8 +109,9 @@ async function verifySource(response,metadata,entry){
 // The trusted caller verifies the exact installation approval and the native
 // history of prior attempts. This single-process guard also prevents retrying
 // a possible create if the same caller invokes the installer twice.
-export function createOwner467RunnerAdapterInstaller({verifyInstallApproval,fetcher=fetch}={}){
-  check(typeof verifyInstallApproval==='function'&&typeof fetcher==='function','TRUSTED_FACTORY_REQUIRED');
+export function createOwner467RunnerAdapterInstaller({verifyInstallApproval,beforeCreate,fetcher=fetch}={}){
+  check(typeof verifyInstallApproval==='function'&&typeof fetcher==='function'&&
+    (beforeCreate===undefined||typeof beforeCreate==='function'),'TRUSTED_FACTORY_REQUIRED');
   let attempted=false;
   return async function install({evidence,packageProofBytes,entry,token}={}){
     check(!attempted,'CREATE_ALREADY_ATTEMPTED');
@@ -140,6 +141,7 @@ export function createOwner467RunnerAdapterInstaller({verifyInstallApproval,fetc
     const target='/'+slug;
     check(!before.some(row=>row.slug===slug)&&await provider(target,{allowAbsent:true})===null,'SLUG_ALREADY_EXISTS');
 
+    if(beforeCreate)await beforeCreate();
     check(!attempted,'CREATE_ALREADY_ATTEMPTED');
     attempted=true;
     let created;
