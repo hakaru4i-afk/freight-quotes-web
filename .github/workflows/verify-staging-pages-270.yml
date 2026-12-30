@@ -1,0 +1,76 @@
+name: Verify the archived Staging Pages package
+on:
+  push:
+    branches: [diagnostic/verify-staging-pages-270]
+permissions: {}
+jobs:
+  verify-pages-archive:
+    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.actor_id == '349383214' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Verify the original GitHub archive against its protected receipt
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          node --input-type=module <<'JS'
+          import {createHash} from 'node:crypto';
+          import {open} from 'node:fs/promises';
+          import {join} from 'node:path';
+          const api = 'https://api.github.com/repos/hakaru4i-afk/freight-quotes-web';
+          const archiveId = 18157933058;
+          const runId = 52554826383;
+          const base = '3b1634926ce8caa342cf838ad0436c23120d5567';
+          const expectedLength = 70551574;
+          const expectedSha = '13a1c09f32ed2342b9de20c96614aee135c6d67fdf11b71318afe3e35bab4ec6';
+          const artifactPath = '/actions/artifacts/' + archiveId;
+          const headers = {Authorization:'Bearer '+process.env.GITHUB_TOKEN,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'};
+          const require = (ok, code) => { if (!ok) throw Error(code); };
+          async function metadata(path) {
+            const response = await fetch(api+path,{headers,redirect:'error',signal:AbortSignal.timeout(15000)});
+            require(response.status===200,'GITHUB_METADATA_UNAVAILABLE');
+            return response.json();
+          }
+          try {
+            const [artifact,run] = await Promise.all([metadata(artifactPath), metadata('/actions/runs/'+runId)]);
+            const origin=artifact.workflow_run;
+            require(artifact.id===archiveId && artifact.name==='locked-staging-pages-attempt-1' && artifact.expired===false &&
+              artifact.size_in_bytes===expectedLength && artifact.digest==='sha256:'+expectedSha && origin?.id===runId &&
+              origin.head_branch==='main' && origin.head_sha===base && origin.repository_id===1437417858 && origin.head_repository_id===1437417858 &&
+              run.id===runId && run.head_sha===base && run.head_branch==='main' && run.event==='workflow_dispatch' &&
+              run.path==='.github/workflows/locked-qa-staging.yml' && run.run_attempt===1 && run.conclusion==='success',
+              'GITHUB_ARCHIVE_IDENTITY_UNVERIFIED');
+            const redirect=await fetch(api+artifactPath+'/zip',{headers,redirect:'manual',signal:AbortSignal.timeout(15000)});
+            require(redirect.status===302 && redirect.headers.has('location'),'GITHUB_REDIRECT_UNVERIFIED');
+            const destination=new URL(redirect.headers.get('location'));
+            require(destination.protocol==='https:' && !destination.username && !destination.password && !destination.port && !destination.hash &&
+              (destination.hostname.endsWith('.blob.core.windows.net') || destination.hostname.endsWith('.actions.githubusercontent.com')),
+              'GITHUB_ARCHIVE_HOST_UNVERIFIED');
+            const response=await fetch(destination,{redirect:'error',signal:AbortSignal.timeout(120000)});
+            require(response.status===200 && response.body,'GITHUB_ARCHIVE_BODY_UNAVAILABLE');
+            const declared=response.headers.get('content-length');
+            require(declared===null || declared===String(expectedLength),'GITHUB_ARCHIVE_LENGTH_UNVERIFIED');
+            const file=await open(join(process.env.RUNNER_TEMP,'owner-staging-pages-270.zip'),'wx',0o600);
+            let length=0;
+            const sha=createHash('sha256');
+            try {
+              for await(const chunk of response.body) {
+                length+=chunk.byteLength;
+                require(length<=expectedLength,'GITHUB_ARCHIVE_OVERFLOW');
+                sha.update(chunk);
+                await file.writeFile(chunk);
+              }
+            } finally { await file.close(); }
+            require(length===expectedLength && sha.digest('hex')===expectedSha,'GITHUB_ARCHIVE_BYTES_UNVERIFIED');
+            console.log(JSON.stringify({status:'ARCHIVE_BYTES_VERIFIED',runId,archiveId,bytes:length,sha256:expectedSha}));
+          } catch(error) {
+            console.error(/^GITHUB_[A-Z_]+$/.test(error?.message??'')?error.message:'ARCHIVE_VERIFICATION_FAILED');
+            process.exitCode=1;
+          }
+          JS
+          unzip -tq "$RUNNER_TEMP/owner-staging-pages-270.zip"
