@@ -1,4 +1,3 @@
-import {setTimeout as delay} from 'node:timers/promises';
 import {requireCheck} from './locked-release.mjs';
 
 const base='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-owner-467-runner-dispatch-qa';
@@ -15,7 +14,6 @@ const decimal=/^[1-9][0-9]{0,15}$/;
 const opaqueNonce=/^[A-Za-z0-9_-]{22,128}$/;
 const jwt=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const limit=4096;
-const pendingAckDelaysMs=[2000,8000];
 const check=(condition,code)=>requireCheck(condition,'OWNER_467_STAGE_HTTPS_'+code);
 const exactFields=(value,keys)=>value&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&
   keys.every(key=>Object.hasOwn(value,key));
@@ -61,8 +59,8 @@ async function boundedJson(response,status=200){
 
 // These callbacks implement the launcher and sink transport contracts. The
 // launcher and sink independently verify their corresponding receipt fields.
-export function createOwner467RunnerStageAdapters(fetcher=fetch,wait=delay){
-  check(typeof fetcher==='function'&&typeof wait==='function','CONFIGURATION_UNVERIFIED');
+export function createOwner467RunnerStageAdapters(fetcher=fetch){
+  check(typeof fetcher==='function','CONFIGURATION_UNVERIFIED');
 
   async function post(action,token,body,headers={}){
     const endpoint=endpoints[action];
@@ -100,19 +98,12 @@ export function createOwner467RunnerStageAdapters(fetcher=fetch,wait=delay){
       return post('ack',input.oidcToken,
         JSON.stringify({nonce,requestDigest,dispatchKey,epoch,githubStatus,postedAtMs,acknowledgedAtMs,githubResponseBase64}));
     },
-    async readEligibility(input){
+    readEligibility(input){
       check(exactFields(input,['oidcToken','nonce','launcherRunId','sinkRunId'])&&typeof input.nonce==='string'&&
         opaqueNonce.test(input.nonce)&&positive(input.launcherRunId)&&positive(input.sinkRunId)&&
         input.sinkRunId!==input.launcherRunId,'ELIGIBILITY_REQUEST_UNVERIFIED');
       const {nonce,launcherRunId,sinkRunId}=input;
-      const body=JSON.stringify({nonce,launcherRunId,sinkRunId});
-      for(let attempt=0;;attempt++){
-        try {return await post('eligible',input.oidcToken,body);}
-        catch(error){
-          if(attempt===pendingAckDelaysMs.length||error?.message!=='OWNER_467_STAGE_HTTPS_ACK_PENDING')throw error;
-          await wait(pendingAckDelaysMs[attempt]);
-        }
-      }
+      return post('eligible',input.oidcToken,JSON.stringify({nonce,launcherRunId,sinkRunId}));
     },
     finalize(input){
       check(exactFields(input,['oidcToken','sourceRunId','launcherRunId','artifactId','archiveBytes'])&&

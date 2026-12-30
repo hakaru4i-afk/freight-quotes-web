@@ -46,6 +46,8 @@ const proof={restore:{status:'OWNER_467_BRANCH_RECONCILED',runId:ids.restore,wor
 const verifyStep={restore:'Reconcile the original intake and restore the missing exact ref',sink:'Verify exact Owner 467 bot handoff'};
 const uploadStep={restore:'Record the exact branch and protected base',
   sink:'Run actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f'};
+const launcherSteps=['Submit one protected Owner 467 dispatch to isolated QA',uploadStep.sink,
+  'Acknowledge the verified Owner 467 dispatch in isolated QA'];
 const now=Date.parse('2026-12-30T04:50:05Z');
 const iso=offset=>new Date(now+offset).toISOString().replace('.000Z','Z');
 const sha256=buffer=>createHash('sha256').update(buffer).digest('hex');
@@ -66,13 +68,15 @@ function zip(value,name){
 }
 
 function fixture(action,{envPatch={},inputPatch={},runPatch={},proofPatch={},artifactPatch={},badCaller=false,oidcIssuer=issuer,
-  badStorageRedirect=false,stageFinalizePatch={},stageAckFailure=false}={}){
+  badStorageRedirect=false,stageFinalizePatch={},stageAckFailure=false,launcherDelayMs=0,launcherRunPatch={},
+  launcherStepNames=launcherSteps,stageEligibilityPending=false}={}){
   const requests=[],written=[];
   const principal=action==='sink'?bot:owner;
   const runnerTemp=action==='launch'?mkdtempSync(join(tmpdir(),'owner-runner-receipt-test-')):'/runner-temporary';
   if(action==='launch')launcherTemps.push(runnerTemp);
   const launchDirectory=join(runnerTemp,'owner-467-dispatch-'+ids.launch);
   let uploaded;
+  let elapsed=0;
   const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:repo.full_name,GITHUB_REPOSITORY_ID:String(repo.id),GITHUB_REF:'refs/heads/main',
     GITHUB_REF_PROTECTED:'true',GITHUB_WORKFLOW_SHA:head,GITHUB_SHA:head,GITHUB_WORKFLOW_REF:repo.full_name+'/'+paths[action]+'@refs/heads/main',
     GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:inner[action],GITHUB_ACTOR:principal.login,
@@ -101,7 +105,7 @@ function fixture(action,{envPatch={},inputPatch={},runPatch={},proofPatch={},art
   const fetcher=async(url,options)=>{
     const parsed=new URL(url),headers=new Headers(options.headers);
     const site=parsed.origin;
-    requests.push({site,path:parsed.pathname,method:options.method??'GET',headers,body:options.body});
+    requests.push({site,path:parsed.pathname,method:options.method??'GET',headers,body:options.body,elapsed});
     if(site===oidcIssuer){
       assert.equal(headers.get('Authorization'),'Bearer '+requestToken);
       assert.equal(options.redirect,'error');
@@ -134,6 +138,7 @@ function fixture(action,{envPatch={},inputPatch={},runPatch={},proofPatch={},art
       if(route==='/eligible'){
         assert.equal(headers.get('Authorization'),'Bearer '+oidc('freight-owner-467-bot-sink'));
         assert.deepEqual(JSON.parse(options.body),{nonce,launcherRunId:ids.launch,sinkRunId:ids.sink});
+        if(stageEligibilityPending)return Response.json({error:'RUNNER_ACK_PENDING'},{status:409});
         return Response.json({status:'OWNER_467_BOT_HANDOFF_ELIGIBLE',nonce,launcherRunId:ids.launch,sinkRunId:ids.sink,
           workflowSha:head,branch,requestDigest,phase:'1',epoch:'2',productionAuthorized:false});
       }
@@ -187,20 +192,24 @@ function fixture(action,{envPatch={},inputPatch={},runPatch={},proofPatch={},art
     assert.ok(found,'unrecognized GitHub route '+route);
     const name=Object.keys(ids).find(key=>ids[key]===Number(found[1]));
     assert.ok(name);
-    const active=name===action;
+    const active=name===action||(name==='launch'&&action==='sink'&&elapsed<launcherDelayMs);
     const actor=name==='sink'?bot:owner;
     const common={run_attempt:1,head_sha:head,status:active?'in_progress':'completed',conclusion:active?null:'success'};
     if(found[2]){
       const steps=verifyStep[name]?[verifyStep[name],uploadStep[name]].map(step=>({name:step,status:'completed',conclusion:'success'})):[];
       if(name==='launch'&&uploaded)steps.push({name:uploadStep.sink,status:'completed',conclusion:'success'});
+      if(name==='launch'&&!active)steps.push(...launcherStepNames.map(step=>({name:step,status:'completed',conclusion:'success'})));
       return Response.json({total_count:1,jobs:[{...common,name:jobs[name],id:jobIds[name],run_id:ids[name],steps,
         started_at:iso(-17000),completed_at:iso(-15000)}]});
     }
     return Response.json({...common,id:ids[name],workflow_id:workflowIds[name],path:paths[name],head_branch:'main',event:'workflow_dispatch',
       display_title:titles[name],repository:repo,head_repository:repo,actor,triggering_actor:actor,
-      run_started_at:iso(-18000),updated_at:iso(-14000),...(name===primarySource?runPatch:{})});
+      run_started_at:iso(-18000),updated_at:iso(-14000),...(name===primarySource?runPatch:{}),
+      ...(name==='launch'?{referenced_workflows:[{path:repo.full_name+'/.github/workflows/owner-467-runner-authority.yml@'+launcherPin,
+        sha:launcherPin,ref:null}],...launcherRunPatch}:{})});
   };
-  const invoke=(mode=action,extra={})=>runOwner467RunnerEntrypoint({action:mode,env:{...env,...extra},event,fetcher,now:()=>now,
+  const invoke=(mode=action,extra={})=>runOwner467RunnerEntrypoint({action:mode,env:{...env,...extra},event,fetcher,now:()=>now+elapsed,
+    wait:async ms=>{elapsed+=ms;},
     saveReceipt:(filename,data,options)=>written.push({filename,data,options})});
   const publish=(transform=value=>value)=>{
     const path=join(launchDirectory,owner467RunnerDispatchMember);
@@ -302,6 +311,43 @@ test('sink only uses eligibility and same-repo reads, then writes exactly the cr
   assert.deepEqual(written,[{filename:'/runner-temporary/'+members.sink,data:JSON.stringify(proof.sink)+'\n',
     options:{flag:'wx',mode:0o600}}]);
   assert.equal(requests.filter(item=>item.method==='POST').length,1);
+});
+
+test('the bot waits through a slow upload on GitHub and makes one Stage read with a fresh OIDC token',async()=>{
+  const {run,requests}=fixture('sink',{launcherDelayMs:12000});
+  assert.deepEqual(await run(),proof.sink);
+  const launcherReads=requests.filter(item=>item.path.endsWith('/actions/runs/'+ids.launch));
+  assert.deepEqual(launcherReads.map(item=>item.elapsed),[0,2000,6000,14000]);
+  const oidcRequests=requests.filter(item=>item.site===issuer);
+  assert.equal(oidcRequests.length,1);
+  assert.equal(oidcRequests[0].elapsed,14000);
+  const stageRequests=requests.filter(item=>item.method==='POST');
+  assert.equal(stageRequests.length,1);
+  assert.ok(stageRequests[0].path.endsWith('/eligible'));
+  assert.equal(stageRequests[0].elapsed,14000);
+});
+
+test('an unfinished, failed or mismatched launcher cannot cause a Stage request',async()=>{
+  for(const [options,error] of [
+    [{launcherDelayMs:70000},/LAUNCHER_ACK_TIMEOUT/],
+    [{launcherRunPatch:{conclusion:'failure'}},/LAUNCHER_RUN_UNVERIFIED/],
+    [{launcherRunPatch:{run_attempt:2}},/LAUNCHER_RUN_UNVERIFIED/],
+    [{launcherRunPatch:{referenced_workflows:[]}},/LAUNCHER_PIN_UNVERIFIED/],
+    [{launcherStepNames:[launcherSteps[0],launcherSteps[2],launcherSteps[1]]},/LAUNCHER_ACK_STEPS_UNVERIFIED/],
+    [{launcherStepNames:launcherSteps.slice(0,2)},/LAUNCHER_ACK_STEPS_UNVERIFIED/]
+  ]){
+    const f=fixture('sink',options);
+    await assert.rejects(f.run(),error);
+    assert.ok(!f.requests.some(item=>item.method==='POST'||item.site===issuer));
+    assert.deepEqual(f.written,[]);
+  }
+});
+
+test('a Stage conflict after the verified launcher ACK terminates the bot without a retry',async()=>{
+  const f=fixture('sink',{stageEligibilityPending:true});
+  await assert.rejects(f.run(),/ELIGIBILITY_READ_FAILED/);
+  assert.equal(f.requests.filter(item=>item.method==='POST').length,1);
+  assert.deepEqual(f.written,[]);
 });
 
 test('finalize sends only a completed bot sink artifact to the exact owner endpoint and validates the resulting projection',async()=>{

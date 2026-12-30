@@ -68,12 +68,14 @@ function verifyEligibility(eligibility,scope){
  * No CLI, workflow or configured endpoint. A future protected entry point must
  * pin the review from trusted source, expose only GitHub GETs to readGitHub,
  * and source requestOidc from GitHub's issuer for the requested audience.
+ * The launcher must finish its protected ACK before requesting that OIDC token.
  * readEligibility must verify the OIDC signature, job claims and the server's
  * durable ACK for this exact sink run before it returns an eligible receipt.
  */
-export function createOwner467BotSinkVerifier({reviewed,readGitHub,requestOidc,readEligibility}={}){
+export function createOwner467BotSinkVerifier({reviewed,readGitHub,requestOidc,readEligibility,waitForLauncherAcknowledgement}={}){
   check(positive(reviewed?.workflowId)&&typeof reviewed.workflowSha==='string'&&sha40.test(reviewed.workflowSha)&&
-    typeof readGitHub==='function'&&typeof requestOidc==='function'&&typeof readEligibility==='function','CONFIGURATION_UNVERIFIED');
+    typeof readGitHub==='function'&&typeof requestOidc==='function'&&typeof readEligibility==='function'&&
+    typeof waitForLauncherAcknowledgement==='function','CONFIGURATION_UNVERIFIED');
   const review=Object.freeze({workflowId:reviewed.workflowId,workflowSha:reviewed.workflowSha});
   const read=async path=>{
     try{return await readGitHub(path);}
@@ -83,6 +85,8 @@ export function createOwner467BotSinkVerifier({reviewed,readGitHub,requestOidc,r
   return async function verify({env,event}={}){
     const scope=protectedContext(review,env,event);
     const jobId=await activeJob(read,review,scope);
+    await waitForLauncherAcknowledgement();
+    check(await activeJob(read,review,scope)===jobId,'GITHUB_JOB_CHANGED');
     let oidcToken;
     try{oidcToken=await requestOidc(audience);}
     catch{throw Error('OWNER_467_BOT_SINK_OIDC_REQUEST_FAILED');}
