@@ -38,4 +38,5 @@
   }
   return original(input,init);
  };
+ Object.defineProperty(window,'__freightDeadlineOnlyHandoff',{value:true});
 })();

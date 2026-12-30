@@ -83,8 +83,8 @@
         "sha256": "25135c8dc74b165f5dca54bcf3a6de8d36157961248280a197b5a5fa6b836ed3"
       },
       "late-bid-staging.js": {
-        "gitBlob": "447b037d674dc38b2d2608a95a4e014501322ecf",
-        "sha256": "a40954e7d5cd36ce7d9fd055529e6a37bdf343e81c428e431c61890fe81268d2"
+        "gitBlob": "c4b6c6210d1b7ee7e4585d7d836b5bc7edc7bc1c",
+        "sha256": "912bcd501ae01a49b25eaae7e86f3ec84550644a9b017108b19471320a448204"
       },
       "lw-pending-tasks-all-roles-20261109.js": {
         "gitBlob": "00a87e924c73f29845e2732654c6085dfc48b3b9",
@@ -190,7 +190,7 @@
       "backendBuildMeaning": "API /health reports original build identifier; v68 contains formal export patch, verified by active code digest"
     }
   },
-  "lateBidUiSha": "447b037d674dc38b2d2608a95a4e014501322ecf",
+  "lateBidUiSha": "c4b6c6210d1b7ee7e4585d7d836b5bc7edc7bc1c",
   "candidateStatus": "PUBLISHED_STAGING_PARTIAL",
   "isolatedQaApi": {
     "function": "freight-api-qa-issue47qa",
@@ -617,7 +617,7 @@
     "global-view/view.mjs": "3d4ac5870449dcb0e66a0dff7f8d6418080ae6f835877c0d627f9e2f8f13a6c9",
     "incoterms-place-label-fix-20261107.js": "d35b05b901f1efd234070087f121933cd39b0d0953b90b71ac04fbb132967fae",
     "issue28-document-navigation-20261107.js": "c345e8a70f49fb2dd732d2bc026a0a25195d28beb7beb40cffb70649abcf7093",
-    "late-bid-staging-3ff2c9ab03f5.js": "a40954e7d5cd36ce7d9fd055529e6a37bdf343e81c428e431c61890fe81268d2",
+    "late-bid-staging-3ff2c9ab03f5.js": "912bcd501ae01a49b25eaae7e86f3ec84550644a9b017108b19471320a448204",
     "lw-approved-dark-20261108.css": "1fb30c728691ea7459ef0622d3fe510f080f8cdc79cea9add5431863681e9748",
     "lw-approved-dark-20261108.js": "fcae5ead0dbbbcbaa600c2db03689890e0b7a244eec540ee5ef878df71bb0029",
     "lw-contrast-canonical-20261111.css": "baa6f2c1087e6b7322dd702fff2e1f4ae0fc821f040c83e46c3d977f9cd49347",
@@ -654,7 +654,7 @@
     "portal-feedback-center-20261107.css": "bc98ba5eaebf229fb32eea1dabbd332d192e5354dafc914b3024be7996601816",
     "portal-feedback-center-20261107.js": "4416e0a408f2cf66eabb2973e2e61ee966ee3722194025558456c74930f52f96",
     "portal-release-status-20261117.css": "935bd66cf987466b04e6ef07a9f3089be393fb5b4d8c13529ef9a9e5f2c1bdfb",
-    "portal-release-status-20261117.js": "5a205907ff23b8279a2fde24f2b26c619c8e662920b810cedb74fcd29bc2fab5",
+    "portal-release-status-20261117.js": "1e3f1945c2c9d1f692d6d622c1cee53b5686e06f81b7274e7001d83e988af58e",
     "process-editor-20261111.mjs": "f70abc05ea3fe2b9068b1bb5edfb830ec35093eb530595e4fff81498cc2b11e3",
     "process-model-diff.mjs": "293721b103336738b0da88d4fb01def7d0766f38589702a52c250fb64afd6621",
     "process-model-graph.mjs": "be1ccfe508afbdd452e0f21757d2a170a533cb0e80e58b62246b82203b592e35",
