@@ -12,16 +12,17 @@ const project='ibclzdkxiozbzmniiygv',api='freight-api-qa-rc20261110';
 const manifest=new URL('./release-status.json',base);
 const root=document.createElement('aside');
 root.id='lw-release-status';root.setAttribute('aria-live','polite');root.hidden=true;
-let data=null,collapsed=false,currentRole='',verifiedVersion='',sourceMismatch=true,loadSequence=0;
+let data=null,collapsed=false,currentRole='',verifiedVersion='',sourceMismatch=true,loadSequence=0,checking=false;
 const html=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const language=()=>{const x=(document.documentElement.lang||'ru').slice(0,2);return ['ru','en','zh'].includes(x)?x:'ru'};
 const tr={
-ru:{updating:'Идёт обновление портала',checking:'Публикация проверяется',released:'Обновление опубликовано',failed:'Обновление требует проверки',details:'Что исправлено',hide:'Свернуть',expand:'Версия',reload:'Обновить страницу',register:'Реестр обновлений',stale:'Доступна новая версия',mismatch:'Сведения о тестовой версии проверяются'},
-en:{updating:'Portal update in progress',checking:'Release under verification',released:'Update published',failed:'Release needs verification',details:'What changed',hide:'Collapse',expand:'Version',reload:'Reload page',register:'Update register',stale:'New version available',mismatch:'Staging version metadata is being verified'},
-zh:{updating:'门户正在更新',checking:'正在验证发布',released:'更新已发布',failed:'发布需要检查',details:'更新内容',hide:'收起',expand:'版本',reload:'刷新页面',register:'更新记录',stale:'发现新版本',mismatch:'正在核对测试版本信息'}
+ru:{updating:'Идёт обновление портала',checking:'Публикация проверяется',released:'Обновление опубликовано',failed:'Обновление требует проверки',details:'Что исправлено',hide:'Свернуть',expand:'Версия',reload:'Обновить страницу',check:'Проверить версию',register:'Реестр обновлений',stale:'Доступна новая версия',mismatch:'Сведения о тестовой версии проверяются'},
+en:{updating:'Portal update in progress',checking:'Release under verification',released:'Update published',failed:'Release needs verification',details:'What changed',hide:'Collapse',expand:'Version',reload:'Reload page',check:'Check version',register:'Update register',stale:'New version available',mismatch:'Staging version metadata is being verified'},
+zh:{updating:'门户正在更新',checking:'正在验证发布',released:'更新已发布',failed:'发布需要检查',details:'更新内容',hide:'收起',expand:'版本',reload:'刷新页面',check:'检查版本',register:'更新记录',stale:'发现新版本',mismatch:'正在核对测试版本信息'}
 };
 const owner=()=>!!document.querySelector('#root .cabinet-app[data-cabinet-role="owner"],#root .staff-portal[data-cabinet-role="owner"]');
-const signed=()=>!!document.querySelector('#root .cabinet-app[data-cabinet-role],#root .staff-portal[data-cabinet-role]');
+const signedCabinet=()=>document.querySelector('#root .cabinet-app[data-cabinet-role],#root .staff-portal[data-cabinet-role]');
+const signed=()=>!!signedCabinet();
 const stamp=()=>sourceMismatch?(loaded||verifiedVersion||'—'):(data?.version||'—');
 function paint(){
  const role=signed()?(owner()?'owner':'staff'):'guest';if(role==='guest'){root.hidden=true;currentRole=role;return}currentRole=role;
@@ -35,15 +36,18 @@ function paint(){
  root.innerHTML='<div class="lw-release-header"><strong>'+html(title)+'</strong><button type="button" data-release-toggle="close" aria-label="'+html(t.hide)+'">×</button></div>'+
  '<div class="lw-release-version">'+html(stamp())+(!sourceMismatch&&role==='owner'&&data?.ownerVersion?' · '+html(data.ownerVersion):'')+'</div>'+
  (role==='owner'&&notes.length?'<div class="lw-release-subtitle">'+html(t.details)+'</div><ul>'+notes.map(n=>'<li>'+html(n)+'</li>').join('')+'</ul>':'')+
- '<div class="lw-release-actions">'+(newer?'<button type="button" data-release-reload="1">'+html(t.reload)+'</button>':'')+
+ '<div class="lw-release-actions"><button type="button" data-release-check '+(checking?'disabled':'')+'>'+html(t.check)+'</button>'+(newer?'<button type="button" data-release-reload="1">'+html(t.reload)+'</button>':'')+
  (role==='owner'?'<a href="#updates">'+html(t.register)+'</a>':'')+'</div>';
 }
 root.addEventListener('click',e=>{
  const toggler=e.target.closest('[data-release-toggle]');
  if(toggler){collapsed=toggler.dataset.releaseToggle==='close';paint();return}
+ if(e.target.closest('[data-release-check]')){void load();return}
  if(e.target.closest('[data-release-reload]'))location.reload();
 });
 async function load(){
+ if(checking||!signed())return;
+ checking=true;paint();
  const seq=++loadSequence;
  const read=async source=>{
   const url=new URL(source,base);url.searchParams.set('t',String(Date.now()));
@@ -80,7 +84,7 @@ async function load(){
  }catch(_error){
   if(seq!==loadSequence)return;
   sourceMismatch=true;if(!data)data={version:loaded||verifiedVersion||'—',status:'checking',changes:[]};
- }
+ }finally{checking=false}
  paint();
 }
 
@@ -89,19 +93,23 @@ async function load(){
 const noticeRoot=document.createElement('aside');
 noticeRoot.id='lw-dev-notices';noticeRoot.setAttribute('role','region');
 noticeRoot.setAttribute('aria-label','Ход доработок портала');noticeRoot.hidden=true;
-let noticeItems=[],noticeLoading=false,noticeCollapsed=false;
+let noticeItems=[],noticeSubject=null,noticeLogin=null,noticeLoaded=false,noticeLoading=false,noticeCollapsed=false;
 const noticeWords={
- ru:{title:'Доработки портала',now:'Что разрабатывается',result:'Ожидаемый результат',stage:'Этап',of:'из',over:'Срок 2 часа превышен',elapsed:'В работе',remaining:'Другие доработки',closed:'Свернуть',open:'Показать'},
- en:{title:'Portal improvements',now:'What is being developed',result:'Expected result',stage:'Stage',of:'of',over:'2-hour limit exceeded',elapsed:'In progress',remaining:'Other improvements',closed:'Collapse',open:'Show'},
- zh:{title:'门户改进',now:'正在开发',result:'预期结果',stage:'阶段',of:'共',over:'已超过2小时限制',elapsed:'进行中',remaining:'其他改进',closed:'收起',open:'展开'}
+ ru:{title:'Доработки портала',now:'Что разрабатывается',result:'Ожидаемый результат',stage:'Этап',of:'из',over:'Срок 2 часа превышен',elapsed:'В работе',remaining:'Другие доработки',closed:'Свернуть',open:'Показать',refresh:'Обновить',empty:'Нет доступных доработок'},
+ en:{title:'Portal improvements',now:'What is being developed',result:'Expected result',stage:'Stage',of:'of',over:'2-hour limit exceeded',elapsed:'In progress',remaining:'Other improvements',closed:'Collapse',open:'Show',refresh:'Refresh',empty:'No available improvements'},
+ zh:{title:'门户改进',now:'正在开发',result:'预期结果',stage:'阶段',of:'共',over:'已超过2小时限制',elapsed:'进行中',remaining:'其他改进',closed:'收起',open:'展开',refresh:'刷新',empty:'暂无可用改进'}
 };
 const noticeStatus={sent:['Получено','Received','已收到'],read:['Изучается','Under review','审核中'],evaluated:['Оценено','Evaluated','已评估'],in_progress:['В разработке','In development','开发中'],release:['Проверка выпуска','Release verification','发布验证中'],completed:['Принято владельцем','Owner accepted','所有者已验收']};
 function paintNotices(){
- if(!signed()||!noticeItems.length){noticeRoot.hidden=true;noticeRoot.replaceChildren();return}
+ const subject=signedCabinet(),login=window.freightAccess?.login??null;
+ if(subject!==noticeSubject||login!==noticeLogin){
+  noticeSubject=subject;noticeLogin=login;noticeItems=[];noticeLoaded=false;noticeCollapsed=false;
+ }
+ if(!subject){noticeRoot.hidden=true;noticeRoot.replaceChildren();return}
  const lang=language(),index=['ru','en','zh'].indexOf(lang),t=noticeWords[lang];
  noticeRoot.hidden=false;
- if(noticeCollapsed){
-  noticeRoot.innerHTML='<button type="button" data-dev-expand="1">'+html(t.open)+' · '+html(t.title)+' ('+noticeItems.length+')</button>';
+ if(!noticeLoaded||noticeCollapsed){
+  noticeRoot.innerHTML='<button type="button" data-dev-expand="1" '+(noticeLoading?'disabled':'')+'>'+html(t.open)+' · '+html(t.title)+'</button>';
   return;
  }
  const rows=noticeItems.slice(0,3).map(item=>{
@@ -118,28 +126,42 @@ function paintNotices(){
    '</article>';
  }).join('');
  noticeRoot.innerHTML='<div class="lw-dev-header"><strong>'+html(t.title)+'</strong><button type="button" data-dev-collapse="1" aria-label="'+html(t.closed)+'">×</button></div>'+
- rows+(noticeItems.length>3?'<p class="lw-dev-remaining">'+html(t.remaining)+': '+(noticeItems.length-3)+'</p>':'');
+ '<button type="button" data-dev-refresh '+(noticeLoading?'disabled':'')+'>'+html(t.refresh)+'</button>'+
+  (rows||'<p role="status">'+html(t.empty)+'</p>')+(noticeItems.length>3?'<p class="lw-dev-remaining">'+html(t.remaining)+': '+(noticeItems.length-3)+'</p>':'');
 }
 noticeRoot.addEventListener('click',e=>{
  if(e.target.closest('[data-dev-collapse]')){noticeCollapsed=true;paintNotices();}
- if(e.target.closest('[data-dev-expand]')){noticeCollapsed=false;paintNotices();}
+ if(e.target.closest('[data-dev-expand]')){noticeCollapsed=false;if(noticeLoaded)paintNotices();else void loadNotices();}
+ if(e.target.closest('[data-dev-refresh]'))void loadNotices();
 });
 async function loadNotices(){
- if(noticeLoading)return;
- if(!signed()){noticeItems=[];paintNotices();return;}
- noticeLoading=true;
+ const subject=signedCabinet(),login=window.freightAccess?.login??null;
+ if(noticeLoading||!subject)return;
+ noticeLoading=true;paintNotices();
  try{
   const response=await fetch('/api/portal-feedback?view=notices',{cache:'no-store',credentials:'same-origin'});
   if(!response.ok)throw Error('NO_ROLE_SCOPED_NOTICES');
   const data=await response.json();
   if(!data?.ok||!Array.isArray(data.items))throw Error('INVALID_NOTICE_FORMAT');
+  if(subject!==signedCabinet()||login!==(window.freightAccess?.login??null))return;
   noticeItems=data.items.filter(x=>typeof x?.title==='string'&&typeof x?.expectedResult==='string'&&
    Number.isInteger(x.stage)&&x.stage>=1&&x.stage<=6&&Object.hasOwn(noticeStatus,x.status)).slice(0,20);
- }catch(_error){noticeItems=[];}
+  noticeLoaded=true;
+ }catch(_error){if(subject===signedCabinet()&&login===(window.freightAccess?.login??null)){noticeItems=[];noticeLoaded=false;}}
  finally{noticeLoading=false;paintNotices();}
 }
 
-let tick=false;new MutationObserver(()=>{if(tick)return;tick=true;requestAnimationFrame(()=>{tick=false;const role=signed()?(owner()?'owner':'staff'):'guest';if(role!==currentRole){paint();paintNotices();if(role!=='guest')void loadNotices();}})}).observe(document.documentElement,{subtree:true,childList:true});
-function start(){document.body.append(root,noticeRoot);load();void loadNotices();setInterval(load,60000);setInterval(()=>{if(!document.hidden)void loadNotices()},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();void loadNotices();}});}
+function sync(){
+ const subject=signedCabinet();
+ const role=subject?(owner()?'owner':'staff'):'guest';
+ if(role!==currentRole)paint();
+ if(subject!==noticeSubject||(window.freightAccess?.login??null)!==noticeLogin)paintNotices();
+}
+let tick=false;
+new MutationObserver(()=>{
+ if(tick)return;
+ tick=true;requestAnimationFrame(()=>{tick=false;sync();});
+}).observe(document.documentElement,{subtree:true,childList:true});
+function start(){document.body.append(root,noticeRoot);sync();}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })();
