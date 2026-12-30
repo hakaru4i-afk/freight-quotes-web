@@ -35,7 +35,6 @@ jobs:
     env:
       QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
       EPOCH_BACKEND: ${{ github.workspace }}/owner-467-runner-epoch-backend
-      EPOCH_ROOT: ${{ runner.temp }}/owner-467-runner-epoch
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -62,7 +61,9 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C "$EPOCH_BACKEND" rev-parse HEAD)" = 61bb46b371bf586ad57b41c90ea590bb9e25aa38
           test -z "$(git -C "$EPOCH_BACKEND" status --porcelain --untracked-files=all)"
-          mkdir -m 0700 "$EPOCH_ROOT"
+          epoch_root="$RUNNER_TEMP/owner-467-runner-epoch"
+          mkdir -m 0700 "$epoch_root"
+          printf 'EPOCH_ROOT=%s\n' "$epoch_root" >> "$GITHUB_ENV"
           node --test "$EPOCH_BACKEND/tests/owner-467-runner-epoch-readiness.test.mjs" "$EPOCH_BACKEND/tests/owner-467-qa-epoch.test.mjs"
       - name: Initialize only the isolated Owner runner epoch
         env:

@@ -14,6 +14,9 @@ export const matchingRepository=value=>value?.id===1437417858&&value.full_name==
 export const positive=value=>Number.isSafeInteger(value)&&value>0;
 export const check=(condition,code)=>requireCheck(condition,'OWNER_467_RUNNER_ENTRY_'+code);
 export const githubApi='https://api.github.com/repos/'+web;
+export const invalidWorkflowPush=(run,workflowId,path)=>positive(run?.id)&&positive(run.run_number)&&
+  run.workflow_id===workflowId&&run.path===path&&run.name===path&&run.event==='push'&&run.run_attempt===1&&
+  run.status==='completed'&&run.conclusion==='failure'&&[run.repository,run.head_repository].every(matchingRepository);
 const actionsIssuerOrigins=new Set(['https://pipelines.actions.githubusercontent.com','https://token.actions.githubusercontent.com']);
 const audiences=new Set(['freight-owner-467-runner-reserve','freight-owner-467-runner-ack',
   'freight-owner-467-bot-sink','freight-owner-467-runner-finalize']);

@@ -3,7 +3,7 @@ import {readFileSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {decodeOwner467Archive, downloadOwner467VerifiedArchive, readOwner467AuthenticatedJson} from './owner-467-external-authorizer.mjs';
-import {createOwner467RunnerGitHub, githubApi} from './owner-467-runner-github.mjs';
+import {createOwner467RunnerGitHub, githubApi, invalidWorkflowPush} from './owner-467-runner-github.mjs';
 import {createOwner467RunnerEpochCoordinator} from './owner-467-runner-epoch-coordinator.mjs';
 import {createOwner467RunnerEpochStageReaders} from './owner-467-runner-epoch-stage-read.mjs';
 import {digest, qaProject, requireCheck} from './locked-release.mjs';
@@ -12,6 +12,7 @@ const opsSha = '61bb46b371bf586ad57b41c90ea590bb9e25aa38';
 const adapterSha = '26452864a2310982d33738302b7615aa372619a3';
 const installFile = 'owner-467-runner-adapter-install.yml';
 const epochFile = 'owner-467-runner-epoch-initialize.yml';
+const epochPath = '.github/workflows/' + epochFile;
 const member = 'install-receipt.json';
 const artifactName = 'owner-467-runner-adapter-install-receipt-attempt-1';
 const epochTitle = 'Owner 467 QA runner epoch / ';
@@ -46,17 +47,28 @@ function exactInput(env,event){
 }
 
 async function checkNativeHistory(nativeRead,epoch,env){
-  const history=await nativeRead(`actions/workflows/${epoch.id}/runs?branch=main&event=workflow_dispatch&per_page=50`);
+  const history=await nativeRead(`actions/workflows/${epoch.id}/runs?per_page=50`);
   const runs=history?.workflow_runs;
   const current=runs?.find(run=>run?.id===Number(env.GITHUB_RUN_ID));
   check(Array.isArray(runs)&&history.total_count===runs.length&&runs.length<=50&&positive(current?.run_number)&&
     new Set(runs.map(run=>run?.run_number)).size===runs.length&&
     runs.filter(run=>run.run_number<=current.run_number).length===current.run_number,'EPOCH_HISTORY_INCOMPLETE');
   for(const previous of runs.filter(run=>run.run_number<current.run_number)){
-    check(positive(previous.id)&&previous.workflow_id===epoch.id&&previous.path==='.github/workflows/'+epochFile&&
+    check(positive(previous.id),'PRIOR_EPOCH_UNVERIFIED');
+    const previousPath=`actions/runs/${previous.id}`;
+    const inventoryPath=previousPath+'/attempts/1/jobs?per_page=100';
+    if(invalidWorkflowPush(previous,epoch.id,epochPath)){
+      const [attempt,inventory,artifacts]=await Promise.all([
+        nativeRead(previousPath+'/attempts/1'),nativeRead(inventoryPath),nativeRead(previousPath+'/artifacts?per_page=100')]);
+      check(invalidWorkflowPush(attempt,epoch.id,epochPath)&&attempt.id===previous.id&&attempt.run_number===previous.run_number&&
+        attempt.head_sha===previous.head_sha&&inventory?.total_count===0&&Array.isArray(inventory.jobs)&&inventory.jobs.length===0&&
+        artifacts?.total_count===0&&Array.isArray(artifacts.artifacts)&&artifacts.artifacts.length===0,'PRIOR_EPOCH_WRITE_POSSIBLE');
+      continue;
+    }
+    check(previous.workflow_id===epoch.id&&previous.path===epochPath&&
       previous.display_title===epochTitle+previous.id&&previous.head_sha===env.GITHUB_SHA&&previous.head_branch==='main'&&
       previous.event==='workflow_dispatch'&&previous.run_attempt===1&&previous.status==='completed','PRIOR_EPOCH_UNVERIFIED');
-    const inventory=await nativeRead(`actions/runs/${previous.id}/attempts/1/jobs?per_page=100`);
+    const inventory=await nativeRead(inventoryPath);
     const jobs=inventory?.jobs;
     const prior=jobs?.[0];
     const writes=prior?.steps?.filter(step=>step.name===writeStep);
