@@ -49,6 +49,10 @@ const metadata=qaRun==='carrier124nov18'
 const proofFile=process.env.QA_BROWSER_BACKEND_PROOF_FILE;
 const runtime=proofFile?JSON.parse(await readFile(proofFile,'utf8')):undefined;
 const dedicated=process.env.QA_TASK25_ROUTE==='true';
+// The legacy shared QA API looks up public shipment places by exact catalog
+// alias. Use the catalog's spellings for the same synthetic MAP50 route.
+const legacyMap50Catalog=map50&&!dedicated&&qaRun==='rc20261110'&&process.env.QA_BROWSER_PUBLISHED==='true'&&
+ process.env.QA_NOV14_RAIL!=='true'&&runtime?.sourceCommit==='6cddebe066eebe6d1c07876d7349eae9acf023d2';
 const apiDeploymentId=dedicated?task25DeploymentFromReceipt(runtime):undefined;
 if(dedicated){
  assert.equal(qaRun,task25.gatewayRun,'TASK25_BROWSER_GATEWAY_ALIAS_REQUIRED');
@@ -222,7 +226,8 @@ try{await runActors(actors,async actor=>{
    assert.equal(await incompletePublish.isEnabled(),false,'Number and deadline cannot publish without mandatory shipment fields');
    await panel.locator('textarea[placeholder^="Например, 5324"]').fill('910001, 910002');
    rec.requiredFieldUiValidation={numberOnlyDisabled:true,numberAndDeadlineDisabled:true,publishedUi:true};
-   for(const [selector,value] of [['input[placeholder^="Что перевозим"]','Synthetic browser shipment'],['input[placeholder^="Имя, телефон"]','Synthetic QA sender'],['input[placeholder^="Страна, город, адрес склада"]',process.env.QA_NOV14_RAIL==='true'?'Китай, Нинбо':map50?'Китай, Шеньчжэнь':'Brest, Belarus'],['input[placeholder^="Например, 1250"]','1250'],['input[placeholder^="Страна, город, адрес доставки"]',map50?'Беларусь, Минск, Колядичи':'Minsk, Belarus'],['input[placeholder^="Например, 8,4"]','12.5'],['input[placeholder^="Наименование, упаковка"]','Synthetic QA cargo']])await fields.locator(selector).fill(value);
+   const map50Origin=legacyMap50Catalog?'Китай, Шэньчжэнь':'Китай, Шеньчжэнь';
+   for(const [selector,value] of [['input[placeholder^="Что перевозим"]','Synthetic browser shipment'],['input[placeholder^="Имя, телефон"]','Synthetic QA sender'],['input[placeholder^="Страна, город, адрес склада"]',process.env.QA_NOV14_RAIL==='true'?'Китай, Нинбо':map50?map50Origin:'Brest, Belarus'],['input[placeholder^="Например, 1250"]','1250'],['input[placeholder^="Страна, город, адрес доставки"]',map50?'Беларусь, Минск, Колядичи':'Minsk, Belarus'],['input[placeholder^="Например, 8,4"]','12.5'],['input[placeholder^="Наименование, упаковка"]','Synthetic QA cargo']])await fields.locator(selector).fill(value);
    await fields.locator('select').first().selectOption('EXW');await fields.locator('select').nth(1).selectOption('no');
     await fields.locator('input[name="incoterm_place"]').fill('Brest warehouse · synthetic QA');
     await fields.locator('input[name="supplier_order_number"]').fill('QA-PI-'+order);
@@ -261,7 +266,8 @@ try{await runActors(actors,async actor=>{
    const v=form.locator('fieldset.quote-variant').first();
    await v.locator('input[aria-label="Общая ставка за партию"]').fill('1550');await v.locator('select[aria-label="Валюта"]').selectOption('USD');
    await v.locator('select[name$=".mode"]').selectOption({label:process.env.QA_NOV14_RAIL==='true'?'ЖД':'Авто'});await v.locator('input[name$=".pickup"]').fill(map50?'2026-11-02':'2026-12-05');await v.locator('input[name$=".days"]').fill(process.env.QA_NOV14_RAIL==='true'?'65':'21');
-   await v.locator('input[name$=".incotermPlace"]').fill(process.env.QA_NOV14_RAIL==='true'?'Китай, Пекин, станция Beijing Railway Station':map50?'Китай, Шэньчжэнь, порт Yantian':'Brest warehouse');
+   const map50Departure=legacyMap50Catalog?'терминал Китай, Yantian Port':'Китай, Шэньчжэнь, порт Yantian';
+   await v.locator('input[name$=".incotermPlace"]').fill(process.env.QA_NOV14_RAIL==='true'?'Китай, Пекин, станция Beijing Railway Station':map50?map50Departure:'Brest warehouse');
    if(map50)await v.locator('textarea[name$=".waypoints"]').fill(process.env.QA_NOV14_RAIL==='true'?'Россия, Забайкальск, станция Забайкальск':(actor==='carrierA'?'Китай, Шанхай':'Китай, Нинбо')+'\nБеларусь, Брест');await v.locator('select[name$=".insurance"]').selectOption({label:'Включено'});
    await v.locator('input[name$=".validUntil"]').fill(quoteValidity.iso);await v.locator('textarea[name$=".includes"]').fill('Transport and documents');await v.locator('textarea[name$=".extras"]').fill('No extras');
    if(process.env.QA_BROWSER_IMPORT==='xlsx'){
