@@ -1,0 +1,53 @@
+name: Owner 467 protected QA dispatch
+run-name: Owner 467 external dispatch / ${{ inputs.action }} / ${{ github.run_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Submit or finalize the exact isolated QA dispatch
+        required: true
+        type: choice
+        options: [reserve, finalize]
+      source_run_id:
+        description: Exact protected restoration or native handoff run ID
+        required: true
+        type: string
+      artifact_id:
+        description: Exact source run artifact ID
+        required: true
+        type: string
+      confirmation:
+        description: Authorize the selected isolated QA action for Owner task 467
+        required: true
+        default: CANCEL
+        type: choice
+        options: [CANCEL, DISPATCH OWNER 467 IN QA, FINALIZE OWNER 467 IN QA]
+permissions: {}
+concurrency:
+  group: isolated-owner-467-external-authority
+  cancel-in-progress: false
+jobs:
+  reject-untrusted-ref:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && vars.FREIGHT_QA_BROKER_WINDOW == '' && ((inputs.action == 'reserve' && inputs.confirmation == 'DISPATCH OWNER 467 IN QA') || (inputs.action == 'finalize' && inputs.confirmation == 'FINALIZE OWNER 467 IN QA'))) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Reject an untrusted authorizer run
+        run: exit 1
+  reserve-owner-467:
+    name: reserve-owner-467
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.confirmation == 'DISPATCH OWNER 467 IN QA' && inputs.action == 'reserve'
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-reserve-authority.yml@0b4a5aae87b360229cba5d032a793be83a39bc55
+  finalize-owner-467:
+    name: finalize-owner-467
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.confirmation == 'FINALIZE OWNER 467 IN QA' && inputs.action == 'finalize'
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-finalize-authority.yml@0b4a5aae87b360229cba5d032a793be83a39bc55

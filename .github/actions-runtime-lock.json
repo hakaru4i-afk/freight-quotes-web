@@ -54,5 +54,13 @@
   "hakaru4i-afk/freight-quotes-web/.github/workflows/owner-receiver-fixture-probe.yml@ab08b4ee2d72d0edbec23261e07762624a487eda": {
     "path": ".github/workflows/owner-receiver-fixture-probe.yml",
     "sha256": "dddf85577391b9a023bd76c64e33b5f1b378a961fb4414fa52aadf36388aa62a"
+  },
+  "hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-reserve-authority.yml@0b4a5aae87b360229cba5d032a793be83a39bc55": {
+    "path": ".github/workflows/owner-467-reserve-authority.yml",
+    "sha256": "e9df635be8b14b6145923b4944ff5fa65aa0626386a936088fe7d8498502ba5d"
+  },
+  "hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-finalize-authority.yml@0b4a5aae87b360229cba5d032a793be83a39bc55": {
+    "path": ".github/workflows/owner-467-finalize-authority.yml",
+    "sha256": "afa2d02d6a658e06ff991ea65a253229d178dec8d5449571cdd438f744c2e639"
   }
 }
