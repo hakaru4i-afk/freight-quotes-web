@@ -273,3 +273,36 @@ test('candidate owner uses the standard classification contract, with no second 
   assert.match(context.error,/Unknown action/);
  }
 });
+
+test('finalized native dispatch shows the matching GitHub receipt without starting development',()=>{
+ const labels=stage.slice(stage.indexOf('const taskStatusLabels='),stage.indexOf('function validBackendEvidence('));
+ const status=stage.slice(stage.indexOf('function nativeDispatchReceiptUrl('),stage.indexOf('const readinessReasonKeys='));
+ const choices=stage.slice(stage.indexOf(' const nativeDispatchFinalized='),stage.indexOf(' const deadlineStage=deadlineState(item,execution)'));
+ const panel=stage.slice(stage.indexOf(' const progressPanel='),stage.indexOf(' const words=byLang',stage.indexOf(' const progressPanel=')));
+ const url='https://github.com/hakaru4i-afk/freight-quotes-web/actions/runs/47201';
+ const accepted={step:'native_dispatch_finalized',dispatchStatus:'dispatched',decision:'in_progress',codexStatus:'not_started',progress:0,
+  githubRunId:47201,githubRunUrl:url};
+ const view=(byLang,execution)=>{
+  const ctx={byLang,execution,archived:false,alreadyPublished:false,publishedProof:null,data:{owner:true},esc:String,
+   validBackendEvidence:()=>false,backendEvidenceMarkup:()=>'',verifiedCountsMarkup:()=>'',classificationText:()=>[]};
+  runInNewContext(labels+status+choices+panel+'globalThis.view={handoff,githubHandoffReady,progressText,progressPanel};',ctx);
+  return ctx.view;
+ };
+ for(const [lang,status,receipt] of [['ru','Отправка подтверждена. Разработка ещё не началась.','Квитанция GitHub'],
+  ['en','Dispatch verified. Development has yet to start.','GitHub receipt'],['zh','发送已验证。开发尚未开始。','GitHub 回执']]){
+  const confirmed=view(lang,accepted);
+  assert.equal(confirmed.progressText,status);
+  assert.ok(confirmed.progressPanel.includes(`href="${url}"`));
+  assert.ok(confirmed.progressPanel.includes(receipt));
+  assert.equal(confirmed.handoff,false);
+  assert.equal(confirmed.githubHandoffReady,false);
+ }
+ for(const tamper of [{githubRunUrl:url+'1'},{githubRunId:'47201'},{codexStatus:'codex_writing'},{progress:10},{dispatchStatus:'pending'}]){
+  const rejected=view('en',{...accepted,...tamper});
+  assert.equal(rejected.progressText,'Waiting for GitHub confirmation');
+  assert.doesNotMatch(rejected.progressPanel,/href=/);
+  assert.equal(rejected.handoff,false);
+  assert.equal(rejected.githubHandoffReady,false);
+ }
+ assert.equal(view('en',{...accepted,step:'task_queued',dispatchStatus:'pending'}).handoff,true);
+});
