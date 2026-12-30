@@ -16,11 +16,15 @@ const reusableSha='c13c495df2b7ce76d70b6ff9996149858e78f046';
 const entrypointSha='d6271d5c37d724e9ee833490a0a944eecaa926aa';
 const filename='owner-467-runner-adapter-install.yml',workflow='.github/workflows/'+filename,jobName='install-owner-467-runner-adapter';
 const runName=id=>`Owner 467 QA adapter install / ${id}`;
-const initialInstallation=Object.freeze({runId:52689341267,jobId:163062089823,head:'35f42b2fa538d4f1f9a3c7a2255744ab1d3f6036',
-  artifactId:18214604555,digest:'sha256:392a2dac27ad98fdb04c1b4652cf5c9353f751b6c6b8735d5af6967bcb0ed8ae'});
+const initialInstallation=Object.freeze({runId:52689341267,runNumber:3,jobId:163062089823,head:'35f42b2fa538d4f1f9a3c7a2255744ab1d3f6036',
+  artifactId:18214604555,digest:'sha256:392a2dac27ad98fdb04c1b4652cf5c9353f751b6c6b8735d5af6967bcb0ed8ae',size:580});
+const previousRebind=Object.freeze({runId:52690654988,runNumber:4,jobId:163066385405,head:'6ea3cd658ab2dfbe52e7f0413e83d490e8c2b32f',
+  artifactId:18216685284,digest:'sha256:080a21005bef52dd6852ecb237a8b197d23f7b80925374b87648c90039b7e01f',size:580});
+const reviewedHistory=[initialInstallation,previousRebind];
 const sourceStep='Verify the exact protected source checkouts';
 const toolStep='Prepare the pinned adapter build tool';
 const buildStep='Build two isolated Owner runner adapter packages';
+const uploadStep='Run actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f';
 const phases={prepare:'Resolve protected Owner runner adapter pins',approve:'Bind approved pins and exact package bytes',
   install:'Create and verify only the isolated Owner runner adapter'};
 const prerequisites={prepare:[sourceStep],approve:[sourceStep,phases.prepare,toolStep,buildStep],
@@ -122,7 +126,7 @@ async function observeInstallHistory(read,scope,workflowId,phase,verifyHistorica
   check(job.status==='in_progress'&&job.conclusion===null&&active?.status==='in_progress'&&active.conclusion==null&&
     prerequisites[phase].every(name=>completed(soleStep(job,name),'success')),'ACTIVE_INSTALL_JOB_UNCONFIRMED');
 
-  let initialVerified=false;
+  const verifiedHistory=new Set();
   for(const entry of catalogue){
     if(entry.id===current.id)continue;
     if(entry.run_number>current.run_number){
@@ -138,14 +142,16 @@ async function observeInstallHistory(read,scope,workflowId,phase,verifyHistorica
       'PRIOR_CREATE_POSSIBLE');
       continue;
     }
-    if(scope.mode==='rebind'&&previous.id===initialInstallation.runId){
-      check(sourceRun(previous,workflowId)&&previous.head_sha===initialInstallation.head&&previous.status==='completed'&&
-        previous.conclusion==='success'&&previous.run_number===entry.run_number&&previous.head_sha===entry.head_sha,
-      'INITIAL_INSTALL_UNVERIFIED');
+    const reviewed=scope.mode==='rebind'&&reviewedHistory.find(({runId})=>runId===entry.id);
+    if(reviewed){
+      check(sourceRun(previous,workflowId)&&sourceRun(entry,workflowId)&&previous.id===reviewed.runId&&
+        [previous,entry].every(run=>run.head_sha===reviewed.head&&run.run_number===reviewed.runNumber&&
+          run.status==='completed'&&run.conclusion==='success'),'REVIEWED_INSTALL_HISTORY_UNVERIFIED');
       const installed=await jobsFor(previous);
-      check(installed.id===initialInstallation.jobId&&installed.status==='completed'&&installed.conclusion==='success'&&
-        completed(soleStep(installed,phases.install),'success'),'INITIAL_INSTALL_UNVERIFIED');
-      initialVerified=true;
+      check(installed.id===reviewed.jobId&&installed.status==='completed'&&installed.conclusion==='success'&&
+        [...prerequisites.install,phases.install,uploadStep].every(name=>completed(soleStep(installed,name),'success')),
+      'REVIEWED_INSTALL_HISTORY_UNVERIFIED');
+      verifiedHistory.add(reviewed.runId);
       continue;
     }
     check(sourceRun(previous,workflowId)&&previous.id===entry.id&&previous.run_number===entry.run_number&&
@@ -155,7 +161,7 @@ async function observeInstallHistory(read,scope,workflowId,phase,verifyHistorica
     check(prior.status==='completed'&&((prior.conclusion==='skipped'&&prior.steps.every(step=>completed(step,'skipped')))||
       completed(soleStep(prior,phases.install),'skipped')),'PRIOR_CREATE_POSSIBLE');
   }
-  check(scope.mode!=='rebind'||initialVerified,'INITIAL_INSTALL_UNVERIFIED');
+  check(scope.mode!=='rebind'||reviewedHistory.every(({runId})=>verifiedHistory.has(runId)),'REVIEWED_INSTALL_HISTORY_UNVERIFIED');
   return job.id;
 }
 
@@ -168,7 +174,7 @@ export function owner467RunnerInstallGitChecks(frontendDirectory,backendDirector
   const fe=(...args)=>gitText(frontendDirectory,...args);
   const be=(...args)=>gitText(backendDirectory,...args);
   return {
-    verifySource(workflowSha){
+    verifySource(workflowSha,mode){
       check(fe('rev-parse','HEAD')===workflowSha&&be('rev-parse','HEAD')===backendSha,'SOURCE_HEAD_CHANGED');
       check(!fe('status','--porcelain','--untracked-files=all','--',...controlFiles)&&
         !be('status','--porcelain','--untracked-files=all','--',adapterSource,'src/transport-application','scripts/release/build-edge-package.mjs'),
@@ -176,6 +182,10 @@ export function owner467RunnerInstallGitChecks(frontendDirectory,backendDirector
       fe('merge-base','--is-ancestor',registeredSha,workflowSha);
       fe('merge-base','--is-ancestor',reusableSha,workflowSha);
       fe('merge-base','--is-ancestor',entrypointSha,workflowSha);
+      if(mode==='rebind'){
+        check(workflowSha!==previousRebind.head,'SUCCESSOR_SOURCE_UNVERIFIED');
+        fe('merge-base','--is-ancestor',previousRebind.head,workflowSha);
+      }
       check(registered.every(([name,,,blob])=>fe('rev-parse',`${workflowSha}:.github/workflows/${name}`)===blob)&&
         reused.every(([name,blob])=>fe('rev-parse',`${reusableSha}:.github/workflows/${name}`)===blob&&
           fe('rev-parse',`${workflowSha}:.github/workflows/${name}`)===blob),'REGISTERED_WORKFLOW_CHANGED');
@@ -190,7 +200,7 @@ export function owner467RunnerInstallGitChecks(frontendDirectory,backendDirector
 
 async function observeNative({env,event,phase,git,fetcher}){
   const scope=authorize(env,event,phase);
-  git.verifySource(scope.workflowSha);
+  git.verifySource(scope.workflowSha,scope.mode);
   const read=githubReader(env.GITHUB_TOKEN,fetcher);
   const [main,installer,...workflows]=await Promise.all([
     read('branches/main'),read('actions/workflows/'+filename),...registered.map(([name])=>read('actions/workflows/'+name))
@@ -276,18 +286,29 @@ export async function installOwner467RunnerWithApproval({env,event,git,pins,prim
 }
 
 async function previousAdapter(token,fetcher){
-  const prior=initialInstallation;
   const read=githubReader(token,fetcher);
+  const artifacts=await Promise.all(reviewedHistory.map(prior=>readPriorArtifact(prior,read)));
+  const [initial,latest]=await Promise.all(artifacts.map(artifact=>readPriorReceipt(artifact,token,fetcher)));
+  check(latest.id===initial.id&&latest.version===initial.version+1&&latest.entrySha256!==initial.entrySha256&&
+    latest.reviewedWorkflowsSha256!==initial.reviewedWorkflowsSha256,'PRIOR_GENERATION_UNVERIFIED');
+  return latest;
+}
+
+async function readPriorArtifact(prior,read){
   const [artifact]=exactList(await read(`actions/runs/${prior.runId}/artifacts?per_page=100`),'artifacts',1);
   check(artifact?.id===prior.artifactId&&artifact.name==='owner-467-runner-adapter-install-receipt-attempt-1'&&
-    artifact.expired===false&&artifact.digest===prior.digest&&artifact.size_in_bytes===580&&
+    artifact.expired===false&&artifact.digest===prior.digest&&artifact.size_in_bytes===prior.size&&
     artifact.workflow_run?.id===prior.runId&&artifact.workflow_run.head_sha===prior.head&&artifact.workflow_run.head_branch==='main'&&
-    artifact.workflow_run.repository_id===repoId&&artifact.workflow_run.head_repository_id===repoId,'INITIAL_ARTIFACT_UNVERIFIED');
+    artifact.workflow_run.repository_id===repoId&&artifact.workflow_run.head_repository_id===repoId,'PRIOR_ARTIFACT_UNVERIFIED');
+  return artifact;
+}
+
+async function readPriorReceipt(artifact,token,fetcher){
   const archive=await downloadOwner467VerifiedArchive(artifact,token,fetcher);
   const receipt=decodeOwner467Archive(archive,'install-receipt.json');
   check(receipt?.status==='OWNER_467_RUNNER_ADAPTER_INSTALLED'&&receipt.project===qaProject&&receipt.schema===schema&&
-    receipt.slug===slug&&receipt.sourceCommit===backendSha&&receipt.adapterReadbackVerified===true&&receipt.productionAuthorized===false,
-  'INITIAL_ARTIFACT_UNVERIFIED');
+    receipt.slug===slug&&receipt.sourceCommit===backendSha&&receipt.adapterReadbackVerified===true&&receipt.productionAuthorized===false&&
+    typeof receipt.id==='string'&&Number.isSafeInteger(receipt.version)&&receipt.version>=0,'PRIOR_ARTIFACT_UNVERIFIED');
   return receipt;
 }
 
