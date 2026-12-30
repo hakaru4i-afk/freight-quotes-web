@@ -17,6 +17,10 @@ const digestPattern = /^[a-f0-9]{64}$/;
 const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const branchPattern = /^owner-task\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const digest = data => createHash('sha256').update(data).digest('hex');
+const newTaskConfirmation = 'ONE NEW OWNER TASK';
+const singleIntakeCapability = 'single-new-native-owner-v1';
+const historicalIssues = new Set([467, 552]);
+export const singleTaskIntake = env => env.OWNER_TASK_CONFIRMATION === newTaskConfirmation;
 const check = (test, code) => requireCheck(test, 'ISOLATED_OWNER_TASK_' + code);
 
 export function requireIntakeJob(env) {
@@ -27,12 +31,17 @@ export function requireIntakeJob(env) {
     env.GITHUB_TRIGGERING_ACTOR === owner && env.GITHUB_RUN_ATTEMPT === '1' &&
     /^[1-9][0-9]{0,15}$/.test(env.GITHUB_RUN_ID ?? '') && sha.test(env.GITHUB_SHA ?? ''),
   'PROTECTED_CONTEXT_REQUIRED');
+  check(!env.OWNER_TASK_CONFIRMATION || singleTaskIntake(env), 'INTAKE_CONFIRMATION_INVALID');
 }
 
-export function parseTaskSpecs(input) {
+export function parseTaskSpecs(input, single = false) {
   const parts = typeof input === 'string' ? input.split(',') : [];
   const tasks = parts.map(part => /^([1-9][0-9]{0,5}):([A-G]):(P[0-4])$/.exec(part));
-  check(tasks.length === 2 && tasks.every(Boolean) && tasks[0][1] !== tasks[1][1], 'TWO_DISTINCT_ISSUES_REQUIRED');
+  if (single) {
+    check(tasks.length === 1 && tasks[0] && !historicalIssues.has(Number(tasks[0][1])), 'ONE_NEW_ISSUE_REQUIRED');
+  } else {
+    check(tasks.length === 2 && tasks.every(Boolean) && tasks[0][1] !== tasks[1][1], 'TWO_DISTINCT_ISSUES_REQUIRED');
+  }
   return tasks.map(([, issue, category, priority]) => ({issue: Number(issue), category, priority}));
 }
 
@@ -98,35 +107,49 @@ async function verifyRuntime(proof, lock, fetcher) {
 export async function startIsolatedOwnerTasks({env, specs, deadline, lock, proof, ownerToken, githubToken, fetcher = fetch}) {
   requireIntakeJob(env);
   check(digestPattern.test(ownerToken ?? '') && githubToken, 'PROTECTED_CREDENTIALS_REQUIRED');
-  const tasks = parseTaskSpecs(specs);
+  const single = singleTaskIntake(env);
+  const tasks = parseTaskSpecs(specs, single);
   deadlineDate(deadline);
   const issues = await Promise.all(tasks.map(({issue}) => readIssue(issue, githubToken, fetcher)));
   const records = tasks.map((task, i) => toRegisterRecord(issues[i], task));
   await verifyRuntime(proof, lock, fetcher);
+  if (single) {
+    const response = await requestQa('/api/owner-register-execution?intakeCapability=' + singleIntakeCapability, fetcher, ownerToken);
+    check(response.ok, 'SINGLE_INTAKE_CAPABILITY_REQUIRED');
+    const info = await response.json();
+    check(info.ok === true && info.capability === singleIntakeCapability, 'SINGLE_INTAKE_CAPABILITY_REQUIRED');
+  }
   const created = await Promise.allSettled(records.map(async record => {
     const r = await requestQa('/api/engineering-registers', fetcher, ownerToken, {action: 'create', record});
     check(r.ok, 'NATIVE_INTAKE_FAILED');
     const body = await r.json();
     check(body.ok === true && body.id === record.id && body.register === record.register &&
-      (body.created === true || body.existing === true), 'NATIVE_INTAKE_UNCONFIRMED');
+      (single ? r.status === 201 && body.created === true && body.existing !== true
+        : body.created === true || body.existing === true), 'NATIVE_INTAKE_UNCONFIRMED');
   }));
-  check(created.every(r => r.status === 'fulfilled'), 'NATIVE_INTAKE_INCOMPLETE_CHECK_BOTH_BEFORE_RETRY');
+  check(created.every(r => r.status === 'fulfilled'),
+    single ? 'SINGLE_NATIVE_INTAKE_UNCONFIRMED' : 'NATIVE_INTAKE_INCOMPLETE_CHECK_BOTH_BEFORE_RETRY');
   const started = await Promise.allSettled(tasks.map(async ({issue, category, priority}, index) => {
     const {register, id, sourceTaskKey} = records[index];
     const r = await requestQa('/api/owner-register-execution', fetcher, ownerToken, {
-      action: 'start', register, recordId: id, deadline, taskClassification: {category, priority}
+      action: single ? 'start_new_native_owner_task' : 'start', register, recordId: id, deadline, taskClassification: {category, priority}
     });
     check(r.ok, 'NATIVE_START_FAILED');
     const body = await r.json();
     const row = body.item;
-    check(body.ok === true && row?.register === register && row.recordId === id &&
+    check(body.ok === true && (!single || r.status === 202 && body.startedNew === true) &&
+      row?.register === register && row.recordId === id &&
       row.sourceKey === sourceTaskKey && row.decision === 'in_progress' && row.dispatchStatus === 'pending' &&
       row.deadline === deadline && uuidPattern.test(row.feedbackId ?? '') && branchPattern.test(row.branch ?? ''),
     'NATIVE_START_UNCONFIRMED');
     return {issue, issueId: issues[index].id, row};
   }));
-  check(started.every(r => r.status === 'fulfilled'), 'NATIVE_START_INCOMPLETE_CHECK_BOTH_BEFORE_RETRY');
-  const actual = await requestQa('/api/owner-register-execution?register=developments', fetcher, ownerToken);
+  check(started.every(r => r.status === 'fulfilled'),
+    single ? 'SINGLE_NATIVE_START_UNCONFIRMED' : 'NATIVE_START_INCOMPLETE_CHECK_BOTH_BEFORE_RETRY');
+  const readbackRoute = single
+    ? '/api/owner-register-execution?singleIntakeRecord=' + encodeURIComponent(records[0].id)
+    : '/api/owner-register-execution?register=developments';
+  const actual = await requestQa(readbackRoute, fetcher, ownerToken);
   check(actual.ok, 'NATIVE_READBACK_FAILED');
   const readback = await actual.json();
   check(readback.ok === true && Array.isArray(readback.items), 'NATIVE_READBACK_INVALID');
@@ -143,12 +166,12 @@ export async function startIsolatedOwnerTasks({env, specs, deadline, lock, proof
         technicalMinimum: policy.technicalMinimum},
       identityDigest: digest(JSON.stringify([row.recordId, row.sourceKey, row.feedbackId, row.branch]))};
   });
-  check(handoff[0].branch !== handoff[1].branch &&
-    started[0].value.row.feedbackId !== started[1].value.row.feedbackId,
+  check(new Set(handoff.map(task => task.branch)).size === tasks.length &&
+    new Set(started.map(({value}) => value.row.feedbackId)).size === tasks.length,
     'NATIVE_IDENTITIES_NOT_INDEPENDENT');
   await verifyRuntime(proof, lock, fetcher);
   return {
-    schemaVersion: 1, state: 'ISOLATED_OWNER_TASKS_STARTED', productionAuthorized: false,
+    schemaVersion: 1, state: single ? 'ISOLATED_OWNER_SINGLE_TASK_STARTED' : 'ISOLATED_OWNER_TASKS_STARTED', productionAuthorized: false,
     project, apiFunction: target, apiDeploymentId: proof.activeRuntimePair.apiDeploymentId,
     frontendSha: lock.frontendSha, backendSha: lock.backendSha, workflowRunId: env.GITHUB_RUN_ID,
     workflowHead: env.GITHUB_SHA, deadline, tasks: handoff
@@ -160,15 +183,19 @@ export async function createTaskBranch({env, receipt, approvedReceiptSha, lock, 
   check(githubToken && digestPattern.test(approvedReceiptSha ?? '') && digest(receipt) === approvedReceiptSha,
     'INTAKE_ARTIFACT_DIGEST_MISMATCH');
   const proof = JSON.parse(receipt);
-  check(proof?.schemaVersion === 1 && proof.state === 'ISOLATED_OWNER_TASKS_STARTED' &&
+  const single = singleTaskIntake(env);
+  const count = single ? 1 : 2;
+  const state = single ? 'ISOLATED_OWNER_SINGLE_TASK_STARTED' : 'ISOLATED_OWNER_TASKS_STARTED';
+  check(proof?.schemaVersion === 1 && proof.state === state &&
     proof.productionAuthorized === false && proof.project === project && proof.apiFunction === target &&
     proof.frontendSha === lock.frontendSha && proof.backendSha === lock.backendSha &&
     proof.workflowRunId === env.GITHUB_RUN_ID && proof.workflowHead === env.GITHUB_SHA &&
-    Array.isArray(proof.tasks) && proof.tasks.length === 2 &&
-    new Set(proof.tasks.map(t => t.issue)).size === 2 && new Set(proof.tasks.map(t => t.branch)).size === 2,
+    Array.isArray(proof.tasks) && proof.tasks.length === count &&
+    new Set(proof.tasks.map(t => t.issue)).size === count && new Set(proof.tasks.map(t => t.branch)).size === count,
   'INTAKE_ARTIFACT_OUT_OF_SCOPE');
   const task = proof.tasks.find(t => t.issue === issue);
-  check(task && branchPattern.test(task.branch ?? '') && digestPattern.test(task.identityDigest ?? ''), 'HANDOFF_TASK_NOT_VERIFIED');
+  check(task && (!single || !historicalIssues.has(issue)) && branchPattern.test(task.branch ?? '') &&
+    digestPattern.test(task.identityDigest ?? ''), 'HANDOFF_TASK_NOT_VERIFIED');
   check((await readIssue(issue, githubToken, fetcher)).id === task.issueId, 'HANDOFF_ISSUE_CHANGED');
   const ref = 'refs/heads/' + task.branch;
   const options = {redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15_000),
@@ -188,7 +215,7 @@ export async function createTaskBranch({env, receipt, approvedReceiptSha, lock, 
   check(result.ref === ref && result.object?.type === 'commit' && result.object.sha === env.GITHUB_SHA,
     'WORK_REF_READBACK_MISMATCH');
   return {
-    schemaVersion: 1, state: 'ISOLATED_OWNER_TASK_GITHUB_HANDOFF', productionAuthorized: false,
+    schemaVersion: 1, state: single ? 'ISOLATED_OWNER_SINGLE_TASK_GITHUB_HANDOFF' : 'ISOLATED_OWNER_TASK_GITHUB_HANDOFF', productionAuthorized: false,
     workflowRunId: env.GITHUB_RUN_ID, issue, issueId: task.issueId,
     nativeIdentityDigest: task.identityDigest, branch: task.branch, baseSha: env.GITHUB_SHA
   };

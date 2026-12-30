@@ -54,11 +54,15 @@ on:
         type: string
         default: ''
       owner_task_specs:
-        description: "Только owner_task_intake: два открытых issue Владельца в формате 552:F:P0,467:D:P1"
+        description: "Только owner_task_intake. Номера открытых задач Владельца в формате ISSUE:категория:приоритет, через запятую"
+        type: string
+        default: ''
+      owner_task_confirmation:
+        description: "Для одной новой задачи укажите ONE NEW OWNER TASK. Для двух задач оставьте поле пустым"
         type: string
         default: ''
       owner_task_deadline:
-        description: "Только owner_task_intake: дата для двух записей в изолированном Staging в формате YYYY-MM-DD"
+        description: "Только owner_task_intake. Срок для изолированного Staging в формате YYYY-MM-DD"
         type: string
         default: ''
 concurrency:
@@ -1538,6 +1542,7 @@ jobs:
       QA_SESSIONS_FILE: /tmp/freight-ci-qa/sessions.json
       QA_BROWSER_BACKEND_PROOF_FILE: /tmp/freight-ci-owner-task-runtime.json
       FREIGHT_OWNER_TASK_STAGING_LOCK: 'true'
+      OWNER_TASK_CONFIRMATION: ${{ inputs.owner_task_confirmation }}
     outputs:
       receipt_sha256: ${{ steps.started.outputs.receipt_sha256 }}
       issues: ${{ steps.started.outputs.issues }}
@@ -1560,10 +1565,10 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node --input-type=module <<'JS'
           import {appendFileSync} from 'node:fs';
-          import {parseTaskSpecs,requireIntakeJob} from './scripts/release/isolated-owner-task-handoff.mjs';
+          import {parseTaskSpecs,requireIntakeJob,singleTaskIntake} from './scripts/release/isolated-owner-task-handoff.mjs';
           import {readQaStagingLock} from './scripts/release/locked-qa-owner-staging-lock.mjs';
           requireIntakeJob(process.env);
-          parseTaskSpecs(process.env.OWNER_TASK_SPECS);
+          parseTaskSpecs(process.env.OWNER_TASK_SPECS, singleTaskIntake(process.env));
           const lock = readQaStagingLock();
           appendFileSync(process.env.GITHUB_OUTPUT, 'frontend=' + lock.frontendSha + '\nbackend=' + lock.backendSha + '\n');
           JS
@@ -1594,7 +1599,7 @@ jobs:
       - name: Verify the isolated Owner session
         id: qa_auth
         run: node tests/task12-ci-auth.mjs --owner-only
-      - name: Start two existing issues as native isolated Owner tasks
+      - name: Start the selected issues as native isolated Owner tasks
         id: started
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1614,7 +1619,7 @@ jobs:
         run: node tests/task12-ci-auth.mjs --owner-only --verify-revoked
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: isolated-owner-task-intake-${{ github.run_id }}
+          name: ${{ inputs.owner_task_confirmation == 'ONE NEW OWNER TASK' && format('isolated-owner-single-task-intake-{0}', github.run_id) || format('isolated-owner-task-intake-{0}', github.run_id) }}
           path: ${{ runner.temp }}/isolated-owner-task-intake.json
           retention-days: 7
           if-no-files-found: error
@@ -1630,6 +1635,7 @@ jobs:
       issues: read
     env:
       FREIGHT_OWNER_TASK_STAGING_LOCK: 'true'
+      OWNER_TASK_CONFIRMATION: ${{ inputs.owner_task_confirmation }}
     strategy:
       fail-fast: false
       matrix:
@@ -1645,7 +1651,7 @@ jobs:
           package-manager-cache: false
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          name: isolated-owner-task-intake-${{ github.run_id }}
+          name: ${{ inputs.owner_task_confirmation == 'ONE NEW OWNER TASK' && format('isolated-owner-single-task-intake-{0}', github.run_id) || format('isolated-owner-task-intake-{0}', github.run_id) }}
           path: ${{ runner.temp }}/verified-owner-task-intake
       - name: Create and verify the work ref for the existing issue
         env:
@@ -1656,7 +1662,7 @@ jobs:
         run: node scripts/release/isolated-owner-task-handoff.mjs handoff "$RUNNER_TEMP/verified-owner-task-intake/isolated-owner-task-intake.json"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: isolated-owner-task-handoff-${{ matrix.issue }}-${{ github.run_id }}
+          name: ${{ inputs.owner_task_confirmation == 'ONE NEW OWNER TASK' && format('isolated-owner-single-task-handoff-{0}-{1}', matrix.issue, github.run_id) || format('isolated-owner-task-handoff-{0}-{1}', matrix.issue, github.run_id) }}
           path: ${{ runner.temp }}/isolated-owner-task-handoff.json
           retention-days: 7
           if-no-files-found: error

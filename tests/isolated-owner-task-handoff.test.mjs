@@ -25,6 +25,8 @@ const env = {GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch', GIT
 const ownerToken = 'e'.repeat(64), githubToken = 'synthetic-github-token';
 const specs = '552:F:P0,467:B:P1', deadline = '2099-01-06';
 const run = {env, specs, deadline, lock, proof, ownerToken, githubToken};
+const singleEnv = {...env, OWNER_TASK_CONFIRMATION:'ONE NEW OWNER TASK'};
+const singleRun = {...run, env:singleEnv, specs:'731:B:P1'};
 
 test('only protected isolated workflows may select the separate Owner task lock', () => {
   const scoped = {...env, FREIGHT_OWNER_TASK_STAGING_LOCK: 'true'};
@@ -67,15 +69,26 @@ function mockIntake(runOptions = {}) {
     if (path === '/api/engineering-registers') {
       assert.equal(body.action, 'create');
       assert.equal(body.record.status, 'new');
+      if (runOptions.createUncertain) throw Error('unconfirmed create');
+      if (runOptions.existing) return Response.json({ok:true,id:body.record.id,register:'developments',existing:true});
       return Response.json({ok: true, id: body.record.id, register: 'developments', created: true}, {status: 201});
     }
     assert.equal(path, '/api/owner-register-execution');
-    if (body) {
-      assert.equal(body.action, 'start');
-      assert.deepEqual(body.taskClassification, body.recordId.endsWith('552') ? {category:'F', priority:'P0'} : {category:'B', priority:'P1'});
-      return Response.json({ok: true, item: native(body.recordId)}, {status: 202});
+    if (String(url).includes('intakeCapability=single-new-native-owner-v1')) {
+      return Response.json({ok:true,capability:runOptions.noCapability ? undefined : 'single-new-native-owner-v1'});
     }
-    return Response.json({ok:true, items: runOptions.missingReadback ? [native('GH-FE-552')] : [native('GH-FE-552'),native('GH-FE-467')]});
+    if (body) {
+      assert.equal(body.action, runOptions.single ? 'start_new_native_owner_task' : 'start');
+      assert.deepEqual(body.taskClassification, body.recordId.endsWith('552') ? {category:'F', priority:'P0'} : {category:'B', priority:'P1'});
+      const startedNew = runOptions.single && !runOptions.startUncertain;
+      return Response.json({ok:true,startedNew,item:native(body.recordId)}, {status:runOptions.startUncertain ? 200 : 202});
+    }
+    if (runOptions.single) {
+      assert.equal(new URL(url).searchParams.get('singleIntakeRecord'),'GH-FE-731');
+      return Response.json({ok:true,items:[native('GH-FE-731')]});
+    }
+    const items = [native('GH-FE-552'),native('GH-FE-467')];
+    return Response.json({ok:true,items:runOptions.missingReadback ? items.slice(0,1) : items});
   }
   return {calls,fetcher};
 }
@@ -124,6 +137,52 @@ test('branch handoff creates only a native exact ref and reconciles an uncertain
   assert.equal(result.issue,552);
   assert.equal(result.state,'ISOLATED_OWNER_TASK_GITHUB_HANDOFF');
   assert.equal(posts,1);
+});
+
+test('one explicitly confirmed fresh issue produces only its own intake and branch proof', async () => {
+  const mock = mockIntake({single:true});
+  const result = await startIsolatedOwnerTasks({...singleRun,fetcher:mock.fetcher});
+  assert.equal(result.state,'ISOLATED_OWNER_SINGLE_TASK_STARTED');
+  assert.equal(result.productionAuthorized,false);
+  assert.deepEqual(result.tasks.map(task=>task.issue),[731]);
+  assert.deepEqual(mock.calls.filter(call=>call.body).map(call=>call.body.action),['create','start_new_native_owner_task']);
+  assert.ok(mock.calls.every(call=>!JSON.stringify(call).includes('GH-FE-467') && !call.url.includes('/issues/467')));
+  const receipt = Buffer.from(JSON.stringify(result));
+  const approvedReceiptSha = createHash('sha256').update(receipt).digest('hex');
+  const ref = 'refs/heads/' + result.tasks[0].branch;
+  const request = {env:singleEnv,receipt,approvedReceiptSha,lock,issue:731,githubToken};
+  await assert.rejects(createTaskBranch({...request,env,fetcher:()=>assert.fail('wrong receipt mode')}), /INTAKE_ARTIFACT_OUT_OF_SCOPE/);
+  let posts = 0;
+  const handoff = await createTaskBranch({...request,fetcher:async (url,options)=>{
+    if (url === github + '/issues/731') return Response.json(issue(731));
+    if (url === github + '/git/refs') {
+      assert.deepEqual(JSON.parse(options.body),{ref,sha:env.GITHUB_SHA});
+      posts++;
+      return new Response(null,{status:201});
+    }
+    assert.equal(url,github+'/git/ref/heads/'+result.tasks[0].branch);
+    return posts ? Response.json({ref,object:{type:'commit',sha:env.GITHUB_SHA}}) : new Response(null,{status:404});
+  }});
+  assert.equal(posts,1);
+  assert.equal(handoff.state,'ISOLATED_OWNER_SINGLE_TASK_GITHUB_HANDOFF');
+});
+
+test('single intake rejects historical, existing and unconfirmed work before any later action', async () => {
+  const avoidNetwork=()=>assert.fail('unexpected network');
+  for (const spec of ['467:F:P1','552:F:P1','731:B:P1,732:B:P1']) {
+    await assert.rejects(startIsolatedOwnerTasks({...singleRun,specs:spec,fetcher:avoidNetwork}),/ONE_NEW_ISSUE_REQUIRED/);
+  }
+  await assert.rejects(startIsolatedOwnerTasks({...singleRun,env,fetcher:avoidNetwork}),/TWO_DISTINCT_ISSUES_REQUIRED/);
+  for (const [options, error, actions] of [
+    [{noCapability:true},/SINGLE_INTAKE_CAPABILITY_REQUIRED/,[]],
+    [{existing:true},/SINGLE_NATIVE_INTAKE_UNCONFIRMED/,['create']],
+    [{createUncertain:true},/SINGLE_NATIVE_INTAKE_UNCONFIRMED/,['create']],
+    [{startUncertain:true},/SINGLE_NATIVE_START_UNCONFIRMED/,['create','start_new_native_owner_task']],
+  ]) {
+    const mock=mockIntake({single:true,...options});
+    await assert.rejects(startIsolatedOwnerTasks({...singleRun,fetcher:mock.fetcher}),error);
+    assert.deepEqual(mock.calls.filter(call=>call.body).map(call=>call.body.action),actions);
+  }
 });
 
 test('isolated workflow separates native Owner credentials from branch writes and skips general E2E', () => {
