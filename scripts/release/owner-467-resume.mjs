@@ -2,13 +2,13 @@ import {mkdtempSync,readFileSync,readdirSync,rmSync,writeFileSync} from 'node:fs
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {downloadVerifiedArtifact,extractVerifiedReports} from './locked-cumulative-evidence.mjs';
-import {requireCheck,sha40,web} from './locked-release.mjs';
+import {digest,qaFunction,qaProject,requireCheck,sha40,stagingUrl,web} from './locked-release.mjs';
+import {stagingPairBytes,stagingPairFile} from './locked-qa-runtime.mjs';
 
 const workflow='.github/workflows/owner-467-resume.yml';
 const api='https://api.github.com/repos/'+web;
-const project='ibclzdkxiozbzmniiygv';
 const schema='freight_qa_rc20261110';
-const catalogue='https://api.supabase.com/v1/projects/'+project+'/database/query/read-only';
+const catalogue='https://api.supabase.com/v1/projects/'+qaProject+'/database/query/read-only';
 const issueId=6864729242;
 const issueUrl='https://github.com/'+web+'/issues/467';
 const sourceKey='github:freight-quotes-web:issue:'+issueId;
@@ -20,7 +20,13 @@ const deadline='2027-01-04';
 const original={run:52297025930,job:161734890643,base:'398e06b8531653f4db42293ac12075da557d01ff',id:18051316815,
   digest:'sha256:33be3681cd97c297bf680028690133fb9be15a4bf55ca0679792fd3c21375be3'};
 const previous={pr:563,head:'de2999c56f7ce16fccda77c61349f69943810e7a',merge:'82f1b016817776bb1926ede9b1b8627e10dbbccd'};
-const pair={frontend:'1f1e84b959ddef51684f522e80f081692888a70b',backend:'c7115d838505feae0421122c97033a9e29df4764'};
+const intake={job:161734275497,id:18051615996,digest:'sha256:6fb38bfe70d6e581067ae728e5c4f6fdbfdeda956c64ac5bd393083ccd9e2a28',
+  frontend:'0f84cf0181ec2cd767b76a5ae111a96a959a662f',backend:'e5249711718ff587e31fbd3b09fafba9f266b79f',
+  deployment:'ibclzdkxiozbzmniiygv_0d4cedaf-3bcd-487b-b820-7b6a0b8d5a82_97'};
+const staging={run:52632583448,job:162875282288,base:'709b534eb4cdec903dee690a73ca0d0cec630d83',id:18190269188,
+  digest:'sha256:7da4dd8af19a3ec018e9115f9a406c8cdfce133be9d9db79e9a7f3f258bdb2a9',
+  frontend:'fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a',backend:'6cddebe066eebe6d1c07876d7349eae9acf023d2',
+  deployment:'ibclzdkxiozbzmniiygv_0d4cedaf-3bcd-487b-b820-7b6a0b8d5a82_99'};
 const check=(condition,code)=>requireCheck(condition,'OWNER_467_RESUME_'+code);
 const owner=user=>user?.id===349383214&&user.login==='hakaru4i-afk';
 const repo=value=>value?.id===1437417858&&value.full_name===web;
@@ -54,20 +60,64 @@ JOIN ${schema}.portal_feedback_requests f ON f.id=e.feedback_id
 JOIN ${schema}.settings p ON p.key='task-classification:'||e.source_key
 WHERE e.source_key='${sourceKey}' AND e.record_id='${recordId}'`;
 
-async function json(response){
-  const bytes=[];
+async function bytes(response){
+  const chunks=[];
   let length=0;
   for await(const part of response.body){
     length+=part.length;
     check(length<1024*1024,'BODY_LIMIT');
-    bytes.push(part);
+    chunks.push(part);
   }
-  return JSON.parse(Buffer.concat(bytes).toString('utf8'));
+  return Buffer.concat(chunks);
+}
+
+async function json(response){
+  return JSON.parse((await bytes(response)).toString('utf8'));
 }
 
 function matchesRun(run,id,path,sha){
   return run?.id===id&&run.path===path&&run.head_sha===sha&&run.head_branch==='main'&&run.event==='workflow_dispatch'&&
     run.run_attempt===1&&owner(run.actor)&&owner(run.triggering_actor)&&repo(run.repository)&&repo(run.head_repository);
+}
+
+function completedJob(list,run,id,name){
+  const jobs=list?.jobs;
+  const job=Array.isArray(jobs)&&jobs.find(entry=>entry.id===id);
+  return Array.isArray(jobs)&&list.total_count===jobs.length&&job?.name===name&&job.status==='completed'&&
+    job.conclusion==='success'&&job.run_id===run.run&&job.run_attempt===1&&job.head_sha===run.base;
+}
+
+function requiredArtifact(list,run,pin,name,size,code){
+  const archives=list?.artifacts;
+  const archive=Array.isArray(archives)&&archives.find(entry=>entry.id===pin.id);
+  const origin=archive?.workflow_run;
+  check(Array.isArray(archives)&&list.total_count===archives.length&&archive?.name===name&&archive.expired===false&&
+    archive.digest===pin.digest&&archive.size_in_bytes===size&&origin?.id===run.run&&origin.head_sha===run.base&&
+    origin.head_branch==='main'&&origin.repository_id===1437417858&&origin.head_repository_id===1437417858,code);
+  return archive;
+}
+
+function verifyIntake(receipt){
+  const tasks=receipt?.tasks;
+  const task=Array.isArray(tasks)&&tasks.find(entry=>entry.issue===467);
+  check(receipt?.schemaVersion===1&&receipt.state==='ISOLATED_OWNER_TASKS_STARTED'&&receipt.productionAuthorized===false&&
+    receipt.project===qaProject&&receipt.apiFunction===qaFunction&&receipt.apiDeploymentId===intake.deployment&&
+    receipt.frontendSha===intake.frontend&&receipt.backendSha===intake.backend&&receipt.workflowRunId===String(original.run)&&
+    receipt.workflowHead===original.base&&receipt.deadline===deadline&&Array.isArray(tasks)&&tasks.length===2&&
+    tasks.filter(entry=>entry.issue===467).length===1&&task.issueId===issueId&&task.identityDigest===identityDigest&&
+    task.branch===branch&&task.classification?.category==='F'&&task.classification.effectiveCategory==='F'&&
+    task.classification.priority==='P1'&&task.classification.technicalMinimum==='full_protected_acceptance','INTAKE_RECEIPT_CHANGED');
+}
+
+function verifiedStagingPair(receipt){
+  const pair=receipt?.activeRuntimePair;
+  check(receipt?.kind==='qa-staging'&&receipt.runId===String(staging.run)&&receipt.attempt==='1'&&receipt.workflowSha===staging.base&&
+    receipt.frontendSha===staging.frontend&&receipt.backendSha===staging.backend&&receipt.sourceCommit===staging.backend&&
+    receipt.function===qaFunction&&receipt.stagingUrl===stagingUrl&&receipt.version===99&&
+    pair?.schemaVersion===1&&pair.environment==='staging'&&pair.productionAuthorized===false&&
+    pair.frontendSha===staging.frontend&&pair.backendSha===staging.backend&&pair.apiProject===qaProject&&
+    pair.apiFunction===qaFunction&&pair.apiVersion===99&&pair.apiDeploymentId===staging.deployment,'STAGING_RECEIPT_CHANGED');
+  return stagingPairBytes(pair);
 }
 
 function verifyRow(rows,now){
@@ -80,9 +130,8 @@ function verifyRow(rows,now){
     row.canonical_branch===true&&row.identity_digest===identityDigest,'CRM_TASK_CHANGED');
 }
 
-export async function restoreOwner467Branch({env,event,lock,fetcher=fetch,loadArtifact,now=Date.now}){
+export async function restoreOwner467Branch({env,event,fetcher=fetch,loadArtifact,now=Date.now}){
   const {runId,base}=context(env,event);
-  check(lock?.frontendSha===pair.frontend&&lock.backendSha===pair.backend,'STAGING_PAIR_CHANGED');
   const gh=(path,options={})=>fetcher(api+path,{method:options.method??'GET',redirect:'error',cache:'no-store',
     headers:{authorization:'Bearer '+env.GH_TOKEN,accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',
       ...(options.body?{'content-type':'application/json'}:{})},body:options.body&&JSON.stringify(options.body),signal:AbortSignal.timeout(15000)});
@@ -108,50 +157,64 @@ export async function restoreOwner467Branch({env,event,lock,fetcher=fetch,loadAr
       current.state==='open'&&!current.pull_request&&owner(current.user),'ISSUE_CHANGED');
     return current.updated_at;
   };
-  const [active,prior,priorJobs,artifacts,pr,compare]=await Promise.all([
+  const stagingRun='/actions/runs/'+staging.run;
+  const [active,prior,priorJobs,artifacts,stageRun,stageJobs,stageArchives,pr,compare]=await Promise.all([
     read('/actions/runs/'+runId,'ACTIVE_RUN'),read('/actions/runs/'+original.run,'INTAKE_RUN'),
     read('/actions/runs/'+original.run+'/attempts/1/jobs?per_page=100','INTAKE_JOBS'),
     read('/actions/runs/'+original.run+'/artifacts?per_page=100','INTAKE_ARTIFACTS'),
+    read(stagingRun,'STAGING_RUN'),read(stagingRun+'/attempts/1/jobs?per_page=100','STAGING_JOBS'),
+    read(stagingRun+'/artifacts?per_page=100','STAGING_ARTIFACTS'),
     read('/pulls/'+previous.pr,'PREVIOUS_PR'),read('/compare/'+previous.merge+'...'+base+'?per_page=1','MAIN_ANCESTRY')
   ]);
   check(matchesRun(active,runId,workflow,base)&&active.status==='in_progress'&&active.conclusion===null,'ACTIVE_RUN_CHANGED');
   check(matchesRun(prior,original.run,'.github/workflows/isolated-qa-oidc-browser.yml',original.base)&&
-    prior.status==='completed'&&prior.conclusion==='success','INTAKE_RUN_CHANGED');
-  const jobs=priorJobs?.jobs;
-  const job=jobs?.find(entry=>entry.id===original.job);
-  check(Array.isArray(jobs)&&priorJobs.total_count===jobs.length&&job?.name==='isolated-owner-task-handoff (467)'&&
-    job.status==='completed'&&job.conclusion==='success'&&job.run_id===original.run&&job.run_attempt===1&&job.head_sha===original.base,
-  'INTAKE_JOB_CHANGED');
+    prior.display_title==='Isolated Owner task intake'&&prior.status==='completed'&&prior.conclusion==='success','INTAKE_RUN_CHANGED');
+  check(completedJob(priorJobs,original,intake.job,'isolated-owner-task-intake')&&
+    completedJob(priorJobs,original,original.job,'isolated-owner-task-handoff (467)'),'INTAKE_JOB_CHANGED');
+  check(matchesRun(stageRun,staging.run,'.github/workflows/locked-qa-staging.yml',staging.base)&&
+    stageRun.display_title==='Locked QA staging only'&&stageRun.status==='completed'&&stageRun.conclusion==='success'&&
+    completedJob(stageJobs,staging,staging.job,'verify'),'STAGING_RUN_CHANGED');
   check(pr.number===previous.pr&&pr.merged===true&&pr.state==='closed'&&owner(pr.user)&&
     pr.head?.ref===branch&&pr.head.sha===previous.head&&repo(pr.head.repo)&&pr.merge_commit_sha===previous.merge,
   'PREVIOUS_PR_CHANGED');
   check(['ahead','identical'].includes(compare.status)&&compare.behind_by===0&&compare.base_commit?.sha===previous.merge&&
     compare.merge_base_commit?.sha===previous.merge,'MAIN_ANCESTRY_CHANGED');
-  const archive=artifacts?.artifacts?.find(entry=>entry.id===original.id);
-  const origin=archive?.workflow_run;
-  check(Array.isArray(artifacts?.artifacts)&&artifacts.total_count===artifacts.artifacts.length&&
-    archive?.name==='isolated-owner-task-handoff-467-52297025930'&&archive.expired===false&&archive.digest===original.digest&&
-    archive.size_in_bytes===459&&origin?.id===original.run&&origin.head_sha===original.base&&origin.head_branch==='main'&&
-    origin.repository_id===1437417858&&origin.head_repository_id===1437417858,'INTAKE_ARTIFACT_CHANGED');
-  const old=await loadArtifact(archive);
+  const originalIntake=requiredArtifact(artifacts,original,intake,'isolated-owner-task-intake-52297025930',795,'INTAKE_ARTIFACT_CHANGED');
+  const originalHandoff=requiredArtifact(artifacts,original,original,'isolated-owner-task-handoff-467-52297025930',459,'INTAKE_ARTIFACT_CHANGED');
+  const stageArchive=requiredArtifact(stageArchives,staging,staging,'locked-staging-attestation-attempt-1',1674,'STAGING_ARTIFACT_CHANGED');
+  const [originalReceipt,old,stagingReceipt]=await Promise.all([
+    loadArtifact(originalIntake,'isolated-owner-task-intake.json'),
+    loadArtifact(originalHandoff,'isolated-owner-task-handoff.json'),
+    loadArtifact(stageArchive,'locked-staging-attestation.json')
+  ]);
+  verifyIntake(originalReceipt);
   check(old?.schemaVersion===1&&old.state==='ISOLATED_OWNER_TASK_GITHUB_HANDOFF'&&old.productionAuthorized===false&&
     old.workflowRunId===String(original.run)&&old.issue===467&&old.issueId===issueId&&old.branch===branch&&
     old.baseSha===original.base&&old.nativeIdentityDigest===identityDigest,'INTAKE_RECEIPT_CHANGED');
 
-  const [issueUpdatedAt]=await Promise.all([issue(),catalog(),main()]);
+  const attestedPair=verifiedStagingPair(stagingReceipt);
+  const verifyPages=async()=>{
+    const url=new URL(stagingPairFile,stagingUrl);
+    url.searchParams.set('locked-qa',String(now()));
+    const response=await fetcher(url.href,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000)});
+    check(response.status===200&&(await bytes(response)).equals(attestedPair),'SERVED_STAGING_PAIR_CHANGED');
+  };
+
+  const [issueUpdatedAt]=await Promise.all([issue(),catalog(),main(),verifyPages()]);
   const branchResponse=await gh('/git/ref/heads/'+branch);
   check(branchResponse.status===404,'EXPECTED_BRANCH_ABSENT');
-  const [rereadIssue]=await Promise.all([issue(),catalog(),main()]);
+  const [rereadIssue]=await Promise.all([issue(),catalog(),main(),verifyPages()]);
   check(rereadIssue===issueUpdatedAt,'ISSUE_CHANGED');
 
   let createStatus=null;
   // One create-only request. A lost response is reconciled by reading this ref.
   try { createStatus=(await gh('/git/refs',{method:'POST',body:{ref,sha:base}})).status; } catch {}
-  const [actual,afterIssue]=await Promise.all([read('/git/ref/heads/'+branch,'BRANCH_READBACK'),issue(),catalog(),main()]);
+  const [actual,afterIssue]=await Promise.all([read('/git/ref/heads/'+branch,'BRANCH_READBACK'),issue(),catalog(),main(),verifyPages()]);
   check(actual.ref===ref&&actual.object?.type==='commit'&&actual.object.sha===base&&afterIssue===issueUpdatedAt,
     'BRANCH_RECONCILIATION_REQUIRED');
   return {status:'OWNER_467_BRANCH_RECONCILED',runId,workflowSha:base,branch,baseSha:base,issueNumber:467,issueId,issueUrl,
-    nativeIdentityDigest:identityDigest,original,previousPullRequest:previous.pr,createStatus,branchVerified:true,
+    nativeIdentityDigest:identityDigest,original,intakeArtifactId:intake.id,previousPullRequest:previous.pr,createStatus,branchVerified:true,
+    stagingPages:{attestationRunId:staging.run,attestationArtifactId:staging.id,servedPairSha256:digest(attestedPair)},
     crmDispatchVerified:false,productionAuthorized:false};
 }
 
@@ -159,13 +222,14 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   try{
     const env=process.env;
     const result=await restoreOwner467Branch({env,event:JSON.parse(readFileSync(env.GITHUB_EVENT_PATH,'utf8')),
-      lock:JSON.parse(readFileSync('release-lock.json','utf8')),loadArtifact:async artifact=>{
+      loadArtifact:async (artifact,filename)=>{
         const bytes=await downloadVerifiedArtifact(artifact,env.GH_TOKEN);
         const dir=mkdtempSync(join(env.RUNNER_TEMP,'owner-467-source-'));
         try {
           extractVerifiedReports(bytes,dir);
-          check(JSON.stringify(readdirSync(dir))==='["isolated-owner-task-handoff.json"]','INTAKE_LAYOUT');
-          return JSON.parse(readFileSync(join(dir,'isolated-owner-task-handoff.json'),'utf8'));
+          const names=readdirSync(dir);
+          check(names.length===1&&names[0]===filename,'ARTIFACT_LAYOUT');
+          return JSON.parse(readFileSync(join(dir,filename),'utf8'));
         } finally { rmSync(dir,{recursive:true,force:true}); }
       }});
     writeFileSync(join(env.RUNNER_TEMP,'owner-467-branch-proof.json'),JSON.stringify(result)+'\n',{flag:'wx',mode:0o600});
