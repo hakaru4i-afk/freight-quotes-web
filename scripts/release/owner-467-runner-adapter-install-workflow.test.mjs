@@ -27,14 +27,14 @@ test('the only manual mode defaults to CANCEL and only protected Owner main may 
   assert.match(event,/^  workflow_dispatch:\n    inputs:\n      mode:/);
   assert.deepEqual(Array.from(event.matchAll(/^ {2}(\w+):$/gm),entry=>entry[1]),['workflow_dispatch']);
   assert.deepEqual(Array.from(event.matchAll(/^ {6}(\w+):$/gm),entry=>entry[1]),['mode']);
-  assert.match(event,/required: true\n        type: choice\n        default: CANCEL\n        options:\n          - CANCEL\n          - install\n$/);
+  assert.match(event,/required: true\n        type: choice\n        default: CANCEL\n        options:\n          - CANCEL\n          - install\n          - rebind\n$/);
   const jobs=workflow.split('\njobs:\n')[1];
   assert.deepEqual(Array.from(jobs.matchAll(/^ {2}([a-z0-9-]+):$/gm),entry=>entry[1]),['install-owner-467-runner-adapter']);
   const guards=jobs.match(/^ {4}if: (.*)$/m)[1].split(' && ');
   assert.deepEqual(guards,["github.event_name == 'workflow_dispatch'","github.repository == 'hakaru4i-afk/freight-quotes-web'",
     "github.repository_id == '1437417858'","github.ref == 'refs/heads/main'",'github.ref_protected',
     "github.actor == 'hakaru4i-afk'","github.actor_id == '349383214'",'github.triggering_actor == github.actor',
-    'github.run_attempt == 1',"vars.FREIGHT_QA_BROKER_WINDOW == ''","inputs.mode == 'install'"]);
+    'github.run_attempt == 1',"vars.FREIGHT_QA_BROKER_WINDOW == ''","(inputs.mode == 'install' || inputs.mode == 'rebind')"]);
   assert.match(jobs,/^    environment:\n      name: isolated-qa\n      deployment: false\n    runs-on: ubuntu-24\.04$/m);
   assert.match(workflow,/^permissions:\n  actions: read\n  contents: read\n\nconcurrency:/m);
   assert.match(workflow,/^concurrency:\n  group: owner-portal-production-release\n  cancel-in-progress: false$/m);

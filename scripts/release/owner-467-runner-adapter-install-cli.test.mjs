@@ -5,7 +5,7 @@ import {approveOwner467RunnerInstall,installOwner467RunnerWithApproval,prepareOw
 
 const repo='hakaru4i-afk/freight-quotes-web',repoId=1437417858,owner={login:'hakaru4i-afk',id:349383214,type:'User'};
 const repository={id:repoId,full_name:repo},head='f'.repeat(40),backendSha='26452864a2310982d33738302b7615aa372619a3';
-const reusableSha='dcb9e44cefa702150374fbffc3b9de185a77528a';
+const reusableSha='c13c495df2b7ce76d70b6ff9996149858e78f046';
 const filename='owner-467-runner-adapter-install.yml',workflow='.github/workflows/'+filename,jobName='install-owner-467-runner-adapter';
 const project='ibclzdkxiozbzmniiygv',schema='freight_qa_rc20261110',slug='freight-owner-467-runner-dispatch-qa';
 const github='https://api.github.com/repos/'+repo+'/',provider=`https://api.supabase.com/v1/projects/${project}/functions`;
@@ -96,7 +96,7 @@ function fixture({driftBeforeCreate=false}={}){
     approve:(options={})=>{phase='approve';return approveOwner467RunnerInstall({...common,pins,primary:pkg(),rebuild:pkg(),...options});},
     install:(approval,options={})=>{phase='install';return installOwner467RunnerWithApproval({...common,pins,primary:pkg(),approval,
       claimWriteAttempt:async value=>{
-        assert.deepEqual(value,{runId:802,workflowSha:head,jobId:882,workflowId:845,packageProofSha256:approval.packageApproval.packageProofSha256});
+        assert.deepEqual(value,{runId:802,workflowSha:head,mode:'install',jobId:882,workflowId:845,packageProofSha256:approval.packageApproval.packageProofSha256});
         assert.equal(attempt,false);
         attempt=true;
       },...options});}
