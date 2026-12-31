@@ -4,6 +4,8 @@ on:
     paths:
       - '.github/workflows/locked-qa-staging.yml'
       - 'scripts/release/locked-staging.mjs'
+      - 'scripts/release/locked-candidate-source-scope.mjs'
+      - 'tests/locked-candidate-source-scope.test.mjs'
       - 'scripts/release/prepare-locked-pair.mjs'
       - 'scripts/release/compose-release-tree.mjs'
       - 'tests/compose-release-tree.test.mjs'
@@ -98,6 +100,8 @@ jobs:
           git sparse-checkout disable
           git restore --source=HEAD --worktree -- .
           node --test tests/locked-staging.test.mjs tests/locked-qa-package.test.mjs tests/locked-qa-rollback.test.mjs tests/locked-qa-pages-rollback.test.mjs tests/task25-qa-transport.test.mjs tests/locked-qa-task25-route.test.mjs tests/compose-release-tree.test.mjs tests/locked-qa-checkpoint-lease.test.mjs tests/locked-qa-owner-init.test.mjs tests/locked-qa-storage-readback.test.mjs tests/locked-qa-task-handoff.test.mjs tests/isolated-owner-task-handoff.test.mjs tests/manual-staging-owner-access.test.mjs scripts/release/owner-472-native-transport.test.mjs
+      - name: Test exclusion of retired candidate execution
+        run: node --test tests/locked-candidate-source-scope.test.mjs
       - name: Read-only complete live production inventory preflight (no credentials or deployment)
         run: node --input-type=module -e 'import {captureRoot} from "./scripts/release/locked-staging.mjs"; console.log("LIVE_ROOT_INVENTORY_PASS",(await captureRoot()).size)'
       - name: Verify staging pooler TLS before manual QA probe (no credentials)
@@ -351,7 +355,7 @@ jobs:
           set -euo pipefail
           git -C candidate-backend sparse-checkout disable
           git -C candidate-backend restore --source=HEAD --worktree -- .
-          node scripts/release/locked-staging.mjs preflight candidate-backend
+          node scripts/release/locked-staging.mjs preflight candidate-backend candidate-web
       - name: Assemble staging assets and preserve every inventoried live production asset
         shell: bash
         run: |
