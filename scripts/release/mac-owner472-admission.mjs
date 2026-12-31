@@ -16,6 +16,18 @@ const exact = (value, keys) => value && typeof value === 'object' && !Array.isAr
   Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 const check = (valid, reason) => { if (!valid) throw Error('MAC_PREHOST_OWNER_472_' + reason); };
 
+async function readOwner472GitHub(path, token) {
+  if (path !== '/issues/472') return readOwner467AuthenticatedJson(api + path, token, fetch);
+  // This public issue can be read without expanding the reusable job's token.
+  const response = await fetch(api + path, {method:'GET',redirect:'error',cache:'no-store',
+    headers:{Accept:'application/vnd.github+json'},signal:AbortSignal.timeout(10000)});
+  check(response.status === 200, 'ISSUE_READ');
+  const bytes = await response.arrayBuffer();
+  check(bytes.byteLength <= 128 * 1024, 'ISSUE_READ');
+  try { return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)); }
+  catch { check(false, 'ISSUE_READ'); }
+}
+
 export function owner472AdmissionInputs(inputs) {
   const {owner_task_specs: spec, owner_task_deadline: deadline, owner_472_budget_evidence: budgetEvidence} = inputs;
   check(inputs.diagnostic_mode === 'owner_task_intake' && inputs.owner_task_confirmation === 'ONE NEW OWNER TASK' &&
@@ -90,7 +102,7 @@ async function readLiveOwner472Staging({lock, invocation, budget, frontend, back
 }
 
 export async function issueOwner472MacEvidence({invocation, source, lock, budget, frontend, backend, env}, {
-  now = Date.now, read = path => readOwner467AuthenticatedJson(api + path, env.GITHUB_TOKEN, fetch),
+  now = Date.now, read = path => readOwner472GitHub(path, env.GITHUB_TOKEN),
   attest = readLiveOwner472Staging,
 } = {}) {
   check(invocation?.owner472 && invocation.surface === 'isolated-e2e' && invocation.kind === 'workflow_dispatch' && invocation.attempt === 1 &&
