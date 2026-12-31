@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import test from 'node:test';
 import {assertCandidateRuntimeScope,assertCandidateSourceScope} from '../scripts/release/locked-candidate-source-scope.mjs';
-import {legacyQaSchemaQuery} from '../scripts/release/locked-qa-legacy-schema.mjs';
+import {isolatedLegacyQaHealthSource} from '../scripts/release/locked-qa-legacy-schema.mjs';
 import {restoreQaApi} from '../scripts/release/locked-qa-rollback.mjs';
 import {digest,qaFunction,qaProject,qaRun} from '../scripts/release/locked-release.mjs';
 import {deployQa} from '../scripts/release/locked-staging.mjs';
@@ -110,7 +110,7 @@ test('a fresh deployment cannot accept a rollback snapshot containing retired ex
 });
 
 test('the compiled legacy absence probe is allowed while active FQ-R01 remains blocked',async()=>{
-  const legacyProbe=`async function legacyQaSchemaReady(){return db.unsafe(${JSON.stringify(legacyQaSchemaQuery)})}`;
+  const legacyProbe=isolatedLegacyQaHealthSource();
   assert.match(legacyProbe,/no_fq_r01_indexes/);
   assert.match(legacyProbe,/guard_booking_registration_scope/);
   assert.doesNotThrow(()=>assertCandidateRuntimeScope(Buffer.from(legacyProbe)));
