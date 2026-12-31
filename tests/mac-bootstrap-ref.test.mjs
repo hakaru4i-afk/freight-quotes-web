@@ -101,8 +101,11 @@ test('rejects a wildcard, sibling branch, exclusion, or additional condition', a
   await assert.rejects(verifyMacBootstrapRef({ ...request, read }), /RULESET_SCOPE/);
 });
 
-test('rejects unset or upstream-enabled update rules and ineffective restrictions', async () => {
-  for (const parameters of [undefined, { update_allows_fetch_and_merge: true }]) {
+test('accepts disabled upstream sync by default and rejects enabled sync or ineffective restrictions', async () => {
+  const defaults=fixture();
+  delete defaults.policy.rules[0].parameters;
+  await verifyMacBootstrapRef({...request,read:defaults.read});
+  for (const parameters of [{ update_allows_fetch_and_merge: true },{ unexpected_permission: false }]) {
     const { read, policy } = fixture();
     policy.rules[0].parameters = parameters;
     await assert.rejects(verifyMacBootstrapRef({ ...request, read }), /RULESET_RULES/);

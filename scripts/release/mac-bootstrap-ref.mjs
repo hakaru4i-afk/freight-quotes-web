@@ -20,16 +20,18 @@ function numberId(value) {
     : null;
 }
 
-function validRules(rules, explicitUpdate) {
+export function macBootstrapRulesAreExact(rules) {
   if (!Array.isArray(rules) || rules.length !== requiredRules.length) return false;
   return requiredRules.every(type => {
     const matches = rules.filter(rule => rule?.type === type);
     if (matches.length !== 1) return false;
     const { parameters } = matches[0];
     if (type !== 'update') return parameters == null;
-    if (parameters == null) return !explicitUpdate;
-    return typeof parameters === 'object' && Object.keys(parameters).length === 1 &&
-      parameters.update_allows_fetch_and_merge === false;
+    // GitHub disables upstream fetch-and-merge by default.
+    if (parameters == null) return true;
+    if (typeof parameters !== 'object' || Array.isArray(parameters)) return false;
+    const keys = Object.keys(parameters);
+    return keys.length === 0 || (keys.length === 1 && parameters.update_allows_fetch_and_merge === false);
   });
 }
 
@@ -44,7 +46,7 @@ function checkRuleset(policy, rulesetId) {
     Object.keys(match).length === 2 && Array.isArray(match.include) &&
     match.include.length === 1 && match.include[0] === bootstrapRef &&
     Array.isArray(match.exclude) && match.exclude.length === 0, 'RULESET_SCOPE');
-  check(validRules(policy.rules, true), 'RULESET_RULES');
+  check(macBootstrapRulesAreExact(policy.rules), 'RULESET_RULES');
 }
 
 function exactRef(native, ref, sha) {
@@ -87,7 +89,7 @@ export async function verifyMacBootstrapRef({ read, ref, headSha, baseSha, pullR
   check(Array.isArray(active), 'EFFECTIVE_RULES');
   const effective = active.filter(rule => rule?.ruleset_id === ruleId);
   check(effective.every(rule => rule.ruleset_source_type === 'Repository' &&
-    rule.ruleset_source === repository) && validRules(effective, false), 'EFFECTIVE_RULES');
+    rule.ruleset_source === repository) && macBootstrapRulesAreExact(effective), 'EFFECTIVE_RULES');
 
   check(pr?.number === prId && pr.state === 'open' && pr.merged === false &&
     pr.user?.login === owner.login && pr.user.id === owner.id &&

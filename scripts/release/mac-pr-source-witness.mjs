@@ -164,11 +164,13 @@ function readMacGh(env, path, {profile, readOnly = false} = {}) {
 
 function createReads(env, rulesetId) {
   const ruleset = api + '/rulesets/' + rulesetId;
+  const backendProfile=env.FREIGHT_MAC_BACKEND_READ_GH_CONFIG_DIR;
+  check(typeof backendProfile==='string'&&backendProfile.length>0,'BACKEND_READ_PROFILE');
   const privateRead = async path => {
     check(path === backendApi || path === backendApi + '/branches/main' || path === backendApi + '/git/commits/' + backendSha ||
       new RegExp('^' + backendApi + '/compare/' + backendSha + '\\.\\.\\.[a-f0-9]{40}\\?per_page=1&page=2$').test(path),
     'BACKEND_READ_SCOPE');
-    return readMacGh(env, path, {profile: env.FREIGHT_MAC_BACKEND_READ_GH_CONFIG_DIR, readOnly: true});
+    return readMacGh(env, path, {profile: backendProfile, readOnly: true});
   };
   const publicRead = async path => {
     check(path.startsWith(api + '/') && !/[\s#\\]/.test(path) && !path.includes('..'), 'FRONTEND_READ_SCOPE');

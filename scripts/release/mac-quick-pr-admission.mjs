@@ -3,7 +3,7 @@ import {appendFileSync,readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {assertCandidateSourceScope} from './locked-candidate-source-scope.mjs';
 import {digest,sha40,web} from './locked-release.mjs';
-import {macBootstrapRulesDigest} from './mac-bootstrap-ref.mjs';
+import {macBootstrapRulesAreExact,macBootstrapRulesDigest} from './mac-bootstrap-ref.mjs';
 import {matchesIssuerMac} from './mac-prehost-admission.mjs';
 import {decodeOwner467Archive,downloadOwner467VerifiedArchive,readOwner467AuthenticatedJson} from './owner-467-external-authorizer.mjs';
 
@@ -96,13 +96,10 @@ function verifyFrozenHead(context,branch,rules,pr){
 
 function verifyVisibleRules(ruleset,rulesetId){
   const condition=ruleset?.conditions?.ref_name;
-  const kinds=ruleset?.rules?.map(rule=>rule.type).sort();
   check(ruleset?.id===rulesetId&&ruleset.enforcement==='active'&&ruleset.target==='branch'&&
     ruleset.source===web&&ruleset.source_type==='Repository'&&
     JSON.stringify(condition?.include)===JSON.stringify(['refs/heads/'+bootstrapBranch])&&
-    Array.isArray(condition?.exclude)&&condition.exclude.length===0&&
-    JSON.stringify(kinds)===JSON.stringify(expectedRules)&&
-    ruleset.rules.find(rule=>rule.type==='update')?.parameters?.update_allows_fetch_and_merge===false,'RULES_CHANGED');
+    Array.isArray(condition?.exclude)&&condition.exclude.length===0&&macBootstrapRulesAreExact(ruleset.rules),'RULES_CHANGED');
   // GitHub can hide bypass_actors from a read-only token. In that case the
   // separately authenticated issuer must have verified the complete ruleset.
   check(!Object.hasOwn(ruleset,'bypass_actors')||

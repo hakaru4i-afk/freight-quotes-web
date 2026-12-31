@@ -77,11 +77,11 @@
         },
         {
           "path": "scripts/release/mac-bootstrap-ref.mjs",
-          "blob": "7a887f0dc59aad23546ca1078525cf35b629aaef"
+          "blob": "769c7e4cf7923e6f042675895de88c25c79ad899"
         },
         {
           "path": "scripts/release/mac-pr-source-witness.mjs",
-          "blob": "6468df1976991956daa84f7dc9a0b443808456ef"
+          "blob": "42cf195b3d65797928e6b97f60787ebe6c29a09a"
         },
         {
           "path": "scripts/release/owner-467-external-authorizer.mjs",

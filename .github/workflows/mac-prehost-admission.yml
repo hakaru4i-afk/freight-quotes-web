@@ -72,7 +72,15 @@ jobs:
           const pr=JSON.parse(readFileSync(env.GITHUB_EVENT_PATH,'utf8')).pull_request;
           const prefix=repo+'/.github/workflows/mac-prehost-admission.yml@';
           const references=run.referenced_workflows?.filter(ref=>ref.path.startsWith(prefix));
-          if(run.id!==Number(env.GITHUB_RUN_ID)||run.repository?.id!==1437417858||![426034081,432621338].includes(run.workflow_id)||
+          const workflows=new Map([
+            [426034081,'.github/workflows/pr-quick-checks.yml'],
+            [432621338,'.github/workflows/actions-runtime-policy.yml'],
+            [425176465,'.github/workflows/controlled-sh59-publish.yml'],
+            [405893041,'.github/workflows/issue47-staging-check.yml'],
+            [426294160,'.github/workflows/owner-three-registers-stage1.yml'],
+            [409623923,'.github/workflows/qa-publication-security.yml'],
+          ]);
+          if(run.id!==Number(env.GITHUB_RUN_ID)||run.repository?.id!==1437417858||workflows.get(run.workflow_id)!==run.path||
              run.event!=='pull_request'||run.run_attempt!==1||run.actor?.id!==349383214||
              ![pr.head.sha,env.GITHUB_SHA].includes(run.head_sha)||references?.length!==1) throw Error('WRONG_CONTROLLER_RUN');
           const [ref]=references;
