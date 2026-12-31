@@ -81,12 +81,13 @@ const synthetic=[
 ];
 const native=['github:freight-quotes-web:issue:923456','GH-FE-99999','developments'];
 const fixture=['qa:owner-dispatch-receiver:v1','OWNER-DISPATCH-QA-PROBE','developments'];
-test('native Owner 467 must run at the exact dispatch base before emitting a job classification',()=>{
+test('native Owner 467 keeps the exact restored dispatch base on a successor workflow',()=>{
  const exact=['github:freight-quotes-web:issue:6864729242','GH-FE-467','developments'];
- const admitted=runClassifier(registerWorkflow,exact);
+ const restored='2bcceae020f6d3fdf61dfeb4ee2559dc0b2c3dc0';
+ const admitted=runClassifier(registerWorkflow,exact,{GITHUB_SHA:head,FIXTURE_BASE_SHA:restored});
  assert.equal(admitted.status,0,admitted.stderr);
  assert.equal(admitted.output,'kind=native\n');
- for(const [row,env] of [[exact,{GITHUB_SHA:'b'.repeat(40)}],[exact,{FIXTURE_BASE_SHA:''}],
+ for(const [row,env] of [[exact,{GITHUB_SHA:head,FIXTURE_BASE_SHA:head}],[exact,{FIXTURE_BASE_SHA:''}],
   [[exact[0],native[1],exact[2]],{}],[[native[0],exact[1],exact[2]],{}]]){
   const denied=runClassifier(registerWorkflow,row,env);
   assert.notEqual(denied.status,0);
@@ -185,4 +186,30 @@ test('actual permissionless classifiers and both mutation runtime guards preserv
   for(const row of malformed){const result=runClassifier(w,row);assert.notEqual(result.status,0,row.join(' '));assert.equal(result.output,'',row.join(' '));}
   for(const row of [...malformed,native]){const result=runRuntime(w,row);assert.notEqual(result.status,0,row.join(' '));}
  }
+});
+
+test('Owner 467 native receiver keeps the historical ref and attests the current execution read-only',async()=>{
+ const restored='2bcceae020f6d3fdf61dfeb4ee2559dc0b2c3dc0';
+ const exact={...env,GITHUB_SHA:head,TASK_BASE_SHA:restored,TASK_RECORD_ID:'GH-FE-467',
+  TASK_SOURCE:'github:freight-quotes-web:issue:6864729242',TASK_UUID:'17ae1c47-371f-409a-8fea-3b97b21f3a8b',
+  TASK_DEADLINE:'2027-01-04'};
+ const nativeIssue={...issue,id:6864729242,number:467,html_url:'https://github.com/'+repo+'/issues/467'};
+ const nativeRef={ref:'refs/heads/owner-task/'+exact.TASK_UUID,object:{type:'commit',sha:restored}};
+ const mock=ref=>async(url,options)=>{
+  assert.equal(options.method,'GET');
+  const path=new URL(url).pathname.split('/repos/'+repo+'/')[1];
+  if(path==='issues/467')return Response.json(nativeIssue);
+  if(path==='issues')return Response.json([nativeIssue]);
+  if(path==='git/ref/heads/owner-task/'+exact.TASK_UUID)return Response.json(ref);
+  if(path==='compare/'+restored+'...'+ref.object.sha)
+   return Response.json({status:'ahead',behind_by:0,base_commit:{sha:restored},merge_base_commit:{sha:restored}});
+  assert.fail('unexpected read '+path);
+ };
+ const proof=await verifyNativeDispatchJob(exact,mock(nativeRef));
+ assert.equal(proof.baseSha,restored);
+ assert.equal(proof.branchHead,restored);
+ assert.equal(proof.workflowHead,head);
+ assert.equal(proof.githubWrites,0);
+ await assert.rejects(verifyNativeDispatchJob({...exact,TASK_BASE_SHA:head},()=>assert.fail('forbidden read')),/467_RECOVERY_SCOPE/);
+ await assert.rejects(verifyNativeDispatchJob(exact,mock({...nativeRef,object:{...nativeRef.object,sha:head}})),/467_BRANCH_CHANGED/);
 });

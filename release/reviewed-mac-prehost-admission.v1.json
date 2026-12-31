@@ -89,7 +89,7 @@
         },
         {
           "path": "scripts/release/owner-467-external-authorizer.mjs",
-          "blob": "a04a23115e3559fb92352fc34c92d7c854cc59a8"
+          "blob": "a468f6acf3199c2b3dcd5dfa9ab8d771b253dcc6"
         },
         {
           "path": "scripts/release/qa-dependency-planner.mjs",

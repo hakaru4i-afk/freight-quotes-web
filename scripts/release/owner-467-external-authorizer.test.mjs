@@ -5,12 +5,14 @@ import test from 'node:test';
 import {inspectOwner467Authority,runOwner467Authority} from './owner-467-external-authorizer.mjs';
 
 const repo='hakaru4i-afk/freight-quotes-web',api='https://api.github.com/repos/'+repo;
+const restored='2bcceae020f6d3fdf61dfeb4ee2559dc0b2c3dc0';
+const historical={sourceRunId:52694311396,artifactId:18216453688};
 const head='a'.repeat(40),workflow='.github/workflows/owner-467-external-dispatch.yml';
 const owner={id:349383214,login:'hakaru4i-afk'},repository={id:1437417858,full_name:repo};
 const issueId=6864729242,issueUrl='https://github.com/'+repo+'/issues/467';
 const dispatchKey='17ae1c47-371f-409a-8fea-3b97b21f3a8b',branch='owner-task/'+dispatchKey;
 const identityDigest='429f22c30514a0a56e6ed30356102ac6b66a1c92927b6b649d812a3e7ac6bb32';
-const callbackBase='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-owner-467-external-dispatch-qa/';
+const callbackBase='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-owner-467-runner-dispatch-qa/';
 const now=Date.parse('2027-01-03T22:30:00Z'),time=delta=>new Date(now+delta).toISOString().replace('.000Z','Z');
 const list=(key,values)=>({total_count:values.length,[key]:values});
 function zip(proof,name){
@@ -33,29 +35,31 @@ const job=(id,run_id,name,steps=[],overrides={})=>({id,run_id,name,steps,head_sh
 const step=name=>({name,status:'completed',conclusion:'success'});
 const skip={status:'completed',conclusion:'skipped'};
 
-function fixture(action,{envPatch={},inputPatch={},metaPatch={},proofPatch={},sourcePatch={},drift=false,badRedirect=false,wrongMember=false,cbResult,receiptPatch={}}={}){
+function fixture(action,{envPatch={},inputPatch={},metaPatch={},proofPatch={},sourcePatch={},drift=false,badRedirect=false,wrongMember=false,refSha=restored,cbResult,receiptPatch={}}={}){
   const reserve=action==='reserve',jobName=reserve?'authorize-reservation':'authorize-finalization';
+  const {sourceRunId,artifactId}=reserve?historical:{sourceRunId:46,artifactId:61};
+  const sourceHead=reserve?restored:head;
   const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repository.id),
     GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_SHA:head,GITHUB_JOB:jobName,GITHUB_RUN_ID:'45',
     GITHUB_REF:'refs/heads/main',GITHUB_REF_PROTECTED:'true',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR:owner.login,
     GITHUB_ACTOR_ID:String(owner.id),GITHUB_TRIGGERING_ACTOR:owner.login,GITHUB_RUN_ATTEMPT:'1',RUNNER_ENVIRONMENT:'github-hosted',
     QA_BROKER_WINDOW:'',GITHUB_TOKEN:'synthetic-read-token',ACTIONS_ID_TOKEN_REQUEST_URL:'https://token.actions.githubusercontent.com/test/request',
     ACTIONS_ID_TOKEN_REQUEST_TOKEN:'synthetic-request-token',OWNER_467_CALLBACK_URL:'https://would-be-unsafe.invalid',...envPatch};
-  const event={ref:'main',inputs:{action,source_run_id:'46',artifact_id:'61',confirmation:reserve?'DISPATCH OWNER 467 IN QA':'FINALIZE OWNER 467 IN QA',...inputPatch}};
-  const control=run(45,workflow,'Owner 467 external dispatch / '+action+' / 45',{workflow_id:999,status:'in_progress',conclusion:null});
-  const source=reserve?run(46,'.github/workflows/owner-467-resume.yml','Protected existing Owner 467 branch restoration',sourcePatch)
-    :run(46,'.github/workflows/owner-register-task-dispatch.yml','Owner task '+dispatchKey,{workflow_id:426365717,...sourcePatch});
+  const event={ref:'main',inputs:{action,source_run_id:String(sourceRunId),artifact_id:String(artifactId),confirmation:reserve?'DISPATCH OWNER 467 IN QA':'FINALIZE OWNER 467 IN QA',...inputPatch}};
+  const control=run(45,workflow,'Owner 467 external dispatch / '+action+' / 45',{workflow_id:473882175,status:'in_progress',conclusion:null});
+  const source=reserve?run(sourceRunId,'.github/workflows/owner-467-resume.yml','Protected existing Owner 467 branch restoration',{head_sha:sourceHead,...sourcePatch})
+    :run(sourceRunId,'.github/workflows/owner-register-task-dispatch.yml','Owner task '+dispatchKey,{workflow_id:426365717,...sourcePatch});
   const member=reserve?'owner-467-branch-proof.json':'native-owner-handoff.json';
-  const proof=reserve?{status:'OWNER_467_BRANCH_RECONCILED',runId:46,workflowSha:head,baseSha:head,branch,issueId,issueNumber:467,issueUrl,
+  const proof=reserve?{status:'OWNER_467_BRANCH_RECONCILED',runId:sourceRunId,workflowSha:restored,baseSha:restored,branch,issueId,issueNumber:467,issueUrl,
     nativeIdentityDigest:identityDigest,branchVerified:true,crmDispatchVerified:false,productionAuthorized:false}
     :{kind:'existing_native_owner_handoff',schemaVersion:1,verifiedExisting:true,githubWrites:0,productionAuthorized:false,
-      actualAdoptionVerified:false,workflowRunId:'46',workflowHead:head,attempt:1,baseSha:head,branchHead:head,branch,issueId,issueNumber:467,
+      actualAdoptionVerified:false,workflowRunId:'46',workflowHead:head,attempt:1,baseSha:restored,branchHead:restored,branch,issueId,issueNumber:467,identityDigest,
       sourceKey:'github:freight-quotes-web:issue:'+issueId,recordId:'GH-FE-467',dispatchRequestDigest:'c'.repeat(64),issueUpdatedAt:time(-90000)};
   const bytes=zip({...proof,...proofPatch},wrongMember?'unexpected.json':member);
-  const archive={id:61,name:reserve?'owner-467-branch-proof-attempt-1':'owner-existing-native-handoff-attempt-1',
+  const archive={id:artifactId,name:reserve?'owner-467-branch-proof-attempt-1':'owner-existing-native-handoff-attempt-1',
     expired:false,expires_at:time(60000),created_at:time(-5000),size_in_bytes:bytes.length,digest:'sha256:'+createHash('sha256').update(bytes).digest('hex'),
-    workflow_run:{id:46,repository_id:repository.id,head_repository_id:repository.id,head_branch:'main',head_sha:head},...metaPatch};
-  const jobs=reserve?[job(62,46,'restore-owner-467-branch',[step('Reconcile the original intake and restore the missing exact ref')])]:[
+    workflow_run:{id:sourceRunId,repository_id:repository.id,head_repository_id:repository.id,head_branch:'main',head_sha:sourceHead},...metaPatch};
+  const jobs=reserve?[job(62,sourceRunId,'restore-owner-467-branch',[step('Reconcile the original intake and restore the missing exact ref')],{head_sha:sourceHead})]:[
     job(61,46,'classify-owner-source',[step('Classify canonical Owner source')]),job(62,46,'register-existing-native-task',[
       step('Verify native task branch base on protected main'),step('Verify existing native Owner issue and branch without creation'),
       step('Run actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f')]),
@@ -63,25 +67,25 @@ function fixture(action,{envPatch={},inputPatch={},metaPatch={},proofPatch={},so
   const responses={
     '/actions/runs/45':control,
     '/actions/runs/45/attempts/1/jobs?per_page=100':list('jobs',[job(50,45,action+'-owner-467 / '+jobName,[],{status:'in_progress',conclusion:null})]),
-    '/actions/runs/46':source,
-    '/actions/runs/46/attempts/1/jobs?per_page=100':list('jobs',jobs),
-    '/actions/runs/46/artifacts?per_page=100':list('artifacts',[archive]),
+    ['/actions/runs/'+sourceRunId]:source,
+    ['/actions/runs/'+sourceRunId+'/attempts/1/jobs?per_page=100']:list('jobs',jobs),
+    ['/actions/runs/'+sourceRunId+'/artifacts?per_page=100']:list('artifacts',[archive]),
     '/branches/main':{protected:true,commit:{sha:drift?'d'.repeat(40):head}},
     '/issues/467':{id:issueId,number:467,state:'open',user:owner,repository_url:api,html_url:issueUrl,updated_at:time(-90000)},
-    ['/git/ref/heads/'+branch]:{ref:'refs/heads/'+branch,object:{type:'commit',sha:head}},
+    ['/git/ref/heads/'+branch]:{ref:'refs/heads/'+branch,object:{type:'commit',sha:refSha}},
   };
   const reads=[],posts=[];
   const fetcher=async(url,request)=>{
     const target=new URL(url),headers=new Headers(request.headers);
     reads.push(target.href);
     if(target.origin==='https://ibclzdkxiozbzmniiygv.supabase.co'){
-      assert.equal(url,callbackBase+(reserve?'dispatch':'finalize'));
+      assert.equal(url,callbackBase+(reserve?'recover-reserve':'recover-finalize'));
       assert.equal(request.method,'POST');
       assert.equal(request.redirect,'error');
       assert.equal(request.cache,'no-store');
       assert.deepEqual(Object.fromEntries(headers),{
         authorization:'Bearer synthetic.signed.identity','content-type':'application/zip',
-        'x-fq-artifact-id':'61','x-fq-source-run-id':'46'
+        'x-fq-artifact-id':String(artifactId),'x-fq-source-run-id':String(sourceRunId)
       });
       assert.deepEqual(Buffer.from(request.body),bytes);
       posts.push(target.href);
@@ -92,7 +96,7 @@ function fixture(action,{envPatch={},inputPatch={},metaPatch={},proofPatch={},so
       if(cbResult==='rejected')return new Response('synthetic.signed.identity',{status:409});
       if(cbResult==='redirect')return new Response(null,{status:302,headers:{Location:'https://unsafe.invalid/'}});
       return Response.json({status:reserve?'OWNER_467_EXTERNAL_DISPATCH_ACK_RECORDED':'OWNER_467_EXTERNAL_DISPATCH_FINALIZED',
-        runId:reserve?53:46,requestDigest:'c'.repeat(64),phase:'1',epoch:'4',dispatchFinalized:!reserve,productionAuthorized:false,
+        runId:reserve?53:46,requestDigest:'c'.repeat(64),phase:'1',epoch:'1',dispatchFinalized:!reserve,productionAuthorized:false,
         ...receiptPatch});
     }
     if(target.origin==='https://token.actions.githubusercontent.com'){
@@ -107,13 +111,13 @@ function fixture(action,{envPatch={},inputPatch={},metaPatch={},proofPatch={},so
     assert.ok(target.href.startsWith(api+'/'),target.href);
     assert.equal(headers.get('Authorization'),'Bearer synthetic-read-token');
     const path=target.href.slice(api.length);
-    if(path==='/actions/artifacts/61/zip')return new Response(null,{status:302,headers:{Location:badRedirect?
+    if(path==='/actions/artifacts/'+artifactId+'/zip')return new Response(null,{status:302,headers:{Location:badRedirect?
       'https://unsafe.invalid/archive.zip':'https://productionresultssa0.blob.core.windows.net/archive.zip?signature=synthetic'}});
     assert.ok(Object.hasOwn(responses,path),path);
     return Response.json(responses[path]);
   };
   const args={action,env,event,fetcher,now:()=>now};
-  return {reads,bytes,posts,invoke:invokeVerifiedCallback=>inspectOwner467Authority({...args,invokeVerifiedCallback}),
+  return {reads,bytes,posts,sourceRunId,artifactId,invoke:invokeVerifiedCallback=>inspectOwner467Authority({...args,invokeVerifiedCallback}),
     execute:()=>runOwner467Authority(args)};
 }
 
@@ -125,7 +129,7 @@ test('both read-only modes verify exact archive with no bearer issuance or callb
     assert.equal(result.action,action);
     assert.equal(result.callbackInvoked,false);
     assert.equal(result.productionAuthorized,false);
-    assert.equal(result.adapterSlug,'freight-owner-467-external-dispatch-qa');
+    assert.equal(result.adapterSlug,'freight-owner-467-runner-dispatch-qa');
     assert.equal(reads.filter(read=>read===api+'/actions/runs/45').length,2);
     assert.ok(!reads.some(url=>{
       const {hostname}=new URL(url);
@@ -142,12 +146,12 @@ test('explicitly injected callback receives only the phase-bound bearer, exact s
       called++;
       assert.equal(kind,action);
       assert.equal(request.oidcToken,'synthetic.signed.identity');
-      assert.equal(request.sourceRunId,46);
-      assert.equal(request.artifactId,61);
+      assert.equal(request.sourceRunId,source.sourceRunId);
+      assert.equal(request.artifactId,source.artifactId);
       assert.deepEqual(Buffer.from(request.archiveBytes),source.bytes);
       assert.deepEqual(Object.keys(request).sort(),['archiveBytes','artifactId','oidcToken','sourceRunId']);
       assert.deepEqual(runtime,{project:'ibclzdkxiozbzmniiygv',schema:'freight_qa_rc20261110',runtime:'freight-api-qa-rc20261110',
-        adapterSlug:'freight-owner-467-external-dispatch-qa',issueId});
+        adapterSlug:'freight-owner-467-runner-dispatch-qa',issueId});
     });
     assert.equal(called,1);
     assert.equal(result.callbackInvoked,true);
@@ -179,13 +183,13 @@ test('invalid principal, wrong source archive, digest or branch never reaches OI
 test('both actions post the verified ZIP to one purpose-specific Staging route and return a bounded safe receipt',async()=>{
   for(const [action,status,runId] of [['reserve','OWNER_467_EXTERNAL_DISPATCH_ACK_RECORDED',53],
     ['finalize','OWNER_467_EXTERNAL_DISPATCH_FINALIZED',46]]){
-    const {execute,reads,posts}=fixture(action);
+    const {execute,reads,posts,sourceRunId,artifactId}=fixture(action);
     const result=await execute();
     assert.equal(result.status,status);
     assert.equal(result.receipt.runId,runId);
     assert.equal(result.receipt.dispatchFinalized,action==='finalize');
-    assert.equal(result.sourceRunId,46);
-    assert.equal(result.artifactId,61);
+    assert.equal(result.sourceRunId,sourceRunId);
+    assert.equal(result.artifactId,artifactId);
     assert.equal(result.callbackInvoked,true);
     assert.equal(result.productionAuthorized,false);
     assert.equal(posts.length,1);
@@ -212,11 +216,12 @@ test('one send at most on uncertain, rejected, malformed, oversized or incorrect
     ['reserve',{cbResult:'non-json'},/CALLBACK_CONTENT_TYPE/],
     ['reserve',{cbResult:'bad-json'},/CALLBACK_JSON/],
     ['reserve',{cbResult:'too-large'},/CALLBACK_LIMIT/],
-    ['reserve',{receiptPatch:{runId:46}},/CALLBACK_RECEIPT/],
+    ['reserve',{receiptPatch:{runId:historical.sourceRunId}},/CALLBACK_RECEIPT/],
     ['reserve',{receiptPatch:{runId:45}},/CALLBACK_RECEIPT/],
     ['reserve',{receiptPatch:{dispatchFinalized:true}},/CALLBACK_RECEIPT/],
     ['reserve',{receiptPatch:{extra:'synthetic.signed.identity'}},/CALLBACK_RECEIPT/],
     ['reserve',{receiptPatch:{epoch:4}},/CALLBACK_RECEIPT/],
+    ['reserve',{receiptPatch:{epoch:'4'}},/CALLBACK_RECEIPT/],
     ['finalize',{receiptPatch:{runId:53}},/CALLBACK_RECEIPT/],
     ['finalize',{receiptPatch:{requestDigest:'d'.repeat(64)}},/CALLBACK_RECEIPT/],
     ['finalize',{receiptPatch:{productionAuthorized:true}},/CALLBACK_RECEIPT/]
@@ -229,5 +234,22 @@ test('one send at most on uncertain, rejected, malformed, oversized or incorrect
     });
     assert.equal(posts.length,1);
     assert.ok(!reads.some(url=>new URL(url).hostname==='unsafe.invalid'));
+  }
+});
+
+test('recovery separates historical base and archive from the current protected execution',async()=>{
+  for(const [action,variant,expected] of [
+    ['reserve',{inputPatch:{artifact_id:'61'}},/RESTORE_SOURCE/],
+    ['reserve',{sourcePatch:{head_sha:head}},/SOURCE_RUN/],
+    ['reserve',{proofPatch:{workflowSha:head}},/RESTORE_PROOF/],
+    ['reserve',{refSha:head},/CURRENT_HANDOFF/],
+    ['finalize',{proofPatch:{baseSha:head}},/TASK_SCOPE/],
+    ['finalize',{proofPatch:{branchHead:head}},/NATIVE_PROOF/],
+    ['finalize',{proofPatch:{workflowHead:restored}},/NATIVE_PROOF/],
+    ['finalize',{proofPatch:{identityDigest:'a'.repeat(64)}},/NATIVE_PROOF/],
+  ]){
+    const {execute,posts}=fixture(action,variant);
+    await assert.rejects(execute(),expected);
+    assert.deepEqual(posts,[]);
   }
 });
