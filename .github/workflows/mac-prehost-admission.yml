@@ -92,7 +92,8 @@ jobs:
         with:
           ref: ${{ steps.controller.outputs.sha }}
           path: mac-admission-control
-          fetch-depth: 0
+          fetch-depth: 1
+          fetch-tags: false
           persist-credentials: false
       - name: Bind the authentic source-only witness to this PR merge tree
         id: gate
@@ -104,7 +105,9 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C mac-admission-control rev-parse HEAD)" = "$CONTROL_SHA"
-          git -C mac-admission-control fetch --no-tags origin refs/pull/624/merge
+          # Fetch only the native PR merge graph. Missing ancestry still fails admission.
+          git -C mac-admission-control -c protocol.version=2 fetch --no-tags --no-recurse-submodules \
+            --depth=32 origin refs/pull/624/merge
           test "$(git -C mac-admission-control rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
           git -C mac-admission-control merge-base --is-ancestor "$CONTROL_SHA" "$PR_HEAD"
           node mac-admission-control/scripts/release/mac-quick-pr-admission.mjs mac-admission-control
