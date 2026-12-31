@@ -88,3 +88,21 @@ test('targeted workflows put every hosted job behind the same-run Mac result',()
     }
   }
 });
+
+test('the six PR 624 acceptance workflows use one pinned source-receipt controller',()=>{
+  const callers=['actions-runtime-policy','controlled-sh59-publish','issue47-staging-check',
+    'owner-three-registers-stage1','pr-quick-checks','qa-publication-security'];
+  const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
+  const controllers=new Set(callers.map(name=>{
+    const content=read('.github/workflows/'+name+'.yml');
+    const pin=content.match(/mac-prehost-admission\.yml@([a-f0-9]{40})\s/);
+    assert.ok(pin,name);
+    assert.match(content,/surface: quick-pr/);
+    return pin[1];
+  }));
+  assert.equal(controllers.size,1);
+  const key=github+'/.github/workflows/mac-prehost-admission.yml@'+[...controllers][0];
+  const lock=JSON.parse(read('.github/actions-runtime-lock.json'));
+  assert.equal(lock[key]?.path,'.github/workflows/mac-prehost-admission.yml');
+  assert.match(lock[key]?.sha256??'',/^[a-f0-9]{64}$/);
+});
