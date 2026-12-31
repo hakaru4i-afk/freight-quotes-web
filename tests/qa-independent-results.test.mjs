@@ -240,7 +240,9 @@ test('manual diagnostics use one exclusive choice and preserve ordinary and Owne
  assert.match(probeJob,/vars\.FREIGHT_QA_BROKER_WINDOW != ''/);
  assert.match(probeJob,/Persist cleanup intent before any live request/);
  assert.ok(realCondition?.includes("vars.FREIGHT_QA_BROKER_WINDOW == ''"));
- assert.match(source.slice(source.indexOf('  maintenance-rehearsal:\n')),/if: vars\.FREIGHT_QA_BROKER_WINDOW == '' && inputs\.initialize_standard_owner != true/);
+ const maintenance=source.slice(source.indexOf('  maintenance-rehearsal:\n')).split('\n    steps:')[0];
+ assert.match(maintenance,/^    needs: mac-prehost-admission$/m);
+ assert.match(maintenance,/^    if: needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != '' && \(vars\.FREIGHT_QA_BROKER_WINDOW == '' && inputs\.initialize_standard_owner != true/m);
 });
 
 

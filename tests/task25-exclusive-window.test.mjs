@@ -31,7 +31,9 @@ test('dedicated FULL requires a nonempty reserved window and cannot enter throug
 });
 
 test('shared staging and maintenance writers are barred without suppressing existing automatic rollback', () => {
-  assert.match(job(qa, 'maintenance-rehearsal'), /if: vars\.FREIGHT_QA_BROKER_WINDOW == ''/);
+  const maintenance = job(qa, 'maintenance-rehearsal');
+  assert.match(maintenance, /^    needs: mac-prehost-admission$/m);
+  assert.match(maintenance, /^    if: needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != '' && \(vars\.FREIGHT_QA_BROKER_WINDOW == '' &&/m);
   assert.match(job(qa, 'broker-probe'), /!startsWith\(vars\.FREIGHT_QA_BROKER_WINDOW, 'task25-'\)/);
   assert.match(job(staging, 'prepare'), /inputs\.confirmation == 'STAGING ONLY' && vars\.FREIGHT_QA_BROKER_WINDOW == ''/);
   const rollback = job(staging, 'rollback-api');

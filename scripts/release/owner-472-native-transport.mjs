@@ -26,6 +26,11 @@ const sourceKey = 'github:freight-quotes-web:issue:6867685641';
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const runTitle = id => `Isolated Owner single task intake / ${id}`;
 const courierTitle = id => `Isolated Owner 472 ACK courier / ${id}`;
+const reviewedMacPrehostWorkflowSha = '96953b4db1619f71327be8fec10d0ac24e04b20b';
+const macAdmissionRef = `${web}/.github/workflows/mac-prehost-admission.yml`;
+const macAdmissionJob = 'mac-prehost-admission / Verify the exact candidate before hosted jobs';
+const macBootstrapJob = 'mac-prehost-admission / Verify the Mac evidence for marked-ready PR 624';
+const macLabels = ['self-hosted', 'macOS', 'ARM64', 'freight-mac-qa'];
 const artifactName = id => `owner-472-original-github-ack-${id}-attempt-1`;
 const runPath = id => `/actions/runs/${id}`;
 const positive = n => Number.isSafeInteger(n) && n > 0;
@@ -74,12 +79,50 @@ function completedStep(job, name) {
   return job?.steps?.filter(step => step.name === name && step.conclusion === 'success').length === 1;
 }
 
-async function activeReserve(read, reserveRunId, head) {
+function verifiedMacAdmission(run, jobs, macPrehostWorkflowSha) {
+  const slots = jobs.filter(job => typeof job.name === 'string' && job.name.startsWith('mac-prehost-admission'));
+  const references = run.referenced_workflows;
+  if (macPrehostWorkflowSha === undefined) {
+    check(slots.length === 0 && !(Array.isArray(references) && references.some(ref =>
+      typeof ref?.path === 'string' && ref.path.startsWith(macAdmissionRef + '@'))), 'MAC_ADMISSION');
+    return null;
+  }
+  const [reference] = Array.isArray(references) ? references : [];
+  const admission = slots.find(job => job.name === macAdmissionJob);
+  const bootstrap = slots.find(job => job.name === macBootstrapJob);
+  const succeeded = name => {
+    const steps = admission?.steps?.filter(step => step.name === name);
+    return steps?.length === 1 && steps[0].status === 'completed' && steps[0].conclusion === 'success';
+  };
+  check(typeof macPrehostWorkflowSha === 'string' && sha40.test(macPrehostWorkflowSha) && references?.length === 1 &&
+    reference?.path === `${macAdmissionRef}@${macPrehostWorkflowSha}` && reference.sha === macPrehostWorkflowSha &&
+    slots.length === 2 && admission?.status === 'completed' && admission.conclusion === 'success' &&
+    admission.runner_id === 21 && admission.runner_name === 'freight-mac-web-qa' && Array.isArray(admission.labels) &&
+    admission.labels.length === macLabels.length && macLabels.every(label => admission.labels.includes(label)) &&
+    succeeded('Confirm the existing private Mac lane') && succeeded('Verify the exact source, readiness and budget evidence') &&
+    bootstrap?.status === 'completed' && bootstrap.conclusion === 'skipped' && bootstrap.runner_name === null &&
+    Array.isArray(bootstrap.steps) && bootstrap.steps.length === 0, 'MAC_ADMISSION');
+  return admission;
+}
+
+async function activeReserve(read, reserveRunId, head, macPrehostWorkflowSha) {
   const path = runPath(reserveRunId);
   const [run, data] = await Promise.all([read(path), read(path + '/attempts/1/jobs?per_page=100')]);
   check(trustedRun(run, reserveRunId, head, runTitle(reserveRunId)) && run.status === 'in_progress' && run.conclusion === null, 'ACTIVE_RESERVE');
-  const job = strictJobs(data, reserveRunId, head).find(item => item.name === senderJob);
+  const jobs = strictJobs(data, reserveRunId, head);
+  const job = jobs.find(item => item.name === senderJob);
   check(job?.status === 'in_progress' && job.conclusion === null && completedStep(job, reserveStep), 'RESERVE_STEP');
+  const mac = verifiedMacAdmission(run, jobs, macPrehostWorkflowSha);
+  if (mac) {
+    const expected = new Map([
+      ['isolated-owner-task-intake', 'Verify isolated revocation before releasing the handoff'],
+      ['isolated-owner-task-handoff (472)', 'Create and verify the work ref for the existing issue'],
+    ]);
+    const completed = jobs.filter(item => expected.has(item.name) && item.status === 'completed' &&
+      item.conclusion === 'success' && completedStep(item, expected.get(item.name)));
+    check(completed.length === expected.size && jobs.every(item => item === job || item === mac || completed.includes(item) ||
+      (item.status === 'completed' && item.conclusion === 'skipped')), 'RESERVE_JOB_SCOPE');
+  }
   return job;
 }
 
@@ -95,23 +138,24 @@ async function verifyReceiver(read, ack, head, earliest, latest, dispatchKey = n
 }
 
 // The relay preserves the Cloud sender's capture; GitHub metadata only corroborates it.
-export async function createOwner472Courier({head, reserveRunId, payload, read, now = Date.now}) {
+export async function createOwner472Courier({head, reserveRunId, payload, read, macPrehostWorkflowSha, now = Date.now}) {
   check(sha40.test(head) && positive(reserveRunId) && typeof payload === 'string' && payload.length <= 5632, 'COURIER_INPUT');
   const ack = parseOwner472OriginalAck(parseJSON(Buffer.from(payload), 'COURIER_JSON'));
   check(ack.runId !== reserveRunId, 'COURIER_RUN_REUSE');
-  const sending = await activeReserve(read, reserveRunId, head);
+  const sending = await activeReserve(read, reserveRunId, head, macPrehostWorkflowSha);
   const reserveEnded = Date.parse(sending.steps.find(step => step.name === reserveStep)?.completed_at);
   await verifyReceiver(read, ack, head, reserveEnded - 1000, now() + 1000);
   return Object.freeze({reserveRunId, httpStatus: ack.httpStatus, responseBase64: ack.responseBase64, responseSha256: ack.responseSha256, custodyProof: ack.custodyProof});
 }
 
-async function readCourierArtifact({read, archive, run, head, reserveRunId, started, expires, now}) {
+async function readCourierArtifact({read, archive, run, head, reserveRunId, started, expires, now, macPrehostWorkflowSha}) {
   const route = runPath(run.id);
   const [jobData, artifactData] = await Promise.all([read(route + '/attempts/1/jobs?per_page=100'), read(route + '/artifacts?per_page=100')]);
   const jobs = strictJobs(jobData, run.id, head);
+  const mac = verifiedMacAdmission(run, jobs, macPrehostWorkflowSha);
   const courier = jobs.find(job => job.name === courierJob);
   check(courier?.status === 'completed' && courier.conclusion === 'success' &&
-    [retainStep, uploadAction].every(step => completedStep(courier, step)) && jobs.every(job => job === courier ||
+    [retainStep, uploadAction].every(step => completedStep(courier, step)) && jobs.every(job => job === courier || job === mac ||
       (job.status === 'completed' && job.conclusion === 'skipped')), 'COURIER_STEPS');
   const artifacts = artifactData?.artifacts;
   check(Array.isArray(artifacts) && artifacts.length === 1 && artifactData.total_count === 1, 'COURIER_ARTIFACT_COUNT');
@@ -143,7 +187,7 @@ export function validateOwner472Reservation(value, head) {
   return value;
 }
 
-export async function waitOwner472Courier({read, archive, head, reserveRunId, reservation, now = Date.now,
+export async function waitOwner472Courier({read, archive, head, reserveRunId, reservation, macPrehostWorkflowSha, now = Date.now,
   wait = ms => new Promise(resolve => setTimeout(resolve, ms))}) {
   validateOwner472Reservation(reservation, head);
   const started = reservation.firstDispatchAtMs;
@@ -162,7 +206,7 @@ export async function waitOwner472Courier({read, archive, head, reserveRunId, re
         Date.parse(run.created_at) >= started && Date.parse(run.created_at) <= expires, 'COURIER_RUN');
       if (run.status === 'completed') {
         check(run.conclusion === 'success', 'COURIER_FAILED');
-        const ack = await readCourierArtifact({read, archive, run, head, reserveRunId, started, expires, now});
+        const ack = await readCourierArtifact({read, archive, run, head, reserveRunId, started, expires, now, macPrehostWorkflowSha});
         const expectedCustody = createHmac('sha256', reservation.nonce).update(JSON.stringify([
           'freight-owner-472-cloud-custody-v1', reserveRunId, reservation.requestDigest, ack.httpStatus, ack.responseSha256
         ])).digest();
@@ -306,7 +350,8 @@ export async function runOwner472Transport(mode, {env = process.env, fetcher = f
     const reserveRunId = Number(inputs?.source_run_id);
     check(inputs?.diagnostic_mode === 'owner_472_native_ack_courier' && inputs.owner_task_confirmation === 'CARRY ORIGINAL OWNER 472 ACK' &&
       String(reserveRunId) === inputs.source_run_id && reserveRunId !== runId, 'COURIER_RUN_ID');
-    const result = await createOwner472Courier({head, reserveRunId, payload: inputs.owner_472_ack_payload, ...apis});
+    const result = await createOwner472Courier({head, reserveRunId, payload: inputs.owner_472_ack_payload,
+      macPrehostWorkflowSha: reviewedMacPrehostWorkflowSha, ...apis});
     save(member, result);
     return 'ORIGINAL_ACK_COURIER_RETAINED';
   }
@@ -336,7 +381,8 @@ export async function runOwner472Transport(mode, {env = process.env, fetcher = f
     save('owner-472-crm-dispatch-finalized.json', receipt);
     return 'EXACT_CRM_DISPATCH_FINALIZED';
   }
-  const ack = await waitOwner472Courier({head, reserveRunId: runId, reservation, ...apis});
+  const ack = await waitOwner472Courier({head, reserveRunId: runId, reservation,
+    macPrehostWorkflowSha: reviewedMacPrehostWorkflowSha, ...apis});
   const binding = digest(JSON.stringify([reservation.nonce, reservation.requestDigest, ack.responseSha256]));
   const token = await apis.oidc('ack:' + binding);
   check(Date.now() <= reservation.expiresMs, 'ACK_EXPIRED');

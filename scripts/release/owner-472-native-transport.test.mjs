@@ -16,6 +16,8 @@ const reserveRunId = 101, courierRunId = 102, receiverRunId = 103;
 const actor = {id:349383214,login:'hakaru4i-afk',type:'User'};
 const repo = {id:1437417858,full_name:web};
 const sourceWorkflow = '.github/workflows/isolated-qa-oidc-browser.yml';
+const macPrehostWorkflowSha = '96953b4db1619f71327be8fec10d0ac24e04b20b';
+const macWorkflow = `${web}/.github/workflows/mac-prehost-admission.yml@${macPrehostWorkflowSha}`;
 const dispatchKey = '10000000-0000-4000-8000-000000000001';
 const feedbackId = '20000000-0000-4000-8000-000000000002';
 const nonce = '30000000-0000-4000-8000-000000000003';
@@ -56,13 +58,14 @@ const artifact = (id, runId, name, bytes) => ({id,name,size_in_bytes:bytes.lengt
   created_at:created,expires_at:new Date(at+3600000).toISOString(),workflow_run:{id:runId,head_sha:head,head_branch:'main',repository_id:repo.id,head_repository_id:repo.id}});
 const courierArtifact = artifact(201,courierRunId,`owner-472-original-github-ack-${reserveRunId}-attempt-1`,raw);
 const nativeArtifact = artifact(202,receiverRunId,'owner-existing-native-handoff-attempt-1',injectedZip);
-function fakeReader({courierRuns=[courierRun],senderJob=sender,receiver=receiverRun}={}) {
+function fakeReader({courierRuns=[courierRun],senderJob=sender,receiver=receiverRun,reserve=reserveRun,
+  reserveJobs=[senderJob],courierJobs=[courier]}={}) {
   return async path => {
     if(path.startsWith('/actions/workflows/418947981/runs?')) return {total_count:courierRuns.length,workflow_runs:courierRuns};
-    if(path===`/actions/runs/${reserveRunId}`) return reserveRun;
+    if(path===`/actions/runs/${reserveRunId}`) return reserve;
     if(path===`/actions/runs/${receiverRunId}`) return receiver;
-    if(path===`/actions/runs/${reserveRunId}/attempts/1/jobs?per_page=100`) return {total_count:1,jobs:[senderJob]};
-    if(path===`/actions/runs/${courierRunId}/attempts/1/jobs?per_page=100`) return {total_count:1,jobs:[courier]};
+    if(path===`/actions/runs/${reserveRunId}/attempts/1/jobs?per_page=100`) return {total_count:reserveJobs.length,jobs:reserveJobs};
+    if(path===`/actions/runs/${courierRunId}/attempts/1/jobs?per_page=100`) return {total_count:courierJobs.length,jobs:courierJobs};
     if(path===`/actions/runs/${receiverRunId}/attempts/1/jobs?per_page=100`) return {total_count:2,jobs:nativeJobs};
     if(path===`/actions/runs/${courierRunId}/artifacts?per_page=100`) return {total_count:1,artifacts:[courierArtifact]};
     if(path===`/actions/runs/${receiverRunId}/artifacts?per_page=100`) return {total_count:1,artifacts:[nativeArtifact]};
@@ -147,16 +150,74 @@ test('workflow keeps the courier outside the original run lease and only the sen
   assert.match(source,/group:.*owner-472-ack-courier-\{0\}.*owner-portal-production-release/);
   assert.match(source,/inputs\.diagnostic_mode != 'owner_472_native_ack_courier'/);
   const [sender,courier]=source.split('\n  isolated-owner-472-native-send:\n')[1].split('\n  isolated-owner-472-ack-courier:\n');
-  assert.match(sender,/needs: \[isolated-owner-task-intake, isolated-owner-task-handoff\]/);
+  assert.match(sender,/needs: \[mac-prehost-admission, isolated-owner-task-intake, isolated-owner-task-handoff\]/);
+  assert.match(courier,/needs: mac-prehost-admission/);
+  assert.ok(source.includes(`uses: ${macWorkflow}`));
   assert.match(sender,/needs\.isolated-owner-task-intake\.outputs\.issues == '\[472\]'/);
   for(const job of [sender,courier]){
     assert.match(job,/github\.ref == 'refs\/heads\/main' && github\.ref_protected/);
     assert.match(job,/github\.actor_id == '349383214'/);
     assert.match(job,/github\.run_attempt == 1/);
+    assert.match(job,/needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != ''/);
     assert.doesNotMatch(job,/secrets\.|contents: write|issues: write/);
   }
   assert.match(sender,/id-token: write/);
   assert.doesNotMatch(courier,/id-token: write|\/native-472\//);
   assert.match(sender,/mjs reserve[\s\S]*mjs ack[\s\S]*mjs finalize/);
   assert.doesNotMatch(sender,/path: .*private-reservation/);
+});
+
+function macEvidence(run) {
+  const binding = {run_id:run.id,run_attempt:1,head_sha:run.head_sha,status:'completed'};
+  const mac = {...binding,id:run.id*100+90,name:'mac-prehost-admission / Verify the exact candidate before hosted jobs',
+    conclusion:'success',runner_id:21,runner_name:'freight-mac-web-qa',labels:['self-hosted','macOS','ARM64','freight-mac-qa'],
+    steps:['Confirm the existing private Mac lane','Verify the exact source, readiness and budget evidence']
+      .map(name=>({name,status:'completed',conclusion:'success'}))};
+  const bootstrap = {...binding,id:run.id*100+91,name:'mac-prehost-admission / Verify the Mac evidence for marked-ready PR 624',
+    conclusion:'skipped',runner_name:null,steps:[]};
+  const reference = {path:macWorkflow,sha:macPrehostWorkflowSha};
+  return {run:{...run,referenced_workflows:[reference]},mac,bootstrap,reference};
+}
+
+function reviewedReserveFixture() {
+  const evidence = macEvidence(reserveRun);
+  const intake = {...job(reserveRunId,'isolated-owner-task-intake',['Verify isolated revocation before releasing the handoff']),id:701};
+  const handoff = {...job(reserveRunId,'isolated-owner-task-handoff (472)',['Create and verify the work ref for the existing issue']),id:702};
+  return {...evidence,handoff,jobs:[evidence.mac,evidence.bootstrap,intake,handoff,sender]};
+}
+
+test('pinned courier verifies both active sender and finished courier Mac admission while preserving the same original ACK',async()=>{
+  const reserve = reviewedReserveFixture();
+  const intake = {head,reserveRunId,payload:JSON.stringify(capture),now,macPrehostWorkflowSha};
+  assert.deepEqual(await createOwner472Courier({...intake,read:fakeReader({reserve:reserve.run,reserveJobs:reserve.jobs})}),
+    {reserveRunId,...capture});
+  reserve.handoff.name = 'isolated-owner-task-handoff (467)';
+  await assert.rejects(createOwner472Courier({...intake,read:fakeReader({reserve:reserve.run,reserveJobs:reserve.jobs})}),/RESERVE_JOB_SCOPE/);
+  const output = {head,reserveRunId,reservation,now,macPrehostWorkflowSha,archive:async()=>({reserveRunId,...capture})};
+  const courierGate = macEvidence(courierRun);
+  const read = fakeReader({courierRuns:[courierGate.run],courierJobs:[courierGate.mac,courierGate.bootstrap,courier]});
+  assert.deepEqual(await waitOwner472Courier({...output,read}),{...capture,runId:receiverRunId});
+  await assert.rejects(waitOwner472Courier({...output,read,macPrehostWorkflowSha:undefined}),/MAC_ADMISSION/);
+});
+
+test('pinned courier rejects wrong callable, wrong Mac identity, failed evidence, active bootstrap and extra siblings',async()=>{
+  const options = {head,reserveRunId,reservation,now,macPrehostWorkflowSha,
+    archive:async()=>assert.fail('admission must precede artifact opening')};
+  for (const [change,error] of [
+    [f=>{ f.reference.sha = 'f'.repeat(40); },/MAC_ADMISSION/],
+    [f=>{ f.reference.path = f.reference.path.replace(macPrehostWorkflowSha,'main'); },/MAC_ADMISSION/],
+    [f=>{ f.mac.runner_name = 'unreviewed-mac'; },/MAC_ADMISSION/],
+    [f=>{ f.mac.runner_id = 22; },/MAC_ADMISSION/],
+    [f=>{ f.mac.steps[1].conclusion = 'failure'; },/MAC_ADMISSION/],
+    [f=>{ f.bootstrap.conclusion = 'success'; },/MAC_ADMISSION/],
+    [f=>{ f.jobs.push({...f.bootstrap,id:703,name:'mac-prehost-admission / extra skipped job'}); },/MAC_ADMISSION/],
+    [f=>{ f.jobs.push({...f.mac,id:703,name:'unexpected-successful-job'}); },/COURIER_STEPS/],
+    [f=>{ f.mac.head_sha = 'f'.repeat(40); },/JOB_INVENTORY/],
+    [f=>{ f.mac.run_attempt = 2; },/JOB_INVENTORY/],
+  ]) {
+    const evidence = macEvidence(courierRun);
+    const f = {...evidence,jobs:[evidence.mac,evidence.bootstrap,courier]};
+    change(f);
+    await assert.rejects(waitOwner472Courier({...options,read:fakeReader({courierRuns:[f.run],courierJobs:f.jobs})}),error);
+  }
 });

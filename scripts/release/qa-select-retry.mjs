@@ -9,13 +9,18 @@ import {downloadVerifiedArtifact,verifyRuntime} from './locked-cumulative-eviden
 import {planGroupRetry,qaGroupDependencies} from './qa-impact-plan.mjs';
 import {verifyReuseGit,verifyReuseRuntime,verifyReviewedBackendSource,isSh91QuotaCheckpoint,sh91QuotaCheckpointWorkflow} from './qa-reuse-policy.mjs';
 const names=Object.keys(qaGroupDependencies);
-// Ordinary protected QA must have exactly one real job. All other jobs must be
-// skipped and bound to the same run, attempt and SHA. Reviewed historical runs
-// retain the exact inventory of their original workflow.
+// Ordinary protected QA has one real job and one successful Mac admission job.
+// Diagnostic jobs are skipped. Reviewed historical runs retain their original
+// inventories and do not acquire an admission result retroactively.
 const legacyRetryAuxiliaryJobs=new Set(['maintenance-rehearsal']);
 const reviewedRetryAuxiliaryJobs=Object.freeze(['broker-probe','maintenance-rehearsal','task25-probe','task25-readback-diagnostic']);
 const preOwner472RetryAuxiliaryJobs=Object.freeze(['broker-probe','isolated-owner-task-handoff','isolated-owner-task-intake','maintenance-rehearsal','task25-probe','task25-readback-diagnostic','verify-isolated-candidate-phases']);
-const currentRetryAuxiliaryJobs=Object.freeze([...preOwner472RetryAuxiliaryJobs,'isolated-owner-472-ack-courier','isolated-owner-472-native-send'].sort());
+const macAdmissionJob='mac-prehost-admission / Verify the exact candidate before hosted jobs';
+const macBootstrapJob='mac-prehost-admission / Verify the Mac evidence for marked-ready PR 624';
+const macAdmissionSha='96953b4db1619f71327be8fec10d0ac24e04b20b';
+const macAdmissionRef=web+'/.github/workflows/mac-prehost-admission.yml@'+macAdmissionSha;
+const currentRetryAuxiliaryJobs=Object.freeze([...preOwner472RetryAuxiliaryJobs,
+ 'isolated-owner-472-ack-courier','isolated-owner-472-native-send',macAdmissionJob,macBootstrapJob].sort());
 // The only reviewed cross-revision source with this exact five-job inventory.
 // All run metadata and every job are still bound below; verifyReuseGit,
 // runtime, receipt validation and freshness remain mandatory afterward.
@@ -46,11 +51,27 @@ export function selectRealQaJob(inventory,{run,workflowSha}={}){
   assert.equal(run.actor?.login,'hakaru4i-afk');assert.equal(run.triggering_actor?.login,'hakaru4i-afk');
   assert.equal(run.status,'completed');assert.ok(['success','failure'].includes(run.conclusion),'RETRY_SOURCE_NOT_COMPLETED');
   const checkpointInventory=run.head_sha===exactPairCheckpointSha||run.head_sha===sh91QuotaCheckpointWorkflow;
+  const needsAdmission=!reviewedSource&&!checkpointInventory;
   const expectedAuxiliary=reviewedSource?reviewedRetryAuxiliaryJobs:checkpointInventory?preOwner472RetryAuxiliaryJobs:currentRetryAuxiliaryJobs;
   assert.deepEqual(auxiliary.map(j=>j.name).sort(),expectedAuxiliary,'RETRY_CURRENT_JOB_INVENTORY_MISMATCH');
+  if(needsAdmission){
+   const refs=run.referenced_workflows;
+   assert.ok(run.workflow_id===418947981&&run.repository.id===1437417858&&run.head_repository.id===1437417858&&
+    run.actor.id===349383214&&run.triggering_actor.id===349383214&&Array.isArray(refs)&&refs.length===1&&
+    refs[0]?.path===macAdmissionRef&&refs[0]?.sha===macAdmissionSha,'RETRY_MAC_ADMISSION_WORKFLOW');
+   const admission=auxiliary.find(j=>j.name===macAdmissionJob);
+   const verifiedStep=name=>{
+    const matching=admission.steps?.filter(step=>step.name===name);
+    return matching?.length===1&&matching[0].status==='completed'&&matching[0].conclusion==='success';
+   };
+   assert.ok(validId(admission.id)&&admission.runner_id===21&&admission.runner_name==='freight-mac-web-qa'&&
+    ['Confirm the existing private Mac lane','Verify the exact source, readiness and budget evidence'].every(verifiedStep),
+    'RETRY_MAC_ADMISSION_PROOF');
+  }
   for(const j of inventory.jobs){
    assert.equal(j.run_id,run.id);assert.equal(j.run_attempt,run.run_attempt);assert.equal(j.head_sha,run.head_sha);
-   assert.equal(j.status,'completed');assert.equal(j.conclusion,j.name==='real-qa'?run.conclusion:'skipped','RETRY_UNEXPECTED_AUXILIARY_JOB');
+   const conclusion=j.name==='real-qa'?run.conclusion:j.name===macAdmissionJob?'success':'skipped';
+   assert.equal(j.status,'completed');assert.equal(j.conclusion,conclusion,'RETRY_UNEXPECTED_AUXILIARY_JOB');
   }
  }else{
   assert.ok(new Set(auxiliary.map(j=>j.name)).size===auxiliary.length&&auxiliary.every(j=>legacyRetryAuxiliaryJobs.has(j.name)&&j.status==='completed'&&j.conclusion==='skipped'),'RETRY_UNEXPECTED_AUXILIARY_JOB');

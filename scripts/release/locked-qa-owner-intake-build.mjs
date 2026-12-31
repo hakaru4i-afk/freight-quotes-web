@@ -29,6 +29,25 @@ function readReview(root,head) {
   return review;
 }
 
+// callerBlob already seals this dependency and the direct job's admission
+// condition. Historical callers without a Mac gate keep their original pins.
+function reviewedMacPrehostPin(callerSource, job) {
+  const slots = callerSource.split('\n  mac-prehost-admission:\n');
+  const guarded = /^    needs: mac-prehost-admission$/m.test(job) &&
+    /^    if: needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != '' && /m.test(job);
+  if (slots.length === 1) {
+    requireCheck(!job.includes('mac-prehost-admission'), 'OWNER_INTAKE_MAC_ADMISSION_MISMATCH');
+    return {};
+  }
+  const gate = slots[1].split(/\n {0,2}\S/)[0];
+  const references = [...gate.matchAll(/^    uses: hakaru4i-afk\/freight-quotes-web\/\.github\/workflows\/mac-prehost-admission\.yml@([a-f0-9]{40})$/gm)];
+  const sha = references[0]?.[1];
+  requireCheck(slots.length === 2 && guarded && references.length === 1 && !/^0+$/.test(sha ?? '') &&
+    /^      surface: isolated-e2e$/m.test(gate) && /^      budget-profile: isolated-e2e$/m.test(gate),
+  'OWNER_INTAKE_MAC_ADMISSION_MISMATCH');
+  return {macPrehostWorkflowSha:sha};
+}
+
 // The registered direct job is defined by the exact trusted FE checkout.
 // Resolve the workflow revision there so review can precede its final merge SHA.
 export function reviewedOwnerIntakeWorkflowPins(lock,root=releaseRoot) {
@@ -45,7 +64,8 @@ export function reviewedOwnerIntakeWorkflowPins(lock,root=releaseRoot) {
   requireCheck(duplicate===undefined && before.split('\n').some(line=>line.startsWith('run-name: ')&&line.includes(title)) &&
     job?.includes('\n    runs-on: ubuntu-24.04') && job.includes('\n    environment: isolated-qa') &&
     job.includes('\n      id-token: write') && !/^    uses:/m.test(job), 'OWNER_INTAKE_DIRECT_JOB_MISMATCH');
-  return Object.freeze({workflowId,workflowPath:callerPath,workflowSha:head,jobName,runNamePrefix});
+  return Object.freeze({workflowId,workflowPath:callerPath,workflowSha:head,jobName,runNamePrefix,
+    ...reviewedMacPrehostPin(callerSource,job)});
 }
 
 export function readReviewedOwnerIntakeLock(root=releaseRoot) {

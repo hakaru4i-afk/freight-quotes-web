@@ -76,7 +76,7 @@ jobs:
             [426034081,'.github/workflows/pr-quick-checks.yml'],
             [432621338,'.github/workflows/actions-runtime-policy.yml'],
             [425176465,'.github/workflows/controlled-sh59-publish.yml'],
-            [405893041,'.github/workflows/issue47-staging-check.yml'],
+            [405893085,'.github/workflows/issue47-staging-check.yml'],
             [426294160,'.github/workflows/owner-three-registers-stage1.yml'],
             [409623923,'.github/workflows/qa-publication-security.yml'],
           ]);
