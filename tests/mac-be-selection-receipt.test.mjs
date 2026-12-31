@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {dirname, join} from 'node:path';
 import test from 'node:test';
 import {readMacBackendSelectionReceipt} from '../scripts/release/mac-be-selection-receipt.mjs';
 
@@ -19,12 +19,15 @@ const started = '2026-12-31T09:30:00.000Z';
 const completed = '2026-12-31T09:31:00.000Z';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
-function zip(name, contents, extra = false) {
+function zip(name, contents, extra = []) {
   const dir = mkdtempSync(join(tmpdir(), 'fq-selection-test-'));
   try {
     writeFileSync(join(dir, name), contents);
-    if (extra) writeFileSync(join(dir, 'unexpected.txt'), 'unrelated');
-    execFileSync('zip', ['-q', 'original.zip', name, ...(extra ? ['unexpected.txt'] : [])], {cwd: dir});
+    for (const file of extra) {
+      mkdirSync(dirname(join(dir, file)), {recursive: true});
+      writeFileSync(join(dir, file), 'unrelated to the aggregate log');
+    }
+    execFileSync('zip', ['-q', 'original.zip', name, ...extra], {cwd: dir});
     return readFileSync(join(dir, 'original.zip'));
   } finally {
     rmSync(dir, {recursive: true, force: true});
@@ -44,7 +47,7 @@ function nativeLog({commit = passportCommit, digest = passportDigest, adopted = 
   ].map((line, i) => (i === 0 ? '\uFEFF' : '') + '2026-12-31T09:30:09.6621089Z ' + line).join('\n');
 }
 
-function fixture({log = nativeLog(), logName = '4_prepare-selection.txt', extraLog = false, wrongBackendTree = false} = {}) {
+function fixture({log = nativeLog(), logName = '4_prepare-selection.txt', extraLog = [], wrongBackendTree = false} = {}) {
   const runId = 51;
   const artifactId = 52;
   const runPath = root + '/actions/runs/' + runId;
@@ -128,10 +131,28 @@ test('fails closed before downloading on stale, unprotected or unrelated runs an
   assert.deepEqual([stale, unprotected, wrongRun, wrongJob].map(item => item.fetched), [[], [], [], []]);
 });
 
+test('reads the aggregate from a native ZIP with per-step members for the verified job', async () => {
+  const {options} = fixture({extraLog: [
+    'prepare-selection/system.txt', 'prepare-selection/2_Validate exact approved selection inputs.txt',
+    'prepare-selection/3_Prepare or verify isolated source pair without publishing.txt',
+    'prepare-selection/4_Run actions_upload-artifact.txt',
+  ]});
+  assert.equal((await readMacBackendSelectionReceipt(options)).selectionRunId, 51);
+
+  for (const extraLog of [
+    ['deploy/2_Validate exact approved selection inputs.txt'],
+    ['prepare-selection/99_Unrelated step.txt'],
+    ['prepare-selection/2_Validate exact approved selection inputs.txt', 'prepare-selection/2_Another log.txt'],
+    ['5_prepare-selection.txt'],
+  ]) {
+    await assert.rejects(readMacBackendSelectionReceipt(fixture({extraLog}).options), /LOG_ARCHIVE_MEMBER/);
+  }
+});
+
 test('rejects missing log scope, mismatched passport inputs and unsafe log redirects', async () => {
   const impostor = fixture({logName: '2_verify.txt'});
   await assert.rejects(readMacBackendSelectionReceipt(impostor.options), /LOG_ARCHIVE_MEMBER/);
-  const extra = fixture({extraLog: true});
+  const extra = fixture({extraLog: ['unexpected.txt']});
   await assert.rejects(readMacBackendSelectionReceipt(extra.options), /LOG_ARCHIVE_MEMBER/);
   const wrongInput = fixture({log: nativeLog({commit: 'f'.repeat(40)})});
   await assert.rejects(readMacBackendSelectionReceipt(wrongInput.options), /LOG_INPUT_BINDING/);

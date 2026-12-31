@@ -79,7 +79,7 @@ function verifiedArtifact(inventory, {artifactId, runId, started, updated, curre
   return artifact;
 }
 
-async function nativeJobLog(runId, token, fetcher) {
+async function nativeJobLog(runId, job, token, fetcher) {
   const response = await fetcher(github + api + '/actions/runs/' + runId + '/attempts/1/logs', {
     method: 'GET', headers: {Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28', 'Cache-Control': 'no-cache'},
@@ -108,10 +108,20 @@ async function nativeJobLog(runId, token, fetcher) {
     writeFileSync(archive, Buffer.concat(chunks, size), {flag: 'wx', mode: 0o600});
     const names = execFileSync('unzip', ['-Z1', archive], {timeout: 5000, maxBuffer: 4096, encoding: 'utf8'})
       .trimEnd().split('\n');
-    const steps = names.filter(name => /^(?:0|[1-9][0-9]*)_prepare-selection\.txt$/.test(name));
-    check(steps.length === 1 && new Set(names).size === names.length &&
-      names.every(name => name === steps[0] || name === 'prepare-selection/system.txt'), 'LOG_ARCHIVE_MEMBER');
-    const raw = execFileSync('unzip', ['-p', archive, steps[0]], {timeout: 5000, maxBuffer: logLimit});
+    const aggregate = names.filter(name => /^(?:0|[1-9][0-9]*)_prepare-selection\.txt$/.test(name));
+    const jobSteps = new Set(job.steps.filter(step => step.conclusion !== 'skipped').map(step => step.number));
+    const loggedSteps = new Set();
+    check(aggregate.length === 1 && new Set(names).size === names.length && names.every(name => {
+      if (name === aggregate[0] || name === 'prepare-selection/system.txt') return true;
+      // GitHub includes optional step logs alongside the sole job's aggregate.
+      const step = /^prepare-selection\/([1-9][0-9]*)_[^/\\\x00-\x1f\x7f]+\.txt$/.exec(name);
+      if (!step) return false;
+      const number = Number(step[1]);
+      if (!jobSteps.has(number) || loggedSteps.has(number)) return false;
+      loggedSteps.add(number);
+      return true;
+    }), 'LOG_ARCHIVE_MEMBER');
+    const raw = execFileSync('unzip', ['-p', archive, aggregate[0]], {timeout: 5000, maxBuffer: logLimit});
     return new TextDecoder('utf-8', {fatal: true}).decode(raw);
   } finally {
     rmSync(folder, {recursive: true, force: true});
@@ -189,7 +199,7 @@ export async function readMacBackendSelectionReceipt({runId, artifactId, passpor
   const [jobs, artifacts] = await Promise.all([read(runPath + '/attempts/1/jobs?per_page=100'), read(runPath + '/artifacts?per_page=100')]);
   const job = verifiedJob(jobs, runId, started, updated);
   const artifact = verifiedArtifact(artifacts, {artifactId, runId, started, updated, current});
-  const [log, bytes] = await Promise.all([nativeJobLog(runId, token, fetcher), downloadOwner467VerifiedArchive(artifact, token, fetcher)]);
+  const [log, bytes] = await Promise.all([nativeJobLog(runId, job, token, fetcher), downloadOwner467VerifiedArchive(artifact, token, fetcher)]);
   verifyNativeInputs(log, passportCommit, passportDigest, artifact);
   verifyReceipt(decodeOwner467Archive(bytes, 'selection-receipt.json'));
   verifyMain(await read(api + '/branches/main'));

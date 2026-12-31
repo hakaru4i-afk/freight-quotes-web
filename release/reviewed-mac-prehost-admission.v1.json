@@ -77,7 +77,7 @@
         },
         {
           "path": "scripts/release/mac-be-selection-receipt.mjs",
-          "blob": "5aea619896aae358d59688a71de12d14567775f8"
+          "blob": "f646bc1bef7ace445fb6f7f95162836c5bf2b8b7"
         },
         {
           "path": "scripts/release/mac-bootstrap-ref.mjs",
