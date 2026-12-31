@@ -53,7 +53,7 @@
         },
         {
           "path": "scripts/release/locked-qa-owner-intake-build.mjs",
-          "blob": "46aefe035088e5d43ecbf30b71efbb6785719b8a"
+          "blob": "d540bf09ca862166ec3c43c7f808fbd61a2230e3"
         },
         {
           "path": "scripts/release/locked-qa-owner-staging-lock.mjs",
@@ -109,7 +109,7 @@
         },
         {
           "path": "scripts/release/qa-select-retry.mjs",
-          "blob": "4d1606de6dffb0ee0f033104bd1b0e56c5beab2f"
+          "blob": "480a0daa216747795dddc4ba212d6667176bccbb"
         },
         {
           "path": "scripts/release/retry-cabinet-matrix.mjs",
