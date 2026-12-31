@@ -79,8 +79,9 @@ test('targeted workflows put every hosted job behind the same-run Mac result',()
   assert.match(read('mac-prehost-admission'),/runs-on: \[self-hosted, macOS, ARM64, freight-mac-qa\]/);
   for(const name of names){
     const jobs=read(name).split('\njobs:\n')[1].split(/\n (?= [\w-]+:\n)/);
-    assert.ok(jobs.some(job=>job.includes('uses: '+github+'/.github/workflows/mac-prehost-admission.yml@')&&
-      /mac-prehost-admission\.yml@[a-f0-9]{40}(?:\s|$)/.test(job)),name);
+    const gate=jobs.find(job=>job.includes('uses: '+github+'/.github/workflows/mac-prehost-admission.yml@'));
+    assert.match(gate??'',/mac-prehost-admission\.yml@[a-f0-9]{40}(?:\s|$)/,name);
+    assert.match(gate,/^      pull-requests: read$/m,name);
     for(const job of jobs.filter(job=>/^    runs-on:.*ubuntu/m.test(job))) {
       assert.match(job,/^    needs:.*mac-prehost-admission/m,`${name} ${job.trim().split('\n')[0]}`);
       assert.match(job,/needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != ''/,name);

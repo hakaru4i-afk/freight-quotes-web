@@ -30,6 +30,7 @@ jobs:
     permissions:
       actions: read
       contents: read
+      pull-requests: read
     uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@96953b4db1619f71327be8fec10d0ac24e04b20b
     with:
       surface: owner-release-preflight
