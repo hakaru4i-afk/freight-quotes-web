@@ -205,9 +205,11 @@ test('workflow keeps the courier outside the original run lease and only the sen
     assert.match(job,/github\.ref == 'refs\/heads\/main' && github\.ref_protected/);
     assert.match(job,/github\.actor_id == '349383214'/);
     assert.match(job,/github\.run_attempt == 1/);
-    assert.match(job,/fetch-depth: 0/);
     assert.doesNotMatch(job,/secrets\.|contents: write|issues: write/);
   }
+  assert.match(sender,/ref: \$\{\{ github\.sha \}\}\n\s+fetch-depth: 0\n\s+persist-credentials: false/);
+  assert.match(courier,/ref: refs\/heads\/main\n\s+fetch-depth: 1\n\s+persist-credentials: false/);
+  assert.match(courier,/run: test "\$\(git rev-parse HEAD\)" = "\$GITHUB_SHA"[\s\S]*run: node scripts\/release\/owner-472-native-transport\.mjs courier/);
   assert.match(sender,/id-token: write/);
   assert.match(courier,/runs-on: \[self-hosted, macOS, ARM64, freight-mac-qa\]/);
   assert.match(courier,/inputs\.owner_472_budget_evidence == ''/);
