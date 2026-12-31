@@ -438,14 +438,14 @@ test('the deployment graph puts confirmed backup and API health before publishin
   assert.doesNotMatch(privacy,/runs-on: \[self-hosted/);
   assert.match(workflow, /mac-route-smoke:[\s\S]*?runs-on: ubuntu-24\.04-arm/);
   assert.match(workflow, /verify:\n    if: [^\n]+\n    runs-on: [^\n]+inputs\.release_runner/);
-  assert.match(workflow, /deploy-pages:\n    needs: \[verify, backup, attest-staging\]\n    if: [^\n]+\n    runs-on: [^\n]+inputs\.release_runner/);
+  assert.match(workflow, /deploy-pages:\n    needs: \[mac-prehost-admission, verify, backup, attest-staging\]\n    if: [^\n]+\n    runs-on: [^\n]+inputs\.release_runner/);
   // The coordinator must not occupy the only Mac runner while awaiting backend offline-safety.
   const backupJob = workflow.split('\n  backup:\n')[1].split('\n  attest-staging:')[0];
   assert.match(backupJob, /runs-on: ubuntu-latest/);
   assert.doesNotMatch(backupJob, /self-hosted|Check native Mac release toolchain/);
-  assert.match(workflow, /release-tests:\n    if: github.event_name == 'pull_request'\n    runs-on: ubuntu-latest/);
+  assert.match(workflow, /release-tests:\n    if: [^\n]*outputs\.admission-digest != ''[^\n]*github.event_name == 'pull_request'\)\n    runs-on: ubuntu-latest/);
   const attestation=workflow.split('\n  attest-staging:\n')[1].split('\n  deploy-pages:')[0];
-  assert.match(attestation,/needs: \[verify, backup\]/);
+  assert.match(attestation,/needs: \[mac-prehost-admission, verify, backup\]/);
   assert.match(attestation,/environment: isolated-qa/);
   assert.match(attestation,/github.event_name == 'workflow_dispatch'/);
   assert.match(attestation,/github.ref == 'refs\/heads\/main'/);

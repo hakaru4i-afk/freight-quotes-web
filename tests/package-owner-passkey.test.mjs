@@ -167,5 +167,5 @@ test('legacy publication workflow admits route before backup and again before AP
  const deploy=yaml.slice(yaml.indexOf('  deploy-pages:\n'));
  assert.ok(verify.includes(check)&&verify.indexOf(check)<verify.indexOf('Resolve exact source and next version'));
  assert.ok(deploy.includes(check)&&deploy.indexOf(check)<deploy.indexOf('Publish and verify the immutable API'));
- assert.match(deploy,/needs: \[verify, backup, attest-staging\]/);
+ assert.match(deploy,/needs: \[mac-prehost-admission, verify, backup, attest-staging\]/);
 });

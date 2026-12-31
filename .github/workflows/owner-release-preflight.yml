@@ -25,8 +25,17 @@ concurrency:
   group: owner-release-preflight-frontend
   cancel-in-progress: false
 jobs:
+  mac-prehost-admission:
+    permissions:
+      actions: read
+      contents: read
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@refs/heads/main
+    with:
+      surface: owner-release-preflight
+      budget-profile: owner-release-preflight
   frontend-source:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk' && github.run_attempt == 1
+    needs: mac-prehost-admission
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk' && github.run_attempt == 1)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

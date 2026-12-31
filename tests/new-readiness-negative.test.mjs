@@ -74,13 +74,13 @@ for(const name of ['duplicatedFailure','duplicateSuccess','wrongAttempt']){
  });
 }
 
-test('always-reported quick-check aggregate requires preflight, matrix, and browser on every PR',()=>{
+test('quick-check aggregate requires Mac admission before preflight, matrix, and browser on every PR',()=>{
  const workflow=readFileSync(resolve(dirname(fileURLToPath(import.meta.url)),'../.github/workflows/pr-quick-checks.yml'),'utf8');
  const on=workflow.slice(workflow.indexOf('on:\n'),workflow.indexOf('permissions:'));
  assert.doesNotMatch(on,/^\s+paths(?:-ignore)?:/m);
  const fast=workflow.slice(workflow.indexOf('\n  fast:\n'),workflow.indexOf('\n  browser-fixture-regression:\n'));
- assert.match(fast,/needs: \[qa-orchestrator-preflight, fast-parallel, browser-fixture-regression\]/);
- assert.match(fast,/if: always\(\)/);
+ assert.match(fast,/needs: \[mac-prehost-admission, qa-orchestrator-preflight, fast-parallel, browser-fixture-regression\]/);
+ assert.match(fast,/if: always\(\) && needs\.mac-prehost-admission\.result == 'success'/);
  assert.doesNotMatch(fast,/uses:|continue-on-error:/);
  const shell=fast.split('        run: |\n')[1].trimEnd().split('\n').map(line=>line.replace(/^ {10}/,'')).join('\n');
  const legit={EVENT_NAME:'pull_request',TRUSTED_PR:'true',PREFLIGHT_RESULT:'success',MATRIX_RESULT:'success',BROWSER_RESULT:'success'};

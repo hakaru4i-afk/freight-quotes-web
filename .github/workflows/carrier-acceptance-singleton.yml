@@ -17,9 +17,19 @@ on:
 permissions:
   contents: read
 jobs:
+  mac-prehost-admission:
+    permissions:
+      actions: read
+      contents: read
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@refs/heads/main
+    with:
+      surface: carrier-acceptance-singleton
+      budget-profile: carrier-acceptance-singleton
   source:
+    needs: mac-prehost-admission
     if: >-
-      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'))
+      needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+      ((github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')))
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -35,9 +45,10 @@ jobs:
           
   served:
     if: >-
-      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')) &&
-      github.event_name != 'pull_request'
-    needs: source
+      needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+      ((github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')) &&
+      github.event_name != 'pull_request')
+    needs: [mac-prehost-admission, source]
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -63,9 +74,10 @@ jobs:
           exit 1
           
   browser:
-    needs: source
+    needs: [mac-prehost-admission, source]
     if: >-
-      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'))
+      needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+      ((github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')))
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:

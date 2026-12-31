@@ -83,8 +83,22 @@ permissions:
   contents: read
   id-token: write
 jobs:
+  mac-prehost-admission:
+    if: >-
+      github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+    permissions:
+      actions: read
+      contents: read
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@refs/heads/main
+    with:
+      surface: isolated-e2e
+      budget-profile: isolated-e2e
   broker-probe:
-    if: inputs.initialize_standard_owner != true && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && vars.FREIGHT_QA_BROKER_WINDOW != '' && !startsWith(vars.FREIGHT_QA_BROKER_WINDOW, 'task25-') && inputs.diagnostic_mode == 'broker_probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk'
+    needs: mac-prehost-admission
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (inputs.initialize_standard_owner != true && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && vars.FREIGHT_QA_BROKER_WINDOW != '' && !startsWith(vars.FREIGHT_QA_BROKER_WINDOW, 'task25-') && inputs.diagnostic_mode == 'broker_probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk')
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 6
@@ -117,7 +131,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
   task25-probe:
-    if: inputs.initialize_standard_owner != true && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_probe' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk'
+    needs: mac-prehost-admission
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (inputs.initialize_standard_owner != true && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_probe' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk')
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -205,7 +220,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   task25-readback-diagnostic:
-    if: inputs.initialize_standard_owner != true && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_readback' && inputs.source_run_id == '48968705667' && inputs.qa_request == '' && inputs.second_run_id == '' && inputs.broker_proof == '' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk' && github.run_attempt == 1
+    needs: mac-prehost-admission
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (inputs.initialize_standard_owner != true && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_readback' && inputs.source_run_id == '48968705667' && inputs.qa_request == '' && inputs.second_run_id == '' && inputs.broker_proof == '' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk' && github.run_attempt == 1)
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -238,9 +254,11 @@ jobs:
           FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
         run: node tests/qa-task25-readback-diagnostic.mjs --readback
   real-qa:
+    needs: mac-prehost-admission
     # FULL has its own exclusive window. An empty window only enables ordinary QA.
     if: >-
-      github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' &&
+      needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+      (github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' &&
       ((vars.FREIGHT_QA_BROKER_WINDOW == 'task25-full' &&
         github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_full' &&
         inputs.qa_request == '' && (inputs.second_run_id == '' || inputs.second_run_id == '49020144603' || inputs.second_run_id == '49160711296') && inputs.broker_proof == '' &&
@@ -254,7 +272,7 @@ jobs:
           inputs.broker_proof == '' &&
           github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' &&
           (!startsWith(inputs.diagnostic_mode, 'owner_candidate') || (github.ref_protected && github.actor_id == '349383214'))) ||
-         github.event_name == 'schedule')))
+         github.event_name == 'schedule'))))
     environment: isolated-qa
     # The isolated credentials broker requires a GitHub-hosted OIDC identity.
     runs-on: ubuntu-24.04 # Playwright 1.56.1 supports Ubuntu 24.04; avoid rolling image incompatibility
@@ -1362,12 +1380,14 @@ jobs:
           node --input-type=module -e 'import assert from "node:assert/strict";import {readFileSync} from "node:fs";const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};assert.deepEqual(read(process.argv[1]),read(process.argv[2]));' "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/root-after.json"
           echo SH87_ROOT_DIAGNOSTIC_ONLY_NO_RELEASE_RECEIPT
   verify-isolated-candidate-phases:
+    needs: mac-prehost-admission
     if: >-
-      github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' &&
+      needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+      (github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' &&
       github.ref_protected && github.event_name == 'workflow_dispatch' &&
       github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
       inputs.diagnostic_mode == 'owner_candidate_verify' && inputs.initialize_standard_owner != true &&
-      inputs.qa_request == '' && inputs.broker_proof == '' && inputs.owner_task_specs == '' && inputs.owner_task_deadline == ''
+      inputs.qa_request == '' && inputs.broker_proof == '' && inputs.owner_task_specs == '' && inputs.owner_task_deadline == '')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -1398,7 +1418,8 @@ jobs:
           if-no-files-found: error
           retention-days: 2
   maintenance-rehearsal:
-    if: vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.initialize_standard_owner != true && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'maintenance') && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk'
+    needs: mac-prehost-admission
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.initialize_standard_owner != true && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'maintenance') && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk')
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 18
@@ -1539,7 +1560,8 @@ jobs:
         run: node tests/task12-ci-auth.mjs --verify-revoked
 
   isolated-owner-task-intake:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && inputs.diagnostic_mode == 'owner_task_intake' && inputs.initialize_standard_owner != true && inputs.qa_request == '' && inputs.source_run_id == '' && inputs.second_run_id == '' && inputs.broker_proof == '' && vars.FREIGHT_QA_BROKER_WINDOW == ''
+    needs: mac-prehost-admission
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && inputs.diagnostic_mode == 'owner_task_intake' && inputs.initialize_standard_owner != true && inputs.qa_request == '' && inputs.source_run_id == '' && inputs.second_run_id == '' && inputs.broker_proof == '' && vars.FREIGHT_QA_BROKER_WINDOW == '')
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -1641,8 +1663,8 @@ jobs:
           if-no-files-found: error
 
   isolated-owner-task-handoff:
-    needs: isolated-owner-task-intake
-    if: needs.isolated-owner-task-intake.result == 'success' && inputs.diagnostic_mode == 'owner_task_intake'
+    needs: [mac-prehost-admission, isolated-owner-task-intake]
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (needs.isolated-owner-task-intake.result == 'success' && inputs.diagnostic_mode == 'owner_task_intake')
     runs-on: ubuntu-24.04
     timeout-minutes: 4
     permissions:
@@ -1686,14 +1708,15 @@ jobs:
           if-no-files-found: error
 
   isolated-owner-472-native-send:
-    needs: [isolated-owner-task-intake, isolated-owner-task-handoff]
+    needs: [mac-prehost-admission, isolated-owner-task-intake, isolated-owner-task-handoff]
     if: >-
-      github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' &&
+      needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+      (github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' &&
       github.repository_id == '1437417858' && github.ref == 'refs/heads/main' && github.ref_protected &&
       github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 &&
       vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.diagnostic_mode == 'owner_task_intake' && inputs.owner_task_confirmation == 'ONE NEW OWNER TASK' &&
       inputs.owner_472_native_dispatch == true && inputs.owner_472_ack_payload == '' && needs.isolated-owner-task-intake.result == 'success' &&
-      needs.isolated-owner-task-intake.outputs.issues == '[472]' && needs.isolated-owner-task-handoff.result == 'success'
+      needs.isolated-owner-task-intake.outputs.issues == '[472]' && needs.isolated-owner-task-handoff.result == 'success')
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 19
@@ -1736,14 +1759,16 @@ jobs:
         run: rm -f -- "$RUNNER_TEMP/owner-472-private-reservation.json"
 
   isolated-owner-472-ack-courier:
+    needs: mac-prehost-admission
     if: >-
-      github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' &&
+      needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+      (github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' &&
       github.repository_id == '1437417858' && github.ref == 'refs/heads/main' && github.ref_protected &&
       github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 &&
       vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.diagnostic_mode == 'owner_472_native_ack_courier' &&
       inputs.owner_task_confirmation == 'CARRY ORIGINAL OWNER 472 ACK' && inputs.source_run_id != '' && inputs.owner_472_ack_payload != '' &&
       inputs.initialize_standard_owner != true && inputs.owner_472_native_dispatch != true && inputs.qa_request == '' &&
-      inputs.second_run_id == '' && inputs.broker_proof == '' && inputs.owner_task_specs == '' && inputs.owner_task_deadline == ''
+      inputs.second_run_id == '' && inputs.broker_proof == '' && inputs.owner_task_specs == '' && inputs.owner_task_deadline == '')
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     permissions:

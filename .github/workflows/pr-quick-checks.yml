@@ -12,9 +12,24 @@ concurrency:
   group: pr-quick-linux-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  mac-prehost-admission:
+    if: >-
+      github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' &&
+      github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
+      ((github.event_name == 'pull_request' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.user.login == 'hakaru4i-afk') ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected))
+    permissions:
+      actions: read
+      contents: read
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@refs/heads/main
+    with:
+      surface: quick-pr
+      budget-profile: quick-pr
   qa-orchestrator-preflight:
+    needs: mac-prehost-admission
     name: QA orchestrator preflight
-    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'))
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -29,10 +44,11 @@ jobs:
         run: node --test tests/qa-dependency-planner.test.mjs tests/qa-orchestration-rehearsal.test.mjs tests/weekly-qa-diagnostic.test.mjs tests/locked-owner-candidate-phases.test.mjs
 
   fast-parallel:
-    needs: qa-orchestrator-preflight
+    needs: [mac-prehost-admission, qa-orchestrator-preflight]
     name: Quick checks / ${{ matrix.group }}
     if: >-
-      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'))
+      needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+      ((github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')))
     strategy:
       fail-fast: false
       matrix:
@@ -213,11 +229,12 @@ jobs:
         run: node --test --test-concurrency=2 tests/owner-all-registers-lifecycle.test.mjs tests/owner-answer-filters.test.mjs tests/owner-chatgpt-handoff.test.mjs tests/owner-register-publication.test.mjs tests/owner-workflow-lifecycle.test.mjs tests/process-model-diff.test.mjs tests/qa019-owner-registers-readable.test.mjs
 
   fast:
-    name: Syntax and fast Node tests
-    needs: [qa-orchestrator-preflight, fast-parallel, browser-fixture-regression]
+    # Without admission, leave the exact required check missing. GitHub can
+    # treat a skipped job with the required name as a successful check.
+    name: ${{ needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && 'Syntax and fast Node tests' || 'Quick checks awaiting Mac admission' }}
+    needs: [mac-prehost-admission, qa-orchestrator-preflight, fast-parallel, browser-fixture-regression]
     # No checkout or PR-controlled executable in the final aggregation job.
-    # Untrusted PRs must not turn skipped prerequisites into a green status.
-    if: always()
+    if: always() && needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != ''
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -246,9 +263,9 @@ jobs:
           esac
 
   browser-fixture-regression:
-    needs: qa-orchestrator-preflight
+    needs: [mac-prehost-admission, qa-orchestrator-preflight]
     name: Targeted browser fixture regression
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

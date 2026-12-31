@@ -1,0 +1,99 @@
+name: Mac admission before hosted jobs
+on:
+  workflow_call:
+    inputs:
+      surface:
+        type: string
+        required: true
+      budget-profile:
+        type: string
+        required: true
+    outputs:
+      admission-digest:
+        value: ${{ jobs.admit.outputs.admission-digest }}
+permissions:
+  actions: read
+  contents: read
+jobs:
+  admit:
+    name: Verify the exact candidate before hosted jobs
+    if: >-
+      github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' &&
+      github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
+      ((github.event_name == 'pull_request' && github.base_ref == 'main' &&
+        github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.id == 349383214) ||
+       (github.ref == 'refs/heads/main' && github.ref_protected &&
+        contains(fromJSON('["workflow_dispatch","workflow_run","schedule","push"]'), github.event_name)))
+    runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
+    timeout-minutes: 18
+    environment:
+      name: isolated-qa
+      deployment: false
+    outputs:
+      admission-digest: ${{ steps.gate.outputs.admission-digest }}
+    env:
+      ADMISSION_SURFACE: ${{ inputs.surface }}
+      ADMISSION_BUDGET_PROFILE: ${{ inputs.budget-profile }}
+    steps:
+      - name: Confirm the existing private Mac lane
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = self-hosted
+          test "$RUNNER_OS" = macOS
+          test "$RUNNER_ARCH" = ARM64
+          test "$(id -un)" = freight-qa
+          test "$HOME" = /Users/freight-qa
+      - name: Read the trusted control revision
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.sha }}
+          path: mac-admission-control
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Resolve independently verified evidence for this invocation
+        id: evidence
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ADMISSION_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          ADMISSION_PR_NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            [[ "$ADMISSION_PR_HEAD" =~ ^[a-f0-9]{40}$ ]]
+            [[ "$ADMISSION_PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
+            git -C mac-admission-control fetch --no-tags origin "refs/pull/$ADMISSION_PR_NUMBER/merge"
+            test "$(git -C mac-admission-control rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          fi
+          node mac-admission-control/scripts/release/mac-prehost-admission.mjs resolve \
+            "$ADMISSION_SURFACE" "$ADMISSION_BUDGET_PROFILE" mac-admission-control
+      - name: Read the exact Frontend source as data
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ steps.evidence.outputs.frontend }}
+          path: mac-admission-frontend
+          persist-credentials: false
+      - name: Read the exact Backend source as data
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          ref: ${{ steps.evidence.outputs.backend }}
+          token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          path: mac-admission-backend
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the exact source, readiness and budget evidence
+        id: gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ADMISSION_ISSUER_RUN_ID: ${{ steps.evidence.outputs.issuer-run-id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node mac-admission-control/scripts/release/mac-prehost-admission.mjs verify \
+            "$ADMISSION_SURFACE" "$ADMISSION_BUDGET_PROFILE" mac-admission-control mac-admission-frontend mac-admission-backend

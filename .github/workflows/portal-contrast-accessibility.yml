@@ -14,7 +14,17 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  mac-prehost-admission:
+    permissions:
+      actions: read
+      contents: read
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@refs/heads/main
+    with:
+      surface: portal-contrast-accessibility
+      budget-profile: portal-contrast-accessibility
   source:
+    needs: mac-prehost-admission
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -55,8 +65,8 @@ jobs:
           console.log('PRODUCTION_ISOLATION_PASS');
           JS
   served:
-    if: github.event_name == 'workflow_dispatch'
-    needs: source
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name == 'workflow_dispatch')
+    needs: [mac-prehost-admission, source]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -89,8 +99,8 @@ jobs:
           console.log('CONTRAST_STAGING_READBACK_PASS');
           JS
   browser:
-    if: github.event_name == 'workflow_dispatch'
-    needs: served
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name == 'workflow_dispatch')
+    needs: [mac-prehost-admission, served]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

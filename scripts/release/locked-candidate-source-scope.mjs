@@ -18,38 +18,41 @@ const sourcePaths={
     '.github/workflows',
   ],
 };
-const retiredName=/(?:fast[-_]?release|fq[-_]?r01|sla[-_ ]2027)/i;
+const retiredName=/(?:fast[-_]?release|fq[-_]?r01)/i;
+const slaName=/sla[-_ ]2027/i;
 const retiredWorkflow=/^\.github\/workflows\/[^/]+\.ya?ml$/i;
 const retiredSchema=/^staging\/fq[-_]?r01\//i;
 const retiredExecutionMarkers=[
   'assignmentArchive','assignmentHistory','renderAssignmentHistory','data-t2-assignment-history',
   'fq-r01-legacy-fence','fqR01SchemaReady',
   'fast-release-policy[.:]','(recommend|normalize|parse)FastRelease[ \t]*\\(',
-  '/api/(fast[-_]release|sla[-_]2027)([^a-z0-9_]|$)','sla[-_ ]2027',
+  '/api/fast[-_]release([^a-z0-9_]|$)',
 ];
 const retiredSourceMarkers=[
   ...retiredExecutionMarkers,
   'guard_booking_registration_scope',
   'shipment_(container_award_number_unique|task2_(event|act)_award|bookings_registration_round_uidx)',
-  '\\.github/workflows/[a-z0-9_.-]*(fast[-_]?release|fq[-_]?r01|sla[-_]?2027)[a-z0-9_.-]*\\.ya?ml',
-].join('|');
+  '\\.github/workflows/[a-z0-9_.-]*(fast[-_]?release|fq[-_]?r01)[a-z0-9_.-]*\\.ya?ml',
+];
 // The compiled legacy health probe names the retired schema objects to assert
 // their absence. Only execution markers are grounds to reject deployed bytes.
-const retiredRuntime=new RegExp(retiredExecutionMarkers.join('|'),'i');
+const retiredRuntime=new RegExp([...retiredExecutionMarkers,slaName.source].join('|'),'i');
 
 function git(directory,args) {
   return spawnSync('git',['-C',directory,...args],{encoding:'utf8',maxBuffer:8*1024*1024});
 }
 
-export function assertCandidateSourceScope(directory,commit,side) {
+export function assertCandidateSourceScope(directory,commit,side,{excludeSla2027=true}={}) {
   requireCheck(sha40.test(commit??'')&&(side==='frontend'||side==='backend'),'CANDIDATE_SCOPE_SOURCE_REQUIRED');
   const tree=git(directory,['rev-parse','--verify',commit+'^{tree}']);
   requireCheck(!tree.error&&tree.status===0&&sha40.test(tree.stdout.trim()),'CANDIDATE_SCOPE_TREE_UNAVAILABLE');
   const paths=git(directory,['ls-tree','-r','--name-only','-z',tree.stdout.trim(),'--','.github/workflows','staging']);
   requireCheck(!paths.error&&paths.status===0,'CANDIDATE_SCOPE_TREE_UNAVAILABLE');
-  requireCheck(!paths.stdout.split('\0').some(path=>retiredSchema.test(path)||(retiredWorkflow.test(path)&&retiredName.test(path))),
+  requireCheck(!paths.stdout.split('\0').some(path=>retiredSchema.test(path)||
+    (retiredWorkflow.test(path)&&(retiredName.test(path)||(excludeSla2027&&slaName.test(path))))),
     'CANDIDATE_RETIRED_SOURCE');
-  const scan=git(directory,['grep','--no-textconv','-l','-I','-i','-E','-e',retiredSourceMarkers,tree.stdout.trim(),'--',...sourcePaths[side]]);
+  const markers=excludeSla2027?[...retiredSourceMarkers,slaName.source]:retiredSourceMarkers;
+  const scan=git(directory,['grep','--no-textconv','-l','-I','-i','-E','-e',markers.join('|'),tree.stdout.trim(),'--',...sourcePaths[side]]);
   requireCheck(!scan.error&&(scan.status===0||scan.status===1),'CANDIDATE_SCOPE_SCAN_UNAVAILABLE');
   requireCheck(scan.status===1,'CANDIDATE_RETIRED_SOURCE');
   return tree.stdout.trim();
