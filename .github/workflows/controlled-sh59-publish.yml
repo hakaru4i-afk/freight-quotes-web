@@ -21,7 +21,7 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
-    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@5602470039e87299c903bc647235fcbaa06aa7cb
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@aeaa5bb466a58e9a9f071c49c48866302feeaeea
     with:
       surface: quick-pr
       budget-profile: quick-pr
