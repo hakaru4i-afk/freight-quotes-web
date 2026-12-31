@@ -4,23 +4,26 @@ import {issueMacPrSourceWitness, macPrSourceInvocation} from '../scripts/release
 
 const web = 'hakaru4i-afk/freight-quotes-web';
 const root = '/repos/' + web;
-const backend = 'hakaru4i-afk/freight-quotes';
-const backendRoot = '/repos/' + backend;
 const branch = 'draft/owner-intake-existing-broker-v2';
 const ref = 'refs/heads/' + branch;
 const backendSha = '844a01df65c6cac37f1410e1a74e492b94cf12ca';
 const backendTree = '398dfe0737411a71a521be33cf46376c32231b96';
 const mainSha = 'd382aa2c9b2d002cf1ea401a933abc7c1469832e';
+const passport = {commit:'28effa71fee026eb7d35729de31088dc30e2783b',
+  digest:'ed2efa30e57ffedf371f389a762dcd3f6a0797aec1769b6e47938521fe50f51a',backendSha,backendTree,backendMainSha:mainSha};
+const rulesRevision='2026-12-31T05:53:00.000Z';
+const clock=Date.parse('2026-12-31T06:00:00Z');
 
 function fixture() {
-  const input = {baseSha: '1'.repeat(40), headSha: '2'.repeat(40), executionSha: '3'.repeat(40), rulesetId: 17, issuerRunId: 23};
-  input.invocationSha256 = macPrSourceInvocation(input);
+  const input = {baseSha:'1'.repeat(40),headSha:'2'.repeat(40),executionSha:'3'.repeat(40),rulesetId:17,issuerRunId:23,
+    selectionRunId:30,selectionArtifactId:31};
+  input.invocationSha256 = macPrSourceInvocation({...input,rulesRevision,passportDigest:passport.digest});
   const repository = {id: 1437417858, full_name: web};
   const rules = [
     {type: 'deletion'}, {type: 'non_fast_forward'}, {type: 'update', parameters: {update_allows_fetch_and_merge: false}},
   ];
   const front = new Map([
-    [root + '/rulesets/17', {id: 17, enforcement: 'active', source: web, source_type: 'Repository', target: 'branch',
+    [root + '/rulesets/17', {id:17,updated_at:rulesRevision,enforcement:'active',source:web,source_type:'Repository',target:'branch',
       bypass_actors: [], conditions: {ref_name: {include: [ref], exclude: []}}, rules}],
     [root + '/rules/branches/' + encodeURIComponent(branch), rules.map(rule => ({...rule, ruleset_id: 17,
       ruleset_source_type: 'Repository', ruleset_source: web}))],
@@ -30,25 +33,23 @@ function fixture() {
       user: {login: 'hakaru4i-afk', id: 349383214, type: 'User'},
       head: {ref: branch, sha: input.headSha, repo: repository}, base: {ref: 'main', sha: input.baseSha, repo: repository}}],
   ]);
-  const privateApi = new Map([
-    [backendRoot, {id: 1437232197, full_name: backend, private: true, permissions: {pull: true, push: false, admin: false}}],
-    [backendRoot + '/branches/main', {name: 'main', protected: true, commit: {sha: mainSha}}],
-    [backendRoot + '/git/commits/' + backendSha, {sha: backendSha, tree: {sha: backendTree}}],
-    [backendRoot + '/compare/' + backendSha + '...' + mainSha + '?per_page=1&page=2',
-      {status: 'ahead', behind_by: 0, base_commit: {sha: backendSha}, merge_base_commit: {sha: backendSha}}],
-  ]);
   const read = async path => {
     assert.ok(front.has(path), path);
     return front.get(path);
   };
-  const readBackend = async path => {
-    assert.ok(privateApi.has(path), path);
-    return privateApi.get(path);
+  const receipt={backendProtectedMainSha:mainSha,selectionRunId:30,selectionArtifactId:31,
+    selectionArchiveSha256:'e'.repeat(64),selectionCompletedAt:'2026-12-31T05:57:00.000Z',selectionExpiresAt:'2026-12-31T06:53:00.000Z'};
+  const readSelection = async selection => {
+    assert.equal(selection.runId,30);
+    assert.equal(selection.artifactId,31);
+    assert.equal(selection.passportCommit,passport.commit);
+    assert.equal(selection.passportDigest,passport.digest);
+    return receipt;
   };
-  return {input, front, privateApi, ports: {read, readBackend, inspect: () => '4'.repeat(40), now: () => Date.UTC(2026, 11, 31)}};
+  return {input,front,receipt,ports:{read,readSelection,passport,inspect:()=> '4'.repeat(40),now:()=>clock}};
 }
 
-test('issues a bounded source-only proof for the exact verified PR, pair and native rules', async () => {
+test('binds the approved main receipt to the Mac source proof and caps its lifetime', async () => {
   const {input, ports} = fixture();
   const witness = await issueMacPrSourceWitness(input, ports);
   assert.equal(witness.kind, 'protected-quick-pr-source');
@@ -60,7 +61,10 @@ test('issues a bounded source-only proof for the exact verified PR, pair and nat
   assert.equal(witness.ref.headSha, input.headSha);
   assert.equal(witness.ref.rulesetId, 17);
   assert.equal(witness.issuerRunId, 23);
-  assert.equal(witness.expiresAt, '2026-12-31T01:00:00.000Z');
+  assert.equal(witness.ref.rulesRevision,rulesRevision);
+  assert.deepEqual(witness.backendSelection,{passportCommit:passport.commit,passportDigest:passport.digest,runId:30,
+    artifactId:31,archiveSha256:'e'.repeat(64),completedAt:'2026-12-31T05:57:00.000Z',expiresAt:'2026-12-31T06:53:00.000Z'});
+  assert.equal(witness.expiresAt,'2026-12-31T06:53:00.000Z');
 });
 
 test('rejects wrong or drifting GitHub review and rules before issuing a witness', async () => {
@@ -71,21 +75,18 @@ test('rejects wrong or drifting GitHub review and rules before issuing a witness
   second.front.get(root + '/pulls/624').merge_commit_sha = 'f'.repeat(40);
   await assert.rejects(issueMacPrSourceWitness(second.input, second.ports), /PULL_REQUEST_CHANGED/);
   const third = fixture();
-  delete third.front.get(root + '/rulesets/17').bypass_actors;
+  third.front.get(root + '/rulesets/17').bypass_actors=[{actor_id:5}];
   await assert.rejects(issueMacPrSourceWitness(third.input, third.ports), /RULESET_BYPASS/);
 });
 
-test('rejects unverified Backend privilege, altered tree and unprotected ancestry', async () => {
-  const first = fixture();
-  first.privateApi.get(backendRoot).permissions.push = true;
-  await assert.rejects(issueMacPrSourceWitness(first.input, first.ports), /BACKEND_READ_ONLY/);
-  const second = fixture();
-  second.privateApi.get(backendRoot + '/git/commits/' + backendSha).tree.sha = 'f'.repeat(40);
-  await assert.rejects(issueMacPrSourceWitness(second.input, second.ports), /BACKEND_TREE/);
-  const third = fixture();
-  delete third.privateApi.get(backendRoot + '/branches/main').protected;
-  await assert.rejects(issueMacPrSourceWitness(third.input, third.ports), /BACKEND_MAIN/);
-  const fourth = fixture();
-  fourth.privateApi.get(backendRoot + '/compare/' + backendSha + '...' + mainSha + '?per_page=1&page=2').behind_by = 1;
-  await assert.rejects(issueMacPrSourceWitness(fourth.input, fourth.ports), /BACKEND_ANCESTRY/);
+test('fails on a stale receipt or changed Owner-confirmed rules revision',async()=>{
+  const stale=fixture();
+  stale.receipt.selectionCompletedAt='2026-12-31T04:57:00.000Z';
+  await assert.rejects(issueMacPrSourceWitness(stale.input,stale.ports),/RECEIPT_FRESHNESS/);
+  const changed=fixture();
+  const rule=changed.front.get(root+'/rulesets/17');
+  delete rule.bypass_actors;
+  await assert.doesNotReject(issueMacPrSourceWitness(changed.input,changed.ports));
+  rule.updated_at='2026-12-31T05:54:00.000Z';
+  await assert.rejects(issueMacPrSourceWitness(changed.input,changed.ports),/INVOCATION_DIGEST/);
 });

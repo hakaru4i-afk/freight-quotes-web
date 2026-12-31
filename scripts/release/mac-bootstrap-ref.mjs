@@ -35,12 +35,23 @@ export function macBootstrapRulesAreExact(rules) {
   });
 }
 
-function checkRuleset(policy, rulesetId) {
+export function macBootstrapRulesRevision(policy) {
+  const updated=Date.parse(policy?.updated_at);
+  check(Number.isFinite(updated), 'RULESET_REVISION');
+  return new Date(updated).toISOString();
+}
+
+function checkRuleset(policy, rulesetId, ownerConfirmedRevision) {
   check(policy?.id === rulesetId && policy.enforcement === 'active' &&
     policy.source === repository && policy.source_type === 'Repository' &&
     policy.target === 'branch', 'RULESET_IDENTITY');
-  // A read-only caller may receive no bypass_actors field. Absence cannot prove no bypass.
-  check(Array.isArray(policy.bypass_actors) && policy.bypass_actors.length === 0, 'RULESET_BYPASS');
+  // GitHub can omit bypass_actors for Actions tokens. The protected Owner run
+  // may use only the exact revision independently confirmed before dispatch.
+  if (ownerConfirmedRevision !== undefined) {
+    check(macBootstrapRulesRevision(policy) === ownerConfirmedRevision, 'RULESET_REVISION');
+  }
+  check((Array.isArray(policy.bypass_actors) && policy.bypass_actors.length === 0) ||
+    (ownerConfirmedRevision !== undefined && !Object.hasOwn(policy, 'bypass_actors')), 'RULESET_BYPASS');
   const match = policy.conditions?.ref_name;
   check(match && Object.keys(policy.conditions).length === 1 &&
     Object.keys(match).length === 2 && Array.isArray(match.include) &&
@@ -70,13 +81,13 @@ export function macBootstrapRulesDigest(selection) {
     .digest('hex');
 }
 
-export async function verifyMacBootstrapRef({ read, ref, headSha, baseSha, pullRequest, rulesetId }) {
+export async function verifyMacBootstrapRef({ read, ref, headSha, baseSha, pullRequest, rulesetId, ownerConfirmedRevision }) {
   check(typeof read === 'function', 'INPUT');
   const selection = checkedSelection({ repositoryId, ref, headSha, baseSha, pullRequest, rulesetId });
   const { pullRequest: prId, rulesetId: ruleId } = selection;
   const root = '/repos/' + repository;
   const policyPath = root + '/rulesets/' + ruleId;
-  checkRuleset(await read(policyPath), ruleId);
+  checkRuleset(await read(policyPath), ruleId, ownerConfirmedRevision);
 
   const encodedBranch = encodeURIComponent(branch);
   const [active, pr, head, base] = await Promise.all([
@@ -100,6 +111,6 @@ export async function verifyMacBootstrapRef({ read, ref, headSha, baseSha, pullR
   check(exactRef(head, bootstrapRef, headSha) &&
     exactRef(base, 'refs/heads/main', baseSha), 'REF_IDENTITY');
 
-  checkRuleset(await read(policyPath), ruleId);
+  checkRuleset(await read(policyPath), ruleId, ownerConfirmedRevision);
   return Object.freeze({ ...selection, rulesSha256: macBootstrapRulesDigest(selection) });
 }

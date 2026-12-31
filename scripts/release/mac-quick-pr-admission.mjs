@@ -2,9 +2,10 @@ import {execFileSync} from 'node:child_process';
 import {appendFileSync,readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {assertCandidateSourceScope} from './locked-candidate-source-scope.mjs';
-import {digest,sha40,web} from './locked-release.mjs';
-import {macBootstrapRulesAreExact,macBootstrapRulesDigest} from './mac-bootstrap-ref.mjs';
+import {digest,sha40,sha64,web} from './locked-release.mjs';
+import {macBootstrapRulesAreExact,macBootstrapRulesDigest,macBootstrapRulesRevision} from './mac-bootstrap-ref.mjs';
 import {matchesIssuerMac} from './mac-prehost-admission.mjs';
+import {macPrSourceInvocation} from './mac-pr-source-witness.mjs';
 import {decodeOwner467Archive,downloadOwner467VerifiedArchive,readOwner467AuthenticatedJson} from './owner-467-external-authorizer.mjs';
 
 const repositoryId=1437417858;
@@ -42,28 +43,33 @@ export function reviewContext(env,event){
   return {headSha:pr.head.sha,baseSha:pr.base.sha,executionSha:env.GITHUB_SHA,runId:Number(env.GITHUB_RUN_ID)};
 }
 
-export function quickPrInvocationSha(context,rulesetId){
-  return digest(JSON.stringify([sourceKind,prNumber,context.baseSha,context.headSha,context.executionSha,
-    frontendSha,backendSha,rulesetId]));
+export function quickPrInvocationSha(context,rulesetId,rulesRevision,passportDigest){
+  return macPrSourceInvocation({...context,rulesetId,rulesRevision,passportDigest});
 }
 
-export function validateQuickPrWitness(witness,context,rulesetId,executionTree,run,now){
+export function validateQuickPrWitness(witness,context,{rulesetId,rulesRevision,executionTree,run,now,passport}){
   const ref=witness?.ref, source=witness?.source;
+  const receipt=witness?.backendSelection;
   check(witness?.schemaVersion===1&&witness.kind===sourceKind&&witness.surface==='quick-pr'&&
-    witness.productionAuthorized===false&&witness.invocationSha256===quickPrInvocationSha(context,rulesetId)&&
+    witness.productionAuthorized===false&&witness.invocationSha256===quickPrInvocationSha(context,rulesetId,rulesRevision,passport.digest)&&
     witness.issuerRunId===run.id,'WITNESS');
   check(ref?.repositoryId===repositoryId&&ref.ref==='refs/heads/'+bootstrapBranch&&ref.headSha===context.headSha&&
     ref.baseSha===context.baseSha&&ref.pullRequest===prNumber&&ref.rulesetId===rulesetId&&
+    ref.rulesRevision===rulesRevision&&
     ref.rulesSha256===macBootstrapRulesDigest(
       {repositoryId,ref:'refs/heads/'+bootstrapBranch,headSha:context.headSha,baseSha:context.baseSha,pullRequest:prNumber,rulesetId}
     ),'WITNESS_REF');
   check(source?.frontendSha===frontendSha&&source.frontendTree===frontendTree&&
     source.backendSha===backendSha&&source.backendTree===backendTree&&
     source.executionSha===context.executionSha&&source.executionTree===executionTree&&
-    sha40.test(source.backendProtectedMainSha??''),'WITNESS_TREE');
+    source.backendProtectedMainSha===passport.backendMainSha,'WITNESS_TREE');
+  check(receipt?.passportCommit===passport.commit&&receipt.passportDigest===passport.digest&&
+    positive(receipt.runId)&&receipt.runId!==run.id&&positive(receipt.artifactId)&&
+    sha64.test(receipt.archiveSha256??''),'SELECTION_RECEIPT');
   const observed=Date.parse(witness.observedAt), expires=Date.parse(witness.expiresAt);
-  check(observed>=Date.parse(run.run_started_at)&&observed<=Date.parse(run.updated_at)&&observed<=now&&
-    expires>now&&expires-observed<=60*60*1000,'WITNESS_FRESHNESS');
+  const receiptCompleted=Date.parse(receipt.completedAt);
+  check(observed>=Date.parse(run.run_started_at)&&observed<=Date.parse(run.updated_at)&&receiptCompleted<=observed&&
+    observed<=now&&witness.expiresAt===receipt.expiresAt&&expires>now&&expires-receiptCompleted<=60*60*1000,'WITNESS_FRESHNESS');
 }
 
 function registeredPolicy(control,context){
@@ -74,6 +80,9 @@ function registeredPolicy(control,context){
     policy.runner?.id===21&&policy.runner.name==='freight-mac-web-qa'&&Array.isArray(policy.sourceFiles)&&
     policy.sourceFiles.length>0&&policy.sourceFiles.every(entry=>typeof entry.path==='string'&&
       /^scripts\/release\/[A-Za-z0-9_.-]+\.mjs$/.test(entry.path)&&sha40.test(entry.blob??'')),'POLICY');
+  const passport=policy.backendSelection;
+  check(sha40.test(passport?.commit??'')&&sha64.test(passport?.digest??'')&&
+    passport.backendSha===backendSha&&passport.backendTree===backendTree&&sha40.test(passport.backendMainSha??''),'PASSPORT_POLICY');
   const dependencies=[{path:issuerPath,blob:policy.workflowBlob},...policy.sourceFiles];
   for(const entry of dependencies){
     check(git(control,'rev-parse',context.headSha+':'+entry.path)===entry.blob,'ISSUER_SOURCE');
@@ -100,10 +109,11 @@ function verifyVisibleRules(ruleset,rulesetId){
     ruleset.source===web&&ruleset.source_type==='Repository'&&
     JSON.stringify(condition?.include)===JSON.stringify(['refs/heads/'+bootstrapBranch])&&
     Array.isArray(condition?.exclude)&&condition.exclude.length===0&&macBootstrapRulesAreExact(ruleset.rules),'RULES_CHANGED');
-  // GitHub can hide bypass_actors from a read-only token. In that case the
-  // separately authenticated issuer must have verified the complete ruleset.
+  // A read-only credential can omit bypass_actors. The Owner dispatch digest
+  // binds the same independently inspected rules revision to the source witness.
   check(!Object.hasOwn(ruleset,'bypass_actors')||
     (Array.isArray(ruleset.bypass_actors)&&ruleset.bypass_actors.length===0),'RULES_BYPASS');
+  return macBootstrapRulesRevision(ruleset);
 }
 
 export async function readQuickPrEvidence({control,env,event,fetcher=fetch}){
@@ -114,17 +124,18 @@ export async function readQuickPrEvidence({control,env,event,fetcher=fetch}){
   const refPath=encodeURIComponent(bootstrapBranch);
   const [branch,rules,pr]=await Promise.all([read('/branches/'+refPath),read('/rules/branches/'+refPath),read('/pulls/'+prNumber)]);
   const rulesetId=verifyFrozenHead(context,branch,rules,pr);
-  verifyVisibleRules(await read('/rulesets/'+rulesetId),rulesetId);
+  const rulesRevision=verifyVisibleRules(await read('/rulesets/'+rulesetId),rulesetId);
   const parents=git(control,'show','-s','--format=%P',context.executionSha);
   check(parents===context.baseSha+' '+context.headSha,'PR_MERGE');
   git(control,'merge-base','--is-ancestor',frontendSha,context.headSha);
   check(assertCandidateSourceScope(control,frontendSha,'frontend')===frontendTree,'RUNTIME_SOURCE');
   const executionTree=assertCandidateSourceScope(control,context.executionSha,'frontend');
   const policy=registeredPolicy(control,context);
-  const title='Mac admission evidence / quick-pr / '+quickPrInvocationSha(context,rulesetId);
+  const title='Mac admission evidence / quick-pr / '+quickPrInvocationSha(context,rulesetId,rulesRevision,policy.backendSelection.digest);
   const filter=new URLSearchParams({branch:bootstrapBranch,event:'workflow_dispatch',status:'success',head_sha:context.headSha,per_page:'20'});
   const listing=await read('/actions/workflows/'+policy.workflowId+'/runs?'+filter);
-  const selected=listing.workflow_runs?.find(run=>run.display_title===title);
+  const matches=listing.workflow_runs?.filter(run=>run.display_title===title);
+  const selected=matches?.length===1?matches[0]:null;
   check(positive(selected?.id)&&selected.id!==context.runId,'ISSUER_MISSING');
   const runPath='/actions/runs/'+selected.id;
   const run=await read(runPath);
@@ -150,7 +161,8 @@ export async function readQuickPrEvidence({control,env,event,fetcher=fetch}){
     Date.parse(artifact.created_at)>=Date.parse(run.run_started_at)&&Date.parse(artifact.created_at)<=Date.parse(run.updated_at),'ARTIFACT');
   const zip=await downloadOwner467VerifiedArchive(artifact,env.GITHUB_TOKEN,fetcher);
   const witness=decodeOwner467Archive(zip,artifactName+'.json');
-  validateQuickPrWitness(witness,context,rulesetId,executionTree,run,Date.now());
+  validateQuickPrWitness(witness,context,{rulesetId,rulesRevision,executionTree,run,now:Date.now(),passport:policy.backendSelection});
+  check(verifyVisibleRules(await read('/rulesets/'+rulesetId),rulesetId)===rulesRevision,'RULES_CHANGED');
   return {context, digest:digest(JSON.stringify({context,issuerRunId:run.id,artifactSha:digest(zip)}))};
 }
 

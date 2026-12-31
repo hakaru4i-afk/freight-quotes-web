@@ -33,6 +33,12 @@ on:
       bootstrap_invocation_sha256:
         description: "SHA-256 принятого набора исходников и правил PR №624"
         type: string
+      bootstrap_selection_run_id:
+        description: "ID успешного PREPARE SELECTION в защищённой main"
+        type: string
+      bootstrap_selection_artifact_id:
+        description: "ID исходного артефакта этого PREPARE SELECTION"
+        type: string
 permissions:
   contents: read
   actions: read
@@ -45,9 +51,14 @@ jobs:
       github.ref == 'refs/heads/draft/owner-intake-existing-broker-v2' && github.ref_protected &&
       github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' &&
       github.triggering_actor == github.actor && github.run_attempt == 1 &&
-      inputs.bootstrap_head_sha == github.sha && inputs.run_id == ''
+      inputs.bootstrap_head_sha == github.sha && inputs.run_id == '' &&
+      inputs.bootstrap_selection_run_id != '' && inputs.bootstrap_selection_artifact_id != ''
     runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
     timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
     steps:
       - name: Confirm the existing private Mac lane
         shell: bash
