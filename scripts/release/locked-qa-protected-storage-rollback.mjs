@@ -8,7 +8,7 @@ const releaseRoot = fileURLToPath(new URL('../..', import.meta.url));
 const fields = ['schemaVersion','scope','project','apiFunction','qaRun','frontendSha','backendSha',
   'apiDeploymentId','apiBundleSha256','entrySha256','configSha256'];
 
-function readReview(root) {
+export function readGuardedStorageRollbackReview(root = releaseRoot) {
   const git = args => execFileSync('git',['-C',root,...args],{
     encoding:'utf8',maxBuffer:64*1024,stdio:['ignore','pipe','pipe'],
   }).trim();
@@ -44,7 +44,7 @@ export function requireGuardedStorageRollback(planned,snapshot,{origin,root=rele
   if(!guarded)return;
   requireCheck(sha64.test(planned.ownerIntakeWorkflowPinsSha256),'QA_GUARDED_STORAGE_ROLLBACK_SCOPE_MISMATCH');
   requireCheck(planned.fqR01SchemaRequired===false,'QA_GUARDED_STORAGE_LEGACY_SCHEMA_REQUIRED');
-  const review = readReview(root);
+  const review = readGuardedStorageRollbackReview(root);
   const previous = snapshot?.previous;
   const pair = snapshot?.pages?.pair;
   const files = snapshot?.files;

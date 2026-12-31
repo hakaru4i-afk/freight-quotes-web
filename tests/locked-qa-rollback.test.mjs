@@ -112,7 +112,7 @@ test('protected workflow saves encrypted rollback before mutation and covers dow
  assert.ok(workflow.indexOf('id: rollback_backup')<workflow.indexOf('Require retained rollback artifact')&&workflow.indexOf('Require retained rollback artifact')<workflow.indexOf('prepare-api candidate-backend'));
  assert.match(workflow,/test -s "\$LOCKED_STAGE_DIR\/rollback\.enc"/);
  assert.match(workflow,/ROLLBACK_ARTIFACT: \$\{\{ steps\.rollback_backup\.outputs\.artifact-id \}\}/);
- assert.match(workflow,/rollback-api:[\s\S]*needs: \[prepare, deploy, verify\][\s\S]*needs.verify.result != 'success'/);
+ assert.match(workflow,/^  rollback-api:\n    needs: \[mac-prehost-admission, prepare, deploy, verify\]\n    if: .*needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != ''.*needs\.verify\.result != 'success'/m);
  assert.match(workflow,/path: \|\s*\$\{\{ env.LOCKED_STAGE_DIR \}\}\/rollback.enc/);
 });
 
@@ -129,8 +129,8 @@ test('provider file URI accepts exact v81 metadata and preserves rollback bytes'
 
 test('ordinary staging verifies a successful deploy when the checkpoint is skipped',()=>{
  const workflow=readFileSync('.github/workflows/locked-qa-staging.yml','utf8');
- assert.match(workflow,/^  deploy:\n    needs: \[prepare, checkpoint-before-pages\]\n    if: .*inputs.confirmation == 'STAGING ONLY' && needs.checkpoint-before-pages.result == 'skipped'/m);
- assert.match(workflow,/^  verify:\n    needs: deploy\n    # [^\n]+\n    if: always\(\) && !cancelled\(\) && needs.deploy.result == 'success'$/m);
+ assert.match(workflow,/^  deploy:\n    needs: \[mac-prehost-admission, prepare, checkpoint-before-pages\]\n    if: .*needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != ''.*inputs\.confirmation == 'STAGING ONLY' && needs\.checkpoint-before-pages\.result == 'skipped'/m);
+ assert.match(workflow,/^  verify:\n    needs: \[mac-prehost-admission, deploy\]\n    # [^\n]+\n    if: always\(\) && !cancelled\(\) && needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != '' && needs\.deploy\.result == 'success'$/m);
  const rollback=workflow.slice(workflow.indexOf('  rollback-pages:'),workflow.indexOf('  qa-lock-session-probe:'));
  assert.match(rollback,/verify-rollback-pages recovery-proof\.json\n      - name: Report unsuccessful staging deployment after verified rollback\n        if: inputs.confirmation == 'STAGING ONLY'\n        run: \|\n          echo '::error::STAGING_DEPLOYMENT_REVERTED'\n          exit 1/);
 });
