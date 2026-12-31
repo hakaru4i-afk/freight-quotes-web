@@ -1,10 +1,12 @@
 import {execFileSync} from 'node:child_process';
-import {appendFileSync, readFileSync} from 'node:fs';
+import {appendFileSync, readFileSync, writeFileSync} from 'node:fs';
+import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {digest, qaProject, qaRun, sha40, sha64, validateLock, web} from './locked-release.mjs';
 import {assertCandidateSourceScope} from './locked-candidate-source-scope.mjs';
 import {readFiles, stagingFiles} from './locked-pages-assets.mjs';
-import {readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
+import {readOwnerSingleIntakeLock, readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
+import {owner472AdmissionInputs, parseOwner472Budget, issueOwner472MacEvidence} from './mac-owner472-admission.mjs';
 import {decodeOwner467Archive, downloadOwner467VerifiedArchive, readOwner467AuthenticatedJson} from './owner-467-external-authorizer.mjs';
 
 const owner = 'hakaru4i-afk', ownerId = 349383214, repositoryId = 1437417858;
@@ -86,10 +88,15 @@ export function admissionInvocation(surface, env, event) {
       parent.head_repository?.id===repositoryId && parent.head_branch==='main' && parent.event==='workflow_dispatch' &&
       realOwner(parent.actor) && sha40.test(parent.head_sha??''),'UNTRUSTED_PARENT');
   }
-  // These existing OIDC/receiver contracts reject an extra successful job.
+  let owner472;
   if(surface==='isolated-e2e') {
-    check(!(enabled(inputs.owner_472_native_dispatch) || inputs.diagnostic_mode==='owner_472_native_ack_courier' ||
-      (inputs.diagnostic_mode==='owner_task_intake' && inputs.owner_task_confirmation==='ONE NEW OWNER TASK')), 'OWNER_SINGLE_JOB_CONTRACT');
+    if (enabled(inputs.owner_472_native_dispatch)) {
+      check(kind==='workflow_dispatch' && env.GITHUB_RUN_ATTEMPT==='1', 'OWNER_472_CONTEXT');
+      owner472=owner472AdmissionInputs(inputs);
+    } else {
+      check(!inputs.owner_472_budget_evidence && inputs.diagnostic_mode!=='owner_472_native_ack_courier' &&
+        !(inputs.diagnostic_mode==='owner_task_intake' && inputs.owner_task_confirmation==='ONE NEW OWNER TASK'), 'OWNER_SINGLE_JOB_CONTRACT');
+    }
   }
   const mode=kind==='pull_request' ? 'source-review' : inputs.confirmation || inputs.diagnostic_mode || kind;
   // These modes build or restore source material outside the release lock.
@@ -103,6 +110,7 @@ export function admissionInvocation(surface, env, event) {
   const checkout=kind==='pull_request'?pr.base.sha:env.GITHUB_SHA;
   const head=kind==='pull_request'?pr.head.sha:env.GITHUB_SHA;
   return {surface,workflow,kind,mode,live,writes,runId:Number(env.GITHUB_RUN_ID),attempt:Number(env.GITHUB_RUN_ATTEMPT),
+    ...(owner472?{owner472}:{}),
     checkout,head,executionSha:env.GITHUB_SHA,
     invocationSha256:digest(JSON.stringify([kind,env.GITHUB_REF,head,checkout,env.GITHUB_SHA,mode,parent?.id??null,
       Object.entries(inputs).sort(([a],[b])=>a.localeCompare(b))]))};
@@ -263,6 +271,24 @@ export async function runMacAdmission({phase,surface,profile,control,frontend,ba
   const invocation=admissionInvocation(surface,env,event);
   check(git(control,'rev-parse','HEAD')===invocation.checkout,'CONTROL_CHECKOUT');
   git(control,'merge-base','--is-ancestor',invocation.checkout,'refs/remotes/origin/main');
+  if (invocation.owner472) {
+    check(env.QA_BROKER_WINDOW==='', 'OWNER_472_CONTEXT');
+    const scopedEnv={...env,FREIGHT_OWNER_SINGLE_TASK_STAGING_LOCK:'true',FREIGHT_OWNER_TASK_STAGING_LOCK:'true',
+      FREIGHT_ISOLATED_CANDIDATE_LOCK:'false',OWNER_TASK_CONFIRMATION:'ONE NEW OWNER TASK'};
+    const lock=readOwnerSingleIntakeLock(scopedEnv,control);
+    const budget=parseOwner472Budget(invocation.owner472.budgetEvidence,lock,invocation.owner472);
+    if (phase==='resolve') {
+      appendFileSync(env.GITHUB_OUTPUT,`frontend=${lock.frontendSha}\nbackend=${lock.backendSha}\nowner472=true\n`);
+      return;
+    }
+    check(phase==='verify' && env.RUNNER_TEMP && env.GITHUB_TOKEN, 'OWNER_472_CONTEXT');
+    const source=gitInventory({control,frontend,backend},lock,invocation,{});
+    const receipt=await issueOwner472MacEvidence({invocation,source,lock,budget,frontend,backend,env:scopedEnv});
+    const bytes=Buffer.from(JSON.stringify(receipt)+'\n');
+    writeFileSync(join(env.RUNNER_TEMP,'owner-472-mac-admission.json'),bytes,{flag:'wx',mode:0o600});
+    appendFileSync(env.GITHUB_OUTPUT,`admission-digest=${digest(bytes)}\n`);
+    return;
+  }
   let approval;
   try { approval=JSON.parse(git(control,'show',invocation.checkout+':'+approvalPath)); }
   catch { check(false,'EVIDENCE_NOT_REGISTERED'); }

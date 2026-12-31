@@ -155,6 +155,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           ADMISSION_PR_HEAD: ${{ github.event.pull_request.head.sha }}
           ADMISSION_PR_NUMBER: ${{ github.event.pull_request.number }}
+          QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
         shell: bash
         run: |
           set -euo pipefail
@@ -186,8 +187,22 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ADMISSION_ISSUER_RUN_ID: ${{ steps.evidence.outputs.issuer-run-id }}
+          SUPABASE_ACCESS_TOKEN: ${{ steps.evidence.outputs.owner472 == 'true' && secrets.SUPABASE_ACCESS_TOKEN || '' }}
+          QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
         shell: bash
         run: |
           set -euo pipefail
           node mac-admission-control/scripts/release/mac-prehost-admission.mjs verify \
             "$ADMISSION_SURFACE" "$ADMISSION_BUDGET_PROFILE" mac-admission-control mac-admission-frontend mac-admission-backend
+      - name: Upload the exact Owner 472 Mac admission receipt
+        if: steps.evidence.outputs.owner472 == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: owner-472-mac-admission-attempt-1
+          path: ${{ runner.temp }}/owner-472-mac-admission.json
+          retention-days: 1
+          if-no-files-found: error
+      - name: Remove the local Owner 472 Mac admission receipt
+        if: always() && steps.evidence.outputs.owner472 == 'true'
+        shell: bash
+        run: rm -f -- "$RUNNER_TEMP/owner-472-mac-admission.json"
