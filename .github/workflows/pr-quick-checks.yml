@@ -16,13 +16,15 @@ jobs:
     if: >-
       github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' &&
       github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
+      (github.event.pull_request.number != 624 || github.event.action == 'ready_for_review') &&
       ((github.event_name == 'pull_request' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository &&
         github.event.pull_request.user.login == 'hakaru4i-afk') ||
        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected))
     permissions:
       actions: read
       contents: read
-    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@refs/heads/main
+      pull-requests: read
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@96953b4db1619f71327be8fec10d0ac24e04b20b
     with:
       surface: quick-pr
       budget-profile: quick-pr
@@ -30,11 +32,12 @@ jobs:
     needs: mac-prehost-admission
     name: QA orchestrator preflight
     if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'))
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.mac-prehost-admission.outputs.merge-sha != '' && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || 'ubuntu-latest' }}
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          ref: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
@@ -53,11 +56,12 @@ jobs:
       fail-fast: false
       matrix:
         group: [syntax, procurement, release, regression, legacy]
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.mac-prehost-admission.outputs.merge-sha != '' && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || 'ubuntu-latest' }}
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          ref: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -235,7 +239,7 @@ jobs:
     needs: [mac-prehost-admission, qa-orchestrator-preflight, fast-parallel, browser-fixture-regression]
     # No checkout or PR-controlled executable in the final aggregation job.
     if: always() && needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != ''
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.mac-prehost-admission.outputs.merge-sha != '' && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || 'ubuntu-latest' }}
     timeout-minutes: 2
     steps:
       - name: Require all independent quick-check groups to pass
@@ -266,11 +270,12 @@ jobs:
     needs: [mac-prehost-admission, qa-orchestrator-preflight]
     name: Targeted browser fixture regression
     if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.mac-prehost-admission.outputs.merge-sha != '' && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          ref: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Identify changes to browser fixtures
@@ -325,7 +330,11 @@ jobs:
         if: steps.changed.outputs.locked_fixture == 'true' || steps.changed.outputs.run == 'true' || steps.changed.outputs.transport == 'true' || steps.changed.outputs.process_editor == 'true' || steps.changed.outputs.owner_transport == 'true' || steps.changed.outputs.startup == 'true' || steps.changed.outputs.contrast == 'true'
         run: |
           npm install --no-save --ignore-scripts playwright@1.56.1
-          npx playwright install --with-deps chromium
+          if [ "$RUNNER_OS" = macOS ]; then
+            npx playwright install chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
       - name: Verify PR-only fixture target selection fails closed
         if: steps.changed.outputs.locked_fixture == 'true'
         run: node --test tests/pr-fixture-targets.test.mjs

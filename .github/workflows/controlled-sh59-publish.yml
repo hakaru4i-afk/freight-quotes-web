@@ -1,6 +1,7 @@
 name: Production release negative checks
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - '.github/workflows/controlled-sh59-publish.yml'
       - '.github/workflows/task12-observer.yml'
@@ -14,8 +15,21 @@ concurrency:
   group: production-release-negative-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
+  mac-prehost-admission:
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 624 && github.event.action == 'ready_for_review'
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@96953b4db1619f71327be8fec10d0ac24e04b20b
+    with:
+      surface: quick-pr
+      budget-profile: quick-pr
   negative-test:
+    needs: mac-prehost-admission
     if: >-
+      always() && !cancelled() && (github.event.pull_request.number != 624 ||
+        (needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '')) &&
       (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')) &&
       github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -23,6 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          ref: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:

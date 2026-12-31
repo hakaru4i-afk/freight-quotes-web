@@ -70,5 +70,9 @@
   "hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-runner-finalize-authority.yml@1c1f949d8f0fbbcc5cfeda5cf59d8cbe509f373d": {
     "path": ".github/workflows/owner-467-runner-finalize-authority.yml",
     "sha256": "3f59492eb8830d4e6aa86ce80e50eb0d6b329cddd610d7f686706f94c53b4bea"
+  },
+  "hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@96953b4db1619f71327be8fec10d0ac24e04b20b": {
+    "path": ".github/workflows/mac-prehost-admission.yml",
+    "sha256": "ca0ff13d75e7d3c525b3e7ad2202df4a47248f0fed4be766aaaea7f88fb222dd"
   }
 }

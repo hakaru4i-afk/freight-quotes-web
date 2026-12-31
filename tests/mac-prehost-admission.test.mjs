@@ -73,12 +73,14 @@ test('the issuer must be the registered Mac, even when another runner has the sa
 test('targeted workflows put every hosted job behind the same-run Mac result',()=>{
   const names=['locked-qa-staging','isolated-qa-oidc-browser','pr-quick-checks','owner-portal-release','release-stabilization','locked-backend-regression',
     'carrier-acceptance-singleton','issue47-i18n','owner-acceptance-regression','portal-contrast-accessibility','staging-alignment',
-    'locked-release-readiness','owner-release-preflight'];
+    'locked-release-readiness','owner-release-preflight','actions-runtime-policy','controlled-sh59-publish',
+    'issue47-staging-check','owner-three-registers-stage1','qa-publication-security'];
   const read=name=>readFileSync(new URL('../.github/workflows/'+name+'.yml',import.meta.url),'utf8');
   assert.match(read('mac-prehost-admission'),/runs-on: \[self-hosted, macOS, ARM64, freight-mac-qa\]/);
   for(const name of names){
     const jobs=read(name).split('\njobs:\n')[1].split(/\n (?= [\w-]+:\n)/);
-    assert.ok(jobs.some(job=>job.includes('uses: '+github+'/.github/workflows/mac-prehost-admission.yml@refs/heads/main')),name);
+    assert.ok(jobs.some(job=>job.includes('uses: '+github+'/.github/workflows/mac-prehost-admission.yml@')&&
+      /mac-prehost-admission\.yml@[a-f0-9]{40}(?:\s|$)/.test(job)),name);
     for(const job of jobs.filter(job=>/^    runs-on:.*ubuntu/m.test(job))) {
       assert.match(job,/^    needs:.*mac-prehost-admission/m,`${name} ${job.trim().split('\n')[0]}`);
       assert.match(job,/needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != ''/,name);
