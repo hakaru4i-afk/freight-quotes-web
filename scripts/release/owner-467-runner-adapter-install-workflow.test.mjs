@@ -5,6 +5,7 @@ import test from 'node:test';
 const workflow=readFileSync(new URL('../../.github/workflows/owner-467-runner-adapter-install.yml',import.meta.url),'utf8');
 const actionLock=JSON.parse(readFileSync(new URL('../../.github/actions-runtime-lock.json',import.meta.url),'utf8'));
 const backend='26452864a2310982d33738302b7615aa372619a3';
+const recoveryBackend='4bff33c231c82370c56ff9c18ecc79ce7e814c11';
 const cli='node scripts/release/owner-467-runner-adapter-install-cli.mjs';
 const install='Create and verify only the isolated Owner runner adapter';
 const build='Build two isolated Owner runner adapter packages';
@@ -54,10 +55,11 @@ test('all Actions match existing immutable metadata and both checked-out source 
     assert.match(actionLock[action].sha256,/^[a-f0-9]{64}$/);
   }
   assert.match(workflow,/ref: \$\{\{ github\.sha \}\}\n\s+fetch-depth: 0\n\s+persist-credentials: false/);
-  assert.ok(workflow.includes('repository: hakaru4i-afk/freight-quotes\n          ref: '+backend+
+  assert.ok(workflow.includes("ADAPTER_BACKEND_SHA: ${{ inputs.mode == 'rebind' && '"+recoveryBackend+"' || '"+backend+"' }}"));
+  assert.ok(workflow.includes('repository: hakaru4i-afk/freight-quotes\n          ref: ${{ env.ADAPTER_BACKEND_SHA }}'+
     '\n          path: owner-467-runner-backend\n          token: ${{ secrets.BACKEND_QA_READ_TOKEN }}\n          persist-credentials: false'));
   assert.ok(step(checkout).includes('test "$(git rev-parse HEAD)" = "$GITHUB_SHA"'));
-  assert.ok(step(checkout).includes('test "$(git -C "$ADAPTER_BACKEND" rev-parse HEAD)" = '+backend));
+  assert.ok(step(checkout).includes('test "$(git -C "$ADAPTER_BACKEND" rev-parse HEAD)" = "$ADAPTER_BACKEND_SHA"'));
   assert.ok(step(checkout).includes('git -C "$ADAPTER_BACKEND" status --porcelain --untracked-files=all'));
   assert.ok(step(pins).includes('node tests/task12-ci-environment-policy.mjs'));
   assert.match(workflow,/QA_BROKER_WINDOW: \$\{\{ vars\.FREIGHT_QA_BROKER_WINDOW \}\}/);
