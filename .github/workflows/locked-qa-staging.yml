@@ -1,9 +1,13 @@
 name: Locked QA staging only
+run-name: ${{ inputs.confirmation == 'STAGING ONLY' && inputs.owner_single_task_staging && format('Protected single Owner Staging / {0}', inputs.owner_single_stage_receipt) || 'Locked QA staging only' }}
 on:
   pull_request:
     paths:
       - '.github/workflows/locked-qa-staging.yml'
       - '.github/workflows/mac-prehost-admission.yml'
+      - 'scripts/release/mac-owner-single-staging.mjs'
+      - 'scripts/release/mac-prehost-admission.mjs'
+      - 'tests/mac-owner-single-staging.test.mjs'
       - 'scripts/release/locked-staging.mjs'
       - 'scripts/release/locked-candidate-source-scope.mjs'
       - 'tests/locked-candidate-source-scope.test.mjs'
@@ -68,6 +72,10 @@ on:
         description: "STAGING ONLY или RECOVER STAGING: отдельно принятая пара для одной задачи Владельца"
         type: boolean
         default: false
+      owner_single_stage_receipt:
+        description: "Только STAGING ONLY для одной задачи: ID приватного прогона, ID артефакта и SHA-256 ZIP через двоеточие"
+        type: string
+        default: ''
       isolated_candidate:
         description: "STAGING ONLY or RECOVER STAGING: use the reviewed isolated candidate pin"
         type: boolean
@@ -95,7 +103,7 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
-    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@96953b4db1619f71327be8fec10d0ac24e04b20b
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@4ea8a6ce60db2ad9c8084a185c955db20a39b7b5
     with:
       surface: staging
       budget-profile: staging
@@ -120,6 +128,8 @@ jobs:
           node --test tests/locked-staging.test.mjs tests/locked-qa-package.test.mjs tests/locked-qa-rollback.test.mjs tests/locked-qa-pages-rollback.test.mjs tests/task25-qa-transport.test.mjs tests/locked-qa-task25-route.test.mjs tests/compose-release-tree.test.mjs tests/locked-qa-checkpoint-lease.test.mjs tests/locked-qa-owner-init.test.mjs tests/locked-qa-storage-readback.test.mjs tests/locked-qa-task-handoff.test.mjs tests/isolated-owner-task-handoff.test.mjs tests/manual-staging-owner-access.test.mjs scripts/release/owner-472-native-transport.test.mjs
       - name: Test exclusion of retired candidate execution
         run: node --test tests/locked-candidate-source-scope.test.mjs
+      - name: Test admission of the exact single Owner Staging package
+        run: node --test tests/mac-owner-single-staging.test.mjs
       - name: Read-only complete live production inventory preflight (no credentials or deployment)
         run: node --input-type=module -e 'import {captureRoot} from "./scripts/release/locked-staging.mjs"; console.log("LIVE_ROOT_INVENTORY_PASS",(await captureRoot()).size)'
       - name: Verify staging pooler TLS before manual QA probe (no credentials)

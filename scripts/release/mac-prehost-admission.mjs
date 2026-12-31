@@ -8,6 +8,11 @@ import {readFiles, stagingFiles} from './locked-pages-assets.mjs';
 import {readOwnerSingleIntakeLock, readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
 import {owner472AdmissionInputs, parseOwner472Budget, issueOwner472MacEvidence} from './mac-owner472-admission.mjs';
 import {decodeOwner467Archive, downloadOwner467VerifiedArchive, readOwner467AuthenticatedJson} from './owner-467-external-authorizer.mjs';
+import {readGuardedStorageRollbackReview} from './locked-qa-protected-storage-rollback.mjs';
+import {
+  bindOwnerSingleStageEvidence, ownerSingleStagingInputs, readOwnerSingleStagingReceipt, reviewedOwnerSingleStagingIssuer,
+  verifyActiveGuardedStageBaseline, verifyClosedOwnerSingleStageMarker, verifyUniqueOwnerSingleStageConsumer,
+} from './mac-owner-single-staging.mjs';
 
 const owner = 'hakaru4i-afk', ownerId = 349383214, repositoryId = 1437417858;
 const backendRepo = 'hakaru4i-afk/freight-quotes';
@@ -88,6 +93,7 @@ export function admissionInvocation(surface, env, event) {
       parent.head_repository?.id===repositoryId && parent.head_branch==='main' && parent.event==='workflow_dispatch' &&
       realOwner(parent.actor) && sha40.test(parent.head_sha??''),'UNTRUSTED_PARENT');
   }
+  const ownerSingleStaging=ownerSingleStagingInputs(surface,kind,env,inputs);
   let owner472;
   if(surface==='isolated-e2e') {
     if (enabled(inputs.owner_472_native_dispatch)) {
@@ -111,9 +117,40 @@ export function admissionInvocation(surface, env, event) {
   const head=kind==='pull_request'?pr.head.sha:env.GITHUB_SHA;
   return {surface,workflow,kind,mode,live,writes,runId:Number(env.GITHUB_RUN_ID),attempt:Number(env.GITHUB_RUN_ATTEMPT),
     ...(owner472?{owner472}:{}),
+    ...(ownerSingleStaging?{ownerSingleStaging}:{}),
     checkout,head,executionSha:env.GITHUB_SHA,
     invocationSha256:digest(JSON.stringify([kind,env.GITHUB_REF,head,checkout,env.GITHUB_SHA,mode,parent?.id??null,
       Object.entries(inputs).sort(([a],[b])=>a.localeCompare(b))]))};
+}
+
+async function admitOwnerSingleStaging({phase,env,control,frontend,backend,invocation,approval}) {
+  const policy=reviewedOwnerSingleStagingIssuer(approval?.surfaces?.['staging-owner-single']);
+  const lock=readOwnerSingleIntakeLock({...env,FREIGHT_OWNER_SINGLE_TASK_STAGING_LOCK:'true',
+    FREIGHT_OWNER_TASK_STAGING_LOCK:'true',FREIGHT_ISOLATED_CANDIDATE_LOCK:'false'},control);
+  if (phase==='resolve') {
+    appendFileSync(env.GITHUB_OUTPUT,`frontend=${lock.frontendSha}\nbackend=${lock.backendSha}\nownerSingleStaging=true\n`);
+    return;
+  }
+  check(phase==='verify' && env.RUNNER_TEMP && env.GITHUB_TOKEN && invocation.live && invocation.writes, 'STAGING_CONTEXT');
+  const rollbackReview=readGuardedStorageRollbackReview(control);
+  check(git(backend,'rev-parse','refs/remotes/origin/main')===policy.workflowSha &&
+    git(backend,'rev-parse',policy.workflowSha+':'+policy.workflowPath)===policy.workflowBlob,'STAGING_ISSUER_SOURCE');
+  const actual=gitInventory({control,frontend,backend},lock,invocation,{});
+  const binding=invocation.ownerSingleStaging;
+  const {run,receipt}=await readOwnerSingleStagingReceipt({policy,binding,token:env.STAGE_EVIDENCE_TOKEN});
+  const evidence=bindOwnerSingleStageEvidence({receipt,issuer:run,invocation,rollbackReview});
+  verifyAdmissionEvidence(evidence,actual,invocation,Date.now(),run);
+  await verifyUniqueOwnerSingleStageConsumer(invocation,binding,run,env.GITHUB_TOKEN);
+  await Promise.all([
+    verifyActiveGuardedStageBaseline(rollbackReview,env.SUPABASE_ACCESS_TOKEN),
+    verifyClosedOwnerSingleStageMarker(evidence.writeWindow,env.STAGE_CATALOG_TOKEN,env.SUPABASE_ACCESS_TOKEN),
+  ]);
+  verifyAdmissionEvidence(evidence,actual,invocation,Date.now(),run);
+  const bytes=Buffer.from(JSON.stringify({...evidence,source:actual,issuerRunId:run.id,
+    issuerArtifactId:binding.artifactId,issuerArchiveSha256:binding.archiveSha256})+'\n');
+  check(bytes.length<=16384,'STAGING_EVIDENCE_SIZE');
+  writeFileSync(join(env.RUNNER_TEMP,archiveMember),bytes,{flag:'wx',mode:0o600});
+  appendFileSync(env.GITHUB_OUTPUT,`admission-digest=${digest(bytes)}\n`);
 }
 
 function verifySelectedLock(control, lock, invocation, env, inputs) {
@@ -292,6 +329,10 @@ export async function runMacAdmission({phase,surface,profile,control,frontend,ba
   let approval;
   try { approval=JSON.parse(git(control,'show',invocation.checkout+':'+approvalPath)); }
   catch { check(false,'EVIDENCE_NOT_REGISTERED'); }
+  if (invocation.ownerSingleStaging) {
+    check(approval?.schemaVersion===1,'EVIDENCE_NOT_REGISTERED');
+    return admitOwnerSingleStaging({phase,env,control,frontend,backend,invocation,approval});
+  }
   check(approval?.schemaVersion===1 && own(approval.surfaces,surface) && env.GITHUB_TOKEN,'EVIDENCE_NOT_REGISTERED');
   const policy=approval.surfaces[surface];
   const selectedRun=phase==='verify' ? Number(env.ADMISSION_ISSUER_RUN_ID) : undefined;
