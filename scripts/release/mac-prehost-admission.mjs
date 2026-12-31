@@ -53,8 +53,13 @@ const own = (value, key) => Boolean(value && Object.hasOwn(value,key));
 const realOwner = value => value?.login === owner && value.id === ownerId;
 const sameSource = (first, second) => first && Object.keys(first).length===Object.keys(second).length &&
   Object.entries(second).every(([key,value])=>first[key]===value);
-const nativeMac = labels => Array.isArray(labels) && ['self-hosted','macOS','ARM64','freight-mac-qa'].every(label => labels.includes(label));
 const enabled = value => value === true || value === 'true';
+
+export function matchesIssuerMac(job, runner) {
+  return positive(runner?.id) && typeof runner.name==='string' && runner.name.length>0 &&
+    job?.runner_id===runner.id && job.runner_name===runner.name && Array.isArray(job.labels) &&
+    ['self-hosted','macOS','ARM64','freight-mac-qa'].every(label=>job.labels.includes(label));
+}
 
 function git(directory, ...args) {
   return execFileSync('git',['-C',directory,...args],checkoutOptions).trim();
@@ -237,8 +242,7 @@ async function loadNativeEvidence(policy, invocation, token, control, selectedRu
     Array.isArray(artifacts) && artifacts.length===1 && artifactCount===1,'ISSUER_INVENTORY');
   const [job]=jobs,[artifact]=artifacts;
   check(positive(job.id) && job.run_id===run.id && job.run_attempt===1 && job.head_sha===run.head_sha &&
-    job.name===policy.jobName && job.conclusion==='success' && nativeMac(job.labels) &&
-    /^freight-mac-qa(?:-2)?$/.test(job.runner_name??''),'ISSUER_MAC_JOB');
+    job.name===policy.jobName && job.conclusion==='success' && matchesIssuerMac(job,policy.runner),'ISSUER_MAC_JOB');
   check(positive(artifact.id) && artifact.name==='mac-prehost-evidence' && artifact.expired===false &&
     artifact.workflow_run?.id===run.id && artifact.workflow_run.head_sha===run.head_sha &&
     artifact.workflow_run.head_repository_id===repositoryId && /^sha256:[a-f0-9]{64}$/.test(artifact.digest??'') &&

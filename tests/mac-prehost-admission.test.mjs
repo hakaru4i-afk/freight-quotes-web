@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {admissionInvocation, issuerRunName, verifyAdmissionEvidence} from '../scripts/release/mac-prehost-admission.mjs';
+import {admissionInvocation, issuerRunName, matchesIssuerMac, verifyAdmissionEvidence} from '../scripts/release/mac-prehost-admission.mjs';
 
 const github = 'hakaru4i-afk/freight-quotes-web';
 const main = 'refs/heads/main';
@@ -58,6 +58,16 @@ test('Mac admission requires exact, fresh, budgeted and fully drained evidence',
   const directTus=structuredClone(evidence);
   directTus.writeWindow.writers.find(writer=>writer.channel==='storage_http_signed_tus').unknown=1;
   assert.throws(()=>verify(directTus),/MAC_PREHOST_WRITER_UNVERIFIED/);
+});
+
+test('the issuer must be the registered Mac, even when another runner has the same labels',()=>{
+  const runner={id:21,name:'freight-mac-web-qa'};
+  const job={runner_id:21,runner_name:'freight-mac-web-qa',labels:['self-hosted','macOS','ARM64','freight-mac-qa']};
+  assert.equal(matchesIssuerMac(job,runner),true);
+  assert.equal(matchesIssuerMac({...job,runner_id:22},runner),false);
+  assert.equal(matchesIssuerMac({...job,runner_name:'freight-mac-qa'},runner),false);
+  assert.equal(matchesIssuerMac({...job,labels:['ubuntu-latest']},runner),false);
+  assert.equal(matchesIssuerMac(job,undefined),false);
 });
 
 test('targeted workflows put every hosted job behind the same-run Mac result',()=>{
