@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {mkdtempSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -45,7 +45,8 @@ test('broker build rejects an altered or unrelated readback',()=>{
 });
 
 test('isolated entry startup reaches Deno.serve with the pinned Backend validator and fails closed on tuple drift',t=>{
-  const directory=mkdtempSync(join(tmpdir(),'task25-startup-'));
+  // Resolve the temporary-directory alias before granting the child access to the fixture file.
+  const directory=realpathSync(mkdtempSync(join(tmpdir(),'task25-startup-')));
   t.after(()=>rmSync(directory,{recursive:true,force:true}));
   const path=join(directory,'index.ts');
   // Exact validator from Backend SHA 8e71a83. The protected build also checks the complete emitted entry.
