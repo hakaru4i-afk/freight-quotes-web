@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "surfaces": {
+    "quick-pr-source": {
+      "workflowId": 419092833,
+      "workflowPath": ".github/workflows/inspect-qa-evidence.yml",
+      "workflowBlob": "68ee474024bdb90a25c4206f38284cf43a3233e0",
+      "jobName": "Verify exact PR 624 source on Mac",
+      "runner": {
+        "id": 21,
+        "name": "freight-mac-web-qa"
+      },
+      "sourceFiles": [
+        {
+          "path": "scripts/release/locked-browser-fixtures.mjs",
+          "blob": "e0d52b2c477a5c168dc5d8acfbbd25d7604741e4"
+        },
+        {
+          "path": "scripts/release/locked-candidate-source-scope.mjs",
+          "blob": "ec37e5ca16bf72eca2500e81a229b525edb1a84e"
+        },
+        {
+          "path": "scripts/release/locked-classification-cutover-admission.mjs",
+          "blob": "d52a0844a11174d51712a7ea62b5df4c7cdeb068"
+        },
+        {
+          "path": "scripts/release/locked-cumulative-evidence.mjs",
+          "blob": "38a8041cc28b3e47aa27d299df612a45284962e1"
+        },
+        {
+          "path": "scripts/release/locked-dynamic-cumulative.mjs",
+          "blob": "f66ca144509c8821c860968a4e0c2c739468e3bc"
+        },
+        {
+          "path": "scripts/release/locked-e2e-evidence.mjs",
+          "blob": "336d2e5a8f082ff66984bc4f39a598a84843908e"
+        },
+        {
+          "path": "scripts/release/locked-evidence-run.mjs",
+          "blob": "fdfec5b88581df0dbc4542451063ff28b9451392"
+        },
+        {
+          "path": "scripts/release/locked-linked-award-schema.mjs",
+          "blob": "227cc9ae49eed546744397563b11d5f02d44b174"
+        },
+        {
+          "path": "scripts/release/locked-qa-fq-r01-schema.mjs",
+          "blob": "3a8083c93556675e8c7dccf5b2d402384270b17c"
+        },
+        {
+          "path": "scripts/release/locked-qa-legacy-schema.mjs",
+          "blob": "479e656d0626ee8110085474e616bcd0ef386fa1"
+        },
+        {
+          "path": "scripts/release/locked-qa-owner-intake-build.mjs",
+          "blob": "46aefe035088e5d43ecbf30b71efbb6785719b8a"
+        },
+        {
+          "path": "scripts/release/locked-qa-owner-staging-lock.mjs",
+          "blob": "bc08b8def7997c0384e5780d3e11ae98ca3a1e9f"
+        },
+        {
+          "path": "scripts/release/locked-qa-package.mjs",
+          "blob": "f9ce6cfb9fc11d47483d6cc14447077d69b8270b"
+        },
+        {
+          "path": "scripts/release/locked-qa-task25.mjs",
+          "blob": "b841db7e3e313fbddcf34595ec5bdda703541e1d"
+        },
+        {
+          "path": "scripts/release/locked-release.mjs",
+          "blob": "0449637e031a163eefff0b387d1993b49782d4d3"
+        },
+        {
+          "path": "scripts/release/locked-rfq-schema.mjs",
+          "blob": "4de768a646ae0754f83bf7abcddf177fb73be2a7"
+        },
+        {
+          "path": "scripts/release/mac-bootstrap-ref.mjs",
+          "blob": "7a887f0dc59aad23546ca1078525cf35b629aaef"
+        },
+        {
+          "path": "scripts/release/mac-pr-source-witness.mjs",
+          "blob": "6468df1976991956daa84f7dc9a0b443808456ef"
+        },
+        {
+          "path": "scripts/release/owner-467-external-authorizer.mjs",
+          "blob": "a04a23115e3559fb92352fc34c92d7c854cc59a8"
+        },
+        {
+          "path": "scripts/release/qa-dependency-planner.mjs",
+          "blob": "782d996116e3d70a9074298926b3148c849c4b34"
+        },
+        {
+          "path": "scripts/release/qa-group-evidence.mjs",
+          "blob": "8a6d70f2953d5a2014eff60dd9d2a91069e67498"
+        },
+        {
+          "path": "scripts/release/qa-impact-plan.mjs",
+          "blob": "76c07adbc12c2b174da51471bd305397cbf610fa"
+        },
+        {
+          "path": "scripts/release/qa-reuse-policy.mjs",
+          "blob": "8199350b103c7e5b6bafa00f5c72b8768ab7e2bf"
+        },
+        {
+          "path": "scripts/release/qa-select-retry.mjs",
+          "blob": "4d1606de6dffb0ee0f033104bd1b0e56c5beab2f"
+        },
+        {
+          "path": "scripts/release/retry-cabinet-matrix.mjs",
+          "blob": "ef370a48825faeb79ec066060a8bf0df9d600370"
+        }
+      ]
+    }
+  }
+}
