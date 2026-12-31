@@ -15,11 +15,11 @@ const workflowId = 430050506;
 const frontendMain = '2bcceae020f6d3fdf61dfeb4ee2559dc0b2c3dc0';
 const frontendBaseline = 'fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a';
 const frontendTree = '92c0c8b1c39762292488cfe532e35167a0940c37';
-const backendMain = 'd382aa2c9b2d002cf1ea401a933abc7c1469832e';
 const backendBaseline = '6cddebe066eebe6d1c07876d7349eae9acf023d2';
-const backendTree = '398dfe0737411a71a521be33cf46376c32231b96';
-const approvedPassportCommit = '28effa71fee026eb7d35729de31088dc30e2783b';
-const approvedPassportDigest = 'ed2efa30e57ffedf371f389a762dcd3f6a0797aec1769b6e47938521fe50f51a';
+export const macQuickPrBackendSource = Object.freeze({
+  backendSha: '412dd188e31dd515b4c4cfe6ec5ff4296bc4f837',
+  backendTree: '2ea61efd75ff7f98de97c8b4dd0b2be607b8c846',
+});
 const successfulJob = 'prepare-selection';
 const otherJobs = [
   'source-tests', 'Hold staging checkpoint lease', 'prepare', 'checkpoint-before-pages', 'deploy', 'verify',
@@ -37,6 +37,15 @@ const logLimit = 256 * 1024;
 
 function check(condition, code) {
   if (!condition) throw Error('MAC_BE_SELECTION_' + code);
+}
+
+export function macSelectionBinding(value) {
+  const parts = typeof value === 'string' && /^([a-f0-9]{40}):([a-f0-9]{64}):([a-f0-9]{40})$/.exec(value);
+  check(parts && sha.test(parts[1]) && /[1-9a-f]/.test(parts[2]) && sha.test(parts[3]), 'BINDING');
+  const [, passportCommit, passportDigest, backendMainSha] = parts;
+  check(passportCommit !== backendMainSha && backendMainSha !== macQuickPrBackendSource.backendSha &&
+    backendMainSha !== backendBaseline, 'BINDING');
+  return {passportCommit, passportDigest, backendMainSha};
 }
 
 function exactKeys(value, keys) {
@@ -164,7 +173,7 @@ function verifyNativeInputs(log, passportCommit, passportDigest, artifact) {
     lines.indexOf(loggedUpload) > lines.indexOf(loggedDigest), 'LOG_COMPLETION');
 }
 
-function verifyReceipt(receipt) {
+function verifyReceipt(receipt, backendMainSha) {
   check(exactKeys(receipt, ['state', 'releaseLock', 'frontend', 'backend', 'productionAuthorized']) &&
     receipt.state === 'PREPARED_NOT_ACCEPTED' && receipt.productionAuthorized === false, 'RECEIPT_SCOPE');
   const fields = ['baselineSha', 'mainSha', 'candidateSha', 'candidateTree', 'integrationSha', 'productionAuthorized'];
@@ -174,16 +183,18 @@ function verifyReceipt(receipt) {
     frontend.productionAuthorized === false, 'UNCHANGED_FRONTEND');
   // The receipt includes commit-tree's local synthetic IDs. Verify internal
   // consistency, but do not use either ID as the approved Backend source.
-  check(exactKeys(backend, fields) && backend.baselineSha === backendBaseline && backend.mainSha === backendMain &&
-    backend.candidateTree === backendTree && [backend.candidateSha, backend.integrationSha].every(value => sha.test(value ?? '')) &&
+  check(exactKeys(backend, fields) && backend.baselineSha === backendBaseline && backend.mainSha === backendMainSha &&
+    backend.candidateTree === macQuickPrBackendSource.backendTree &&
+    [backend.candidateSha, backend.integrationSha].every(value => sha.test(value ?? '')) &&
     new Set([backend.baselineSha, backend.mainSha, backend.candidateSha, backend.integrationSha]).size === 4 &&
     backend.productionAuthorized === false && exactKeys(releaseLock, ['frontendSha', 'backendSha']) &&
     releaseLock.frontendSha === frontendBaseline && releaseLock.backendSha === backend.candidateSha, 'BACKEND_TREE');
 }
 
-export async function readMacBackendSelectionReceipt({runId, artifactId, passportCommit, passportDigest, read, token,
+export async function readMacBackendSelectionReceipt({runId, artifactId, passportCommit, passportDigest, backendMainSha, read, token,
   fetcher = fetch, now = Date.now}) {
-  check(positive(runId) && positive(artifactId) && passportCommit === approvedPassportCommit && passportDigest === approvedPassportDigest &&
+  macSelectionBinding([passportCommit, passportDigest, backendMainSha].join(':'));
+  check(positive(runId) && positive(artifactId) &&
     typeof read === 'function' && typeof token === 'string' && token.length > 0, 'INPUT');
   const runPath = api + '/actions/runs/' + runId;
   const [branch, run] = await Promise.all([read(api + '/branches/main'), read(runPath)]);
@@ -201,11 +212,11 @@ export async function readMacBackendSelectionReceipt({runId, artifactId, passpor
   const artifact = verifiedArtifact(artifacts, {artifactId, runId, started, updated, current});
   const [log, bytes] = await Promise.all([nativeJobLog(runId, job, token, fetcher), downloadOwner467VerifiedArchive(artifact, token, fetcher)]);
   verifyNativeInputs(log, passportCommit, passportDigest, artifact);
-  verifyReceipt(decodeOwner467Archive(bytes, 'selection-receipt.json'));
+  verifyReceipt(decodeOwner467Archive(bytes, 'selection-receipt.json'), backendMainSha);
   verifyMain(await read(api + '/branches/main'));
   const finished = now();
   check(positive(finished) && finished >= current && finished - started <= freshnessMs, 'RECEIPT_EXPIRED');
-  return {backendProtectedMainSha: backendMain, selectionRunId: runId, selectionArtifactId: artifactId,
+  return {backendProtectedMainSha: backendMainSha, selectionRunId: runId, selectionArtifactId: artifactId,
     selectionArchiveSha256: artifact.digest.slice(7), selectionCompletedAt: new Date(job.completed_at).toISOString(),
     selectionExpiresAt: new Date(started + freshnessMs).toISOString()};
 }

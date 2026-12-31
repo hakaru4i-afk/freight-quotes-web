@@ -5,15 +5,15 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import test from 'node:test';
-import {readMacBackendSelectionReceipt} from '../scripts/release/mac-be-selection-receipt.mjs';
+import {macSelectionBinding,readMacBackendSelectionReceipt} from '../scripts/release/mac-be-selection-receipt.mjs';
 
 const repository = {id: 1437417858, full_name: 'hakaru4i-afk/freight-quotes-web'};
 const owner = {id: 349383214, login: 'hakaru4i-afk', type: 'User'};
 const frontendMain = '2bcceae020f6d3fdf61dfeb4ee2559dc0b2c3dc0';
 const frontendSource = 'fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a';
-const backendMain = 'd382aa2c9b2d002cf1ea401a933abc7c1469832e';
-const passportCommit = '28effa71fee026eb7d35729de31088dc30e2783b';
-const passportDigest = 'ed2efa30e57ffedf371f389a762dcd3f6a0797aec1769b6e47938521fe50f51a';
+const backendMain = 'd'.repeat(40);
+const passportCommit = 'b'.repeat(40);
+const passportDigest = 'c'.repeat(64);
 const root = '/repos/' + repository.full_name;
 const started = '2026-12-31T09:30:00.000Z';
 const completed = '2026-12-31T09:31:00.000Z';
@@ -47,7 +47,8 @@ function nativeLog({commit = passportCommit, digest = passportDigest, adopted = 
   ].map((line, i) => (i === 0 ? '\uFEFF' : '') + '2026-12-31T09:30:09.6621089Z ' + line).join('\n');
 }
 
-function fixture({log = nativeLog(), logName = '4_prepare-selection.txt', extraLog = [], wrongBackendTree = false} = {}) {
+function fixture({log = nativeLog(), logName = '4_prepare-selection.txt', extraLog = [],
+  wrongBackendTree = false, preparedMain = backendMain} = {}) {
   const runId = 51;
   const artifactId = 52;
   const runPath = root + '/actions/runs/' + runId;
@@ -57,8 +58,8 @@ function fixture({log = nativeLog(), logName = '4_prepare-selection.txt', extraL
     releaseLock: {frontendSha: frontendSource, backendSha: synthetic},
     frontend: {baselineSha: frontendSource, mainSha: frontendMain, candidateSha: frontendSource,
       candidateTree: '92c0c8b1c39762292488cfe532e35167a0940c37', integrationSha: null, productionAuthorized: false},
-    backend: {baselineSha: '6cddebe066eebe6d1c07876d7349eae9acf023d2', mainSha: backendMain, candidateSha: synthetic,
-      candidateTree: wrongBackendTree ? 'c'.repeat(40) : '398dfe0737411a71a521be33cf46376c32231b96',
+    backend: {baselineSha: '6cddebe066eebe6d1c07876d7349eae9acf023d2', mainSha: preparedMain, candidateSha: synthetic,
+      candidateTree: wrongBackendTree ? '398dfe0737411a71a521be33cf46376c32231b96' : '2ea61efd75ff7f98de97c8b4dd0b2be607b8c846',
       integrationSha: 'b'.repeat(40), productionAuthorized: false},
   }));
   const branch = {name: 'main', protected: true, commit: {sha: frontendMain}};
@@ -98,7 +99,7 @@ function fixture({log = nativeLog(), logName = '4_prepare-selection.txt', extraL
     assert.equal(auth, null);
     return new Response([...body.values()][Number(parsed.pathname.slice(1))]);
   };
-  const options = {runId, artifactId, passportCommit, passportDigest, token: 'fixture', fetcher,
+  const options = {runId, artifactId, passportCommit, passportDigest, backendMainSha:backendMain, token: 'fixture', fetcher,
     now: () => Date.parse('2026-12-31T09:40:00.000Z'), read: async path => {
       assert.ok(resources.has(path), path);
       return resources.get(path);
@@ -113,6 +114,17 @@ test('verifies original ZIP bytes and the exact passport environment from the na
     selectionCompletedAt: completed, selectionExpiresAt: '2026-12-31T10:30:00.000Z',
   });
   assert.ok(fetched.includes(runPath + '/attempts/1/logs'));
+});
+
+test('only accepts the protected Backend main recorded by the bound PREPARE artifact',async()=>{
+  const preparedMain='e'.repeat(40);
+  const {options}=fixture({preparedMain});
+  await assert.rejects(readMacBackendSelectionReceipt(options),/BACKEND_TREE/);
+  options.backendMainSha=preparedMain;
+  assert.equal((await readMacBackendSelectionReceipt(options)).backendProtectedMainSha,preparedMain);
+  const rule=[passportCommit,passportDigest,preparedMain].join(':');
+  assert.deepEqual(macSelectionBinding(rule),{passportCommit,passportDigest,backendMainSha:preparedMain});
+  assert.throws(()=>macSelectionBinding(rule+':'),/MAC_BE_SELECTION_BINDING/);
 });
 
 test('fails closed before downloading on stale, unprotected or unrelated runs and jobs', async () => {

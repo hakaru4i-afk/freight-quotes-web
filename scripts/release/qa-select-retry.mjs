@@ -17,7 +17,7 @@ const reviewedRetryAuxiliaryJobs=Object.freeze(['broker-probe','maintenance-rehe
 const preOwner472RetryAuxiliaryJobs=Object.freeze(['broker-probe','isolated-owner-task-handoff','isolated-owner-task-intake','maintenance-rehearsal','task25-probe','task25-readback-diagnostic','verify-isolated-candidate-phases']);
 const macAdmissionJob='mac-prehost-admission / Verify the exact candidate before hosted jobs';
 const macBootstrapJob='mac-prehost-admission / Verify the Mac evidence for marked-ready PR 624';
-const macAdmissionSha='96953b4db1619f71327be8fec10d0ac24e04b20b';
+const macAdmissionSha='ca3ca1f2e3af50a3a386ad7209e41e636fb30cf0';
 const macAdmissionRef=web+'/.github/workflows/mac-prehost-admission.yml@'+macAdmissionSha;
 const currentRetryAuxiliaryJobs=Object.freeze([...preOwner472RetryAuxiliaryJobs,
  'isolated-owner-472-ack-courier','isolated-owner-472-native-send',macAdmissionJob,macBootstrapJob].sort());

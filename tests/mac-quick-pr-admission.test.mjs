@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {macBootstrapRulesDigest} from '../scripts/release/mac-bootstrap-ref.mjs';
-import {quickPrInvocationSha,reviewContext,validateQuickPrWitness} from '../scripts/release/mac-quick-pr-admission.mjs';
+import {quickPrInvocationSha,reviewContext,selectQuickPrIssuer,validateQuickPrWitness} from '../scripts/release/mac-quick-pr-admission.mjs';
 
 const repo={id:1437417858};
 const user={login:'hakaru4i-afk',id:349383214};
@@ -31,25 +31,46 @@ test('the source-only witness binds the current merge tree, rules, pair and a fr
   const rulesetId=11,run={id:210,run_started_at:'2026-12-31T06:00:00Z',updated_at:'2026-12-31T06:02:00Z'};
   const ctx=reviewContext(env,acceptedEvent),now=Date.parse('2026-12-31T06:15:00Z');
   const rulesRevision='2026-12-31T05:53:00.000Z';
-  const passport={commit:'28effa71fee026eb7d35729de31088dc30e2783b',
-    digest:'ed2efa30e57ffedf371f389a762dcd3f6a0797aec1769b6e47938521fe50f51a',backendMainSha:'e'.repeat(40)};
+  const receipt={passportCommit:'6'.repeat(40),passportDigest:'7'.repeat(64),backendMainSha:'e'.repeat(40),runId:51,artifactId:52,
+    archiveSha256:'e'.repeat(64),completedAt:'2026-12-31T05:55:00.000Z',expiresAt:'2026-12-31T06:31:00.000Z'};
+  const invocationSha256=quickPrInvocationSha(ctx,rulesetId,rulesRevision,receipt);
+  run.display_title='Mac admission evidence / quick-pr / '+invocationSha256;
   const ref={repositoryId:repo.id,ref:'refs/heads/'+branch,headSha,baseSha,pullRequest:624,rulesetId};
   const witness={
     schemaVersion:1,kind:'protected-quick-pr-source',surface:'quick-pr',
-    invocationSha256:quickPrInvocationSha(ctx,rulesetId,rulesRevision,passport.digest),
+    invocationSha256,
     issuerRunId:run.id,observedAt:'2026-12-31T06:01:00Z',expiresAt:'2026-12-31T06:31:00.000Z',
     ref:{...ref,rulesRevision,rulesSha256:macBootstrapRulesDigest(ref)},productionAuthorized:false,
-    source:{frontendSha:'aaf0eed352ab0bca87d48015a05daf9e5ac09547',frontendTree:'1870da59b7523a847edddaf034e2b9c6bd61956d',
-      backendSha:'844a01df65c6cac37f1410e1a74e492b94cf12ca',backendTree:'398dfe0737411a71a521be33cf46376c32231b96',
-      executionSha,executionTree,backendProtectedMainSha:passport.backendMainSha},
-    backendSelection:{passportCommit:passport.commit,passportDigest:passport.digest,runId:51,artifactId:52,
-      archiveSha256:'e'.repeat(64),completedAt:'2026-12-31T05:55:00.000Z',expiresAt:'2026-12-31T06:31:00.000Z'},
+    source:{frontendSha:'8ed499994bbe65f418e6adeafb7d1e67db17efb4',frontendTree:'9ac124b7afd20a92d051da3035583783f1a0250e',
+      backendSha:'412dd188e31dd515b4c4cfe6ec5ff4296bc4f837',backendTree:'2ea61efd75ff7f98de97c8b4dd0b2be607b8c846',
+      executionSha,executionTree,backendProtectedMainSha:receipt.backendMainSha},
+    backendSelection:receipt,
   };
-  const verify=artifact=>validateQuickPrWitness(artifact,ctx,{rulesetId,rulesRevision,executionTree,run,now,passport});
-  assert.doesNotThrow(()=>verify(witness));
+  const verify=artifact=>validateQuickPrWitness(artifact,ctx,{rulesetId,rulesRevision,executionTree,run,now});
+  assert.equal(verify(witness),receipt);
   assert.throws(()=>verify({...witness,ref:{...witness.ref,rulesSha256:'a'.repeat(64)}}),/MAC_QUICK_PR_WITNESS_REF/);
   assert.throws(()=>verify({...witness,source:{...witness.source,executionTree:'f'.repeat(40)}}),/MAC_QUICK_PR_WITNESS_TREE/);
   assert.throws(()=>verify({...witness,backendSelection:{...witness.backendSelection,passportCommit:'f'.repeat(40)}}),/MAC_QUICK_PR_SELECTION_RECEIPT/);
+  assert.throws(()=>verify({...witness,backendSelection:{...receipt,artifactId:53}}),/MAC_QUICK_PR_SELECTION_RECEIPT/);
+  assert.throws(()=>verify({...witness,backendSelection:{...receipt,backendMainSha:'f'.repeat(40)},
+    source:{...witness.source,backendProtectedMainSha:'f'.repeat(40)}}),/MAC_QUICK_PR_SELECTION_RECEIPT/);
   assert.throws(()=>verify({...witness,expiresAt:'2026-12-31T06:04:00Z'}),/MAC_QUICK_PR_WITNESS_FRESHNESS/);
   assert.throws(()=>verify({...witness,productionAuthorized:true}),/MAC_QUICK_PR_WITNESS/);
+});
+
+test('issuer selection rejects history, incomplete inventory and ambiguous fresh successes',()=>{
+  const context=reviewContext(env,acceptedEvent);
+  const policy={workflowId:419092833,workflowPath:'.github/workflows/inspect-qa-evidence.yml'};
+  const now=Date.parse('2026-12-31T06:15:00Z');
+  const current={id:210,head_sha:headSha,head_branch:branch,workflow_id:policy.workflowId,path:policy.workflowPath,
+    status:'completed',conclusion:'success',event:'workflow_dispatch',run_attempt:1,actor:user,triggering_actor:user,
+    display_title:'Mac admission evidence / quick-pr / '+'9'.repeat(64),
+    run_started_at:'2026-12-31T06:00:00Z',updated_at:'2026-12-31T06:02:00Z'};
+  const history=[{...current,id:211,run_started_at:'2026-12-31T05:10:00Z'},
+    {...current,id:212,head_sha:'4'.repeat(40)},{...current,id:213,run_attempt:2}];
+  const select=runs=>selectQuickPrIssuer({total_count:runs.length,workflow_runs:runs},{context,policy,now});
+  assert.equal(select([current,...history]),current);
+  assert.throws(()=>select(history),/MAC_QUICK_PR_ISSUER_MISSING_OR_AMBIGUOUS/);
+  assert.throws(()=>select([current,{...current,id:214}]),/MAC_QUICK_PR_ISSUER_MISSING_OR_AMBIGUOUS/);
+  assert.throws(()=>selectQuickPrIssuer({total_count:21,workflow_runs:[current]},{context,policy,now}),/MAC_QUICK_PR_ISSUER_LIST/);
 });

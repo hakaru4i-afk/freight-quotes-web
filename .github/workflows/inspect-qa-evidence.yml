@@ -39,6 +39,9 @@ on:
       bootstrap_selection_artifact_id:
         description: "ID исходного артефакта этого PREPARE SELECTION"
         type: string
+      bootstrap_selection_binding:
+        description: "SHA паспорта, SHA-256 паспорта и SHA защищённой main Backend через двоеточие"
+        type: string
 permissions:
   contents: read
   actions: read
@@ -52,7 +55,8 @@ jobs:
       github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' &&
       github.triggering_actor == github.actor && github.run_attempt == 1 &&
       inputs.bootstrap_head_sha == github.sha && inputs.run_id == '' &&
-      inputs.bootstrap_selection_run_id != '' && inputs.bootstrap_selection_artifact_id != ''
+      inputs.bootstrap_selection_run_id != '' && inputs.bootstrap_selection_artifact_id != '' &&
+      inputs.bootstrap_selection_binding != ''
     runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
     timeout-minutes: 10
     permissions:

@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {assertCandidateSourceScope} from './locked-candidate-source-scope.mjs';
 import {macBootstrapRulesRevision,verifyMacBootstrapRef} from './mac-bootstrap-ref.mjs';
-import {readMacBackendSelectionReceipt} from './mac-be-selection-receipt.mjs';
+import {macQuickPrBackendSource,macSelectionBinding,readMacBackendSelectionReceipt} from './mac-be-selection-receipt.mjs';
 import {readOwner467AuthenticatedJson} from './owner-467-external-authorizer.mjs';
 
 const github = 'https://api.github.com';
@@ -20,10 +20,12 @@ const workflow = '.github/workflows/inspect-qa-evidence.yml';
 const approvalPath = 'release/reviewed-mac-prehost-admission.v1.json';
 const pullRequest = 624;
 const kind = 'protected-quick-pr-source';
-const frontendSha = 'aaf0eed352ab0bca87d48015a05daf9e5ac09547';
-const frontendTree = '1870da59b7523a847edddaf034e2b9c6bd61956d';
-const backendSha = '844a01df65c6cac37f1410e1a74e492b94cf12ca';
-const backendTree = '398dfe0737411a71a521be33cf46376c32231b96';
+export const macQuickPrRuntimePair = Object.freeze({
+  frontendSha:'8ed499994bbe65f418e6adeafb7d1e67db17efb4',
+  frontendTree:'9ac124b7afd20a92d051da3035583783f1a0250e',
+  ...macQuickPrBackendSource,
+});
+const {frontendSha,frontendTree,backendSha,backendTree}=macQuickPrRuntimePair;
 const witnessLifetimeMs = 60 * 60 * 1000;
 const sha = /^(?!0{40}$)[a-f0-9]{40}$/;
 const digestShape = /^[a-f0-9]{64}$/;
@@ -37,12 +39,16 @@ function check(condition, label) {
   if (!condition) throw Error('MAC_PR_SOURCE_' + label);
 }
 
-export function macPrSourceInvocation({baseSha, headSha, executionSha, rulesetId, rulesRevision, passportDigest}) {
+export function macPrSourceInvocation({baseSha, headSha, executionSha, rulesetId, rulesRevision,
+  selectionBinding, selectionRunId, selectionArtifactId}) {
+  const {passportCommit,passportDigest,backendMainSha}=macSelectionBinding(selectionBinding);
   check([baseSha, headSha, executionSha].every(value => typeof value === 'string' && sha.test(value)) &&
     new Set([baseSha, headSha, executionSha]).size === 3 && positive(rulesetId) &&
-    macBootstrapRulesRevision({updated_at:rulesRevision})===rulesRevision && digestShape.test(passportDigest??''),'INVOCATION');
+    macBootstrapRulesRevision({updated_at:rulesRevision})===rulesRevision &&
+    positive(selectionRunId)&&positive(selectionArtifactId),'INVOCATION');
   return createHash('sha256').update(JSON.stringify([
-    kind, pullRequest, baseSha, headSha, executionSha, frontendSha, backendSha, rulesetId, rulesRevision, passportDigest,
+    kind, pullRequest, baseSha, headSha, executionSha, frontendSha,frontendTree,backendSha,backendTree,
+    rulesetId,rulesRevision,passportCommit,passportDigest,backendMainSha,selectionRunId,selectionArtifactId,
   ])).digest('hex');
 }
 
@@ -70,22 +76,25 @@ function inspectSource(directory, {baseSha, headSha, executionSha}) {
   return assertCandidateSourceScope(directory, executionSha, 'frontend');
 }
 
-export async function issueMacPrSourceWitness(input, {read, token, passport, directory, inspect = inspectSource,
+export async function issueMacPrSourceWitness(input, {read, token, backendSelection, directory, inspect = inspectSource,
   readSelection = readMacBackendSelectionReceipt, now = Date.now}) {
   const {baseSha, headSha, executionSha, rulesetId, invocationSha256, issuerRunId} = input;
-  check(sha.test(passport?.commit??'')&&digestShape.test(passport?.digest??'')&&
-    passport.backendSha===backendSha&&passport.backendTree===backendTree&&sha.test(passport.backendMainSha??''),'PASSPORT');
+  check(backendSelection?.backendSha===backendSha&&backendSelection.backendTree===backendTree&&
+    Object.keys(backendSelection).length===2,'PASSPORT_POLICY');
+  const binding=macSelectionBinding(input.selectionBinding);
+  check(positive(rulesetId)&&positive(issuerRunId)&&issuerRunId!==input.selectionRunId&&
+    digestShape.test(invocationSha256??''),'INVOCATION');
   const rulesRevision=macBootstrapRulesRevision(await read(api+'/rulesets/'+rulesetId));
-  check(positive(issuerRunId) && digestShape.test(invocationSha256 ?? '') &&
-    macPrSourceInvocation({...input,rulesRevision,passportDigest:passport.digest})===invocationSha256,'INVOCATION_DIGEST');
+  check(macPrSourceInvocation({...input,rulesRevision})===invocationSha256,'INVOCATION_DIGEST');
   const subject = {read, ref, headSha, baseSha, pullRequest, rulesetId, ownerConfirmedRevision:rulesRevision};
   const effectiveRef = await verifyMacBootstrapRef(subject);
   verifiedPullRequest(await read(api + '/pulls/624'), input);
   const executionTree = inspect(directory, input);
   check(sha.test(executionTree ?? ''), 'EXECUTION_TREE');
   const receipt=await readSelection({runId:input.selectionRunId,artifactId:input.selectionArtifactId,
-    passportCommit:passport.commit,passportDigest:passport.digest,read,token,now});
-  check(receipt.backendProtectedMainSha===passport.backendMainSha,'BACKEND_MAIN');
+    ...binding,read,token,now});
+  check(receipt.backendProtectedMainSha===binding.backendMainSha&&receipt.selectionRunId===input.selectionRunId&&
+    receipt.selectionArtifactId===input.selectionArtifactId&&digestShape.test(receipt.selectionArchiveSha256??''),'BACKEND_RECEIPT');
   verifiedPullRequest(await read(api + '/pulls/624'), input);
   const unchanged = await verifyMacBootstrapRef(subject);
   check(unchanged.rulesSha256 === effectiveRef.rulesSha256, 'RULES_CHANGED');
@@ -100,7 +109,7 @@ export async function issueMacPrSourceWitness(input, {read, token, passport, dir
     ref:{...effectiveRef,rulesRevision},
     source:{frontendSha,frontendTree,backendSha,backendTree,executionSha,executionTree,
       backendProtectedMainSha:receipt.backendProtectedMainSha},
-    backendSelection:{passportCommit:passport.commit,passportDigest:passport.digest,runId:receipt.selectionRunId,
+    backendSelection:{...binding,runId:receipt.selectionRunId,
       artifactId:receipt.selectionArtifactId,archiveSha256:receipt.selectionArchiveSha256,
       completedAt:receipt.selectionCompletedAt,expiresAt:receipt.selectionExpiresAt},
     productionAuthorized: false,
@@ -130,6 +139,7 @@ function trustedMacInvocation(env, event) {
   return {
     baseSha: input.bootstrap_base_sha, headSha: input.bootstrap_head_sha, executionSha: input.bootstrap_merge_sha,
     invocationSha256:input.bootstrap_invocation_sha256,issuerRunId,rulesetId,selectionRunId,selectionArtifactId,
+    selectionBinding:input.bootstrap_selection_binding,
   };
 }
 
@@ -144,7 +154,7 @@ async function main(env) {
     return readOwner467AuthenticatedJson(github+path,env.GITHUB_TOKEN,fetch);
   };
   const witness=await issueMacPrSourceWitness(input,{read,token:env.GITHUB_TOKEN,
-    passport:policy.surfaces?.['quick-pr-source']?.backendSelection,directory:env.GITHUB_WORKSPACE});
+    backendSelection:policy.surfaces?.['quick-pr-source']?.backendSelection,directory:env.GITHUB_WORKSPACE});
   const bytes = JSON.stringify(witness) + '\n';
   check(Buffer.byteLength(bytes) <= 4096, 'WITNESS_SIZE');
   writeFileSync(join(env.RUNNER_TEMP, 'mac-prehost-evidence.json'), bytes, {mode: 0o600, flag: 'wx'});

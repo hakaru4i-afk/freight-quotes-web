@@ -46,7 +46,7 @@ test('the protected reviewed direct workflow binds the isolated package to one e
   git('update-ref','refs/remotes/origin/main',head);
   const pins=reviewedOwnerIntakeWorkflowPins(lock,root);
   assert.deepEqual(pins,{workflowId:review.workflowId,workflowPath:callerPath,workflowSha:head,
-    jobName:'isolated-owner-task-intake',runNamePrefix,macPrehostWorkflowSha:'96953b4db1619f71327be8fec10d0ac24e04b20b'});
+    jobName:'isolated-owner-task-intake',runNamePrefix,macPrehostWorkflowSha:'ca3ca1f2e3af50a3a386ad7209e41e636fb30cf0'});
   assert.equal(Object.isFrozen(pins),true);
   assert.equal(reviewedOwnerIntakeWorkflowPins({...lock,frontendSha:'a'.repeat(40)},root),undefined);
   assert.equal(reviewedOwnerIntakeWorkflowPins({...lock,backendSha:'b'.repeat(40)},root),undefined);
@@ -95,7 +95,7 @@ test('rejects an unpinned Mac workflow or a direct Owner job missing its reviewe
   const sample=fixture(t);
   const {root,review,git,write,commit}=sample;
   for(const caller of [
-    callerSource.replace('@96953b4db1619f71327be8fec10d0ac24e04b20b','@main'),
+    callerSource.replace('@ca3ca1f2e3af50a3a386ad7209e41e636fb30cf0','@main'),
     callerSource.replace(/(\n  isolated-owner-task-intake:\n)    needs: mac-prehost-admission\n/,'$1'),
   ]){
     assert.notEqual(caller,callerSource);

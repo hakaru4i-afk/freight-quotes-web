@@ -4,7 +4,7 @@
     "quick-pr-source": {
       "workflowId": 419092833,
       "workflowPath": ".github/workflows/inspect-qa-evidence.yml",
-      "workflowBlob": "07a83e67a3439c596fb7aae9a39d1e38b8a9b440",
+      "workflowBlob": "f22071c295e312e7c4656c63528a472514833c59",
       "jobName": "Verify exact PR 624 source on Mac",
       "runner": {
         "id": 21,
@@ -77,7 +77,7 @@
         },
         {
           "path": "scripts/release/mac-be-selection-receipt.mjs",
-          "blob": "f646bc1bef7ace445fb6f7f95162836c5bf2b8b7"
+          "blob": "248821d10358452f7e2e4f38fb78533e1af874fb"
         },
         {
           "path": "scripts/release/mac-bootstrap-ref.mjs",
@@ -85,7 +85,7 @@
         },
         {
           "path": "scripts/release/mac-pr-source-witness.mjs",
-          "blob": "19502719665ec823d4093b0f77cc788a49d3cc33"
+          "blob": "a2d3a3e403990e4fe25e0a07f91a28d26138f1b9"
         },
         {
           "path": "scripts/release/owner-467-external-authorizer.mjs",
@@ -109,7 +109,7 @@
         },
         {
           "path": "scripts/release/qa-select-retry.mjs",
-          "blob": "480a0daa216747795dddc4ba212d6667176bccbb"
+          "blob": "8514173b3aeda620f9f023ab3a1100e625ad5455"
         },
         {
           "path": "scripts/release/retry-cabinet-matrix.mjs",
@@ -117,11 +117,8 @@
         }
       ],
       "backendSelection": {
-        "commit": "28effa71fee026eb7d35729de31088dc30e2783b",
-        "digest": "ed2efa30e57ffedf371f389a762dcd3f6a0797aec1769b6e47938521fe50f51a",
-        "backendSha": "844a01df65c6cac37f1410e1a74e492b94cf12ca",
-        "backendTree": "398dfe0737411a71a521be33cf46376c32231b96",
-        "backendMainSha": "d382aa2c9b2d002cf1ea401a933abc7c1469832e"
+        "backendSha": "412dd188e31dd515b4c4cfe6ec5ff4296bc4f837",
+        "backendTree": "2ea61efd75ff7f98de97c8b4dd0b2be607b8c846"
       }
     }
   }

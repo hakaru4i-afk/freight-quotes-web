@@ -6,18 +6,17 @@ const web = 'hakaru4i-afk/freight-quotes-web';
 const root = '/repos/' + web;
 const branch = 'draft/owner-intake-existing-broker-v2';
 const ref = 'refs/heads/' + branch;
-const backendSha = '844a01df65c6cac37f1410e1a74e492b94cf12ca';
-const backendTree = '398dfe0737411a71a521be33cf46376c32231b96';
-const mainSha = 'd382aa2c9b2d002cf1ea401a933abc7c1469832e';
-const passport = {commit:'28effa71fee026eb7d35729de31088dc30e2783b',
-  digest:'ed2efa30e57ffedf371f389a762dcd3f6a0797aec1769b6e47938521fe50f51a',backendSha,backendTree,backendMainSha:mainSha};
+const backendSha = '412dd188e31dd515b4c4cfe6ec5ff4296bc4f837';
+const backendTree = '2ea61efd75ff7f98de97c8b4dd0b2be607b8c846';
+const mainSha = 'd'.repeat(40);
+const passport = {commit:'b'.repeat(40),digest:'c'.repeat(64)};
 const rulesRevision='2026-12-31T05:53:00.000Z';
 const clock=Date.parse('2026-12-31T06:00:00Z');
 
 function fixture() {
   const input = {baseSha:'1'.repeat(40),headSha:'2'.repeat(40),executionSha:'3'.repeat(40),rulesetId:17,issuerRunId:23,
-    selectionRunId:30,selectionArtifactId:31};
-  input.invocationSha256 = macPrSourceInvocation({...input,rulesRevision,passportDigest:passport.digest});
+    selectionRunId:30,selectionArtifactId:31,selectionBinding:[passport.commit,passport.digest,mainSha].join(':')};
+  input.invocationSha256 = macPrSourceInvocation({...input,rulesRevision});
   const repository = {id: 1437417858, full_name: web};
   const rules = [
     {type: 'deletion'}, {type: 'non_fast_forward'}, {type: 'update', parameters: {update_allows_fetch_and_merge: false}},
@@ -44,9 +43,11 @@ function fixture() {
     assert.equal(selection.artifactId,31);
     assert.equal(selection.passportCommit,passport.commit);
     assert.equal(selection.passportDigest,passport.digest);
+    assert.equal(selection.backendMainSha,mainSha);
     return receipt;
   };
-  return {input,front,receipt,ports:{read,readSelection,passport,inspect:()=> '4'.repeat(40),now:()=>clock}};
+  return {input,front,receipt,ports:{read,readSelection,backendSelection:{backendSha,backendTree},
+    inspect:()=> '4'.repeat(40),now:()=>clock}};
 }
 
 test('binds the approved main receipt to the Mac source proof and caps its lifetime', async () => {
@@ -55,16 +56,28 @@ test('binds the approved main receipt to the Mac source proof and caps its lifet
   assert.equal(witness.kind, 'protected-quick-pr-source');
   assert.equal(witness.productionAuthorized, false);
   assert.deepEqual(witness.source, {
-    frontendSha: 'aaf0eed352ab0bca87d48015a05daf9e5ac09547', frontendTree: '1870da59b7523a847edddaf034e2b9c6bd61956d',
+    frontendSha: '8ed499994bbe65f418e6adeafb7d1e67db17efb4', frontendTree: '9ac124b7afd20a92d051da3035583783f1a0250e',
     backendSha, backendTree, executionSha: input.executionSha, executionTree: '4'.repeat(40), backendProtectedMainSha: mainSha,
   });
   assert.equal(witness.ref.headSha, input.headSha);
   assert.equal(witness.ref.rulesetId, 17);
   assert.equal(witness.issuerRunId, 23);
   assert.equal(witness.ref.rulesRevision,rulesRevision);
-  assert.deepEqual(witness.backendSelection,{passportCommit:passport.commit,passportDigest:passport.digest,runId:30,
+  assert.deepEqual(witness.backendSelection,{passportCommit:passport.commit,passportDigest:passport.digest,backendMainSha:mainSha,runId:30,
     artifactId:31,archiveSha256:'e'.repeat(64),completedAt:'2026-12-31T05:57:00.000Z',expiresAt:'2026-12-31T06:53:00.000Z'});
   assert.equal(witness.expiresAt,'2026-12-31T06:53:00.000Z');
+});
+
+test('new runtime and PREPARE binding are exact and cannot be swapped after dispatch',async()=>{
+  const changed=fixture();
+  changed.input.selectionBinding=[passport.commit,passport.digest,'e'.repeat(40)].join(':');
+  await assert.rejects(issueMacPrSourceWitness(changed.input,changed.ports),/INVOCATION_DIGEST/);
+  const unbound=fixture();
+  unbound.receipt.selectionArtifactId++;
+  await assert.rejects(issueMacPrSourceWitness(unbound.input,unbound.ports),/BACKEND_RECEIPT/);
+  const wrongTree=fixture();
+  wrongTree.ports.backendSelection.backendTree='398dfe0737411a71a521be33cf46376c32231b96';
+  await assert.rejects(issueMacPrSourceWitness(wrongTree.input,wrongTree.ports),/PASSPORT_POLICY/);
 });
 
 test('rejects wrong or drifting GitHub review and rules before issuing a witness', async () => {

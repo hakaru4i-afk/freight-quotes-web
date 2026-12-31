@@ -70,6 +70,10 @@ on:
         description: "После защищённого приёма только №472 выдать одноразовый резерв отправки"
         type: boolean
         default: false
+      owner_472_budget_evidence:
+        description: "Только №472: сверенные показатели квот и SHA-256 исходных наблюдений"
+        type: string
+        default: ''
       owner_472_ack_payload:
         description: "Только курьер №472: оригинальный ответ GitHub и его SHA-256"
         type: string
@@ -89,12 +93,13 @@ jobs:
       github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' &&
       github.ref == 'refs/heads/main' && github.ref_protected &&
       github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
+      inputs.diagnostic_mode != 'owner_472_native_ack_courier' &&
       (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'))
     permissions:
       actions: read
       contents: read
       pull-requests: read
-    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@96953b4db1619f71327be8fec10d0ac24e04b20b
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@ca3ca1f2e3af50a3a386ad7209e41e636fb30cf0
     with:
       surface: isolated-e2e
       budget-profile: isolated-e2e
@@ -1733,6 +1738,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
@@ -1761,34 +1767,46 @@ jobs:
         run: rm -f -- "$RUNNER_TEMP/owner-472-private-reservation.json"
 
   isolated-owner-472-ack-courier:
-    needs: mac-prehost-admission
     if: >-
-      needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
-      (github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' &&
+      github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' &&
       github.repository_id == '1437417858' && github.ref == 'refs/heads/main' && github.ref_protected &&
       github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 &&
       vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.diagnostic_mode == 'owner_472_native_ack_courier' &&
       inputs.owner_task_confirmation == 'CARRY ORIGINAL OWNER 472 ACK' && inputs.source_run_id != '' && inputs.owner_472_ack_payload != '' &&
       inputs.initialize_standard_owner != true && inputs.owner_472_native_dispatch != true && inputs.qa_request == '' &&
-      inputs.second_run_id == '' && inputs.broker_proof == '' && inputs.owner_task_specs == '' && inputs.owner_task_deadline == '')
-    runs-on: ubuntu-24.04
+      inputs.second_run_id == '' && inputs.broker_proof == '' && inputs.owner_task_specs == '' && inputs.owner_task_deadline == '' &&
+      inputs.owner_472_budget_evidence == ''
+    runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
     timeout-minutes: 3
     permissions:
       actions: read
       contents: read
-    env:
-      GITHUB_TOKEN: ${{ github.token }}
-      QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
     steps:
+      - name: Confirm the existing private Mac lane
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = self-hosted
+          test "$RUNNER_OS" = macOS
+          test "$RUNNER_ARCH" = ARM64
+          test "$(id -un)" = freight-qa
+          test "$HOME" = /Users/freight-qa
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          ref: ${{ github.sha }}
+          ref: refs/heads/main
+          fetch-depth: 1
           persist-credentials: false
+      - name: Confirm the exact protected checkout before retaining the response
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
           node-version: '24'
       - name: Retain only the original GitHub response
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
         run: node scripts/release/owner-472-native-transport.mjs courier
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
@@ -1796,3 +1814,6 @@ jobs:
           path: ${{ runner.temp }}/owner-472-original-ack.json
           retention-days: 7
           if-no-files-found: error
+      - name: Remove the local courier response
+        if: always()
+        run: rm -f -- "$RUNNER_TEMP/owner-472-original-ack.json"
