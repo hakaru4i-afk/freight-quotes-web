@@ -77,7 +77,7 @@
         },
         {
           "path": "scripts/release/mac-be-selection-receipt.mjs",
-          "blob": "248821d10358452f7e2e4f38fb78533e1af874fb"
+          "blob": "1da7440cdb9d53a4f8d0ca9b4f85b3c8a7b22237"
         },
         {
           "path": "scripts/release/mac-bootstrap-ref.mjs",
@@ -117,8 +117,8 @@
         }
       ],
       "backendSelection": {
-        "backendSha": "412dd188e31dd515b4c4cfe6ec5ff4296bc4f837",
-        "backendTree": "2ea61efd75ff7f98de97c8b4dd0b2be607b8c846"
+        "backendSha": "3f0821deea66382a66c763d29e810644e9d5ea9c",
+        "backendTree": "3843abc54cc17b38696d4c7e295dfe1bb532b965"
       }
     }
   }

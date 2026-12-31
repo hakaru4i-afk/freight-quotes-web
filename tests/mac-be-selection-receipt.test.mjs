@@ -59,7 +59,7 @@ function fixture({log = nativeLog(), logName = '4_prepare-selection.txt', extraL
     frontend: {baselineSha: frontendSource, mainSha: frontendMain, candidateSha: frontendSource,
       candidateTree: '92c0c8b1c39762292488cfe532e35167a0940c37', integrationSha: null, productionAuthorized: false},
     backend: {baselineSha: '6cddebe066eebe6d1c07876d7349eae9acf023d2', mainSha: preparedMain, candidateSha: synthetic,
-      candidateTree: wrongBackendTree ? '398dfe0737411a71a521be33cf46376c32231b96' : '2ea61efd75ff7f98de97c8b4dd0b2be607b8c846',
+      candidateTree: wrongBackendTree ? '398dfe0737411a71a521be33cf46376c32231b96' : '3843abc54cc17b38696d4c7e295dfe1bb532b965',
       integrationSha: 'b'.repeat(40), productionAuthorized: false},
   }));
   const branch = {name: 'main', protected: true, commit: {sha: frontendMain}};

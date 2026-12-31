@@ -17,8 +17,8 @@ const frontendBaseline = 'fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a';
 const frontendTree = '92c0c8b1c39762292488cfe532e35167a0940c37';
 const backendBaseline = '6cddebe066eebe6d1c07876d7349eae9acf023d2';
 export const macQuickPrBackendSource = Object.freeze({
-  backendSha: '412dd188e31dd515b4c4cfe6ec5ff4296bc4f837',
-  backendTree: '2ea61efd75ff7f98de97c8b4dd0b2be607b8c846',
+  backendSha: '3f0821deea66382a66c763d29e810644e9d5ea9c',
+  backendTree: '3843abc54cc17b38696d4c7e295dfe1bb532b965',
 });
 const successfulJob = 'prepare-selection';
 const otherJobs = [

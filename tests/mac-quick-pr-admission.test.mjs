@@ -42,7 +42,7 @@ test('the source-only witness binds the current merge tree, rules, pair and a fr
     issuerRunId:run.id,observedAt:'2026-12-31T06:01:00Z',expiresAt:'2026-12-31T06:31:00.000Z',
     ref:{...ref,rulesRevision,rulesSha256:macBootstrapRulesDigest(ref)},productionAuthorized:false,
     source:{frontendSha:'8ed499994bbe65f418e6adeafb7d1e67db17efb4',frontendTree:'9ac124b7afd20a92d051da3035583783f1a0250e',
-      backendSha:'412dd188e31dd515b4c4cfe6ec5ff4296bc4f837',backendTree:'2ea61efd75ff7f98de97c8b4dd0b2be607b8c846',
+      backendSha:'3f0821deea66382a66c763d29e810644e9d5ea9c',backendTree:'3843abc54cc17b38696d4c7e295dfe1bb532b965',
       executionSha,executionTree,backendProtectedMainSha:receipt.backendMainSha},
     backendSelection:receipt,
   };
