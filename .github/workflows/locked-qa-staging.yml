@@ -284,7 +284,9 @@ jobs:
         with:
           ref: ${{ github.sha }}
           path: owner467-source/frontend
-          fetch-depth: 0
+          fetch-depth: 1
+          sparse-checkout: /scripts/release/
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:

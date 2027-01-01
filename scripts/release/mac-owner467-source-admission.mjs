@@ -50,8 +50,14 @@ const githubPath='/repos/'+repo;
 const api=token=>route=>readOwner467AuthenticatedJson('https://api.github.com'+githubPath+route,token,fetch);
 
 function git(directory,...args){
-  return execFileSync('git',['--no-replace-objects','-C',directory,...args],
-    {encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:45000,maxBuffer:4*1024*1024}).trim();
+  try {
+    return execFileSync('git',['--no-replace-objects','-C',directory,...args],
+      {encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:45000,maxBuffer:4*1024*1024}).trim();
+  } catch(error) {
+    const phase=args[0]==='fetch'?'GIT_FETCH':args[0]==='ls-remote'?'GIT_LIVE_REF':'GIT_OBJECT';
+    const reason=error?.code==='ETIMEDOUT'?'TIMEOUT':'UNAVAILABLE';
+    throw Error('OWNER467_SOURCE_'+phase+'_'+reason);
+  }
 }
 
 function checkRules(policy,active,explicit){
@@ -69,7 +75,7 @@ function checkRules(policy,active,explicit){
   return macBootstrapRulesRevision(policy);
 }
 
-export async function readSubject({directory,token,draft,read=api(token),explicit=false,gitRead=git}){
+export async function readSubject({directory,token,draft,read=api(token),explicit=false,gitRead=git,prior=null}){
   const pulls='/pulls?'+new URLSearchParams({state:'open',base:'main',head:owner+':'+branch,per_page:'2'});
   const open=await read(pulls);
   check(Array.isArray(open)&&open.length===1&&id(open[0].number)&&open[0].number!==624,'PR_UNIQUE');
@@ -86,8 +92,19 @@ export async function readSubject({directory,token,draft,read=api(token),explici
     [pr.base.sha,pr.head.sha,pr.merge_commit_sha].every(value=>sha.test(value??'')),'PR_REF');
   const origin=gitRead(directory,'remote','get-url','origin');
   check([ 'https://github.com/'+repo, 'https://github.com/'+repo+'.git' ].includes(origin),'ORIGIN');
-  gitRead(directory,'fetch','--no-tags','--no-recurse-submodules','--depth=32','origin','refs/pull/'+number+'/merge');
-  const merge=gitRead(directory,'rev-parse','FETCH_HEAD');
+  const ref='refs/pull/'+number+'/merge';
+  let merge;
+  if(prior===null){
+    // Graph and tree comparisons need commit/tree objects, not historical file bytes.
+    gitRead(directory,'fetch','--no-tags','--no-recurse-submodules','--depth=32','--filter=blob:none','origin',ref);
+    merge=gitRead(directory,'rev-parse','FETCH_HEAD');
+  }else{
+    // Independently read the current exact ref again. The verified graph from
+    // the first fetch is immutable; any changed or ambiguous ref is denied.
+    check(prior.number===number&&prior.merge===pr.merge_commit_sha,'MERGE_REF_DRIFT');
+    check(gitRead(directory,'ls-remote','--exit-code','--refs','origin',ref)===prior.merge+'\t'+ref,'MERGE_LIVE_REF');
+    merge=prior.merge;
+  }
   check(merge===pr.merge_commit_sha&&gitRead(directory,'show','-s','--format=%P',merge)===pr.base.sha+' '+pr.head.sha,
     'MERGE_REF');
   const tree=gitRead(directory,'rev-parse',merge+'^{tree}');
@@ -205,7 +222,7 @@ async function issue(directory,inputs,env){
   }else{
     check(!inputs.bootstrap_selection_run_id&&!inputs.bootstrap_selection_artifact_id,'CONTROLLER_PAIR_UNEXPECTED');
   }
-  check(same(await readSubject({directory,token,draft:true}),subject),'PR_DRIFT');
+  check(same(await readSubject({directory,token,draft:true,prior:subject}),subject),'PR_DRIFT');
   writeFileSync(join(env.RUNNER_TEMP,'mac-prehost-evidence.json'),JSON.stringify({
     kind:witnessKind,scope,subject,controller,runId,pair,observedAt:Date.now(),productionAuthorized:false,
   })+'\n',{mode:0o600,flag:'wx'});
@@ -247,7 +264,7 @@ async function verify(directory,controller,event,env){
   }else{
     check(witness.pair===null,'WITNESS_SCOPE');
   }
-  check(same(await readSubject({directory,token,draft:false}),subject)&&Date.now()<expires&&
+  check(same(await readSubject({directory,token,draft:false,prior:subject}),subject)&&Date.now()<expires&&
     (witness.pair===null||Date.now()<witness.pair.expires),'REVIEW_DRIFT');
   appendFileSync(env.GITHUB_OUTPUT,'merge-sha='+subject.merge+'\nadmission-digest='+artifact.digest+'\n');
 }

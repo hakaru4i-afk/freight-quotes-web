@@ -187,6 +187,8 @@ jobs:
         with:
           ref: ${{ steps.controller.outputs.sha }}
           path: mac-admission-control
+          sparse-checkout: /scripts/release/
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Verify the fresh native source witness
         id: gate

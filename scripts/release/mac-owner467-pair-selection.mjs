@@ -62,7 +62,7 @@ function selectionContext(env, event) {
   return {runId, head: env.GITHUB_SHA, selectionDigest: inputs.selection_sha256, frontendSha: pair.frontendSha};
 }
 
-async function selectedFrontend(directory, context, token) {
+async function selectedFrontend(directory, context, token, prior = null) {
   const verifyMain = async () => {
     const branch = await readOwner467AuthenticatedJson(frontendApi + '/branches/main', token, fetch);
     check(branch?.name === 'main' && branch.protected === true && branch.commit?.sha === context.head, 'FRONTEND_MAIN');
@@ -70,7 +70,7 @@ async function selectedFrontend(directory, context, token) {
   check(git(directory, 'remote', 'get-url', 'origin') === 'https://github.com/' + frontendRepo &&
     git(directory, 'rev-parse', 'HEAD') === context.head, 'FRONTEND_CHECKOUT');
   await verifyMain();
-  const subject = await readSubject({directory, token, draft: true});
+  const subject = await readSubject({directory, token, draft: true, prior});
   check(Object.keys(subject ?? {}).join(',') === subjectKeys.join(',') && subject.base === context.head &&
     subject.head === context.frontendSha && subjectDigest(subject) === context.selectionDigest, 'SELECTION_DIGEST');
   check(sourceScope(directory, subject, context.head) === 'installer', 'SOURCE_SCOPE');
@@ -108,7 +108,7 @@ async function mainSelection(env) {
   setGlobalProxyFromEnv();
   const subject = await selectedFrontend(directory, context, env.GITHUB_TOKEN);
   await verifyBackend(backendToken);
-  const confirmed = await selectedFrontend(directory, context, env.GITHUB_TOKEN);
+  const confirmed = await selectedFrontend(directory, context, env.GITHUB_TOKEN, subject);
   check(JSON.stringify(confirmed) === JSON.stringify(subject), 'FRONTEND_CHANGED');
 
   const receipt = {kind: 'owner467-git-source-selection', productionAuthorized: false, runId: context.runId, subject,

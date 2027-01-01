@@ -444,3 +444,52 @@ test('one-shot Owner init lock proof is isolated, protected and checks distinct 
  for(const required of ["SESSION_USER".toLowerCase()+" <> 'fq_staging_qa_lock'","SECURITY DEFINER SET search_path=pg_catalog","LOCK TABLE freight_qa_rc20261110.settings IN SHARE ROW EXCLUSIVE MODE NOWAIT","LOCK TABLE freight_qa_rc20261110.settings IN ROW EXCLUSIVE MODE NOWAIT","EXCEPTION WHEN lock_not_available","REVOKE ALL ON FUNCTION","GRANT EXECUTE ON FUNCTION"]) assert.ok(sql.includes(required),required);
  assert.doesNotMatch(sql,/GRANT\s+(INSERT|UPDATE|DELETE|ALL)|EXECUTE\s+format\(|INSERT INTO|DELETE FROM|UPDATE freight_/i);
 });
+
+test('Owner467 source transport uses blobless graph and a fresh exact ref without weakening the admission checks', async () => {
+  const {readSubject}=await import('../scripts/release/mac-owner467-source-admission.mjs');
+  const repo={id:1437417858,full_name:'hakaru4i-afk/freight-quotes-web'}, owner={id:349383214,login:'hakaru4i-afk',type:'User'};
+  const branch='draft/owner-intake-existing-broker-v2', ref='refs/pull/625/merge', base='1'.repeat(40), head='2'.repeat(40), merge='3'.repeat(40), tree='4'.repeat(40);
+  const rules=['deletion','non_fast_forward','update'].map(type=>({type}));
+  const policy={id:30958260,enforcement:'active',source:repo.full_name,source_type:'Repository',target:'branch',updated_at:'2027-01-01T08:00:00Z',bypass_actors:[],conditions:{ref_name:{include:['refs/heads/'+branch],exclude:[]}},rules};
+  const native={number:625,state:'open',merged:false,draft:true,user:owner,base:{repo,ref:'main',sha:base},head:{repo,ref:branch,sha:head},merge_commit_sha:merge};
+  const calls=[], reads=[];
+  let current=native, rule=policy, live=merge+'\t'+ref, parents=base+' '+head, headTree=tree;
+  const read=async route=>{
+    reads.push(route);
+    if(route.startsWith('/pulls?'))return [{number:625}];
+    if(route==='/pulls/625')return current;
+    if(route==='/branches/main')return {name:'main',protected:true,commit:{sha:base}};
+    if(route==='/branches/'+encodeURIComponent(branch))return {name:branch,protected:true,commit:{sha:head}};
+    if(route==='/rulesets/30958260')return rule;
+    if(route==='/rules/branches/'+encodeURIComponent(branch))return rules.map(x=>({...x,ruleset_id:30958260,ruleset_source:repo.full_name,ruleset_source_type:'Repository'}));
+    throw Error('unexpected read');
+  };
+  const gitRead=(_directory,...args)=>{
+    calls.push(args);
+    switch(args.join(' ')){
+      case 'remote get-url origin':return 'https://github.com/'+repo.full_name+'.git';
+      case 'fetch --no-tags --no-recurse-submodules --depth=32 --filter=blob:none origin '+ref:return '';
+      case 'rev-parse FETCH_HEAD':return merge;
+      case 'ls-remote --exit-code --refs origin '+ref:return live;
+      case 'show -s --format=%P '+merge:return parents;
+      case 'rev-parse '+merge+'^{tree}':return tree;
+      case 'rev-parse '+head+'^{tree}':return headTree;
+      default:throw Error('unexpected git read');
+    }
+  };
+  const args={directory:'.',token:'fixture',draft:true,read,gitRead,explicit:true};
+  const subject=await readSubject(args);
+  assert.equal(subject.merge,merge);assert.equal(subject.tree,tree);
+  assert.equal(calls.filter(x=>x[0]==='fetch').length,1);
+  calls.length=0;reads.length=0;
+  assert.deepEqual(await readSubject({...args,prior:subject}),subject);
+  assert.ok(calls.some(x=>x[0]==='ls-remote'));assert.ok(!calls.some(x=>x[0]==='fetch'));assert.equal(reads.length,6);
+  for(const wrong of ['','5'.repeat(40)+'\t'+ref,live+'\n'+live,merge+'\trefs/pull/626/merge']){
+    live=wrong;await assert.rejects(readSubject({...args,prior:subject}),/OWNER467_SOURCE_MERGE_LIVE_REF/);
+  }
+  live=merge+'\t'+ref; parents=head+' '+base;
+  await assert.rejects(readSubject({...args,prior:subject}),/OWNER467_SOURCE_MERGE_REF/);parents=base+' '+head;
+  headTree='6'.repeat(40);await assert.rejects(readSubject({...args,prior:subject}),/OWNER467_SOURCE_MERGE_TREE/);headTree=tree;
+  current={...native,merge_commit_sha:'7'.repeat(40)};await assert.rejects(readSubject({...args,prior:subject}),/OWNER467_SOURCE_MERGE_REF_DRIFT/);current=native;
+  rule={...policy,enforcement:'disabled'};await assert.rejects(readSubject({...args,prior:subject}),/OWNER467_SOURCE_FREEZE/);
+});
