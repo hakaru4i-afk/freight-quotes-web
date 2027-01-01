@@ -264,9 +264,13 @@ async function localPreopen(directory,controller,head,read){
   check(base.protected===true&&base.name==='main'&&sha.test(base.commit?.sha??'')&&
     draft.protected===true&&draft.name===branch&&sha.test(draft.commit?.sha??'')&&
     Array.isArray(open)&&open.length===0,'PREOPEN_REFS');
+  // GitHub reports JavaScript/TypeScript under several equivalent language IDs.
+  const languages=Array.isArray(codeql.languages)&&codeql.languages.every(language=>typeof language==='string')
+    ? [...new Set(codeql.languages.map(language=>['javascript','javascript-typescript','typescript'].includes(language)
+      ? 'javascript-typescript':language))].sort() : [];
   check(repoIs(repository)&&repository.visibility==='public'&&repository.permissions?.admin===true&&
-    codeql.state==='configured'&&codeql.runner_type==='standard'&&Array.isArray(codeql.languages)&&
-    same([...codeql.languages].sort(),['actions','javascript','python']),'PREOPEN_CODEQL');
+    codeql.state==='configured'&&codeql.runner_type==='standard'&&
+    same(languages,['actions','javascript-typescript','python']),'PREOPEN_CODEQL');
   check(classic.strict===true&&Array.isArray(classic.checks)&&
     same(classic.checks.map(entry=>[entry.context,entry.app_id]).sort(),
       [['Audit GitHub Actions runtimes',15368],['Round-trip workflow and Pages artifacts',15368]])&&
