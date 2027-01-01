@@ -11,19 +11,43 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   mac-prehost-admission:
-    if: github.event_name == 'pull_request' && github.event.pull_request.number == 624 && github.event.action == 'ready_for_review'
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.number == 624 && github.event.action == 'ready_for_review') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+       github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
+       github.head_ref == 'draft/owner-intake-existing-broker-v2' &&
+       github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
+       github.event.pull_request.draft == false && github.base_ref == 'main' &&
+       github.event.pull_request.base.repo.id == 1437417858 &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.user.login == 'hakaru4i-afk' && github.event.pull_request.user.id == 349383214 &&
+       github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor)
     permissions:
       actions: read
       contents: read
       pull-requests: read
-    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@e30347bab558d567f6c1d29efbecd8178c4930ca
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@697dc1102aaf1ab784217d9e162d05ca3fb107f1
     with:
       surface: quick-pr
       budget-profile: quick-pr
   prevent-public-data-leaks:
+    name: >-
+      ${{ (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+          github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
+          github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
+        (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
+         needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+         needs.mac-prehost-admission.outputs.merge-sha == github.sha)) &&
+       'prevent-public-data-leaks' || 'Publication privacy checks awaiting Mac admission' }}
     needs: mac-prehost-admission
     if: >-
-      always() && !cancelled() && (github.event.pull_request.number != 624 ||
+      always() && !cancelled() && (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+         github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
+         github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
+       (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
+        needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+        needs.mac-prehost-admission.outputs.merge-sha == github.sha)) &&
+      (github.event.pull_request.number != 624 ||
         (needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '')) &&
       (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'))
     runs-on: ubuntu-latest

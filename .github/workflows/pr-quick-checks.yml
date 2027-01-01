@@ -17,6 +17,15 @@ jobs:
       github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' &&
       github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
       (github.event.pull_request.number != 624 || github.event.action == 'ready_for_review') &&
+      (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+         github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
+         github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
+       (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
+        github.event.pull_request.draft == false && github.base_ref == 'main' &&
+        github.event.pull_request.base.repo.id == 1437417858 &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.user.login == 'hakaru4i-afk' && github.event.pull_request.user.id == 349383214 &&
+        github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor)) &&
       ((github.event_name == 'pull_request' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository &&
         github.event.pull_request.user.login == 'hakaru4i-afk') ||
        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected))
@@ -24,14 +33,28 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
-    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@e30347bab558d567f6c1d29efbecd8178c4930ca
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@697dc1102aaf1ab784217d9e162d05ca3fb107f1
     with:
       surface: quick-pr
       budget-profile: quick-pr
   qa-orchestrator-preflight:
     needs: mac-prehost-admission
-    name: QA orchestrator preflight
-    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'))
+    name: >-
+      ${{ (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+          github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
+          github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
+        (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
+         needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+         needs.mac-prehost-admission.outputs.merge-sha == github.sha)) &&
+       'QA orchestrator preflight' || 'QA preflight awaiting Mac admission' }}
+    if: >-
+      needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+      (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+         github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
+         github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
+       (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
+        needs.mac-prehost-admission.outputs.merge-sha == github.sha)) &&
+      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'))
     runs-on: ${{ needs.mac-prehost-admission.outputs.merge-sha != '' && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || 'ubuntu-latest' }}
     timeout-minutes: 3
     steps:
@@ -48,9 +71,21 @@ jobs:
 
   fast-parallel:
     needs: [mac-prehost-admission, qa-orchestrator-preflight]
-    name: Quick checks / ${{ matrix.group }}
+    name: >-
+      ${{ (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+          github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
+          github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
+        (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
+         needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+         needs.mac-prehost-admission.outputs.merge-sha == github.sha)) &&
+       format('Quick checks / {0}', matrix.group) || 'Quick check group awaiting Mac admission' }}
     if: >-
       needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+      (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+         github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
+         github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
+       (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
+        needs.mac-prehost-admission.outputs.merge-sha == github.sha)) &&
       ((github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')))
     strategy:
       fail-fast: false
@@ -237,10 +272,23 @@ jobs:
   fast:
     # Without admission, leave the exact required check missing. GitHub can
     # treat a skipped job with the required name as a successful check.
-    name: ${{ needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && 'Syntax and fast Node tests' || 'Quick checks awaiting Mac admission' }}
+    name: >-
+      ${{ needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+       (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+          github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
+          github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
+        (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
+         needs.mac-prehost-admission.outputs.merge-sha == github.sha)) &&
+       'Syntax and fast Node tests' || 'Quick checks awaiting Mac admission' }}
     needs: [mac-prehost-admission, qa-orchestrator-preflight, fast-parallel, browser-fixture-regression]
     # No checkout or PR-controlled executable in the final aggregation job.
-    if: always() && needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != ''
+    if: >-
+      always() && needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+      (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+         github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
+         github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
+       (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
+        needs.mac-prehost-admission.outputs.merge-sha == github.sha))
     runs-on: ${{ needs.mac-prehost-admission.outputs.merge-sha != '' && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || 'ubuntu-latest' }}
     timeout-minutes: 2
     steps:
@@ -270,8 +318,22 @@ jobs:
 
   browser-fixture-regression:
     needs: [mac-prehost-admission, qa-orchestrator-preflight]
-    name: Targeted browser fixture regression
-    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')
+    name: >-
+      ${{ (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+          github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
+          github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
+        (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
+         needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+         needs.mac-prehost-admission.outputs.merge-sha == github.sha)) &&
+       'Targeted browser fixture regression' || 'Browser fixtures awaiting Mac admission' }}
+    if: >-
+      needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+      (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+         github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
+         github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
+       (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
+        needs.mac-prehost-admission.outputs.merge-sha == github.sha)) &&
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')
     runs-on: ${{ needs.mac-prehost-admission.outputs.merge-sha != '' && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
