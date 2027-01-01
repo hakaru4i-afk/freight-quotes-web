@@ -45,6 +45,22 @@ const guardedSmokeBase='c0756bf7badff36c8d28ceb7babebe15636203ed';
 const guardedSmokePredecessor='6c8ee8ede0a806977e7f4f4752091418aefbb80e';
 const guardedSmokeTest='tests/owner-portal-one-click-release.test.mjs';
 const guardedSmokeControllerFiles=[...guardedBaselineControllerFiles,guardedSmokeTest];
+// Independently approved, exact source-only adoption of existing ordinary
+// release control review. It authorizes no Staging/Production effects.
+const ordinaryBootstrapBase='6e5854098e6fd23506ef3526af44effca7eee014';
+const ordinaryReviewedHead='5bdae2944b506f129a12b6991520c1dfd6624535';
+const ordinaryReviewedTree='96e66e667157ddb042fe289dd211ac974c29c577';
+const ordinaryPriorController='da64f5c1a937991cc13f5bd020dcfc594b637416';
+const ordinaryBootstrapFiles=[controllerPath,'.github/workflows/mac-prehost-admission.yml','scripts/release/mac-prehost-admission.mjs','scripts/release/mac-ordinary-ui-admission.mjs','scripts/release/locked-candidate-source-scope.mjs'];
+const ordinaryCallers=[
+  '.github/actions-runtime-lock.json',
+  '.github/workflows/actions-runtime-policy.yml','.github/workflows/controlled-sh59-publish.yml',
+  '.github/workflows/isolated-qa-oidc-browser.yml','.github/workflows/issue47-staging-check.yml',
+  '.github/workflows/locked-backend-regression.yml','.github/workflows/locked-qa-staging.yml',
+  '.github/workflows/locked-release-readiness.yml','.github/workflows/owner-portal-release.yml',
+  '.github/workflows/owner-three-registers-stage1.yml','.github/workflows/pr-quick-checks.yml',
+  '.github/workflows/qa-publication-security.yml','.github/workflows/release-stabilization.yml',
+];
 const guardedBaselineFiles=Object.freeze({
   '.github/workflows/locked-qa-staging.yml':'6c13dccbd9ccb0ebb1ebba77a7747bba5a6e2135',
   '.github/workflows/owner-portal-release.yml':'4579ab889830de3b903870846cb2ca6080f15a18',
@@ -104,12 +120,15 @@ const repoIs=value=>value?.id===repoId&&value.full_name===repo;
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export const subjectDigest=subject=>createHash('sha256').update(JSON.stringify(subject)).digest('hex');
 const githubPath='/repos/'+repo;
-const transientCodes=new Set(['EAI_AGAIN','ECONNRESET']);
+// Known transient Node/Undici transport failures only. The existing bounded
+// retry applies to read-only GET requests including the response-body stream.
+const transientCodes=new Set(['EAI_AGAIN','ECONNRESET','ETIMEDOUT',
+  'UND_ERR_SOCKET','UND_ERR_CONNECT_TIMEOUT','UND_ERR_HEADERS_TIMEOUT','UND_ERR_BODY_TIMEOUT']);
 const safeError=(phase,detail)=>Error('OWNER467_SOURCE_'+phase+'_'+detail);
 
 function transientReadError(error) {
   for(let depth=0; depth<4&&error; depth++,error=error.cause) {
-    if(error.name==='TimeoutError')return 'TIMEOUT';
+    if(error.name==='TimeoutError'||error.name==='AbortError')return 'TIMEOUT';
     if(transientCodes.has(error.code))return error.code;
     // Fetch wraps transport failures in TypeError. Don't retry validation failures.
     if(error.name!=='TypeError')break;
@@ -268,10 +287,10 @@ function isRetrySuccessor(directory,controller) {
   return git(directory,'show','-s','--format=%P',controller)===retryPredecessor;
 }
 
-function runtimeBindings(directory,base,oldController,controller) {
+function runtimeBindings(directory,base,oldController,controller,files=callerFiles) {
   const workflow='.github/workflows/mac-prehost-admission.yml';
   const from=repo+'/'+workflow+'@'+oldController, to=repo+'/'+workflow+'@'+controller;
-  const [lockPath,...callers]=callerFiles;
+  const [lockPath,...callers]=files;
   const lock=JSON.parse(gitBytes(directory,base,lockPath).toString('utf8'));
   check(Object.hasOwn(lock,from)&&!Object.hasOwn(lock,to),'CUSTODY_RUNTIME_LOCK');
   const digest=createHash('sha256').update(gitBytes(directory,controller,workflow)).digest('hex');
@@ -294,8 +313,22 @@ function isGuardedSmokeSuccessor(directory,controller) {
   return git(directory,'show','-s','--format=%P',controller)===guardedSmokeBase;
 }
 
+function isOrdinaryBootstrapSuccessor(directory,controller) {
+  return git(directory,'show','-s','--format=%P',controller)===ordinaryBootstrapBase;
+}
+
 export function custodyRuntimeBindings(directory,controller) {
   check(sha.test(controller??''),'CUSTODY_CONTROLLER');
+  if(isOrdinaryBootstrapSuccessor(directory,controller)) {
+    check(same(changedPaths(directory,ordinaryBootstrapBase,controller),[...ordinaryBootstrapFiles].sort()),
+      'ORDINARY_BOOTSTRAP_CONTROLLER_SCOPE');
+    check(git(directory,'rev-parse',ordinaryReviewedHead+'^{tree}')===ordinaryReviewedTree,
+      'ORDINARY_BOOTSTRAP_REVIEW_TREE');
+    for(const path of ordinaryBootstrapFiles.filter(path=>path!==controllerPath))
+      check(blob(directory,controller,path)===blob(directory,ordinaryReviewedHead,path),
+        'ORDINARY_BOOTSTRAP_CONTROLLER_FILE');
+    return runtimeBindings(directory,ordinaryReviewedHead,ordinaryPriorController,controller,ordinaryCallers);
+  }
   if(isGuardedSmokeSuccessor(directory,controller)) {
     check(same(changedPaths(directory,guardedSmokeBase,controller),[...guardedSmokeControllerFiles].sort()),
       'GUARDED_SMOKE_CONTROLLER_DELTA');
@@ -461,11 +494,32 @@ function retryTransitionScope(directory,subject,controller,changes) {
   return 'custody-retry-controller';
 }
 
+function ordinaryBootstrapScope(directory,subject,controller,changes) {
+  check(subject.base===ordinaryBootstrapBase,'ORDINARY_BOOTSTRAP_BASE');
+  verifyGuardedMerge(directory,subject);
+  git(directory,'merge-base','--is-ancestor',ordinaryReviewedHead,subject.head);
+  const expected=[...new Set([...changedPaths(directory,ordinaryBootstrapBase,ordinaryReviewedHead),...ordinaryBootstrapFiles])].sort();
+  check(same(changes,expected),'ORDINARY_BOOTSTRAP_SCOPE');
+  const bindings=custodyRuntimeBindings(directory,controller);
+  for(const path of expected) {
+    if(Object.hasOwn(bindings,path)) {
+      check(gitBytes(directory,subject.head,path).equals(Buffer.from(bindings[path])),'ORDINARY_BOOTSTRAP_BINDING');
+    } else {
+      check(blob(directory,subject.head,path)===blob(directory,ordinaryBootstrapFiles.includes(path)?controller:ordinaryReviewedHead,path),
+        'ORDINARY_BOOTSTRAP_PAYLOAD');
+    }
+  }
+  return 'custody-ordinary-bootstrap-source';
+}
+
 export function sourceScope(directory,subject,controller){
   check(sha.test(controller??''),'CONTROLLER');
   git(directory,'merge-base','--is-ancestor',controller,subject.head);
   git(directory,'merge-base','--is-ancestor',subject.base,subject.head);
   const changes=changedPaths(directory,subject.base,subject.merge);
+  if(isOrdinaryBootstrapSuccessor(directory,controller)) {
+    return ordinaryBootstrapScope(directory,subject,controller,changes);
+  }
   const guardedSmoke=isGuardedSmokeSuccessor(directory,controller);
   const guardedBaseline=guardedSmoke||isGuardedBaselineSuccessor(directory,controller);
   if(guardedSmoke&&changes.includes(controllerPath)) {
