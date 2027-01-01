@@ -56,9 +56,9 @@ const ordinaryBootstrapFiles=[controllerPath,'.github/workflows/mac-prehost-admi
 // This exact independently accepted P001 data/control registration is a
 // source-only successor to the actually merged protected control revision.
 const registrationBase='6e5854098e6fd23506ef3526af44effca7eee014';
-const registrationReviewedHead='d5c6035da21bcc43b4081c75564492ffc587d26b';
-const registrationReviewedTree='83a6f90468937c2c7c341a368e99ae971cb1bed9';
-const registrationPriorController='ecd633c35425da570152450bb66338c009664dd7';
+const registrationReviewedHead='1b812fd102c05455fdc78d7ad7d6fddd23017a0b';
+const registrationReviewedTree='11059604d4bc924263db9c229e803b1d288dffbb';
+const registrationPriorController='920aa9265769aef189246db80998a13dc5daf28a';
 const registrationFiles=[controllerPath,inspector,'.github/workflows/mac-prehost-admission.yml','scripts/release/mac-prehost-admission.mjs','scripts/release/mac-ordinary-ui-admission.mjs','scripts/release/locked-candidate-source-scope.mjs','scripts/release/mac-p001-registration-budget.mjs','scripts/release/locked-release.mjs'];
 const registrationData=Object.freeze({
   'release-lock.json':'7e39432d061ffed1c36c9031a2b07cec43667fd3',
