@@ -37,7 +37,8 @@ test('Owner-only release requires the locked pair, backup and verified API befor
  assert.match(workflow,/github.event_name == 'workflow_dispatch'/);
  assert.match(workflow,/deploy-pages:[\s\S]*?runs-on: [^\n]+inputs\.release_runner/);
  assert.match(workflow,/release_runner:[\s\S]*?default: github/);
- assert.match(workflow,/release-tests:\n    if: github.event_name == 'pull_request'\n    runs-on: ubuntu-latest/);
+ assert.match(workflow,/^  mac-prehost-admission:\n[\s\S]*?^    uses: hakaru4i-afk\/freight-quotes-web\/\.github\/workflows\/mac-prehost-admission\.yml@[a-f0-9]{40}\n    with:\n      surface: release\n      budget-profile: release$/m);
+ assert.match(workflow,/^  release-tests:\n    if: needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != '' && \(github.event_name == 'pull_request'\)\n    runs-on: ubuntu-latest\n    needs: mac-prehost-admission$/m);
  assert.match(workflow,/locked-release\.mjs evidence/);
  assert.match(workflow,/locked-release\.mjs publication-backup/);
  assert.match(workflow,/needs\.backup\.result == 'success'/);
