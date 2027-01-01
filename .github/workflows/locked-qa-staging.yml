@@ -1,5 +1,5 @@
 name: Locked QA staging only
-run-name: ${{ inputs.confirmation == 'STAGING ONLY' && inputs.owner_single_task_staging && format('Protected single Owner Staging / {0}', inputs.owner_single_stage_receipt) || 'Locked QA staging only' }}
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.guarded_baseline_receipt != '' && format('Guarded Staging baseline {0} / {1}', inputs.guarded_baseline_apply && 'install' || 'plan', inputs.guarded_baseline_receipt) || inputs.confirmation == 'STAGING ONLY' && inputs.owner_single_task_staging && format('Protected single Owner Staging / {0}', inputs.owner_single_stage_receipt) || 'Locked QA staging only' }}
 on:
   pull_request:
     paths:
@@ -11,6 +11,13 @@ on:
       - 'scripts/release/mac-prehost-admission.mjs'
       - 'tests/mac-owner-single-staging.test.mjs'
       - 'scripts/release/locked-staging.mjs'
+      - 'scripts/release/staging-guarded-baseline-plan.mjs'
+      - 'scripts/release/staging-pages-window*.mjs'
+      - 'scripts/release/staging-qa-pat-window.mjs'
+      - 'tests/staging-qa-pat-window.test.mjs'
+      - 'tests/staging-pages-window*.test.mjs'
+      - 'release/guarded-baseline-bootstrap-review.v1.json'
+      - 'tests/staging-guarded-baseline-plan.test.mjs'
       - 'scripts/release/locked-candidate-source-scope.mjs'
       - 'tests/locked-candidate-source-scope.test.mjs'
       - 'scripts/release/prepare-locked-pair.mjs'
@@ -78,6 +85,14 @@ on:
         description: "Только STAGING ONLY для одной задачи: ID приватного прогона, ID артефакта и SHA-256 ZIP через двоеточие. Для отдельной пары №467 добавьте префикс 467:"
         type: string
         default: ''
+      guarded_baseline_receipt:
+        description: "STAGING ONLY: приватная квитанция первого защищённого базового API (run:artifact:sha256)"
+        type: string
+        default: ''
+      guarded_baseline_apply:
+        description: "STAGING ONLY: установить первый защищённый базовый API и его Staging Pages после проверки квитанции"
+        type: boolean
+        default: false
       isolated_candidate:
         description: "STAGING ONLY or RECOVER STAGING: use the reviewed isolated candidate pin"
         type: boolean
@@ -94,10 +109,280 @@ concurrency:
   group: ${{ github.event_name == 'pull_request' && format('locked-staging-pr-{0}', github.event.pull_request.number) || inputs.confirmation == 'PREPARE SELECTION' && format('locked-source-preparation-{0}', github.run_id) || inputs.confirmation == 'PREPARE STAGING TASK HANDOFF' && inputs.owner_task_staging && 'owner-portal-production-release' || inputs.confirmation == 'PREPARE STAGING TASK HANDOFF' && format('staging-owner-task-handoff-{0}', github.run_id) || inputs.confirmation == 'VERIFY MANUAL STAGING' && format('manual-staging-readback-{0}', github.run_id) || 'owner-portal-production-release' }}
   cancel-in-progress: false
 jobs:
+  plan-guarded-baseline:
+    name: Verify the first guarded Staging baseline plan
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' &&
+      github.repository_id == '1437417858' && github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
+      github.run_attempt == 1 && inputs.confirmation == 'STAGING ONLY' && inputs.guarded_baseline_receipt != '' &&
+      !inputs.guarded_baseline_apply &&
+      inputs.selection_commit == '' && inputs.selection_sha256 == '' && inputs.adopted_pair == '' &&
+      inputs.recovery_run == '' && inputs.recovery_attempt == '' && inputs.storage_inventory_sha256 == '' &&
+      inputs.task_dispatch_digests == '' && inputs.owner_single_stage_receipt == '' &&
+      !inputs.owner_task_staging && !inputs.owner_single_task_staging && !inputs.isolated_candidate &&
+      vars.FREIGHT_QA_BROKER_WINDOW == ''
+    runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
+    timeout-minutes: 10
+    environment:
+      name: isolated-qa
+      deployment: false
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - &guarded-baseline-runner
+        name: Require the existing private Mac before reading evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = self-hosted
+          test "$RUNNER_OS" = macOS
+          test "$RUNNER_ARCH" = ARM64
+          test "$(id -un)" = freight-qa
+      - &guarded-baseline-controller
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          path: guarded-baseline-fe-control
+          fetch-depth: 0
+          persist-credentials: false
+      - &guarded-baseline-node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - &guarded-baseline-review
+        name: Resolve the tracked baseline review
+        id: review
+        env:
+          QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
+        run: node guarded-baseline-fe-control/scripts/release/staging-guarded-baseline-plan.mjs resolve guarded-baseline-fe-control
+      - &guarded-baseline-be-control
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          ref: ${{ steps.review.outputs.issuer }}
+          token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          path: guarded-baseline-be-issuer
+          sparse-checkout: |
+            scripts/release
+            src/transport-application
+          persist-credentials: false
+      - name: Verify the private native receipt and live provider boundary
+        id: plan
+        env: &guarded-baseline-read-credentials
+          GITHUB_TOKEN: ${{ github.token }}
+          BACKEND_QA_READ_TOKEN: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
+          QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir="$(mktemp -d "$RUNNER_TEMP/fq-guarded-baseline.XXXXXXXX")"
+          echo "directory=$dir" >> "$GITHUB_OUTPUT"
+          node guarded-baseline-fe-control/scripts/release/staging-guarded-baseline-plan.mjs plan guarded-baseline-fe-control guarded-baseline-be-issuer "$dir"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: guarded-baseline-install-plan-attempt-1
+          path: ${{ steps.plan.outputs.directory }}/guarded-baseline-install-plan.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Remove the local guarded baseline plan
+        if: always() && steps.plan.outputs.directory != ''
+        env:
+          PLAN_DIRECTORY: ${{ steps.plan.outputs.directory }}
+        run: |
+          set -euo pipefail
+          case "$PLAN_DIRECTORY" in
+            "$RUNNER_TEMP"/fq-guarded-baseline.*) rm -r -- "$PLAN_DIRECTORY" ;;
+            *) exit 1 ;;
+          esac
+  reserve-guarded-baseline-pages:
+    name: Reserve the guarded Staging Pages window
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' &&
+      github.repository_id == '1437417858' && github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
+      github.run_attempt == 1 && inputs.confirmation == 'STAGING ONLY' && inputs.guarded_baseline_receipt != '' &&
+      inputs.guarded_baseline_apply && vars.FREIGHT_QA_BROKER_WINDOW == ''
+    runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
+    timeout-minutes: 3
+    environment:
+      name: github-pages
+      deployment: false
+    permissions:
+      actions: read
+      deployments: read
+      pages: read
+      contents: read
+    steps:
+      - *guarded-baseline-runner
+      - *guarded-baseline-controller
+      - *guarded-baseline-node
+      - name: Verify the live native Pages reservation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node guarded-baseline-fe-control/scripts/release/staging-pages-window.mjs reserve
+  apply-guarded-baseline:
+    name: Install the first guarded Staging API
+    needs: reserve-guarded-baseline-pages
+    if: >-
+      needs.reserve-guarded-baseline-pages.result == 'success' &&
+      github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' &&
+      github.repository_id == '1437417858' && github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
+      github.run_attempt == 1 && inputs.confirmation == 'STAGING ONLY' && inputs.guarded_baseline_receipt != '' &&
+      inputs.guarded_baseline_apply && vars.FREIGHT_QA_BROKER_WINDOW == ''
+    runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
+    timeout-minutes: 15
+    environment:
+      name: isolated-qa
+      deployment: false
+    permissions:
+      actions: read
+      deployments: read
+      pages: read
+      contents: read
+    outputs:
+      state: ${{ steps.state.outputs.artifact-id }}
+    steps:
+      - *guarded-baseline-runner
+      - *guarded-baseline-controller
+      - *guarded-baseline-node
+      - *guarded-baseline-review
+      - *guarded-baseline-be-control
+      - &guarded-baseline-fe-candidate
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ steps.review.outputs.frontend }}
+          path: guarded-baseline-fe-candidate
+          fetch-depth: 0
+          persist-credentials: false
+      - &guarded-baseline-be-candidate
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          ref: ${{ steps.review.outputs.backend }}
+          token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          path: guarded-baseline-be-candidate
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Staging API once and verify provider read-back
+        id: install
+        env: *guarded-baseline-read-credentials
+        run: |
+          set -euo pipefail
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          command -v gtar >/dev/null
+          printf '%s\n' /opt/homebrew/bin /usr/local/bin >> "$GITHUB_PATH"
+          umask 077
+          dir="$(mktemp -d "$RUNNER_TEMP/fq-guarded-baseline.XXXXXXXX")"
+          echo "directory=$dir" >> "$GITHUB_OUTPUT"
+          node guarded-baseline-fe-control/scripts/release/staging-guarded-baseline-plan.mjs apply guarded-baseline-fe-control guarded-baseline-be-issuer "$dir" guarded-baseline-fe-candidate guarded-baseline-be-candidate
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        id: guarded-pages-package
+        with:
+          name: guarded-baseline-staging-pages-attempt-1
+          path: ${{ steps.install.outputs.directory }}/pages
+          retention-days: 1
+          include-hidden-files: true
+      - name: Recheck closed epoch, provider identity and exact Pages package
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BACKEND_QA_READ_TOKEN: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
+          QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
+          GUARDED_PAGES_ARTIFACT_ID: ${{ steps.guarded-pages-package.outputs.artifact_id }}
+        run: node guarded-baseline-fe-control/scripts/release/staging-guarded-baseline-plan.mjs before-pages guarded-baseline-fe-control guarded-baseline-be-issuer "${{ steps.install.outputs.directory }}" guarded-baseline-fe-candidate guarded-baseline-be-candidate
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        id: state
+        with:
+          name: guarded-baseline-install-state-attempt-1
+          path: |
+            ${{ steps.install.outputs.directory }}/guarded-baseline-install-state.json
+            ${{ steps.install.outputs.directory }}/guarded-baseline-pages-handoff.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Retain the one-shot submission record if installation did not finish
+        if: failure() && steps.install.outputs.directory != ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: guarded-baseline-submit-unresolved-attempt-1
+          path: ${{ steps.install.outputs.directory }}/provider-submit-once.json
+          if-no-files-found: ignore
+          retention-days: 7
+  publish-guarded-baseline-pages:
+    name: Publish the guarded Staging Pages package
+    needs: apply-guarded-baseline
+    if: needs.apply-guarded-baseline.result == 'success' && needs.apply-guarded-baseline.outputs.state != '' && github.run_attempt == 1
+    runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
+    timeout-minutes: 5
+    environment: github-pages
+    permissions:
+      actions: read
+      deployments: read
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - *guarded-baseline-runner
+      - *guarded-baseline-controller
+      - *guarded-baseline-node
+      - &guarded-baseline-state-download
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          artifact-ids: ${{ needs.apply-guarded-baseline.outputs.state }}
+          path: guarded-baseline-state
+      - name: Verify native installation handoff and unchanged Production bytes
+        env:
+          QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node guarded-baseline-fe-control/scripts/release/staging-guarded-baseline-plan.mjs pages-handoff guarded-baseline-fe-control _ guarded-baseline-state
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        timeout-minutes: 2
+        with:
+          artifact_name: guarded-baseline-staging-pages-attempt-1
+          timeout: '85000'
+  verify-guarded-baseline:
+    name: Verify the guarded Staging API and Pages
+    needs: [apply-guarded-baseline, publish-guarded-baseline-pages]
+    if: needs.publish-guarded-baseline-pages.result == 'success' && github.run_attempt == 1
+    runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
+    timeout-minutes: 5
+    environment:
+      name: isolated-qa
+      deployment: false
+    permissions:
+      actions: read
+      deployments: read
+      pages: read
+      contents: read
+    steps:
+      - *guarded-baseline-runner
+      - *guarded-baseline-controller
+      - *guarded-baseline-node
+      - *guarded-baseline-review
+      - *guarded-baseline-be-control
+      - *guarded-baseline-fe-candidate
+      - *guarded-baseline-be-candidate
+      - *guarded-baseline-state-download
+      - name: Re-attest exact active guarded API and Pages pair
+        env: *guarded-baseline-read-credentials
+        run: node guarded-baseline-fe-control/scripts/release/staging-guarded-baseline-plan.mjs finalize guarded-baseline-fe-control guarded-baseline-be-issuer guarded-baseline-state guarded-baseline-fe-candidate guarded-baseline-be-candidate
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: guarded-staging-baseline-installed-attempt-1
+          path: guarded-baseline-state/guarded-baseline-installed.json
+          if-no-files-found: error
+          retention-days: 1
   mac-prehost-admission:
     # The retained Owner467 source-only PR uses the exact Mac quick-pr receipt.
     # Its static staging contract tests run in the gated Mac quick check below; no live inventory here.
     if: >-
+      inputs.guarded_baseline_receipt == '' && !inputs.guarded_baseline_apply &&
       !(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
         github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2') &&
       (github.event_name != 'pull_request' || github.event.pull_request.number != 624 || github.event.action == 'ready_for_review') && (
@@ -138,6 +423,8 @@ jobs:
         run: node --test tests/locked-candidate-source-scope.test.mjs
       - name: Test admission of the exact single Owner Staging package
         run: node --test tests/mac-owner-single-staging.test.mjs
+      - name: Test the guarded Staging baseline and Pages window
+        run: node --test tests/staging-guarded-baseline-plan.test.mjs tests/staging-pages-window.test.mjs tests/staging-pages-window-inventory.test.mjs tests/staging-qa-pat-window.test.mjs
       - name: Read-only complete live production inventory preflight (no credentials or deployment)
         run: node --input-type=module -e 'import {captureRoot} from "./scripts/release/locked-staging.mjs"; console.log("LIVE_ROOT_INVENTORY_PASS",(await captureRoot()).size)'
       - name: Verify staging pooler TLS before manual QA probe (no credentials)
@@ -256,6 +543,7 @@ jobs:
           retention-days: 2
   prepare-owner467-selection:
     if: >-
+      inputs.guarded_baseline_receipt == '' && !inputs.guarded_baseline_apply &&
       github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' &&
       github.repository_id == '1437417858' && github.ref == 'refs/heads/main' && github.ref_protected &&
       github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
@@ -498,6 +786,11 @@ jobs:
           FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release/locked-qa-shared-checkpoint.mjs prepare candidate-web "$LOCKED_STAGE_DIR/pages" "$LOCKED_STAGE_DIR/build-proof.json" "$RUNNER_TEMP/qa-checkpoint-pinned.json"
+      - name: Require no exclusive Staging Pages window
+        if: inputs.confirmation == 'STAGING ONLY'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/staging-pages-window.mjs competitor
       - name: Reuse or build and independently read back the existing isolated QA function
         if: inputs.confirmation == 'STAGING ONLY'
         env:
@@ -592,6 +885,10 @@ jobs:
         with:
           artifact-ids: ${{ needs.checkpoint-before-pages.outputs.lease_artifact }}
           path: verified-lease
+      - name: Require no exclusive Staging Pages window
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/staging-pages-window.mjs competitor
       - name: Confirm unchanged production root immediately before Pages deployment
         env:
           FQ_QA_CHECKPOINT_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
@@ -756,6 +1053,10 @@ jobs:
           run-id: ${{ inputs.recovery_run }}
           github-token: ${{ github.token }}
           path: previous-qa
+      - name: Require no exclusive Staging Pages window
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/staging-pages-window.mjs competitor
       - name: Restore and verify QA API, then prepare the previous Pages package
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -794,6 +1095,10 @@ jobs:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: locked-staging-recovery-proof-attempt-${{ github.run_attempt }}
+      - name: Require no exclusive Staging Pages window
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/staging-pages-window.mjs competitor
       - name: Confirm production root immediately before recovery
         run: node scripts/release/locked-staging.mjs verify-rollback-root recovery-proof.json
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

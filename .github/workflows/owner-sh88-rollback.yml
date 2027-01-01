@@ -60,6 +60,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -194,6 +195,10 @@ jobs:
             sleep 10
           done
           exit 1
+      - name: Check the Staging Pages window before restoring Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/staging-pages-window.mjs competitor
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
         id: deployment
         with:
