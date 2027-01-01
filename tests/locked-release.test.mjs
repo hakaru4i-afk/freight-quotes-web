@@ -13,7 +13,8 @@ import {createStagingPair,stagingPairBytes,verifyDownloadedPackage,qaPackageFile
 import {readSchemaVersion, verifyApiEvidence, verifyProductionPackage, verifyAuthContinuity, enableProductionPermanentDelete} from '../scripts/release/locked-release-api.mjs';
 import {requireReadySchema,assertProductionLinkedAwardSchema,migrationPath,validateMigrationContext,migrateProductionLinkedAwardSchema,reviewedMigrationSql} from '../scripts/release/locked-linked-award-schema.mjs';
 import {assertPreservesEntrypoints, bindAttestedStagingReceipt, bindPages, publicationRecord, validateApiProof} from '../scripts/release/locked-release-pages.mjs';
-import {assertTestedBackupSource,cabinetContrastRequired,protectedBackupSafetySource} from '../scripts/release/locked-release.mjs';
+import {assertTestedBackupSource,cabinetContrastRequired,protectedBackupSafetySource,publishedApiSource,releasePlan} from '../scripts/release/locked-release.mjs';
+import {prepareApi} from '../scripts/release/locked-release-api.mjs';
 
 const lock = {frontendSha: 'a'.repeat(40), backendSha: 'b'.repeat(40)};
 const bundle = 'c'.repeat(64);
@@ -46,6 +47,23 @@ test('the quota update must back up with the independently tested protected sour
   assert.equal(protectedBackupSafetySource({...quotaUpdate, frontendSha: lock.frontendSha}), null);
   assert.equal(protectedBackupSafetySource({...quotaUpdate, backendSha: lock.backendSha}), null);
   assert.doesNotThrow(() => assertTestedBackupSource(lock, backupControl));
+});
+
+test('P-001 cannot deploy a new API or inherit a different baseline or backup', () => {
+  const patch = {
+    frontendSha: '77c2b7fe43db050b874de224b2689234a377ae56',
+    backendSha: '6cddebe066eebe6d1c07876d7349eae9acf023d2'
+  };
+  const origin = {...patch,frontendSha:'fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a'};
+  const baseline = {frontendSourceCommit:origin.frontendSha, backendSourceCommit:origin.backendSha,
+    apiFunction:targetFunction(origin),businessVersion:'SH-01.30.92 v'};
+  assert.throws(() => releasePlan(patch, baseline), /P001_SH92_BASELINE_MISMATCH/);
+  assert.throws(() => prepareApi('', '', patch, baseline.businessVersion), /P001_API_REDEPLOY_FORBIDDEN/);
+  assert.equal(protectedBackupSafetySource(patch), protectedBackupSafetySource(origin));
+  assert.throws(() => publishedApiSource({...baseline, frontendSourceCommit:patch.frontendSha}), /P001_PUBLISHED_API_MISMATCH/);
+  const other = {...patch,frontendSha:'e'.repeat(40)};
+  assert.equal(releasePlan(other,baseline).function,targetFunction(other));
+  assert.throws(() => publishedApiSource({...baseline,frontendPatch:{id:'P-001'}}), /UNREVIEWED_FRONTEND_PATCH/);
 });
 
 test('only an exact successful protected backup with real restore allows deployment', () => {

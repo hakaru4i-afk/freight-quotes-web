@@ -2,7 +2,7 @@ import {copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFile
 import {execFileSync} from 'node:child_process';
 import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {project, readLock, readCurrentSite, requireCheck, sha64, targetFunction} from './locked-release.mjs';
+import {apiSourceFor, isP001, project, readLock, readCurrentSite, requireCheck, sha64, targetFunction} from './locked-release.mjs';
 import {assertProductionLinkedAwardSchema,migrateProductionLinkedAwardSchema} from './locked-linked-award-schema.mjs';
 
 import {ensureRfqSchema} from './locked-rfq-schema.mjs';
@@ -43,6 +43,7 @@ export function enableProductionPermanentDelete(code) {
 }
 
 export function prepareApi(source, workspace, lock, releaseVersion) {
+  requireCheck(!isP001(lock), 'P001_API_REDEPLOY_FORBIDDEN');
   const slug = targetFunction(lock);
   requireCheck(/^SH-\d{2}\.\d{2}\.\d{2} v$/.test(releaseVersion), 'INVALID_API_TARGET_RELEASE');
   const out = join(workspace, 'supabase', 'functions', slug);
@@ -212,18 +213,65 @@ export function deployBody(work, slug) {
   return form;
 }
 
+// Re-read the same deployed package and its provider metadata. Both the
+// original release and the frontend patch use the same verification.
+async function attestApi(management, token, directory, lock, releaseVersion, schemaVersion) {
+  const slug = targetFunction(lock);
+  const headers = {Authorization: 'Bearer ' + token};
+  const options = {cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(12000)};
+  const metadata = async () => {
+    const response = await fetch(management + slug, {...options, headers});
+    requireCheck(response.ok, 'SUPABASE_METADATA_HTTP_' + response.status);
+    return response.json();
+  };
+  const [data, healthResponse, access] = await Promise.all([
+    metadata(),
+    fetch(host + slug + '/health', options),
+    fetch(host + slug + '/api/owner-register-execution?register=remarks', options)
+  ]);
+  requireCheck(healthResponse.ok, 'API_HEALTH_HTTP_' + healthResponse.status);
+  const proof = verifyApiEvidence(lock, releaseVersion, data, await healthResponse.json(), access.status);
+  const body = await fetch(management + slug + '/body', {
+    headers: {...headers, Accept: 'multipart/form-data'}, redirect: 'error', signal: AbortSignal.timeout(30000)
+  });
+  requireCheck(body.ok && body.headers.get('content-type')?.startsWith('multipart/form-data;'), 'PRODUCTION_API_DOWNLOAD_INVALID');
+  await verifyProductionPackage(await body.formData(), directory, proof.apiDeploymentId);
+  const confirmed = await metadata();
+  requireCheck(confirmed.id === data.id && confirmed.version === data.version &&
+    confirmed.slug === data.slug && confirmed.status === 'ACTIVE' && confirmed.verify_jwt === false &&
+    confirmed.ezbr_sha256 === data.ezbr_sha256, 'PRODUCTION_API_CHANGED_DURING_READBACK');
+  requireCheck(await readSchemaVersion(token) === schemaVersion,
+    'PRODUCTION_SCHEMA_CHANGED_DURING_DEPLOY');
+  return {...proof, schemaVersion};
+}
+
 async function publishApi(source, work, resultPath, lock, releaseVersion, token) {
   assertOrdinaryProductionCutover(lock,source);
   requireCheck(!requiresFqR01Schema(source), 'FQ_R01_PRODUCTION_SCHEMA_TRANSITION_NOT_AUTHORIZED');
   requireCheck(token, 'SUPABASE_RELEASE_CREDENTIAL_UNAVAILABLE');
-  const slug = prepareApi(source, work, lock, releaseVersion);
-  verifyEmployeeRoleCatalog(readFileSync(join(work, 'supabase', 'functions', slug, 'index.ts'), 'utf8'));
+  const management = 'https://api.supabase.com/v1/projects/' + project + '/functions/';
+  const headers = {Authorization: 'Bearer ' + token};
+  const baseline = isP001(lock) ? await readCurrentSite() : undefined;
+  const apiSource = apiSourceFor(lock, baseline);
+  const slug = prepareApi(source, work, apiSource, releaseVersion);
+  const directory = join(work, 'supabase', 'functions', slug);
+  const entry = readFileSync(join(directory, 'index.ts'), 'utf8');
+  verifyEmployeeRoleCatalog(entry);
+  if (baseline) {
+    requireCheck(releaseVersion === baseline.businessVersion, 'P001_VERSION_MISMATCH');
+    const proof = await attestApi(management, token, directory, apiSource, releaseVersion, baseline.databaseSchemaVersion);
+    requireCheck(proof.apiDeploymentId === baseline.apiDeploymentId &&
+      proof.apiVersion === baseline.backendApiVersion && proof.apiBundleSha256 === baseline.backendApiBundleSha256,
+    'P001_API_IDENTITY_CHANGED');
+    await verifyLiveAuthContinuity(management, headers, entry);
+    apiSourceFor(lock, await readCurrentSite());
+    writeFileSync(resultPath, JSON.stringify(proof) + '\n', {mode: 0o600});
+    return;
+  }
   const linkedAwardMigration = await migrateProductionLinkedAwardSchema(source, lock, token);
   const rfqSchema = await ensureRfqSchema(source,lock,'production',token);
   const schemaVersion = await readSchemaVersion(token);
   const linkedAwardSchema = await assertProductionLinkedAwardSchema(source, token);
-  const management = 'https://api.supabase.com/v1/projects/' + project + '/functions/';
-  const headers = {Authorization: 'Bearer ' + token};
   const signal = () => AbortSignal.timeout(12000);
   const metadata = async () => {
     const response = await fetch(management + slug, {headers, redirect: 'error', signal: signal()});
@@ -241,27 +289,11 @@ async function publishApi(source, work, resultPath, lock, releaseVersion, token)
   }
   for (let attempt = 0; attempt < 18; attempt++) {
     try {
-      const [data, healthResponse, access] = await Promise.all([
-        metadata(),
-        fetch(host + slug + '/health', {cache: 'no-store', redirect: 'error', signal: signal()}),
-        fetch(host + slug + '/api/owner-register-execution?register=remarks', {cache: 'no-store', redirect: 'error', signal: signal()})
-      ]);
-      requireCheck(healthResponse.ok, 'API_HEALTH_HTTP_' + healthResponse.status);
-      const proof = verifyApiEvidence(lock, releaseVersion, data, await healthResponse.json(), access.status);
-      const body = await fetch(management + slug + '/body', {
-        headers: {...headers, Accept: 'multipart/form-data'}, redirect: 'error', signal: AbortSignal.timeout(30000)
-      });
-      requireCheck(body.ok && body.headers.get('content-type')?.startsWith('multipart/form-data;'), 'PRODUCTION_API_DOWNLOAD_INVALID');
-      await verifyProductionPackage(await body.formData(), join(work, 'supabase', 'functions', slug), proof.apiDeploymentId);
-      const confirmed = await metadata();
-      requireCheck(confirmed?.id === data.id && confirmed.version === data.version && confirmed.ezbr_sha256 === data.ezbr_sha256,
-        'PRODUCTION_API_CHANGED_DURING_READBACK');
-      requireCheck(await readSchemaVersion(token) === schemaVersion, 'PRODUCTION_SCHEMA_CHANGED_DURING_DEPLOY');
-      proof.schemaVersion = schemaVersion;
+      const proof = await attestApi(management, token, directory, lock, releaseVersion, schemaVersion);
       proof.rfqSchema = rfqSchema;
       proof.linkedAwardSchema = linkedAwardSchema;
       proof.linkedAwardMigration = linkedAwardMigration;
-      await verifyLiveAuthContinuity(management,headers,readFileSync(join(work,'supabase','functions',slug,'index.ts'),'utf8'));
+      await verifyLiveAuthContinuity(management,headers,entry);
       writeFileSync(resultPath, JSON.stringify(proof) + '\n', {mode: 0o600});
       console.log('Verified the published API identity and private-route access control.');
       return;

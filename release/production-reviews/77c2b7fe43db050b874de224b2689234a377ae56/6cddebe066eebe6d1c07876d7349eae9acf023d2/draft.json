@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "status": "REVIEW_ONLY",
+  "releaseAuthorized": false,
+  "productionAuthorized": false,
+  "baseWorkflowSha": "6e5854098e6fd23506ef3526af44effca7eee014",
+  "baseline": {
+    "frontendSha": "fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a",
+    "backendSha": "6cddebe066eebe6d1c07876d7349eae9acf023d2",
+    "manifestSha256": "80392ab1afb04f770eadfdeeb02d069ffec2c949bb1324ec3c4be1019fbaa3e7"
+  },
+  "candidate": {
+    "frontendSha": "77c2b7fe43db050b874de224b2689234a377ae56",
+    "backendSha": "6cddebe066eebe6d1c07876d7349eae9acf023d2"
+  },
+  "sourceDelta": [
+    "index.html",
+    "lw-premium-landing-20261108.js",
+    "p001-entry.css",
+    "p001-workspace.jpg"
+  ],
+  "changes": [
+    {
+      "path": "index.html",
+      "before": "100644:1feb9dbf1600b8dc525fa3f4e064f3df6573aa11",
+      "after": "100644:62fb8b837ebb630a04ffe3d7e563e80a0831a92a",
+      "sourceSha256": "b8c10a27c0d07d2c0b920807cf20f26fdda65772642a33c666683ea03af1abc8",
+      "pagesSha256": "725c47e9e9c54ec85852c03bf0ca365f7bd59d9ed041141b6ef1efeeda4eccbe"
+    },
+    {
+      "path": "lw-premium-landing-20261108.js",
+      "before": "100644:dcde81277b8eab08a60314b754d173942e2255f2",
+      "after": "100644:8240e5ba504a553cd39748ffedce592bf6cb81cf",
+      "sourceSha256": "c11171565c861ba2e7f3caf5eb4ed4d330c2e32ff734b5368a6a5f2ea83dce79",
+      "pagesSha256": "c11171565c861ba2e7f3caf5eb4ed4d330c2e32ff734b5368a6a5f2ea83dce79"
+    },
+    {
+      "path": "p001-entry.css",
+      "before": null,
+      "after": "100644:20c204440aa58dd021c74730e8a25dda567c051b",
+      "sourceSha256": "c9d5325aa01f9a7191f2495f62758553618e122bd4d777e14274584459cdb8ed",
+      "pagesSha256": "c9d5325aa01f9a7191f2495f62758553618e122bd4d777e14274584459cdb8ed"
+    },
+    {
+      "path": "p001-workspace.jpg",
+      "before": null,
+      "after": "100644:fcea612d1501fbfb98d55aba461bb4eb074dea36",
+      "sourceSha256": "9a69cda2731de757d741d51b3d6f6b989ec2f80b4e7ac216c234cdec20cce839",
+      "pagesSha256": "9a69cda2731de757d741d51b3d6f6b989ec2f80b4e7ac216c234cdec20cce839"
+    }
+  ],
+  "frontend": {
+    "sha": "77c2b7fe43db050b874de224b2689234a377ae56",
+    "soleParent": "fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a",
+    "tree": "f7f2645b8a4214c363c4e5ed1b8ff3c2011852c9"
+  },
+  "backend": {
+    "sha": "6cddebe066eebe6d1c07876d7349eae9acf023d2",
+    "usesPublishedSource": true,
+    "tree": "8886fa3969e4a919bad739bc717c0e15456a7755",
+    "sourceScope": "CANDIDATE_RETIRED_SOURCE",
+    "protectedMain": "14b839ba1724f8badb01c9140c715710f8c5000d",
+    "verifiedBackupSource": "855aaf4081d3e00a620459d747901369214b80f2"
+  },
+  "apiIdentity": {
+    "function": "freight-api-release-130cf9a38098fadee7fe7dfdfc8e6cbc",
+    "version": 1,
+    "apiDeploymentId": "ooclsrndeygojtofuyte_12af51fe-f401-4df8-a229-b4e1ef5875bb_1",
+    "bundleSha256": "468e0420bc6d3d02a872b4a98c4b130af16933a03782d4d77eb96232a933d631",
+    "databaseSchemaVersion": "20261203192408"
+  },
+  "staging": {
+    "checked": 642,
+    "sourceFrontendSha": "fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a",
+    "sourceBackendSha": "6cddebe066eebe6d1c07876d7349eae9acf023d2",
+    "activeRuntimeReceiptSha256": "223bc22ad2197e5cc56bf6047731ed1c5906e1c58d34b84a4a0327fc0fe9ea32",
+    "frontendParity": false
+  },
+  "localVerification": {
+    "checkedSourceAssets": 905,
+    "verifiedSnapshotAssets": 904,
+    "packageInventory": 908,
+    "releaseTests": 17,
+    "entryBrowserTests": 25
+  },
+  "openChecks": [
+    "MAC_PREHOST_EVIDENCE_NOT_REGISTERED",
+    "CANDIDATE_RETIRED_SOURCE",
+    "P001_STAGING_PARITY_REQUIRED",
+    "PROTECTED_BACKUP_SOURCE_CHANGED_SINCE_QA",
+    "PRODUCTION_REVIEW_MISSING_OR_INVALID_FOR_PAIR",
+    "FRESH_EXACT_PAIR_RUN_NOT_FOUND"
+  ]
+}

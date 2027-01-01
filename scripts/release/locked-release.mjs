@@ -41,10 +41,53 @@ export function readLock(path = 'release-lock.json') {
   return validateLock(JSON.parse(readFileSync(path, 'utf8')));
 }
 
+// P-001 is a four-file patch on the published SH92 tree. Its API was built
+// for the original pair. Never derive an API deployment from the patch SHA.
+const sh92 = Object.freeze({
+  frontendSha: 'fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a',
+  backendSha: '6cddebe066eebe6d1c07876d7349eae9acf023d2'
+});
+const p001Frontend = '77c2b7fe43db050b874de224b2689234a377ae56';
+const sh92Manifest = '55f6028e482a4ac7a3799b985b97108c0af34e397817cb535e7728b881ebd90a';
+export const isP001 = lock => lock.frontendSha === p001Frontend && lock.backendSha === sh92.backendSha;
+
+export function apiSourceFor(lock, baseline) {
+  validateLock(lock);
+  if (lock.frontendSha !== p001Frontend) return lock;
+  requireCheck(isP001(lock) && baseline?.frontendSourceCommit === sh92.frontendSha &&
+    baseline.backendSourceCommit === sh92.backendSha && baseline.businessVersion === 'SH-01.30.92 v' &&
+    baseline.apiFunction === targetFunction(sh92) && digest(JSON.stringify(baseline)) === sh92Manifest,
+  'P001_SH92_BASELINE_MISMATCH');
+  return sh92;
+}
+
+export function publishedApiSource(manifest) {
+  const lock = validateLock({frontendSha: manifest.frontendSourceCommit, backendSha: manifest.backendSourceCommit});
+  if (lock.frontendSha !== p001Frontend) {
+    requireCheck(!manifest.frontendPatch, 'UNREVIEWED_FRONTEND_PATCH');
+    return lock;
+  }
+  const patch = manifest.frontendPatch;
+  requireCheck(isP001(lock) && patch?.id === 'P-001' && patch.baselineSha256 === sh92Manifest &&
+    patch.apiSourceFrontendCommit === sh92.frontendSha && manifest.businessVersion === 'SH-01.30.92 v' &&
+    manifest.apiFunction === targetFunction(sh92) && manifest.backendApiVersion === 1 &&
+    manifest.apiDeploymentId === 'ooclsrndeygojtofuyte_12af51fe-f401-4df8-a229-b4e1ef5875bb_1' &&
+    manifest.backendApiBundleSha256 === '468e0420bc6d3d02a872b4a98c4b130af16933a03782d4d77eb96232a933d631' &&
+    manifest.databaseSchemaVersion === '20261203192408', 'P001_PUBLISHED_API_MISMATCH');
+  return sh92;
+}
+
+export function releasePlan(lock, current) {
+  requireCheck(current.frontendSourceCommit !== lock.frontendSha || current.backendSourceCommit !== lock.backendSha,
+    'EXACT_PAIR_ALREADY_SERVED_VERIFY_PRODUCTION');
+  const source = apiSourceFor(lock, current);
+  return {...lock, function: targetFunction(source),
+    releaseVersion: isP001(lock) ? current.businessVersion : nextVersion(current.businessVersion)};
+}
+
 export function protectedBackupSafetySource(lock) {
   const {frontendSha, backendSha} = validateLock(lock);
-  if (frontendSha === 'fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a' &&
-      backendSha === '6cddebe066eebe6d1c07876d7349eae9acf023d2') {
+  if ((frontendSha === sh92.frontendSha || frontendSha === p001Frontend) && backendSha === sh92.backendSha) {
     return '855aaf4081d3e00a620459d747901369214b80f2';
   }
   return null;
@@ -80,6 +123,12 @@ export async function readCurrentSite(fetcher = fetch) {
   requireCheck(manifest.environment === 'production' && build.environment === 'production' &&
     manifest.businessVersion === build.releaseVersion && manifest.frontendBuild === build.build,
   'LIVE_PAGES_RELEASE_RECEIPT_MISMATCH');
+  if (manifest.frontendPatch || manifest.frontendSourceCommit === p001Frontend) {
+    const source = publishedApiSource(manifest);
+    requireCheck(build.frontendSourceCommit === source.frontendSha && build.backendSourceCommit === source.backendSha &&
+      build.apiFunction === manifest.apiFunction && build.backendApiBundleSha256 === manifest.backendApiBundleSha256,
+    'P001_LIVE_BUILD_BINDING_CHANGED');
+  }
   return manifest;
 }
 
@@ -644,9 +693,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
     switch (process.argv[2]) {
       case 'plan': {
         const current = await readCurrentSite();
-        requireCheck(current.frontendSourceCommit !== lock.frontendSha || current.backendSourceCommit !== lock.backendSha,
-          'EXACT_PAIR_ALREADY_SERVED_VERIFY_PRODUCTION');
-        console.log(JSON.stringify({...lock, function: targetFunction(lock), releaseVersion: nextVersion(current.businessVersion)}));
+        console.log(JSON.stringify(releasePlan(lock, current)));
         break;
       }
       case 'evidence':
