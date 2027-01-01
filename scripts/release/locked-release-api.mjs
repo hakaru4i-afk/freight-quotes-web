@@ -2,7 +2,7 @@ import {copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFile
 import {execFileSync} from 'node:child_process';
 import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {apiSourceFor, isP001, project, readLock, readCurrentSite, requireCheck, sha64, targetFunction} from './locked-release.mjs';
+import {apiSourceFor, isFrontendOnly, project, readLock, readCurrentSite, requireCheck, sha64, targetFunction} from './locked-release.mjs';
 import {assertProductionLinkedAwardSchema,migrateProductionLinkedAwardSchema} from './locked-linked-award-schema.mjs';
 
 import {ensureRfqSchema} from './locked-rfq-schema.mjs';
@@ -43,7 +43,7 @@ export function enableProductionPermanentDelete(code) {
 }
 
 export function prepareApi(source, workspace, lock, releaseVersion) {
-  requireCheck(!isP001(lock), 'P001_API_REDEPLOY_FORBIDDEN');
+  requireCheck(!isFrontendOnly(lock), 'FRONTEND_API_REDEPLOY_FORBIDDEN');
   const slug = targetFunction(lock);
   requireCheck(/^SH-\d{2}\.\d{2}\.\d{2} v$/.test(releaseVersion), 'INVALID_API_TARGET_RELEASE');
   const out = join(workspace, 'supabase', 'functions', slug);
@@ -251,18 +251,19 @@ async function publishApi(source, work, resultPath, lock, releaseVersion, token)
   requireCheck(token, 'SUPABASE_RELEASE_CREDENTIAL_UNAVAILABLE');
   const management = 'https://api.supabase.com/v1/projects/' + project + '/functions/';
   const headers = {Authorization: 'Bearer ' + token};
-  const baseline = isP001(lock) ? await readCurrentSite() : undefined;
-  const apiSource = apiSourceFor(lock, baseline);
+  const current = await readCurrentSite();
+  const baseline = isFrontendOnly(lock) ? current : undefined;
+  const apiSource = apiSourceFor(lock, current);
   const slug = prepareApi(source, work, apiSource, releaseVersion);
   const directory = join(work, 'supabase', 'functions', slug);
   const entry = readFileSync(join(directory, 'index.ts'), 'utf8');
   verifyEmployeeRoleCatalog(entry);
   if (baseline) {
-    requireCheck(releaseVersion === baseline.businessVersion, 'P001_VERSION_MISMATCH');
+    requireCheck(releaseVersion === baseline.businessVersion, 'FRONTEND_VERSION_MISMATCH');
     const proof = await attestApi(management, token, directory, apiSource, releaseVersion, baseline.databaseSchemaVersion);
     requireCheck(proof.apiDeploymentId === baseline.apiDeploymentId &&
       proof.apiVersion === baseline.backendApiVersion && proof.apiBundleSha256 === baseline.backendApiBundleSha256,
-    'P001_API_IDENTITY_CHANGED');
+    'FRONTEND_API_IDENTITY_CHANGED');
     await verifyLiveAuthContinuity(management, headers, entry);
     apiSourceFor(lock, await readCurrentSite());
     writeFileSync(resultPath, JSON.stringify(proof) + '\n', {mode: 0o600});

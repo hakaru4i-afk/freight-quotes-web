@@ -49,19 +49,18 @@ test('the quota update must back up with the independently tested protected sour
   assert.doesNotThrow(() => assertTestedBackupSource(lock, backupControl));
 });
 
-test('P-001 cannot deploy a new API or inherit a different baseline or backup', () => {
+test('a same-backend change without protected review cannot select an API for deployment', () => {
   const patch = {
-    frontendSha: '77c2b7fe43db050b874de224b2689234a377ae56',
+    frontendSha: 'e30df3503b8ec6d5c80009e3351059d057d12ca9',
     backendSha: '6cddebe066eebe6d1c07876d7349eae9acf023d2'
   };
   const origin = {...patch,frontendSha:'fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a'};
   const baseline = {frontendSourceCommit:origin.frontendSha, backendSourceCommit:origin.backendSha,
     apiFunction:targetFunction(origin),businessVersion:'SH-01.30.92 v'};
-  assert.throws(() => releasePlan(patch, baseline), /P001_SH92_BASELINE_MISMATCH/);
-  assert.throws(() => prepareApi('', '', patch, baseline.businessVersion), /P001_API_REDEPLOY_FORBIDDEN/);
-  assert.equal(protectedBackupSafetySource(patch), protectedBackupSafetySource(origin));
-  assert.throws(() => publishedApiSource({...baseline, frontendSourceCommit:patch.frontendSha}), /P001_PUBLISHED_API_MISMATCH/);
-  const other = {...patch,frontendSha:'e'.repeat(40)};
+  assert.throws(() => releasePlan(patch, baseline), /FRONTEND_REVIEW_REQUIRED/);
+  assert.throws(() => releasePlan({...patch,frontendSha:'77c2b7fe43db050b874de224b2689234a377ae56'},baseline), /FRONTEND_REVIEW_REQUIRED/);
+  assert.throws(() => publishedApiSource({...baseline, frontendSourceCommit:patch.frontendSha}), /UNREVIEWED_FRONTEND_PATCH/);
+  const other = {...patch,backendSha:'e'.repeat(40)};
   assert.equal(releasePlan(other,baseline).function,targetFunction(other));
   assert.throws(() => publishedApiSource({...baseline,frontendPatch:{id:'P-001'}}), /UNREVIEWED_FRONTEND_PATCH/);
 });

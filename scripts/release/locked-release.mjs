@@ -1,3 +1,4 @@
+import {manifestIdentity,productionReviewPaths,readProtectedReview} from './a04-release-contract.mjs';
 import {evidenceGroup,verifyGroupProvenance} from './qa-group-evidence.mjs';
 import {verifyReuseRelease} from './qa-reuse-policy.mjs';
 import {createHash} from 'node:crypto';
@@ -41,53 +42,143 @@ export function readLock(path = 'release-lock.json') {
   return validateLock(JSON.parse(readFileSync(path, 'utf8')));
 }
 
-// P-001 is a four-file patch on the published SH92 tree. Its API was built
-// for the original pair. Never derive an API deployment from the patch SHA.
-const sh92 = Object.freeze({
-  frontendSha: 'fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a',
-  backendSha: '6cddebe066eebe6d1c07876d7349eae9acf023d2'
-});
-const p001Frontend = '77c2b7fe43db050b874de224b2689234a377ae56';
-const sh92Manifest = '55f6028e482a4ac7a3799b985b97108c0af34e397817cb535e7728b881ebd90a';
-export const isP001 = lock => lock.frontendSha === p001Frontend && lock.backendSha === sh92.backendSha;
+// A UI-only release is selected by the independently reviewed source contract
+// on the workflow commit. Candidate files, a draft and dispatch inputs cannot
+// select this mode. The same scope is checked again against the actual bytes.
+const generatedStage = ['app.js', 'build-info.json', 'site-status.json'];
+const uiAsset = /^(?:index\.html|lw-premium-landing-20261108\.js|[\w-]+\.(?:css|png|jpe?g|webp))$/;
+const exactKeys = (map, keys) => map && Object.keys(map).sort().join(',') === [...keys].sort().join(',');
 
-export function apiSourceFor(lock, baseline) {
+export function frontendPlan(lock) {
   validateLock(lock);
-  if (lock.frontendSha !== p001Frontend) return lock;
-  requireCheck(isP001(lock) && baseline?.frontendSourceCommit === sh92.frontendSha &&
-    baseline.backendSourceCommit === sh92.backendSha && baseline.businessVersion === 'SH-01.30.92 v' &&
-    baseline.apiFunction === targetFunction(sh92) && digest(JSON.stringify(baseline)) === sh92Manifest,
-  'P001_SH92_BASELINE_MISMATCH');
-  return sh92;
+  const path = productionReviewPaths(lock).contract;
+  const workflowSha = process.env.GITHUB_SHA ?? 'HEAD';
+  requireCheck(workflowSha === 'HEAD' || sha40.test(workflowSha), 'A04_WORKFLOW_IDENTITY_REQUIRED');
+  if (!execFileSync('git', ['ls-tree', workflowSha, '--', path], {encoding:'utf8'}).trim()) return null;
+  const commit = workflowSha === 'HEAD' ? execFileSync('git', ['rev-parse', 'HEAD'], {encoding:'utf8'}).trim() : workflowSha;
+  const review = readProtectedReview(process.cwd(), commit, lock);
+  if (!Object.hasOwn(review, 'frontendOnly')) return null;
+  return validateFrontendPlan(lock, review);
+}
+
+export function validateFrontendPlan(lock, review) {
+  const plan = review?.frontendOnly;
+  requireCheck(plan && review.candidate?.frontendSha === lock.frontendSha &&
+    review.candidate.backendSha === lock.backendSha && review.baseline?.backendSha === lock.backendSha &&
+    sha40.test(review.baseline.frontendSha) && review.baseline.frontendSha !== lock.frontendSha &&
+    sha64.test(review.baseline.manifestSha256) && sha40.test(plan.sourceCommit) &&
+    sha40.test(plan.backupControlSha) && sha40.test(plan.api?.frontendSha) &&
+    plan.api.backendSha === lock.backendSha && plan.api.apiFunction === targetFunction({
+      frontendSha:plan.api.frontendSha, backendSha:lock.backendSha
+    }) && sha64.test(plan.api.backendApiBundleSha256) && Number.isSafeInteger(plan.api.backendApiVersion) &&
+    plan.api.backendApiVersion > 0 && /^\d{14}$/.test(plan.api.databaseSchemaVersion) &&
+    releasePattern.test(plan.api.businessVersion) && new RegExp('^' + project + '_[a-f0-9-]{36}_[1-9][0-9]*$').test(plan.api.apiDeploymentId) &&
+    plan.api.apiDeploymentId.endsWith('_' + plan.api.backendApiVersion),
+    'FRONTEND_REVIEW_IDENTITY_INVALID');
+  const qa = plan.qa;
+  requireCheck(/^[a-f0-9-]{36}$/.test(qa?.id) && Number.isSafeInteger(qa.version) && qa.version > 0 &&
+    [qa.bundle,qa.entrySha256,qa.configSha256].every(hash => sha64.test(hash)) &&
+    qa.project === qaProject && qa.function === qaFunction, 'FRONTEND_QA_IDENTITY_INVALID');
+  const names = Object.keys(plan.root ?? {});
+  const stage = [...names, ...generatedStage];
+  const changedPaths = [...names, ...stage.map(name => 'test/' + name)];
+  requireCheck(names.length > 0 && names.every(name => uiAsset.test(name)) &&
+    exactKeys(plan.stage, stage) && exactKeys(plan.published, names) &&
+    [...Object.values(plan.root), ...Object.values(plan.stage), ...Object.values(plan.published)].every(hash => sha64.test(hash)) &&
+    names.every(name => name === 'index.html' || (plan.root[name] === plan.stage[name] && plan.root[name] === plan.published[name])) &&
+    Array.isArray(review.changes) && review.changes.length === changedPaths.length &&
+    review.changes.every(change => /^100644:[a-f0-9]{40}$/.test(change.after)) &&
+    changedPaths.every(path => review.changes.some(change => change.path === path && change.after && change.after !== change.before)),
+    'FRONTEND_CHANGE_SCOPE_INVALID');
+  return {...plan, baseline:review.baseline};
+}
+
+export const isFrontendOnly = lock => Boolean(frontendPlan(lock));
+
+export function verifyFrontendProjection(lock, baseline, files, plan = frontendPlan(lock)) {
+  requireCheck(plan, 'FRONTEND_REVIEW_REQUIRED');
+  apiSourceFor(lock, baseline, plan);
+  for (const [prefix, projection] of [['',plan.root],['test/',plan.stage]]) {
+    for (const [name, hash] of Object.entries(projection)) {
+      const bytes = files.get(prefix + name);
+      requireCheck(Buffer.isBuffer(bytes) && digest(bytes) === hash, 'FRONTEND_SOURCE_CHANGED:' + prefix + name);
+    }
+  }
+  for (const [path, expected] of Object.entries(baseline.assets)) {
+    if (!path.startsWith('test/') || Object.hasOwn(plan.stage, path.slice(5)) ||
+        path === 'test/active-runtime-pair.json') continue;
+    const bytes = files.get(path);
+    requireCheck(Buffer.isBuffer(bytes) && digest(bytes) === expected, 'FRONTEND_STAGE_CHANGED:' + path);
+  }
+  for (const path of files.keys()) {
+    if (path.startsWith('test/')) requireCheck(Object.hasOwn(baseline.assets, path) ||
+      Object.hasOwn(plan.stage, path.slice(5)), 'FRONTEND_UNEXPECTED_SOURCE_INVENTORY');
+  }
+  const build = JSON.parse(files.get('test/build-info.json'));
+  const status = JSON.parse(files.get('test/site-status.json'));
+  const app = files.get('test/app.js').toString('utf8');
+  requireCheck(/^[a-f0-9]{20}$/.test(build.stagingAssetBuildId) && status.version === build.stagingAssetBuildId &&
+    build.version === status.version && app.includes('currentVersion:"' + status.version + '"') &&
+    build.currentAssetSha256?.['app.js'] === plan.stage['app.js'], 'FRONTEND_STAGE_BUILD_MISMATCH');
+  return plan;
+}
+
+function checkApiIdentity(manifest, plan) {
+  const {frontendSha,backendSha,...identity} = plan.api;
+  requireCheck(manifest?.backendSourceCommit === backendSha && Object.entries(identity)
+    .every(([name, value]) => manifest[name] === value), 'FRONTEND_API_IDENTITY_CHANGED');
+  return {frontendSha,backendSha};
+}
+
+export function apiSourceFor(lock, baseline, plan = frontendPlan(lock)) {
+  validateLock(lock);
+  if (!plan) {
+    requireCheck(!baseline || baseline.backendSourceCommit !== lock.backendSha ||
+      baseline.frontendSourceCommit === lock.frontendSha, 'FRONTEND_REVIEW_REQUIRED');
+    return lock;
+  }
+  requireCheck(baseline?.environment === 'production' && baseline.publicationState === 'PUBLISHED' &&
+    baseline.frontendSourceCommit === plan.baseline.frontendSha &&
+    baseline.backendSourceCommit === lock.backendSha && manifestIdentity(baseline) === plan.baseline.manifestSha256,
+    'FRONTEND_BASELINE_MISMATCH');
+  const source = checkApiIdentity(baseline,plan);
+  const published = publishedApiSource(baseline);
+  requireCheck(source.frontendSha === published.frontendSha && source.backendSha === published.backendSha,
+    'FRONTEND_API_SOURCE_CHANGED');
+  return source;
 }
 
 export function publishedApiSource(manifest) {
   const lock = validateLock({frontendSha: manifest.frontendSourceCommit, backendSha: manifest.backendSourceCommit});
-  if (lock.frontendSha !== p001Frontend) {
-    requireCheck(!manifest.frontendPatch, 'UNREVIEWED_FRONTEND_PATCH');
+  const patch = manifest.frontendPatch;
+  if (!patch) {
+    requireCheck(manifest.apiFunction === targetFunction(lock), 'UNREVIEWED_FRONTEND_PATCH');
     return lock;
   }
-  const patch = manifest.frontendPatch;
-  requireCheck(isP001(lock) && patch?.id === 'P-001' && patch.baselineSha256 === sh92Manifest &&
-    patch.apiSourceFrontendCommit === sh92.frontendSha && manifest.businessVersion === 'SH-01.30.92 v' &&
-    manifest.apiFunction === targetFunction(sh92) && manifest.backendApiVersion === 1 &&
-    manifest.apiDeploymentId === 'ooclsrndeygojtofuyte_12af51fe-f401-4df8-a229-b4e1ef5875bb_1' &&
-    manifest.backendApiBundleSha256 === '468e0420bc6d3d02a872b4a98c4b130af16933a03782d4d77eb96232a933d631' &&
-    manifest.databaseSchemaVersion === '20261203192408', 'P001_PUBLISHED_API_MISMATCH');
-  return sh92;
+  const plan = frontendPlan(lock);
+  requireCheck(plan, 'UNREVIEWED_FRONTEND_PATCH');
+  requireCheck(patch.sourceCommit === plan.sourceCommit &&
+    patch.baselineSha256 === plan.baseline.manifestSha256 && patch.apiSourceFrontendCommit === plan.api.frontendSha &&
+    JSON.stringify(patch.changedAssets) === JSON.stringify(Object.keys(plan.root)) &&
+    Object.entries(plan.published).every(([name, hash]) => manifest.assets?.[name] === hash) &&
+    Object.entries(plan.stage).every(([name, hash]) => manifest.assets?.['test/' + name] === hash),
+    'FRONTEND_PUBLICATION_MISMATCH');
+  return checkApiIdentity(manifest, plan);
 }
 
 export function releasePlan(lock, current) {
   requireCheck(current.frontendSourceCommit !== lock.frontendSha || current.backendSourceCommit !== lock.backendSha,
     'EXACT_PAIR_ALREADY_SERVED_VERIFY_PRODUCTION');
-  const source = apiSourceFor(lock, current);
-  return {...lock, function: targetFunction(source),
-    releaseVersion: isP001(lock) ? current.businessVersion : nextVersion(current.businessVersion)};
+  const plan = frontendPlan(lock);
+  const source = apiSourceFor(lock, current, plan);
+  return {...lock, function: targetFunction(source), releaseVersion: plan ? current.businessVersion : nextVersion(current.businessVersion)};
 }
 
 export function protectedBackupSafetySource(lock) {
   const {frontendSha, backendSha} = validateLock(lock);
-  if ((frontendSha === sh92.frontendSha || frontendSha === p001Frontend) && backendSha === sh92.backendSha) {
+  const plan = frontendPlan(lock);
+  if (plan) return plan.backupControlSha;
+  if (frontendSha === 'fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a' && backendSha === '6cddebe066eebe6d1c07876d7349eae9acf023d2') {
     return '855aaf4081d3e00a620459d747901369214b80f2';
   }
   return null;
@@ -123,11 +214,11 @@ export async function readCurrentSite(fetcher = fetch) {
   requireCheck(manifest.environment === 'production' && build.environment === 'production' &&
     manifest.businessVersion === build.releaseVersion && manifest.frontendBuild === build.build,
   'LIVE_PAGES_RELEASE_RECEIPT_MISMATCH');
-  if (manifest.frontendPatch || manifest.frontendSourceCommit === p001Frontend) {
+  if (manifest.frontendPatch) {
     const source = publishedApiSource(manifest);
     requireCheck(build.frontendSourceCommit === source.frontendSha && build.backendSourceCommit === source.backendSha &&
       build.apiFunction === manifest.apiFunction && build.backendApiBundleSha256 === manifest.backendApiBundleSha256,
-    'P001_LIVE_BUILD_BINDING_CHANGED');
+    'FRONTEND_LIVE_BUILD_BINDING_CHANGED');
   }
   return manifest;
 }
@@ -293,6 +384,9 @@ export function verifyRegressionReceipt(lock, kind, receipt, run, bytes) {
   const expected = kind === 'frontend' ? lock.frontendSha : lock.backendSha;
   requireCheck(receipt.sourceSha === expected && receipt.reportSha256 === digest(bytes), 'REGRESSION_SOURCE_OR_REPORT_MISMATCH:' + kind);
   if (kind === 'frontend') verifyFixtureRepair(lock.frontendSha,receipt.fixtureRepair);
+  if (kind === 'backend' && protectedBackupSafetySource(lock)) {
+    requireCheck(receipt.backupControlSha === protectedBackupSafetySource(lock), 'BACKUP_SAFETY_SOURCE_NOT_ATTESTED');
+  }
 }
 
 // A dispatch can run a newer workflow than the immutable candidate it tests.
@@ -473,7 +567,8 @@ export function fetchEvidence(lock, env, {report = () => {}} = {}) {
     }
     report({kind:'pair',status:'PASS'});
     return Object.fromEntries(Object.entries(runs).map(([kind, run]) => [kind, {
-      runId: String(run.id), attempt: String(run.run_attempt), workflowSha: run.head_sha
+      runId: String(run.id), attempt: String(run.run_attempt), workflowSha: run.head_sha,
+      ...(kind === 'backend' && protectedBackupSafetySource(lock) ? {backupControlSha: backendReceipt.backupControlSha} : {})
     }]));
   } finally {
     rmSync(root, {recursive: true, force: true});
@@ -647,6 +742,10 @@ async function dispatchBackup(env, lock) {
   const trustedWorkflowSha = backupGithubJson('MAIN_REF', repository + '/git/ref/heads/main', token)?.object?.sha;
   requireCheck(sha40.test(trustedWorkflowSha), 'BACKUP_WORKFLOW_SHA_UNAVAILABLE');
   assertTestedBackupSource(lock, trustedWorkflowSha);
+  if (protectedBackupSafetySource(lock)) {
+    const tested = JSON.parse(env.RELEASE_EVIDENCE ?? 'null')?.backend?.backupControlSha;
+    requireCheck(tested === trustedWorkflowSha, 'BACKUP_SAFETY_SOURCE_NOT_ATTESTED');
+  }
   const pause = () => new Promise(done => setTimeout(done, 15000));
   const deadline = Date.now() + 85 * 60 * 1000;
   const launch = runner => {
@@ -683,7 +782,7 @@ async function dispatchBackup(env, lock) {
   requireCheck(validId(job?.id), 'BACKUP_CAPTURE_JOB_MISSING');
   const proof = parseBackupRestoreProof(await downloadBackupJobLog(job.id, token));
   verifyBackup(run, jobs, proof, {id, parent});
-  return {runId: String(id), attempt: String(run.run_attempt), ciphertextSha256: proof.ciphertextSha256};
+  return {runId: String(id), attempt: String(run.run_attempt), workflowSha: run.head_sha, ciphertextSha256: proof.ciphertextSha256};
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
@@ -719,5 +818,3 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
     process.exitCode = 1;
   }
 }
-
-

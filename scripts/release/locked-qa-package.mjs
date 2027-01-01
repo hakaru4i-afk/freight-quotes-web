@@ -2,7 +2,7 @@ import {execFileSync} from 'node:child_process';
 import {copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {checkoutSha} from './locked-evidence-run.mjs';
-import {digest, qaFunction, qaProject, qaRun, requireCheck, sha64} from './locked-release.mjs';
+import {digest, frontendPlan, qaFunction, qaProject, qaRun, requireCheck, sha64} from './locked-release.mjs';
 
 import {requiresRfqSchema,attachIsolatedRfqHealth} from './locked-rfq-schema.mjs';
 
@@ -62,7 +62,23 @@ function qaInput(source, lock) {
 
 export const qaInputSha256 = (source,lock)=>qaInput(source,lock).inputSha256;
 
+// An interface-only update attests the existing isolated deployment. It never
+// rebuilds that deployment with today's recipe or creates a new API version.
+export function existingQaPackage(source, lock) {
+  const plan = frontendPlan(lock);
+  requireCheck(plan && !requiresRfqSchema(source) && !requiresFqR01Schema(source),
+    'QA_UNCHANGED_API_SCOPE_REQUIRED');
+  return {
+    sourceCommit: lock.backendSha, qaInputSha256: qaInputSha256(source,lock),
+    rfqSchemaRequired: false, fqR01SchemaRequired: false,
+    entrySha256: plan.qa.entrySha256, configSha256: plan.qa.configSha256
+  };
+}
+
 export function verifyQaPackageProof(proof, lock, inputSha256, rfqRequired, fqR01Required) {
+  const plan = frontendPlan(lock);
+  if (plan) requireCheck(proof?.entrySha256 === plan.qa.entrySha256 &&
+    proof?.configSha256 === plan.qa.configSha256, 'QA_UNCHANGED_API_DRIFT');
   if(fqR01Required!==undefined)requireCheck(proof?.fqR01SchemaRequired===fqR01Required,'FQ_R01_QA_PROOF_REQUIREMENT_MISMATCH');
   if(rfqRequired!==undefined)requireCheck(proof?.rfqSchemaRequired===rfqRequired,'RFQ_QA_PROOF_REQUIREMENT_MISMATCH');
   requireCheck(proof?.ownerIntakeWorkflowPinsSha256===ownerIntakeWorkflowPinsDigest(reviewedOwnerIntakeWorkflowPins(lock)),

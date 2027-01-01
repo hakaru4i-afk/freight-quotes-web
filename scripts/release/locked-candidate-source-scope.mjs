@@ -26,6 +26,7 @@ const retiredExecutionMarkers=[
   'assignmentArchive','assignmentHistory','renderAssignmentHistory','data-t2-assignment-history',
   'fq-r01-legacy-fence','fqR01SchemaReady',
   'fast-release-policy[.:]','(recommend|normalize|parse)FastRelease[ \t]*\\(',
+  'configure_fast_release','FAST_RELEASE_CLASS_AND_PRIORITY_REQUIRED',
   '/api/fast[-_]release([^a-z0-9_]|$)',
 ];
 const retiredSourceMarkers=[

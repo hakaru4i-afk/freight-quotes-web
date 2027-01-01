@@ -10,9 +10,9 @@ on:
         required: true
     outputs:
       admission-digest:
-        value: ${{ jobs.successor-review.outputs.admission-digest || jobs.bootstrap-review.outputs.admission-digest || jobs.admit.outputs.admission-digest }}
+        value: ${{ jobs.native-source.outputs.admission-digest || jobs.successor-review.outputs.admission-digest || jobs.bootstrap-review.outputs.admission-digest || jobs.admit.outputs.admission-digest }}
       merge-sha:
-        value: ${{ jobs.successor-review.outputs.merge-sha || jobs.bootstrap-review.outputs.merge-sha }}
+        value: ${{ jobs.native-source.outputs.merge-sha || jobs.successor-review.outputs.merge-sha || jobs.bootstrap-review.outputs.merge-sha }}
 permissions:
   actions: read
   contents: read
@@ -200,14 +200,61 @@ jobs:
           set -euo pipefail
           test "$(git -C mac-admission-control rev-parse HEAD)" = "$CONTROL_SHA"
           node mac-admission-control/scripts/release/mac-owner467-source-admission.mjs verify mac-admission-control "$CONTROL_SHA"
+  native-source:
+    name: Verify ordinary source on Mac
+    if: >-
+      github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' &&
+      github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
+      github.run_attempt == 1 && inputs.surface == inputs.budget-profile &&
+      ((inputs.surface == 'quick-pr' && github.event_name == 'pull_request' && github.base_ref == 'main' &&
+        github.event.pull_request.number != 624 && github.head_ref != 'draft/owner-intake-existing-broker-v2' &&
+        github.event.pull_request.head.repo.id == 1437417858 && github.event.pull_request.user.id == 349383214 &&
+        github.event.pull_request.draft == false) ||
+       (inputs.surface == 'locked-release-readiness' && github.ref == 'refs/heads/main' && github.ref_protected &&
+        (github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_run')))
+    runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      admission-digest: ${{ steps.gate.outputs.admission-digest }}
+      merge-sha: ${{ steps.gate.outputs.merge-sha }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.sha }}
+          path: mac-admission-control
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify the native job and its immutable source
+        id: gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ADMISSION_SURFACE: ${{ inputs.surface }}
+          ADMISSION_PROFILE: ${{ inputs.budget-profile }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          test "$(id -un)" = freight-qa
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
+            git -C mac-admission-control -c protocol.version=2 fetch --no-tags --no-recurse-submodules \
+              "https://github.com/$GITHUB_REPOSITORY.git" "refs/pull/$PR_NUMBER/merge"
+            test "$(git -C mac-admission-control rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          fi
+          node mac-admission-control/scripts/release/mac-prehost-admission.mjs source "$ADMISSION_SURFACE" "$ADMISSION_PROFILE" mac-admission-control
   admit:
     name: Verify the exact candidate before hosted jobs
     if: >-
       github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' &&
       github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
-      !(inputs.surface == 'quick-pr' && github.event_name == 'pull_request' &&
-        (github.event.pull_request.number == 624 ||
-         (github.head_ref == 'draft/owner-intake-existing-broker-v2' && github.event.pull_request.head.repo.id == 1437417858))) &&
+      inputs.surface != 'quick-pr' && inputs.surface != 'locked-release-readiness' &&
       ((github.event_name == 'pull_request' && github.base_ref == 'main' &&
         github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.id == 349383214) ||
        (github.ref == 'refs/heads/main' && github.ref_protected &&

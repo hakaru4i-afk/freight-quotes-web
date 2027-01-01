@@ -1,8 +1,8 @@
 import {execFileSync} from 'node:child_process';
-import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {apiSourceFor, digest, isP001, nextVersion, project, publishedApiSource, readCurrentSite, readLock, requireCheck, sha40, sha64, site, targetFunction, validId} from './locked-release.mjs';
+import {apiSourceFor, digest, isFrontendOnly, nextVersion, project, publishedApiSource, readCurrentSite, readLock, requireCheck, sha40, sha64, site, targetFunction, validId, verifyFrontendProjection} from './locked-release.mjs';
 import {readSchemaVersion} from './locked-release-api.mjs';
 import {isP0,promoteP0Root} from './p0-carrier-promotion.mjs';
 import {isA04ProcessCarry,carryA04ProcessRoot,isA04InheritedProcessCarry,carryA04InheritedProcessRoot,needsReviewedProcessCarry,carryReviewedProcessRoot} from './a04-process-carry.mjs';
@@ -42,10 +42,10 @@ export function validateApiProof(lock, proof, releaseVersion, baseline) {
     proof.apiFunction === targetFunction(source) && proof.releaseVersion === releaseVersion &&
     Number.isSafeInteger(proof.apiVersion) && proof.apiVersion > 0 && sha64.test(proof.apiBundleSha256),
   'PAGES_REQUIRES_VERIFIED_EXACT_API');
-  if (isP001(lock)) {
+  if (isFrontendOnly(lock)) {
     requireCheck(releaseVersion === baseline.businessVersion && proof.apiDeploymentId === baseline.apiDeploymentId &&
       proof.apiVersion === baseline.backendApiVersion && proof.apiBundleSha256 === baseline.backendApiBundleSha256 &&
-      proof.schemaVersion === baseline.databaseSchemaVersion, 'P001_API_IDENTITY_CHANGED');
+      proof.schemaVersion === baseline.databaseSchemaVersion, 'FRONTEND_API_IDENTITY_CHANGED');
   }
 }
 
@@ -56,73 +56,99 @@ export function publicationRecord(proof, actions, evidence, backup) {
   requireCheck(validRun(actions) && sha40.test(actions.workflowSha) && validRun(backup) && sha64.test(backup.ciphertextSha256) &&
     ['frontend', 'backend', 'e2e'].every(kind => validRun(evidence?.[kind]) && sha40.test(evidence[kind].workflowSha)),
   'PRODUCTION_ACTION_RECEIPTS_MISSING');
-  return {actions, evidence, backup: {runId: backup.runId, attempt: backup.attempt}};
+  if (evidence.backend.backupControlSha) {
+    requireCheck(sha40.test(backup.workflowSha) && backup.workflowSha === evidence.backend.backupControlSha,
+      'BACKUP_SAFETY_SOURCE_NOT_ATTESTED');
+  }
+  return {actions, evidence, backup: {runId: backup.runId, attempt: backup.attempt,
+    ...(backup.workflowSha ? {workflowSha: backup.workflowSha} : {})}};
 }
 
-const p001Files = Object.freeze({
-  'index.html': 'b8c10a27c0d07d2c0b920807cf20f26fdda65772642a33c666683ea03af1abc8',
-  'lw-premium-landing-20261108.js': 'c11171565c861ba2e7f3caf5eb4ed4d330c2e32ff734b5368a6a5f2ea83dce79',
-  'p001-entry.css': 'c9d5325aa01f9a7191f2495f62758553618e122bd4d777e14274584459cdb8ed',
-  'p001-workspace.jpg': '9a69cda2731de757d741d51b3d6f6b989ec2f80b4e7ac216c234cdec20cce839'
-});
-const p001LiveIndex = '725c47e9e9c54ec85852c03bf0ca365f7bd59d9ed041141b6ef1efeeda4eccbe';
 
-// The protected preflight checks the actual served staging entry, not a local
-// copy of the proposed production files. An old test/ screen blocks release.
-export async function verifyP001Staging(lock, baseline, read = live) {
-  apiSourceFor(lock, baseline);
-  requireCheck(isP001(lock), 'P001_LOCK_REQUIRED');
-  const entry = await read('test/index.html');
-  requireCheck(digest(entry) === baseline.assets['test/index.html'], 'P001_STAGE_ENTRY_CHANGED');
-  const html = entry.toString('utf8');
-  const style = 'p001-entry.css?v=' + p001Files['p001-entry.css'].slice(0, 16);
-  const script = 'lw-premium-landing-20261108.js?v=' + p001Files['lw-premium-landing-20261108.js'].slice(0, 16);
-  requireCheck(html.includes(style) && html.includes(script) && Object.entries(p001Files).every(([name, hash]) =>
-    name === 'index.html' || baseline.assets['test/' + name] === hash), 'P001_STAGING_PARITY_REQUIRED');
-  return verifyStagingInventory(baseline, read);
+// The root manifest still describes the last Production release until promotion.
+// Check the projected Staging inventory against that immutable root, including
+// the freshly generated receipt. An old receipt cannot attest a new screen.
+export async function verifyFrontendStaging(lock, baseline, files, read = live) {
+  const plan = verifyFrontendProjection(lock, baseline, files);
+  return verifyFrontendStageReadback(lock, baseline, files, read, plan);
 }
 
-// Keep the generated SH92 API binding and the existing staging receipt. Build
+export async function verifyFrontendStageReadback(lock, baseline, files, read, plan) {
+  const raw = await read(stageReceiptPath);
+  const stage = Object.fromEntries([...files].filter(([name]) => name.startsWith('test/'))
+    .map(([name, bytes]) => [name.slice(5), bytes]));
+  requireCheck(raw.equals(stagingPairBytes(createStagingPair(lock, plan.qa, stage))),
+    'FRONTEND_STAGE_RECEIPT_MISMATCH');
+  const hashes = {...baseline.assets, [stageReceiptPath]: digest(raw)};
+  for (const [name, hash] of Object.entries(plan.stage)) hashes['test/' + name] = hash;
+  return verifyStagingInventory(baseline, read, hashes);
+}
+
+// Keep the generated production API binding and the attested staging receipt. Build
 // from the verified rollback bytes, never from the stale Git build markers.
 function bindFrontendPatch(files, lock, proof, baseline, publication, now, readSnapshot) {
   validateApiProof(lock, proof, baseline.businessVersion, baseline);
-  const names = Object.keys(p001Files);
-  const expected = new Set([...Object.keys(baseline.assets), ...names, '.nojekyll']);
+  const plan = verifyFrontendProjection(lock, baseline, files);
+  const stage = Object.fromEntries([...files].filter(([name]) => name.startsWith('test/'))
+    .map(([name, bytes]) => [name.slice(5), bytes]));
+  requireCheck(files.get(stageReceiptPath)?.equals(stagingPairBytes(createStagingPair(lock,plan.qa,stage))),
+    'FRONTEND_STAGE_RECEIPT_MISMATCH');
+  const names = Object.keys(plan.root);
+  const stageNames = Object.keys(plan.stage).map(name => 'test/' + name);
+  const expected = new Set([...Object.keys(baseline.assets), ...names, ...stageNames, '.nojekyll']);
   // The process manifest is generated by the protected builder, not a Git asset.
   expected.delete('processes/manifest.json');
   requireCheck(files.size === expected.size && [...files.keys()].every(name => expected.has(name)),
-    'P001_UNEXPECTED_SOURCE_INVENTORY');
-  for (const [name, hash] of Object.entries(p001Files)) {
-    requireCheck(digest(files.get(name)) === hash, 'P001_SOURCE_CHANGED:' + name);
-  }
+    'FRONTEND_UNEXPECTED_SOURCE_INVENTORY');
   const assets = {...baseline.assets};
   for (const [name, hash] of Object.entries(baseline.assets)) {
     const bytes = readSnapshot(name);
-    requireCheck(digest(bytes) === hash, 'P001_SNAPSHOT_CHANGED:' + name);
+    if (name === stageReceiptPath || stageNames.includes(name)) {
+      continue;
+    }
+    requireCheck(digest(bytes) === hash, 'FRONTEND_SNAPSHOT_CHANGED:' + name);
     if (names.includes(name)) continue;
     if (name.startsWith('test/')) {
-      requireCheck(files.get(name).equals(bytes), 'P001_STAGE_CHANGED:' + name);
+      requireCheck(files.get(name).equals(bytes), 'FRONTEND_STAGE_CHANGED:' + name);
     } else {
       files.set(name, bytes);
     }
   }
-  const original = readSnapshot('index.html').toString('utf8');
-  const html = original.replace(/lw-premium-landing-20261108\.js\?v=[a-f0-9]+/,
-    'lw-premium-landing-20261108.js?v=' + p001Files['lw-premium-landing-20261108.js'].slice(0, 16))
-    .replace('</head>', '<link rel="stylesheet" href="./p001-entry.css?v=' + p001Files['p001-entry.css'].slice(0, 16) + '"></head>');
-  requireCheck(digest(html) === p001LiveIndex, 'P001_ENTRYPOINT_CHANGED');
-  files.set('index.html', Buffer.from(html));
-  for (const name of names) assets[name] = digest(files.get(name));
+  if (names.includes('index.html')) {
+    // Use the reviewed source only for the public entry changes. The live
+    // entry retains the generated production API and build cache bindings.
+    let html = readSnapshot('index.html').toString('utf8');
+    for (const name of names.filter(name => /\.(?:css|js)$/.test(name))) {
+      const escaped = name.replaceAll('.', '\\.');
+      const reference = new RegExp('([./]' + escaped + '\\?v=)[a-f0-9]+', 'g');
+      const cache = plan.published[name].slice(0,16);
+      const matches = [...html.matchAll(reference)];
+      requireCheck(matches.length <= 1, 'FRONTEND_DUPLICATE_ENTRYPOINT');
+      if (matches.length) html = html.replace(reference, (_, prefix) => prefix + cache);
+      else {
+        requireCheck(name.endsWith('.css') && !Object.hasOwn(baseline.assets,name), 'FRONTEND_ENTRYPOINT_UNKNOWN');
+        html = html.replace('</head>', '<link rel="stylesheet" href="./' + name + '?v=' + cache + '"></head>');
+      }
+    }
+    files.set('index.html', Buffer.from(html));
+  }
+  for (const name of names) {
+    requireCheck(digest(files.get(name)) === plan.published[name], 'FRONTEND_ENTRYPOINT_CHANGED:' + name);
+  }
+  for (const name of [...names, ...stageNames, stageReceiptPath]) {
+    if (name.startsWith('test/')) requireCheck(files.get(name).equals(readSnapshot(name)), 'FRONTEND_STAGE_CHANGED:' + name);
+    assets[name] = digest(files.get(name));
+  }
   const manifest = {...baseline, ...publication, publishedAt: now.toISOString(), assets,
     frontendSourceCommit: lock.frontendSha,
-    frontendPatch: {id: 'P-001', apiSourceFrontendCommit: proof.frontendSha,
-      baselineSha256: digest(JSON.stringify(baseline)), changedAssets: names}};
+    frontendPatch: {sourceCommit: plan.sourceCommit, apiSourceFrontendCommit: proof.frontendSha,
+      baselineSha256: plan.baseline.manifestSha256, changedAssets: names}};
   files.set(manifestName, Buffer.from(JSON.stringify(manifest, null, 2) + '\n'));
   return manifest;
 }
 
 export function bindPages(files, lock, proof, baseline, currentStatus, publication, now = new Date(), notes, readSnapshot, readBaselineSource) {
-  if (isP001(lock)) return bindFrontendPatch(files, lock, proof, baseline, publication, now, readSnapshot);
+  if (isFrontendOnly(lock)) return bindFrontendPatch(files, lock, proof, baseline, publication, now, readSnapshot);
   if(isA04ProcessCarry(lock))carryA04ProcessRoot(files,lock,baseline,readSnapshot);
   else if(isA04InheritedProcessCarry(lock,baseline))carryA04InheritedProcessRoot(files,lock,baseline,readSnapshot);
   else if(!isP0(lock)&&needsReviewedProcessCarry(files,baseline))carryReviewedProcessRoot(files,baseline,readSnapshot,readBaselineSource);
@@ -264,6 +290,22 @@ function writePages(out, files) {
   }
 }
 
+function stagingFilesFromSnapshot(out) {
+  const stage = {};
+  const collect = prefix => {
+    for (const entry of readdirSync(join(out,prefix), {withFileTypes:true})) {
+      const name = prefix + '/' + entry.name;
+      if (entry.isDirectory()) collect(name);
+      else {
+        requireCheck(entry.isFile(), 'ROLLBACK_STAGING_ASSET_UNSAFE');
+        stage[name] = digest(readFileSync(join(out,name)));
+      }
+    }
+  };
+  collect('test');
+  return stage;
+}
+
 async function verifyRollback(out) {
   const root = await captureRoot();
   const expected = readFileSync(join(out, manifestName));
@@ -272,7 +314,10 @@ async function verifyRollback(out) {
   // New standard release snapshots carry the verified generated staging pair.
   // Legacy one-time recovery artifacts may predate it; do not pretend they did.
   const preservedStage = join(out, stageReceiptPath);
-  if(existsSync(preservedStage)) requireCheck((await live(stageReceiptPath)).equals(readFileSync(preservedStage)), 'ROLLBACK_STAGING_PAIR_NOT_RESTORED');
+  if (existsSync(preservedStage)) {
+    const stage = stagingFilesFromSnapshot(out);
+    await verifyStagingInventory(previous, live, stage);
+  }
   const apiFunction = previous.apiFunction ?? 'freight-api';
   requireCheck(/^freight-api(?:-release-[a-f0-9]{32})?$/.test(apiFunction), 'ROLLBACK_API_FUNCTION_INVALID');
   const health = await fetch(legacyApi.replace(/freight-api$/, () => apiFunction) + '/health', {
@@ -298,7 +343,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
       requireCheck(!execFileSync('git', ['-C', source, 'status', '--porcelain', '--untracked-files=no'], {encoding: 'utf8'}).trim(), 'PAGES_SOURCE_MODIFIED');
       const files = readFiles(source);
       if (mode !== 'offline') assertPreservesEntrypoints(files.get('index.html').toString('utf8'), await liveIndex());
-      if (isP001(lock) && mode === 'preflight') await verifyP001Staging(lock, await readCurrentSite());
+      if (isFrontendOnly(lock) && mode === 'preflight') await verifyFrontendStaging(lock, await readCurrentSite(), files);
       if (mode === 'package') {
         const proof = JSON.parse(readFileSync(proofPath, 'utf8'));
         const [baseline, status] = await Promise.all([readCurrentSite(), currentHistory()]);

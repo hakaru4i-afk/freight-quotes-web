@@ -16,6 +16,10 @@ jobs:
         ${{ (github.event_name == 'pull_request' && github.event.action == 'ready_for_review' && github.event.pull_request.number != 624 && github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2') && format('fq-owner467-sequential-{0}', github.sha) || format('fq-ci-independent-{0}-{1}-{2}', github.run_id, github.run_attempt, 'mac-prehost-admission') }}
       queue: max
     if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+       github.head_ref != 'draft/owner-intake-existing-broker-v2' && github.base_ref == 'main' &&
+       github.event.pull_request.draft == false && github.event.pull_request.head.repo.id == 1437417858 &&
+       github.event.pull_request.user.id == 349383214 && github.actor_id == '349383214' && github.triggering_actor == github.actor) ||
       (github.event_name == 'pull_request' && github.event.pull_request.number == 624 && github.event.action == 'ready_for_review') ||
       (github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
        github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
@@ -41,7 +45,8 @@ jobs:
         ${{ (github.event_name == 'pull_request' && github.event.action == 'ready_for_review' && github.event.pull_request.number != 624 && github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2') && format('fq-owner467-sequential-{0}', github.sha) || format('fq-ci-independent-{0}-{1}-{2}', github.run_id, github.run_attempt, 'audit') }}
       queue: max
     name: >-
-      ${{ (github.event.pull_request.number != 624 || needs.mac-prehost-admission.outputs.admission-digest != '') &&
+      ${{ needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+       needs.mac-prehost-admission.outputs.merge-sha == github.sha &&
        (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
           github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
           github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
@@ -51,7 +56,8 @@ jobs:
        'Audit GitHub Actions runtimes' || 'Runtime audit awaiting Mac admission' }}
     needs: mac-prehost-admission
     if: >-
-      always() && !cancelled() && (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+      always() && !cancelled() && needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+      needs.mac-prehost-admission.outputs.merge-sha == github.sha && (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
          github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
          github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
        (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
@@ -59,7 +65,7 @@ jobs:
         needs.mac-prehost-admission.outputs.merge-sha == github.sha)) &&
       (github.event.pull_request.number != 624 ||
         (needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != ''))
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -85,7 +91,8 @@ jobs:
         ${{ (github.event_name == 'pull_request' && github.event.action == 'ready_for_review' && github.event.pull_request.number != 624 && github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2') && format('fq-owner467-sequential-{0}', github.sha) || format('fq-ci-independent-{0}-{1}-{2}', github.run_id, github.run_attempt, 'artifacts') }}
       queue: max
     name: >-
-      ${{ (github.event.pull_request.number != 624 || needs.mac-prehost-admission.outputs.admission-digest != '') &&
+      ${{ needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+       needs.mac-prehost-admission.outputs.merge-sha == github.sha &&
        (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
           github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
           github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
@@ -95,7 +102,8 @@ jobs:
        'Round-trip workflow and Pages artifacts' || 'Artifact round-trip awaiting Mac admission' }}
     needs: [mac-prehost-admission, audit]
     if: >-
-      always() && !cancelled() && needs.audit.result == 'success' && (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+      always() && !cancelled() && needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+      needs.mac-prehost-admission.outputs.merge-sha == github.sha && needs.audit.result == 'success' && (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
          github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
          github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
        (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
@@ -103,7 +111,7 @@ jobs:
         needs.mac-prehost-admission.outputs.merge-sha == github.sha)) &&
       (github.event.pull_request.number != 624 ||
         (needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != ''))
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
     timeout-minutes: 5
     steps:
       - name: Create isolated samples
@@ -173,4 +181,3 @@ jobs:
           done
           test ! -e "$RUNNER_TEMP/readback-pages/.hidden"
           echo 'Workflow and Pages artifact bytes verified'
-

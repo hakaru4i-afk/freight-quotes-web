@@ -387,6 +387,7 @@ jobs:
         id: backup
         env:
           BACKEND_RELEASE_TOKEN: ${{ secrets.BACKEND_RELEASE_TOKEN_V2 }}
+          RELEASE_EVIDENCE: ${{ needs.verify.outputs.evidence }}
           RELEASE_BACKUP_RUNNER: ${{ inputs.backup_runner || 'auto' }}
         run: node scripts/release/locked-release.mjs publication-backup
 

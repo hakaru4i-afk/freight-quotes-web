@@ -1,7 +1,7 @@
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {join,dirname,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {digest,ghJson,qaProject,qaFunction,requireCheck} from './locked-release.mjs';
+import {digest,frontendPlan,ghJson,isFrontendOnly,qaProject,qaFunction,readCurrentSite,requireCheck,verifyFrontendProjection} from './locked-release.mjs';
 import {readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
 import {assertQaBeforeDeploy,captureQaRollback,openRollback,qaRollbackProvider,requiresHistoricalQaRegion,requiresQaStagingRollback,restoreQaApi,sealRollback} from './locked-qa-rollback.mjs';
 import {requireGuardedStorageRollback} from './locked-qa-protected-storage-rollback.mjs';
@@ -9,10 +9,14 @@ import {captureQaPages,packageQaRecovery,verifyQaRecoveredPages,verifyRootFiles,
 import {attestCurrentManualPublication,captureManualPublication,verifyManualPackage,verifyManualPublication} from './locked-qa-manual-staging.mjs';
 import {task25} from './locked-qa-task25.mjs';
 import {checkoutSha,runReceipt,readJson} from './locked-evidence-run.mjs';
-import {captureRoot, stagingFiles, live} from './locked-pages-assets.mjs';
+import {captureRoot, readFiles, stagingFiles, live} from './locked-pages-assets.mjs';
 export {captureRoot, stagingFiles, rootInventory, live} from './locked-pages-assets.mjs';
 import {preflightQaSchema,attestQaApi,attestRuntime,verifyDownloadedPackage,createStagingPair,stagingIdentityAssets,stagingPairFile,stagingPairBytes} from './locked-qa-runtime.mjs';
-import {buildQaApi,qaInputSha256,verifyQaPackageProof} from './locked-qa-package.mjs';
+import {buildQaApi,existingQaPackage,qaInputSha256,verifyQaPackageProof} from './locked-qa-package.mjs';
+import {verifyFrontendStaging} from './locked-release-pages.mjs';
+import {verifyExpectedDeployment} from './locked-qa-provenance.mjs';
+import {requireReviewedBuilderInput} from './a04-release-contract.mjs';
+import {tree} from './production-promotion-audit.mjs';
 import {assertCandidateRuntimeScope,assertCandidateSourceScope} from './locked-candidate-source-scope.mjs';
 
 import {requiresRfqSchema,reviewedRfqSql,validateRfqStagingContext} from './locked-rfq-schema.mjs';
@@ -24,6 +28,7 @@ export async function packageStage(candidate,out,receipt,lock){
  checkoutSha(candidate,lock.frontendSha,{cleanPath:'test'});
  assertCandidateSourceScope(candidate,lock.frontendSha,'frontend');
  const root=await captureRoot(),stage=stagingFiles(candidate);
+ if (isFrontendOnly(lock)) verifyFrontendProjection(lock,JSON.parse(root.get(manifestName)),readFiles(candidate));
  mkdirSync(out);
  for(const [name,bytes] of [...root,...stage,['.nojekyll',Buffer.alloc(0)]]){
   const dest=join(out,name);mkdirSync(dirname(dest),{recursive:true});writeFileSync(dest,bytes);
@@ -57,6 +62,7 @@ function assertQaFallbackRuntimeScope(snapshot) {
 
 export async function deployQa(api,lock,proof,token,snapshot,origin){
  requireCheck(token,'QA_PROVIDER_CREDENTIAL_REQUIRED');
+ requireCheck(!isFrontendOnly(lock),'FRONTEND_API_REDEPLOY_FORBIDDEN');
  requireCheck(requiresQaStagingRollback(lock),'QA_ROLLBACK_PAIR_REQUIRED');
  const entry=readFileSync(join(api,'index.ts'));
  requireCheck(proof.sourceCommit===lock.backendSha&&digest(entry)===proof.entrySha256&&
@@ -95,13 +101,28 @@ export async function deployQa(api,lock,proof,token,snapshot,origin){
 async function planQaRollback(source,api,snapshotFile,pages,lock,env){
  requireCheck(requiresQaStagingRollback(lock),'QA_ROLLBACK_PAIR_REQUIRED');
  assertCandidateSourceScope(source,lock.backendSha,'backend');
- const proof=buildQaApi(source,api,lock);
+ const proof=isFrontendOnly(lock) ? existingQaPackage(source,lock) : buildQaApi(source,api,lock);
  const token=env.SUPABASE_ACCESS_TOKEN;
  requireCheck(token,'QA_PROVIDER_CREDENTIAL_REQUIRED');
  const snapshot=await captureQaRollback(qaRollbackProvider(provider,token),proof);
+ if (isFrontendOnly(lock)) {
+  verifyExpectedDeployment(frontendPlan(lock).qa, snapshot.previous);
+  requireCheck(snapshot.health.backendSha===lock.backendSha &&
+   digest(Buffer.from(snapshot.files['index.ts'],'base64'))===proof.entrySha256 &&
+   digest(Buffer.from(snapshot.files['deno.json'],'base64'))===proof.configSha256,
+   'QA_UNCHANGED_API_DRIFT');
+ }
  assertQaFallbackRuntimeScope(snapshot);
  assertCandidateSourceScope(source,snapshot.health.backendSha,'backend');
  snapshot.pages=await captureQaPages(snapshot);
+ if (isFrontendOnly(lock)) {
+  const baseline=await readCurrentSite();
+  const pair=snapshot.pages.pair;
+  requireCheck(pair.frontendSha===baseline.frontendSourceCommit &&
+   digest(stagingPairBytes(pair))===baseline.assets['test/'+stagingPairFile] &&
+   Object.entries(snapshot.pages.assets).every(([path,hash])=>baseline.assets[path]===hash),
+   'FRONTEND_ROLLBACK_BASELINE_CHANGED');
+ }
  assertCandidateSourceScope('.',snapshot.pages.pair.frontendSha,'frontend');
  const origin=runReceipt(lock,'qa-staging');
  requireGuardedStorageRollback(proof,snapshot,{origin});
@@ -126,8 +147,12 @@ async function prepareStagingApi(source,api,receipt,lock,env,snapshotFile) {
  const snapshot=openRollback(readFileSync(snapshotFile),origin,env.SUPABASE_ACCESS_TOKEN);
  requireCheck(snapshot.manualStaging?.scope==='manual-staging-publication','MANUAL_STAGING_PUBLICATION_PROOF_MISSING');
  const proof=verifyQaPackageProof(snapshot.planned,lock,input,rfqRequired,fqR01Required);
- // deployQa reuses an already identical provider package without a POST.
- const deployment=await deployQa(api,lock,proof,env.SUPABASE_ACCESS_TOKEN,snapshot,origin);
+ // A UI update has no authority to deploy or restore an Edge Function.
+ const deployment=isFrontendOnly(lock)
+   ? await attestQaApi(lock,proof,env.SUPABASE_ACCESS_TOKEN,{
+       id:snapshot.previous.id,version:snapshot.previous.version,bundle:snapshot.previous.ezbr_sha256})
+   : await deployQa(api,lock,proof,env.SUPABASE_ACCESS_TOKEN,snapshot,origin);
+ if (isFrontendOnly(lock)) await verifyAnonymousDenial(lock);
  writeFileSync(receipt,JSON.stringify({...runReceipt(lock,'qa-staging'),package:proof,deployment,manualStaging:snapshot.manualStaging,rfqSchema:{required:rfqRequired,verified:rfqRequired,mode:'isolated-runtime'},fqR01Schema:{required:fqR01Required,verified:fqR01Required,mode:'isolated-runtime'}})+'\n',{flag:'wx',mode:0o600});
 }
 
@@ -150,6 +175,7 @@ async function verifyStagingApi(frontend,source,receipt,output,lock,env) {
  const proof=verifyQaPackageProof(build.package,lock,qaInputSha256(source,lock),requiresRfqSchema(source),requiresFqR01Schema(source));
  const runtime=await attestRuntime(lock,frontend,proof,env.SUPABASE_ACCESS_TOKEN,build.deployment);
  const manualStaging=await verifyManualPublication(frontend,build.manualStaging,env.SUPABASE_ACCESS_TOKEN);
+ if (isFrontendOnly(lock)) await verifyFrontendStaging(lock,await readCurrentSite(),readFiles(frontend));
  writeFileSync(output,JSON.stringify({...runtime,...run,package:proof,manualStaging,generatedAt:runtime.observedAt})+'\n',{flag:'wx',mode:0o600});
 }
 
@@ -161,6 +187,15 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
   checkoutSha(b,lock.frontendSha,{cleanPath:'test'});
   assertCandidateSourceScope(a,lock.backendSha,'backend');
   assertCandidateSourceScope(b,lock.frontendSha,'frontend');
+  const baseline=await readCurrentSite();
+  if (isFrontendOnly(lock)) {
+   requireReviewedBuilderInput({workflowRoot:process.cwd(),workflowSha:process.env.GITHUB_SHA,source:b,
+    before:tree(b,baseline.frontendSourceCommit),after:tree(b,lock.frontendSha),manifest:baseline,lock});
+   verifyFrontendProjection(lock,baseline,readFiles(b));
+  } else {
+   requireCheck(lock.backendSha!==baseline.backendSourceCommit || lock.frontendSha===baseline.frontendSourceCommit,
+    'FRONTEND_REVIEW_REQUIRED');
+  }
   const catalogToken=process.env.FREIGHT_ISOLATED_CANDIDATE_LOCK==='true' ? process.env.FQ_TASK25_DB_READ_TOKEN||'' : undefined;
   console.log('ISOLATED_QA_SCHEMA_PREFLIGHT_PASS',JSON.stringify(await preflightQaSchema(a,process.env.SUPABASE_ACCESS_TOKEN,{lock,catalogToken})));
  }
@@ -190,7 +225,14 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
   assertCandidateSourceScope('.',snapshot.pages?.pair?.frontendSha,'frontend');
   await assertRecoverablePages(snapshot.pages,lock);
   verifyRootFiles(await captureRoot(),snapshot.pages.root);
-  const restored=await restoreQaApi(qaRollbackProvider(provider,token),snapshot,{origin});
+  let restored;
+  if (isFrontendOnly(lock)) {
+   const previous=snapshot.previous;
+   await attestQaApi(lock,snapshot.planned,token,{id:previous.id,version:previous.version,bundle:previous.ezbr_sha256});
+   restored=previous;
+  } else {
+   restored=await restoreQaApi(qaRollbackProvider(provider,token),snapshot,{origin});
+  }
   const receipt=await packageQaRecovery(snapshot.pages,restored,c);
   writeFileSync(d,JSON.stringify(receipt)+'\n',{flag:'wx'});
   console.log('QA_PREVIOUS_API_AND_SCHEMA_VERIFIED',restored.version);

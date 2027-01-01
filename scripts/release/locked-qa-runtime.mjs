@@ -10,7 +10,7 @@ import {task25FullRequested} from './locked-qa-task25-mode.mjs';
 import {legacyQaSchemaQuery} from './locked-qa-legacy-schema.mjs';
 import {findStagingProof, verifyExpectedDeployment} from './locked-qa-provenance.mjs';
 import {verifyScoringPair,verifyServedScoring} from './locked-offer-scoring.mjs';
-import {digest, qaFunction, qaProject, qaRun, requireCheck, sha64, stagingUrl} from './locked-release.mjs';
+import {digest, frontendPlan, qaFunction, qaProject, qaRun, requireCheck, sha64, stagingUrl} from './locked-release.mjs';
 import {ownerSingleIntakeScope,readOwnerSingleIntakeLock,readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
 import {attestSelectedManualPublication} from './locked-qa-manual-staging.mjs';
 import {assertCandidateSourceScope} from './locked-candidate-source-scope.mjs';
@@ -74,8 +74,10 @@ export async function verifyDownloadedHashes(form, proof, metadata) {
 }
 
 // Read independent assets concurrently; any mismatch still blocks attestation.
-export async function verifyServedAssets(frontend, read = request) {
+export async function verifyServedAssets(frontend, read = request, lock) {
   const names = ['index.html', 'app.js', 'style.css'];
+  const plan = lock && frontendPlan(lock);
+  if (plan) names.push(...Object.keys(plan.stage).filter(name => !names.includes(name)));
   const entries = await Promise.all(names.map(async name => {
     const url = new URL(name, stagingUrl);
     url.searchParams.set('locked-qa', String(Date.now()));
@@ -150,6 +152,8 @@ export async function attestQaApi(lock, proof, token, expectedDeployment, read =
   requireCheck(metadata.slug === qaFunction && metadata.status === 'ACTIVE' && metadata.verify_jwt === false &&
     Number.isSafeInteger(metadata.version) && metadata.version > 0 && sha64.test(metadata.ezbr_sha256) &&
     typeof metadata.id === 'string' && /^[a-f0-9-]{36}$/.test(metadata.id), 'SERVED_QA_API_PROVIDER_PROOF_MISSING');
+  const plan = frontendPlan(lock);
+  if (plan) verifyExpectedDeployment(plan.qa, metadata);
   if (expectedDeployment) verifyExpectedDeployment(expectedDeployment, metadata);
   const [deployed, health] = await Promise.all([
     read(management + '/body', {...headers, Accept: 'multipart/form-data'}),
@@ -214,7 +218,7 @@ export async function attestRuntime(lock, frontend, proof, token, expectedDeploy
   checkoutSha(frontend, lock.frontendSha, {cleanPath: 'test'});
   const [deployment, servedHashes] = await Promise.all([
     attestQaApi(lock, proof, token, expectedDeployment),
-    verifyServedAssets(frontend)
+    verifyServedAssets(frontend, request, lock)
   ]);
   const activeRuntimePair = await verifyActiveStagingPair(frontend,lock,deployment,servedHashes);
   return {...lock, function: qaFunction, version: deployment.version, bundle: deployment.bundle, deployment,activeRuntimePair,

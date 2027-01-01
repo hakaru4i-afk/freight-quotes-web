@@ -161,6 +161,8 @@ jobs:
 
   backup-safety:
     needs: mac-prehost-admission
+    outputs:
+      tested_sha: ${{ steps.tested.outputs.sha }}
     if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk')
     environment: isolated-qa
     runs-on: ubuntu-24.04
@@ -321,9 +323,22 @@ jobs:
               sys.exit('STORAGE_WRITE_BACKUP_GATE_TEST_NOT_PASSED')
           print('STORAGE_WRITE_BACKUP_GATE_REQUIRED_TESTS_PASS', len(required))
           PYTEST
+      - name: Bind the tested controller after backup and recovery checks
+        id: tested
+        working-directory: ${{ steps.lock.outputs.backup_control == steps.lock.outputs.backend && 'candidate' || 'backup-control' }}
+        env:
+          BACKUP_CONTROL_SHA: ${{ steps.lock.outputs.backup_control }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$BACKUP_CONTROL_SHA"
+          git diff --exit-code HEAD --
+          if [[ "$BACKUP_CONTROL_SHA" == '14b839ba1724f8badb01c9140c715710f8c5000d' ]]; then
+            python3 -B -m unittest tests.test_backup_maintenance.Tests.test_snapshot_locks_both_multipart_catalogs_or_refuses_the_lease
+          fi
+          echo "sha=$BACKUP_CONTROL_SHA" >> "$GITHUB_OUTPUT"
 
   schema-transition:
-    needs: mac-prehost-admission
+    needs: [mac-prehost-admission, backup-safety]
     if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk')
     environment: isolated-qa
     runs-on: ubuntu-24.04-arm
@@ -457,6 +472,8 @@ jobs:
         run: node ../scripts/release/run-locked-backend-integration.mjs . shipment-list-read-integration.mjs
       - name: Bind the fresh schema report and immutable QA build inputs to the lock
         working-directory: .
+        env:
+          TESTED_BACKUP_CONTROL_SHA: ${{ needs.backup-safety.outputs.tested_sha }}
         run: |
           output=$(mktemp -d)
           mkdir -p "$output/evidence"
