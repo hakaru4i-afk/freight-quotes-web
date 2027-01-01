@@ -55,5 +55,8 @@ test('production root drift blocks recovery before packaging',async()=>{
 test('recovery job accepts the original artifact explicitly and republishes only after API recovery',()=>{
  const yml=readFileSync('.github/workflows/locked-qa-staging.yml','utf8');
  assert.match(yml,/name: locked-staging-api-rollback-attempt-\$\{\{ inputs.recovery_attempt \}\}\s+run-id: \$\{\{ inputs.recovery_run \}\}/);
- assert.match(yml,/rollback-pages:[\s\S]*needs: rollback-api[\s\S]*verify-rollback-root[\s\S]*actions\/deploy-pages[\s\S]*verify-rollback-pages/);
+ const rollback=yml.match(/^  rollback-pages:\n([\s\S]*)/m)?.[1]||'';
+ assert.match(rollback,/^    needs: \[mac-prehost-admission, rollback-api\]$/m);
+ assert.match(rollback,/^    if: always\(\) && needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != '' && needs\.rollback-api\.result == 'success'$/m);
+ assert.match(rollback,/verify-rollback-root[\s\S]*actions\/deploy-pages[\s\S]*verify-rollback-pages/);
 });

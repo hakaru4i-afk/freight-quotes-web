@@ -13,10 +13,24 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   mac-prehost-admission:
+    # Source-only Owner PR: one queued job at a time; keep independent lanes unchanged.
+    concurrency:
+      group: >-
+        ${{ (github.event_name == 'pull_request' && github.event.action == 'ready_for_review' && github.event.pull_request.number != 624 && github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2') && format('fq-owner467-sequential-{0}', github.sha) || format('fq-ci-independent-{0}-{1}-{2}', github.run_id, github.run_attempt, 'mac-prehost-admission') }}
+      queue: max
     if: >-
       github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' &&
       github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
       (github.event.pull_request.number != 624 || github.event.action == 'ready_for_review') &&
+      (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+         github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
+         github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
+       (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
+        github.event.pull_request.draft == false && github.base_ref == 'main' &&
+        github.event.pull_request.base.repo.id == 1437417858 &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.user.login == 'hakaru4i-afk' && github.event.pull_request.user.id == 349383214 &&
+        github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor)) &&
       ((github.event_name == 'pull_request' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository &&
         github.event.pull_request.user.login == 'hakaru4i-afk') ||
        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected))
@@ -24,14 +38,33 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
-    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@e30347bab558d567f6c1d29efbecd8178c4930ca
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@eb3193a79c23beb95c9358586632b425dbeeb51f
     with:
       surface: quick-pr
       budget-profile: quick-pr
   qa-orchestrator-preflight:
+    # Source-only Owner PR: one queued job at a time; keep independent lanes unchanged.
+    concurrency:
+      group: >-
+        ${{ (github.event_name == 'pull_request' && github.event.action == 'ready_for_review' && github.event.pull_request.number != 624 && github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2') && format('fq-owner467-sequential-{0}', github.sha) || format('fq-ci-independent-{0}-{1}-{2}', github.run_id, github.run_attempt, 'qa-orchestrator-preflight') }}
+      queue: max
     needs: mac-prehost-admission
-    name: QA orchestrator preflight
-    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'))
+    name: >-
+      ${{ (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+          github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
+          github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
+        (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
+         needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+         needs.mac-prehost-admission.outputs.merge-sha == github.sha)) &&
+       'QA orchestrator preflight' || 'QA preflight awaiting Mac admission' }}
+    if: >-
+      needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+      (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+         github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
+         github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
+       (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
+        needs.mac-prehost-admission.outputs.merge-sha == github.sha)) &&
+      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'))
     runs-on: ${{ needs.mac-prehost-admission.outputs.merge-sha != '' && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || 'ubuntu-latest' }}
     timeout-minutes: 3
     steps:
@@ -39,6 +72,24 @@ jobs:
         with:
           ref: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
           persist-credentials: false
+      - name: Ensure exact complete Mac test working tree
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        env:
+          EXPECTED_MERGE: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_MERGE"
+          if test "$(git config --bool --get core.sparseCheckout || true)" = true || git ls-files -t | awk '$1=="S"{found=1} END{exit !found}'; then
+            git sparse-checkout disable
+            git config --local core.sparseCheckout false
+            git config --local core.sparseCheckoutCone false
+            git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
+            git ls-files -z | git update-index --no-skip-worktree -z --stdin
+          fi
+          git ls-files -t | awk '$1=="S"{bad=1} END{exit(bad?1:0)}'
+          git diff --quiet --ignore-submodules -- .
+          test "$(git rev-parse HEAD)" = "$EXPECTED_MERGE"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
@@ -47,10 +98,27 @@ jobs:
         run: node --test tests/qa-dependency-planner.test.mjs tests/qa-orchestration-rehearsal.test.mjs tests/weekly-qa-diagnostic.test.mjs tests/locked-owner-candidate-phases.test.mjs
 
   fast-parallel:
+    # Source-only Owner PR: one queued job at a time; keep independent lanes unchanged.
+    concurrency:
+      group: >-
+        ${{ (github.event_name == 'pull_request' && github.event.action == 'ready_for_review' && github.event.pull_request.number != 624 && github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2') && format('fq-owner467-sequential-{0}', github.sha) || format('fq-ci-independent-{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, 'fast-parallel', matrix.group) }}
+      queue: max
     needs: [mac-prehost-admission, qa-orchestrator-preflight]
-    name: Quick checks / ${{ matrix.group }}
+    name: >-
+      ${{ (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+          github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
+          github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
+        (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
+         needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+         needs.mac-prehost-admission.outputs.merge-sha == github.sha)) &&
+       format('Quick checks / {0}', matrix.group) || 'Quick check group awaiting Mac admission' }}
     if: >-
       needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+      (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+         github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
+         github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
+       (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
+        needs.mac-prehost-admission.outputs.merge-sha == github.sha)) &&
       ((github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')))
     strategy:
       fail-fast: false
@@ -64,6 +132,24 @@ jobs:
           ref: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Ensure exact complete Mac test working tree
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        env:
+          EXPECTED_MERGE: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_MERGE"
+          if test "$(git config --bool --get core.sparseCheckout || true)" = true || git ls-files -t | awk '$1=="S"{found=1} END{exit !found}'; then
+            git sparse-checkout disable
+            git config --local core.sparseCheckout false
+            git config --local core.sparseCheckoutCone false
+            git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
+            git ls-files -z | git update-index --no-skip-worktree -z --stdin
+          fi
+          git ls-files -t | awk '$1=="S"{bad=1} END{exit(bad?1:0)}'
+          git diff --quiet --ignore-submodules -- .
+          test "$(git rev-parse HEAD)" = "$EXPECTED_MERGE"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
@@ -177,6 +263,9 @@ jobs:
       - name: Validate release and evidence contracts before acceptance
         if: matrix.group == 'release' && (steps.scope.outputs.scope == 'full')
         run: node --test --test-concurrency=2 tests/locked-release.test.mjs tests/locked-staging.test.mjs tests/isolated-qa-acceptance.test.mjs tests/locked-qa-package.test.mjs tests/locked-qa-task25-route.test.mjs tests/locked-qa-task25-fixtures.test.mjs tests/task25-security-rehearsal.test.mjs tests/task25-full-package.test.mjs tests/locked-qa-task25.test.mjs tests/task25-qa-transport.test.mjs tests/task25-exclusive-window.test.mjs tests/qa-task25-live-probe.test.mjs tests/qa-task25-readback-diagnostic.test.mjs tests/qa-owner-create-fixture.test.mjs tests/qa-task25-continuation.test.mjs tests/production-promotion-audit.test.mjs tests/sh87-root-cabinets.test.mjs
+      - name: Verify remaining locked Staging source contracts for Owner 467 source-only admission
+        if: matrix.group == 'release' && github.event_name == 'pull_request' && github.event.pull_request.number != 624 && github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2'
+        run: node --test --test-concurrency=2 tests/locked-qa-rollback.test.mjs tests/locked-qa-pages-rollback.test.mjs tests/locked-qa-checkpoint-lease.test.mjs tests/locked-qa-owner-init.test.mjs tests/locked-qa-storage-readback.test.mjs tests/locked-qa-task-handoff.test.mjs tests/isolated-owner-task-handoff.test.mjs tests/manual-staging-owner-access.test.mjs scripts/release/owner-472-native-transport.test.mjs tests/locked-candidate-source-scope.test.mjs tests/mac-owner-single-staging.test.mjs
       - name: Verify monotonic production release notifications
         if: matrix.group == 'release'
         run: node --test tests/release-banner-monotonic.test.mjs
@@ -235,12 +324,24 @@ jobs:
         run: node --test --test-concurrency=2 tests/owner-all-registers-lifecycle.test.mjs tests/owner-answer-filters.test.mjs tests/owner-chatgpt-handoff.test.mjs tests/owner-register-publication.test.mjs tests/owner-workflow-lifecycle.test.mjs tests/process-model-diff.test.mjs tests/qa019-owner-registers-readable.test.mjs
 
   fast:
+    # Source-only Owner PR: one queued job at a time; keep independent lanes unchanged.
+    concurrency:
+      group: >-
+        ${{ (github.event_name == 'pull_request' && github.event.action == 'ready_for_review' && github.event.pull_request.number != 624 && github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2') && format('fq-owner467-sequential-{0}', github.sha) || format('fq-ci-independent-{0}-{1}-{2}', github.run_id, github.run_attempt, 'fast') }}
+      queue: max
     # Without admission, leave the exact required check missing. GitHub can
     # treat a skipped job with the required name as a successful check.
-    name: ${{ needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && 'Syntax and fast Node tests' || 'Quick checks awaiting Mac admission' }}
+    name: >-
+      ${{ needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+       (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+          github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
+          github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
+        (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
+         needs.mac-prehost-admission.outputs.merge-sha == github.sha)) &&
+       'Syntax and fast Node tests' || 'Quick checks awaiting Mac admission' }}
     needs: [mac-prehost-admission, qa-orchestrator-preflight, fast-parallel, browser-fixture-regression]
     # No checkout or PR-controlled executable in the final aggregation job.
-    if: always() && needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != ''
+    if: always() && needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 && github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2') || (github.event.action == 'ready_for_review' && github.run_attempt == 1 && needs.mac-prehost-admission.outputs.merge-sha == github.sha))
     runs-on: ${{ needs.mac-prehost-admission.outputs.merge-sha != '' && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || 'ubuntu-latest' }}
     timeout-minutes: 2
     steps:
@@ -269,9 +370,28 @@ jobs:
           esac
 
   browser-fixture-regression:
+    # Source-only Owner PR: one queued job at a time; keep independent lanes unchanged.
+    concurrency:
+      group: >-
+        ${{ (github.event_name == 'pull_request' && github.event.action == 'ready_for_review' && github.event.pull_request.number != 624 && github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2') && format('fq-owner467-sequential-{0}', github.sha) || format('fq-ci-independent-{0}-{1}-{2}', github.run_id, github.run_attempt, 'browser-fixture-regression') }}
+      queue: max
     needs: [mac-prehost-admission, qa-orchestrator-preflight]
-    name: Targeted browser fixture regression
-    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')
+    name: >-
+      ${{ (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+          github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
+          github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
+        (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
+         needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+         needs.mac-prehost-admission.outputs.merge-sha == github.sha)) &&
+       'Targeted browser fixture regression' || 'Browser fixtures awaiting Mac admission' }}
+    if: >-
+      needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+      (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+         github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
+         github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
+       (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
+        needs.mac-prehost-admission.outputs.merge-sha == github.sha)) &&
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')
     runs-on: ${{ needs.mac-prehost-admission.outputs.merge-sha != '' && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
@@ -280,6 +400,24 @@ jobs:
           ref: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Ensure exact complete Mac test working tree
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        env:
+          EXPECTED_MERGE: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_MERGE"
+          if test "$(git config --bool --get core.sparseCheckout || true)" = true || git ls-files -t | awk '$1=="S"{found=1} END{exit !found}'; then
+            git sparse-checkout disable
+            git config --local core.sparseCheckout false
+            git config --local core.sparseCheckoutCone false
+            git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
+            git ls-files -z | git update-index --no-skip-worktree -z --stdin
+          fi
+          git ls-files -t | awk '$1=="S"{bad=1} END{exit(bad?1:0)}'
+          git diff --quiet --ignore-submodules -- .
+          test "$(git rev-parse HEAD)" = "$EXPECTED_MERGE"
       - name: Identify changes to browser fixtures
         id: changed
         env:

@@ -202,7 +202,20 @@ test('backend receipt CLI terminates successfully and binds a fresh report witho
 test('locked staging and portable evidence use independent hosted Linux runners without relaxing release proof',()=>{
  const read=name=>readFileSync(new URL('../.github/workflows/'+name,import.meta.url),'utf8');
  const staging=read('locked-qa-staging.yml'), backend=read('locked-backend-regression.yml'), frontend=read('release-stabilization.yml');
- for(const source of [staging,backend,frontend]){
+ const pair=staging.match(/^  prepare-owner467-selection:\n([\s\S]*?)(?=^  checkpoint-lease:)/m);
+ assert.ok(pair,'Git-only source selection is present');
+ assert.match(pair[1],/runs-on: \[self-hosted, macOS, ARM64, freight-mac-qa\]/);
+ assert.match(pair[1],/github\.ref == 'refs\/heads\/main' && github\.ref_protected/);
+ assert.match(pair[1],/inputs\.confirmation == 'PREPARE SELECTION'/);
+ assert.match(pair[1],/inputs\.selection_commit == '5ea7f1904880d9a92403bd22b23412d1862e28ed'/);
+ assert.match(pair[1],/deployment: false/);
+ assert.match(pair[1],/Verify exact protected Git-only pair/);
+ assert.doesNotMatch(pair[1],/contents: write|pages: write|id-token: write|deploy-pages|SUPABASE_ACCESS_TOKEN/);
+ const sourceGate=staging.match(/^  mac-prehost-admission:\n([\s\S]*?)(?=^  source-tests:)/m)?.[1]||'';
+ assert.match(sourceGate,/!\(github\.event_name == 'pull_request' && github\.event\.pull_request\.number != 624 &&\s*github\.event\.pull_request\.head\.repo\.id == 1437417858 && github\.head_ref == 'draft\/owner-intake-existing-broker-v2'\)/);
+ const quick=read('pr-quick-checks.yml');
+ assert.match(quick,/Verify remaining locked Staging source contracts for Owner 467 source-only admission[\s\S]*tests\/locked-qa-checkpoint-lease\.test\.mjs[\s\S]*tests\/mac-owner-single-staging\.test\.mjs/);
+ for(const source of [staging.replace(pair[0],''),backend,frontend]){
   assert.doesNotMatch(source,/runs-on:.*(?:self-hosted|macOS)/);
   assert.match(source,/runs-on: ubuntu-24\.04/);
  }
@@ -430,4 +443,88 @@ test('one-shot Owner init lock proof is isolated, protected and checks distinct 
  const sql=readFileSync('scripts/release/locked-qa-owner-lock-probe.sql','utf8');
  for(const required of ["SESSION_USER".toLowerCase()+" <> 'fq_staging_qa_lock'","SECURITY DEFINER SET search_path=pg_catalog","LOCK TABLE freight_qa_rc20261110.settings IN SHARE ROW EXCLUSIVE MODE NOWAIT","LOCK TABLE freight_qa_rc20261110.settings IN ROW EXCLUSIVE MODE NOWAIT","EXCEPTION WHEN lock_not_available","REVOKE ALL ON FUNCTION","GRANT EXECUTE ON FUNCTION"]) assert.ok(sql.includes(required),required);
  assert.doesNotMatch(sql,/GRANT\s+(INSERT|UPDATE|DELETE|ALL)|EXECUTE\s+format\(|INSERT INTO|DELETE FROM|UPDATE freight_/i);
+});
+
+test('Owner467 source transport uses blobless graph and a fresh exact ref without weakening the admission checks', async () => {
+  const {readSubject}=await import('../scripts/release/mac-owner467-source-admission.mjs');
+  const repo={id:1437417858,full_name:'hakaru4i-afk/freight-quotes-web'}, owner={id:349383214,login:'hakaru4i-afk',type:'User'};
+  const branch='draft/owner-intake-existing-broker-v2', ref='refs/pull/625/merge', base='1'.repeat(40), head='2'.repeat(40), merge='3'.repeat(40), tree='4'.repeat(40);
+  const rules=['deletion','non_fast_forward','update'].map(type=>({type}));
+  const policy={id:30958260,enforcement:'active',source:repo.full_name,source_type:'Repository',target:'branch',updated_at:'2027-01-01T08:00:00Z',bypass_actors:[],conditions:{ref_name:{include:['refs/heads/'+branch],exclude:[]}},rules};
+  const native={number:625,state:'open',merged:false,draft:true,user:owner,base:{repo,ref:'main',sha:base},head:{repo,ref:branch,sha:head},merge_commit_sha:merge};
+  const calls=[], reads=[];
+  let current=native, rule=policy, live=merge+'\t'+ref, parents=base+' '+head, headTree=tree;
+  const read=async route=>{
+    reads.push(route);
+    if(route.startsWith('/pulls?'))return [{number:625}];
+    if(route==='/pulls/625')return current;
+    if(route==='/branches/main')return {name:'main',protected:true,commit:{sha:base}};
+    if(route==='/branches/'+encodeURIComponent(branch))return {name:branch,protected:true,commit:{sha:head}};
+    if(route==='/rulesets/30958260')return rule;
+    if(route==='/rules/branches/'+encodeURIComponent(branch))return rules.map(x=>({...x,ruleset_id:30958260,ruleset_source:repo.full_name,ruleset_source_type:'Repository'}));
+    throw Error('unexpected read');
+  };
+  const gitRead=(_directory,...args)=>{
+    calls.push(args);
+    switch(args.join(' ')){
+      case 'remote get-url origin':return 'https://github.com/'+repo.full_name+'.git';
+      case 'fetch --no-tags --no-recurse-submodules --depth=32 --filter=blob:none origin '+ref:return '';
+      case 'rev-parse FETCH_HEAD':return merge;
+      case 'ls-remote --exit-code --refs origin '+ref:return live;
+      case 'show -s --format=%P '+merge:return parents;
+      case 'rev-parse '+merge+'^{tree}':return tree;
+      case 'rev-parse '+head+'^{tree}':return headTree;
+      default:throw Error('unexpected git read');
+    }
+  };
+  const args={directory:'.',token:'fixture',draft:true,read,gitRead,explicit:true};
+  const subject=await readSubject(args);
+  assert.equal(subject.merge,merge);assert.equal(subject.tree,tree);
+  assert.equal(calls.filter(x=>x[0]==='fetch').length,1);
+  calls.length=0;reads.length=0;
+  assert.deepEqual(await readSubject({...args,prior:subject}),subject);
+  assert.ok(calls.some(x=>x[0]==='ls-remote'));assert.ok(!calls.some(x=>x[0]==='fetch'));assert.equal(reads.length,6);
+  for(const wrong of ['','5'.repeat(40)+'\t'+ref,live+'\n'+live,merge+'\trefs/pull/626/merge']){
+    live=wrong;await assert.rejects(readSubject({...args,prior:subject}),/OWNER467_SOURCE_MERGE_LIVE_REF/);
+  }
+  live=merge+'\t'+ref; parents=head+' '+base;
+  await assert.rejects(readSubject({...args,prior:subject}),/OWNER467_SOURCE_MERGE_REF/);parents=base+' '+head;
+  headTree='6'.repeat(40);await assert.rejects(readSubject({...args,prior:subject}),/OWNER467_SOURCE_MERGE_TREE/);headTree=tree;
+  current={...native,merge_commit_sha:'7'.repeat(40)};await assert.rejects(readSubject({...args,prior:subject}),/OWNER467_SOURCE_MERGE_REF_DRIFT/);current=native;
+  rule={...policy,enforcement:'disabled'};await assert.rejects(readSubject({...args,prior:subject}),/OWNER467_SOURCE_FREEZE/);
+});
+
+test('Owner467 exact Ready PR queues every existing check without cancelling or sharing unrelated lanes', () => {
+  const names=['actions-runtime-policy','controlled-sh59-publish','issue47-staging-check','owner-three-registers-stage1','pr-quick-checks','qa-publication-security'];
+  for(const name of names){
+    const workflow=readFileSync(new URL('../.github/workflows/'+name+'.yml',import.meta.url),'utf8');
+    const jobs=workflow.slice(workflow.indexOf('\njobs:\n')).split(/^  ([A-Za-z0-9_-]+):\n/m);
+    assert.ok(jobs.length>2,name);
+    for(let i=1;i<jobs.length;i+=2){
+      const [job,body]=[jobs[i],jobs[i+1]], block=body.match(/^    concurrency:\n([\s\S]*?)(?=^    \S)/m)?.[1]||'';
+      assert.match(block,/queue: max/,name+'/'+job);
+      assert.doesNotMatch(block,/cancel-in-progress/);
+      assert.ok(block.includes("github.event.action == 'ready_for_review'")&&block.includes("github.event.pull_request.number != 624")&&block.includes("github.repository_id == '1437417858'")&&block.includes('github.event.pull_request.head.repo.id == 1437417858')&&block.includes("github.head_ref == 'draft/owner-intake-existing-broker-v2'"));
+      assert.ok(block.includes("format('fq-owner467-sequential-{0}', github.sha)")&&block.includes('github.run_id, github.run_attempt')&&block.includes("'"+job+"'"));
+      assert.equal(block.includes('matrix.group'),job==='fast-parallel');
+    }
+  }
+});
+
+test('Owner467 sparse evidence checkout is isolated and all substantive Mac Quick jobs enforce complete exact files', () => {
+  const inspector=readFileSync(new URL('../.github/workflows/inspect-qa-evidence.yml',import.meta.url),'utf8');
+  assert.match(inspector,/ref: \$\{\{ inputs\.bootstrap_selection_binding \}\}\n          path: owner467-source-witness\n          sparse-checkout: \/scripts\/release\//);
+  assert.match(inspector,/node "\$GITHUB_WORKSPACE\/owner467-source-witness\/scripts\/release\/mac-owner467-source-admission\.mjs" issue "\$GITHUB_WORKSPACE\/owner467-source-witness"/);
+  const quick=readFileSync(new URL('../.github/workflows/pr-quick-checks.yml',import.meta.url),'utf8');
+  const jobs=quick.slice(quick.indexOf('\njobs:\n')).split(/^  ([A-Za-z0-9_-]+):\n/m);
+  for(const jobName of ['qa-orchestrator-preflight','fast-parallel','browser-fixture-regression']){
+    const i=jobs.indexOf(jobName);assert.ok(i>0);const body=jobs[i+1];
+    const guard=body.match(/- name: Ensure exact complete Mac test working tree\n([\s\S]*?)(?=^      - |(?![\s\S]))/m)?.[1]||'';
+    assert.ok(body.indexOf('actions/checkout@')<body.indexOf('Ensure exact complete Mac test working tree'));
+    assert.match(guard,/test "\$\(git rev-parse HEAD\)" = "\$EXPECTED_MERGE"/);
+    assert.match(guard,/git sparse-checkout disable/);assert.match(guard,/git config --local core\.sparseCheckout false/);
+    assert.match(guard,/git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- \./);
+    assert.match(guard,/git ls-files -z \| git update-index --no-skip-worktree -z --stdin/);
+    assert.match(guard,/git diff --quiet --ignore-submodules -- \./);
+  }
 });

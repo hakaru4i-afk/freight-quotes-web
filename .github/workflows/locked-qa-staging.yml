@@ -6,6 +6,8 @@ on:
       - '.github/workflows/locked-qa-staging.yml'
       - '.github/workflows/mac-prehost-admission.yml'
       - 'scripts/release/mac-owner-single-staging.mjs'
+      - 'scripts/release/mac-owner467-pair-selection.mjs'
+      - 'scripts/release/mac-owner467-source-admission.mjs'
       - 'scripts/release/mac-prehost-admission.mjs'
       - 'tests/mac-owner-single-staging.test.mjs'
       - 'scripts/release/locked-staging.mjs'
@@ -37,15 +39,15 @@ on:
         default: 'CANCEL'
         required: true
       selection_commit:
-        description: "Точный SHA утверждённого паспорта в private Backend (release/reviewed-selection.json)"
+        description: "Для пары №467 — SHA защищённой main Backend. Для Staging — SHA паспорта состава"
         type: string
         default: ''
       selection_sha256:
-        description: "Подтверждённый SHA-256 паспорта состава"
+        description: "Для пары №467 — SHA-256 состава PR. Для Staging — SHA-256 паспорта состава"
         type: string
         default: ''
       adopted_pair:
-        description: "Пусто — подготовить кандидата; JSON двух SHA — проверить уже принятую пару"
+        description: "JSON точных SHA Frontend и Backend. Для подготовки состава Staging оставьте пустым"
         type: string
         default: ''
       recovery_run:
@@ -92,13 +94,18 @@ concurrency:
   cancel-in-progress: false
 jobs:
   mac-prehost-admission:
+    # The retained Owner467 source-only PR uses the exact Mac quick-pr receipt.
+    # Its static staging contract tests run in the gated Mac quick check below; no live inventory here.
     if: >-
+      !(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+        github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2') &&
       (github.event_name != 'pull_request' || github.event.pull_request.number != 624 || github.event.action == 'ready_for_review') && (
       github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' &&
       github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
       ((github.event_name == 'pull_request' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository &&
         github.event.pull_request.user.login == 'hakaru4i-afk') ||
-       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected && inputs.confirmation != 'CANCEL')))
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected && inputs.confirmation != 'CANCEL' &&
+        !(inputs.confirmation == 'PREPARE SELECTION' && inputs.selection_commit == '5ea7f1904880d9a92403bd22b23412d1862e28ed'))))
     permissions:
       actions: read
       contents: read
@@ -244,6 +251,56 @@ jobs:
           path: |
             ${{ runner.temp }}/selection-receipt.json
             ${{ runner.temp }}/release-lock.json
+          if-no-files-found: error
+          retention-days: 2
+  prepare-owner467-selection:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' &&
+      github.repository_id == '1437417858' && github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
+      github.run_attempt == 1 && inputs.confirmation == 'PREPARE SELECTION' &&
+      inputs.selection_commit == '5ea7f1904880d9a92403bd22b23412d1862e28ed' &&
+      inputs.selection_sha256 != '' && inputs.adopted_pair != ''
+    environment:
+      name: isolated-qa
+      deployment: false
+    runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Confirm the existing private Mac lane
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = self-hosted
+          test "$RUNNER_OS" = macOS
+          test "$RUNNER_ARCH" = ARM64
+          test "$RUNNER_NAME" = freight-mac-web-qa
+          test "$(id -un)" = freight-qa
+          test "$HOME" = /Users/freight-qa
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          path: owner467-source/frontend
+          fetch-depth: 1
+          sparse-checkout: /scripts/release/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - name: Verify exact protected Git-only pair
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OWNER467_BACKEND_READ_TOKEN: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+        run: node owner467-source/frontend/scripts/release/mac-owner467-pair-selection.mjs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: exact-source-selection-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/selection-receipt.json
           if-no-files-found: error
           retention-days: 2
   checkpoint-lease:
