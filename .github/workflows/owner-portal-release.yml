@@ -36,8 +36,8 @@ on:
       - staging-transport-20261111.js
   workflow_dispatch:
     inputs:
-      ordinary_ui_budget:
-        description: "Owner: fresh exact-pair JSON from GitHub and Supabase usage dashboards (UI-only)"
+      ordinary_ui_mode:
+        description: "INTERFACE ONLY — only the exact reviewed visual change; no API or data mutation"
         type: string
         required: false
         default: ''
@@ -611,7 +611,17 @@ jobs:
           node --input-type=module -e 'import {readLock,requireCheck} from "./scripts/release/locked-release.mjs"; import {writeFileSync} from "node:fs"; const r=JSON.parse(process.env.STAGE_RUNTIME||"null"), lock=readLock(); const age=Date.now()-Date.parse(r?.observedAt); requireCheck(r?.frontendSha===lock.frontendSha && r?.backendSha===lock.backendSha && Number.isFinite(age) && age>=0 && age<=600000,"RELEASE_STAGING_RECEIPT_MISSING_OR_STALE"); writeFileSync(process.argv[1],JSON.stringify(r)+"\n",{flag:"wx",mode:0o600});' "$RUNNER_TEMP/release-staging-before.json"
       - name: Preserve the verified production root and current candidate staging
         run: node scripts/release/locked-release-pages.mjs snapshot-attested candidate-web .rollback-pages "$RUNNER_TEMP/release-staging-before.json"
+      - name: Bound actual ordinary UI pages upload
+        id: ordinary_upload_bound_1
+        if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (success())
+        shell: bash
+        working-directory: ${ github.workspace }
+        env:
+          ORDINARY_UPLOAD_PATHS: |
+            .rollback-pages
+        run: python3 "$GITHUB_WORKSPACE/scripts/release/ordinary-ui-upload-bound.py" pages false
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: (success()) && (inputs.ordinary_ui_mode != 'INTERFACE ONLY' || steps.ordinary_upload_bound_1.outcome == 'success')
         with:
           name: rollback-pages
           path: .rollback-pages
@@ -679,8 +689,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PACKAGE_APPROVAL_ISSUE: '339'
         run: node scripts/release/await-package-approval.mjs prepare .release-pages .rollback-pages "$RUNNER_TEMP/a04-package-gate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log" "$RUNNER_TEMP/a04-package-approval-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+      - name: Bound actual ordinary UI evidence upload
+        id: ordinary_upload_bound_2
+        if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (steps.package_challenge.outputs.device_approval == 'true')
+        shell: bash
+        working-directory: ${ github.workspace }
+        env:
+          ORDINARY_UPLOAD_PATHS: |
+            ${{ steps.package_challenge.outputs.challenge_path }}
+        run: python3 "$GITHUB_WORKSPACE/scripts/release/ordinary-ui-upload-bound.py" evidence false
       - name: Publish the private run-bound approval challenge (not an approval)
-        if: steps.package_challenge.outputs.device_approval == 'true'
+        if: (steps.package_challenge.outputs.device_approval == 'true') && (inputs.ordinary_ui_mode != 'INTERFACE ONLY' || steps.ordinary_upload_bound_2.outcome == 'success')
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: owner-package-challenge-${{ github.run_id }}-${{ github.run_attempt }}
@@ -697,7 +716,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PACKAGE_APPROVAL_ISSUE: '339'
         run: node scripts/release/await-package-approval.mjs verify .release-pages .rollback-pages "$RUNNER_TEMP/a04-package-gate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log" "$RUNNER_TEMP/a04-package-approval-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+      - name: Bound actual ordinary UI pages upload
+        id: ordinary_upload_bound_3
+        if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (success())
+        shell: bash
+        working-directory: ${ github.workspace }
+        env:
+          ORDINARY_UPLOAD_PATHS: |
+            .release-pages
+        run: python3 "$GITHUB_WORKSPACE/scripts/release/ordinary-ui-upload-bound.py" pages false
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: (success()) && (inputs.ordinary_ui_mode != 'INTERFACE ONLY' || steps.ordinary_upload_bound_3.outcome == 'success')
         id: pages_artifact
         with:
           name: github-pages

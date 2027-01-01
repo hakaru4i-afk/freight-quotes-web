@@ -39,8 +39,8 @@ on:
       - 'test/staging-transport-20261111.js'
   workflow_dispatch:
     inputs:
-      ordinary_ui_budget:
-        description: "Owner: fresh exact-pair JSON from GitHub and Supabase usage dashboards (UI-only)"
+      ordinary_ui_mode:
+        description: "INTERFACE ONLY — only the exact reviewed visual change; no API or data mutation"
         type: string
         required: false
         default: ''
@@ -765,9 +765,19 @@ jobs:
           test -s "$LOCKED_STAGE_DIR/rollback.enc"
           test -s "$LOCKED_STAGE_DIR/rollback-origin.json"
           echo "sealed=true" >> "$GITHUB_OUTPUT"
+      - name: Bound actual ordinary UI rollback upload
+        id: ordinary_upload_bound_2
+        if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (steps.rollback_plan.outputs.sealed == 'true')
+        shell: bash
+        working-directory: ${ github.workspace }
+        env:
+          ORDINARY_UPLOAD_PATHS: |
+            ${{ env.LOCKED_STAGE_DIR }}/rollback.enc
+            ${{ env.LOCKED_STAGE_DIR }}/rollback-origin.json
+        run: python3 "$GITHUB_WORKSPACE/scripts/release/ordinary-ui-upload-bound.py" rollback false
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         id: rollback_backup
-        if: steps.rollback_plan.outputs.sealed == 'true'
+        if: (steps.rollback_plan.outputs.sealed == 'true') && (inputs.ordinary_ui_mode != 'INTERFACE ONLY' || steps.ordinary_upload_bound_2.outcome == 'success')
         with:
           name: locked-staging-api-rollback-attempt-${{ github.run_attempt }}
           path: |
@@ -806,7 +816,18 @@ jobs:
           node scripts/release/locked-staging.mjs prepare-api candidate-backend "$LOCKED_STAGE_DIR/api" "$LOCKED_STAGE_DIR/build-proof.json" "$LOCKED_STAGE_DIR/rollback.enc"
           node scripts/release/locked-staging.mjs write-pair candidate-web "$LOCKED_STAGE_DIR/pages" "$LOCKED_STAGE_DIR/build-proof.json"
           node scripts/release/locked-staging.mjs verify-root "$LOCKED_STAGE_DIR/root-proof.json"
+      - name: Bound actual ordinary UI evidence upload
+        id: ordinary_upload_bound_3
+        if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (success())
+        shell: bash
+        working-directory: ${ github.workspace }
+        env:
+          ORDINARY_UPLOAD_PATHS: |
+            ${{ env.LOCKED_STAGE_DIR }}/root-proof.json
+            ${{ env.LOCKED_STAGE_DIR }}/build-proof.json
+        run: python3 "$GITHUB_WORKSPACE/scripts/release/ordinary-ui-upload-bound.py" evidence false
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: (success()) && (inputs.ordinary_ui_mode != 'INTERFACE ONLY' || steps.ordinary_upload_bound_3.outcome == 'success')
         with:
           name: locked-staging-input-proofs-attempt-${{ github.run_attempt }}
           path: |
@@ -814,7 +835,17 @@ jobs:
             ${{ env.LOCKED_STAGE_DIR }}/build-proof.json
           if-no-files-found: error
           retention-days: 2
+      - name: Bound actual ordinary UI pages upload
+        id: ordinary_upload_bound_4
+        if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (success())
+        shell: bash
+        working-directory: ${ github.workspace }
+        env:
+          ORDINARY_UPLOAD_PATHS: |
+            ${{ env.LOCKED_STAGE_DIR }}/pages
+        run: python3 "$GITHUB_WORKSPACE/scripts/release/ordinary-ui-upload-bound.py" pages false
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: (success()) && (inputs.ordinary_ui_mode != 'INTERFACE ONLY' || steps.ordinary_upload_bound_4.outcome == 'success')
         with:
           name: locked-staging-pages-attempt-${{ github.run_attempt }}
           path: ${{ env.LOCKED_STAGE_DIR }}/pages
@@ -1009,8 +1040,17 @@ jobs:
           node scripts/release/locked-staging.mjs verify-api candidate-web candidate-backend \
             verified-stage/build-proof.json locked-staging-attestation.json
           echo STAGING_PAIR_ATTESTED_NOT_PRODUCTION_APPROVAL
+      - name: Bound actual ordinary UI evidence upload
+        id: ordinary_upload_bound_1
+        if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (inputs.confirmation == 'STAGING ONLY')
+        shell: bash
+        working-directory: ${ github.workspace }
+        env:
+          ORDINARY_UPLOAD_PATHS: |
+            locked-staging-attestation.json
+        run: python3 "$GITHUB_WORKSPACE/scripts/release/ordinary-ui-upload-bound.py" evidence false
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        if: inputs.confirmation == 'STAGING ONLY'
+        if: (inputs.confirmation == 'STAGING ONLY') && (inputs.ordinary_ui_mode != 'INTERFACE ONLY' || steps.ordinary_upload_bound_1.outcome == 'success')
         with:
           name: locked-staging-attestation-attempt-${{ github.run_attempt }}
           path: locked-staging-attestation.json
@@ -1069,12 +1109,32 @@ jobs:
           QA_RECOVERY_SOURCE_RUN: ${{ inputs.recovery_run }}
           QA_RECOVERY_SOURCE_ATTEMPT: ${{ inputs.recovery_attempt }}
         run: node scripts/release/locked-staging.mjs rollback-api previous-qa/rollback.enc previous-qa/rollback-origin.json recovery-pages recovery-proof.json
+      - name: Bound actual ordinary UI evidence upload
+        id: ordinary_upload_bound_5
+        if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (success())
+        shell: bash
+        working-directory: ${ github.workspace }
+        env:
+          ORDINARY_UPLOAD_PATHS: |
+            recovery-proof.json
+        run: python3 "$GITHUB_WORKSPACE/scripts/release/ordinary-ui-upload-bound.py" evidence false
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: (success()) && (inputs.ordinary_ui_mode != 'INTERFACE ONLY' || steps.ordinary_upload_bound_5.outcome == 'success')
         with:
           name: locked-staging-recovery-proof-attempt-${{ github.run_attempt }}
           path: recovery-proof.json
           if-no-files-found: error
+      - name: Bound actual ordinary UI pages upload
+        id: ordinary_upload_bound_6
+        if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (success())
+        shell: bash
+        working-directory: ${ github.workspace }
+        env:
+          ORDINARY_UPLOAD_PATHS: |
+            recovery-pages
+        run: python3 "$GITHUB_WORKSPACE/scripts/release/ordinary-ui-upload-bound.py" pages false
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: (success()) && (inputs.ordinary_ui_mode != 'INTERFACE ONLY' || steps.ordinary_upload_bound_6.outcome == 'success')
         with:
           name: locked-staging-recovery-pages-attempt-${{ github.run_attempt }}
           path: recovery-pages

@@ -1018,14 +1018,14 @@ test('manual release form retains exact approval and compacts three optional evi
  const w=readFileSync('.github/workflows/owner-portal-release.yml','utf8');
  const header=w.split('\npermissions:')[0];
  const inputs=[...header.matchAll(/^      ([a-z0-9_]+):/gm)].map(m=>m[1]);
- assert.deepEqual(inputs,['ordinary_ui_budget','publish','approval','workflow_sha','evidence_run_ids','release_runner','backup_runner','task_id','request_id']);
- assert.match(header,/^      ordinary_ui_budget:\n        description: [^\n]+\n        type: string\n        required: false\n        default: ''$/m);
+ assert.deepEqual(inputs,['ordinary_ui_mode','publish','approval','workflow_sha','evidence_run_ids','release_runner','backup_runner','task_id','request_id']);
+ assert.match(header,/^      ordinary_ui_mode:\n        description: [^\n]+\n        type: string\n        required: false\n        default: ''$/m);
  // This optional declaration is consumed by the independently reviewed native
  // Mac admission, and does not replace the exact release approval/lock.
  const mac=readFileSync('scripts/release/mac-prehost-admission.mjs','utf8');
  const ui=readFileSync('scripts/release/mac-ordinary-ui-admission.mjs','utf8');
- assert.match(mac,/policy\.ordinaryUi&&event\.inputs\?\.ordinary_ui_budget/);
- assert.match(ui,/verifyOrdinaryBudget\(inputs\.ordinary_ui_budget,lock,invocation/);
+ assert.match(mac,/policy\.ordinaryUi&&event\.inputs\?\.ordinary_ui_mode/);
+ assert.match(ui,/verifyOrdinaryMode\(inputs\.ordinary_ui_mode,policy\.ordinaryUi/);
  assert.match(ui,/readProtectedReview\(control,invocation\.checkout,lock\)/);
  assert.match(w,/verify:\n    if: needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != ''/);
  assert.ok(w.includes('RELEASE_APPROVAL: ${{ inputs.approval }}'));

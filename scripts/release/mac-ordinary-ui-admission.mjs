@@ -17,9 +17,8 @@ import {PAGES_WRITER_WORKFLOWS,readPagesInventory} from './staging-pages-window-
 const owner='hakaru4i-afk',ownerId=349383214,repositoryId=1437417858;
 const sha40=/^(?!0{40}$)[a-f0-9]{40}$/;
 const sha64=/^(?!0{64}$)[a-f0-9]{64}$/;
-const meters=['github-hosted-minutes','github-artifact-bytes','supabase-edge-invocations',
-  'supabase-egress','supabase-log-ingestion','supabase-storage'];
-const maxAge=15*60*1000;
+export const ordinaryTransportBounds=Object.freeze({pagesBytes:160*1024*1024,rollbackBytes:256*1024*1024,evidenceBytes:32*1024*1024,maxFiles:2000});
+const maxReadbackAge=15*60*1000;
 const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&
   Object.keys(value).sort().join(',')===[...keys].sort().join(',');
 const check=(ok,code)=>{if(!ok)throw Error('MAC_PREHOST_ORDINARY_'+code);};
@@ -29,34 +28,15 @@ const integer=v=>Number.isSafeInteger(v)&&v>=0;
 const realOwner=v=>v?.id===ownerId&&v.login===owner;
 const absolute=(control,frontend,backend)=>[control,frontend,backend].map(path=>resolve(path));
 
-// This is a bounded, genuine Owner declaration from the GitHub/Supabase
-// dashboards, equivalent in trust to the existing Owner472 declaration. It
-// is not presented as an independent provider API response. The exact native
-// Owner workflow dispatch, immutable source and zero-spend policy are checked
-// separately by the existing native-source verifier.
-export function verifyOrdinaryBudget(raw,lock,invocation,{now=Date.now(),minimums}={}){
-  check(typeof raw==='string'&&Buffer.byteLength(raw)<=8192,'BUDGET_INPUT');
-  let doc;try{doc=JSON.parse(raw);}catch{check(false,'BUDGET_JSON');}
-  check(exact(doc,['schemaVersion','scope','frontendSha','backendSha','surface','spendCapMicros','meters'])&&
-    doc.schemaVersion===1&&doc.scope==='owner-dashboard-observation'&&doc.frontendSha===lock.frontendSha&&
-    doc.backendSha===lock.backendSha&&doc.surface===invocation.surface&&doc.spendCapMicros===0&&
-    Array.isArray(doc.meters)&&doc.meters.length===meters.length&&exact(minimums,meters),'BUDGET_SCOPE');
-  const rows=new Map(doc.meters.map(row=>[row?.name,row]));
-  const expires=[];
-  for(const name of meters){
-    const row=rows.get(name);
-    check(exact(row,['name','includedRemaining','plannedUpperBound','observedAt','periodEndsAt','observationSha256'])&&
-      integer(row.includedRemaining)&&integer(row.plannedUpperBound)&&integer(minimums[name])&&minimums[name]>0&&
-      row.plannedUpperBound>=minimums[name]&&row.includedRemaining>=row.plannedUpperBound&&
-      sha64.test(row.observationSha256??''),'BUDGET_METER');
-    const observed=Date.parse(row.observedAt),periodEnd=Date.parse(row.periodEndsAt);
-    check(observed<=now&&now-observed<maxAge&&periodEnd>now,'BUDGET_STALE');
-    expires.push(Math.min(observed+maxAge,periodEnd));
-  }
-  return {kind:'owner-dashboard-declaration',sha256:digest(raw),expiresAt:Math.min(...expires),
-    planned:Object.fromEntries([...rows].map(([name,row])=>[name,row.plannedUpperBound]))};
+// Explicit visual-only release mode, not a quota declaration or a claim that
+// billing was observed. Existing provider billing controls remain unchanged.
+export function verifyOrdinaryMode(raw,policy){
+  check(raw==='INTERFACE ONLY'&&policy?.schemaVersion===2&&
+    exact(policy.bounds,Object.keys(ordinaryTransportBounds))&&
+    Object.entries(ordinaryTransportBounds).every(([k,v])=>policy.bounds[k]===v),'INTERFACE_MODE');
+  return {kind:'reviewed-bounded-ui-transport',...ordinaryTransportBounds,
+    providerUsageObserved:false,providerBillingSettingsChanged:false,providerMutationsAuthorized:false};
 }
-
 export function resolveOrdinaryUi({control,lock,invocation,policy,inputs,now=Date.now()}){
   check(invocation.kind==='workflow_dispatch'&&invocation.attempt===1&&
     ['staging','release','isolated-e2e','backend-regression','release-stabilization'].includes(invocation.surface)&&
@@ -65,13 +45,13 @@ export function resolveOrdinaryUi({control,lock,invocation,policy,inputs,now=Dat
     ![true,'true'].includes(inputs.isolated_candidate)&&![true,'true'].includes(inputs.guarded_baseline_apply)&&
     !inputs.guarded_baseline_receipt&&(!inputs.diagnostic_mode||inputs.diagnostic_mode==='none')&&
     ![true,'true'].includes(inputs.initialize_standard_owner),'INVOCATION');
-  check(policy?.ordinaryUi?.schemaVersion===1&&sha40.test(policy.ordinaryUi.issuerBlob??'')&&
+  check(policy?.ordinaryUi?.schemaVersion===2&&sha40.test(policy.ordinaryUi.issuerBlob??'')&&
     git(control,'rev-parse',invocation.checkout+':scripts/release/mac-ordinary-ui-admission.mjs')===policy.ordinaryUi.issuerBlob,
     'ISSUER_NOT_REVIEWED');
   const review=readProtectedReview(control,invocation.checkout,lock);
   const plan=validateFrontendPlan(lock,review);
-  const budget=verifyOrdinaryBudget(inputs.ordinary_ui_budget,lock,invocation,{now,minimums:policy.ordinaryUi.minimums});
-  return {review,plan,budget};
+  const bounds=verifyOrdinaryMode(inputs.ordinary_ui_mode,policy.ordinaryUi);
+  return {review,plan,bounds};
 }
 
 // All current publishing workflows hold the same workflow-level concurrency
@@ -128,7 +108,8 @@ export async function attestOrdinaryStagingDenial(fetcher=fetch){
 export async function attestOrdinaryUi({control,frontend,backend,lock,invocation,policy,inputs,source,env},
   deps={readCurrentSite,attestQaApi,attestOrdinaryProductionApi,attestOrdinaryStagingDenial,live,readPagesInventory,readPagesControl,githubPagesRequest}){
   [control,frontend,backend]=absolute(control,frontend,backend);
-  const {plan,review,budget}=resolveOrdinaryUi({control,lock,invocation,policy,inputs});
+  const {plan,review,bounds}=resolveOrdinaryUi({control,lock,invocation,policy,inputs});
+  const startedAt=Date.now();
   const cwd=process.cwd();process.chdir(control);
   try {
     const baseline=await deps.readCurrentSite();
@@ -136,14 +117,8 @@ export async function attestOrdinaryUi({control,frontend,backend,lock,invocation
       before:tree(frontend,baseline.frontendSourceCommit),after:tree(frontend,lock.frontendSha),manifest:baseline,lock});
     const candidateFiles=readFiles(frontend);
     verifyFrontendProjection(lock,baseline,candidateFiles,plan);
-    if(invocation.writes){
-      // Reserve at least both uncompressed Pages snapshots plus one 64 KiB
-      // native receipt and per-entry ZIP overhead. Owner's full plan may be
-      // larger: this floor never asserts that actual provider usage was seen.
-      const bytes=[...candidateFiles.values()].reduce((n,file)=>n+file.length,0);
-      const floor=2*bytes+candidateFiles.size*1024+65536;
-      check(budget.planned['github-artifact-bytes']>=floor,'PAGES_ARTIFACT_BUDGET');
-    }
+    const bytes=[...candidateFiles.values()].reduce((n,file)=>n+file.length,0);
+    check(bytes+candidateFiles.size*1024<=bounds.pagesBytes&&candidateFiles.size<=bounds.maxFiles,'PAGES_TRANSPORT_BOUND');
     check(manifestIdentity(baseline)===review.baseline.manifestSha256,'BASELINE_DRIFT');
     check(git(backend,'rev-parse','HEAD')===lock.backendSha&&lock.backendSha===baseline.backendSourceCommit,'BACKEND_CHANGED');
     const qa=await deps.attestQaApi(lock,existingQaPackage(backend,lock),env.SUPABASE_ACCESS_TOKEN,plan.qa);
@@ -170,10 +145,10 @@ export async function attestOrdinaryUi({control,frontend,backend,lock,invocation
     }
     const newer=await deps.readCurrentSite();
     check(manifestIdentity(newer)===manifestIdentity(baseline)&&
-      (await deps.live('test/active-runtime-pair.json')).equals(rawPair)&&Date.now()<budget.expiresAt,'LIVE_DRIFT_OR_QUOTA_EXPIRED');
+      (await deps.live('test/active-runtime-pair.json')).equals(rawPair)&&Date.now()-startedAt<maxReadbackAge,'LIVE_DRIFT_OR_READBACK_EXPIRED');
     return {scope:'ordinary-interface-only-native',source,invocationSha256:invocation.invocationSha256,
       consumerRunId:invocation.runId,baselineSha256:manifestIdentity(baseline),qa,prod,stagingAnonymousDenied,
-      stagingPairSha256:digest(rawPair),pages,budget,
+      stagingPairSha256:digest(rawPair),pages,bounds,
       providerMutationsAuthorized:false,dataMutationAuthorized:false,productionAuthorized:false};
   } finally {process.chdir(cwd);}
 }

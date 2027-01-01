@@ -422,7 +422,7 @@ export async function runMacAdmission({phase,surface,profile,control,frontend,ba
     check(!invocation.ownerSingleStaging && !enabled(event.inputs?.isolated_candidate) &&
       !enabled(event.inputs?.owner_task_staging), 'NATIVE_SCOPE');
     await verifyNativeSource({control,invocation,policy,event,token:env.GITHUB_TOKEN});
-    if(policy.ordinaryUi&&event.inputs?.ordinary_ui_budget) {
+    if(policy.ordinaryUi&&event.inputs?.ordinary_ui_mode) {
       const lock=readQaStagingLock({},control);
       const {plan}=resolveOrdinaryUi({control,lock,invocation,policy,inputs:event.inputs});
       if(phase==='resolve'){
@@ -436,6 +436,7 @@ export async function runMacAdmission({phase,surface,profile,control,frontend,ba
       // detached artifact. Revalidate current run and protected source after readback.
       await verifyNativeSource({control,invocation,policy,event,token:env.GITHUB_TOKEN});
       const bytes=Buffer.from(JSON.stringify(evidence)+'\n');
+      check(bytes.length<=65536,'ORDINARY_RECEIPT_BOUND');
       writeFileSync(join(env.RUNNER_TEMP,'ordinary-ui-native-admission.json'),bytes,{flag:'wx',mode:0o600});
       appendFileSync(env.GITHUB_OUTPUT,`admission-digest=${digest(bytes)}\n`);
       return;
