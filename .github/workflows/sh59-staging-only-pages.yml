@@ -14,7 +14,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: sh59-isolated-staging-pages
+  group: owner-portal-production-release
   cancel-in-progress: false
 jobs:
   unit-and-negative:
@@ -164,6 +164,18 @@ jobs:
       actions: read
       contents: read
     steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check the Staging Pages window before publishing SH59
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/staging-pages-window.mjs competitor
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         id: pages
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0

@@ -206,6 +206,16 @@ function gitInventory(sources, lock, invocation, policy) {
   return {...executableInputs,workflowSha256};
 }
 
+// The private Staging issuer checks out these three reviewed sources independently.
+export function ownerSingleStagingSource(sources, lock, executionSha) {
+  check(sha40.test(executionSha ?? '') && git(sources.control,'rev-parse','refs/remotes/origin/main')===executionSha,
+    'STAGING_ISSUER_CONTROL_SOURCE');
+  return gitInventory(sources, lock, {
+    surface:'staging', workflow:'.github/workflows/locked-qa-staging.yml',
+    checkout:executionSha, executionSha, kind:'workflow_dispatch',
+  }, {});
+}
+
 export function verifyAdmissionEvidence(evidence, expected, invocation, now, run) {
   check(evidence?.schemaVersion===1 && evidence.surface===invocation.surface &&
     evidence.invocationSha256===invocation.invocationSha256 && sameSource(evidence.source,expected),'EVIDENCE_SOURCE');

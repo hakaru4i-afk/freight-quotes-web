@@ -36,9 +36,39 @@ const retryPredecessor='a1a698dd20d0d9effa115148a7622b96e9408c95';
 const retryBase='8ce212723df219d13c6898877fbec2e03ad994e8';
 const retainedRegistration='a28aaca981f72671b6e8de33a2dc5d16ad02abeb';
 const controllerPath='scripts/release/mac-owner467-source-admission.mjs';
+const guardedBaselineBase='70df6c1638996ab9641771ce1da8b4df8d0975c2';
+const guardedBaselinePredecessor='4bb945395f88cf285a1e6a6fb087f915feceba6d';
+const guardedBaselineControllerFiles=[
+  controllerPath,'tests/mac-guarded-baseline-source-admission.test.mjs',
+];
+const guardedBaselineFiles=Object.freeze({
+  '.github/workflows/locked-qa-staging.yml':'6c13dccbd9ccb0ebb1ebba77a7747bba5a6e2135',
+  '.github/workflows/owner-portal-release.yml':'4579ab889830de3b903870846cb2ca6080f15a18',
+  '.github/workflows/owner-sh88-rollback.yml':'8e6daeb40e59cb54eddb4d6c698662809416a394',
+  '.github/workflows/sh59-staging-only-pages.yml':'8f9a209f6a2d507baa6144a782a71d549b32a737',
+  '.github/workflows/sh73-restore-previous-pages.yml':'33b1b816cf4e2c20c0b68c34155c97fa53fc405b',
+  'scripts/release/mac-prehost-admission.mjs':'cd673d5c2a3f42cccb4ec887eee32d3c790269d9',
+  'scripts/release/staging-guarded-baseline-plan.mjs':'ae3a66bf918f3f76e22aec6a2a0706245bc71a24',
+  'scripts/release/staging-pages-window-inventory.mjs':'04c32eee25f49006339e73bbeff7d9cfb4f162b6',
+  'scripts/release/staging-pages-window.mjs':'0528f1fd2abd8d85b657a45c516b2688703a04ef',
+  'scripts/release/staging-qa-pat-window.mjs':'05aa665b00dee55d74629324dc8a389b5877e387',
+  'tests/locked-qa-package.test.mjs':'7efe1813d791d695b0ee87fa939367bce8c04f49',
+  'tests/staging-guarded-baseline-plan.test.mjs':'41cee4dfc154a5c0e78f27f7a6eeec0e1c57a041',
+  'tests/staging-pages-window-inventory.test.mjs':'302a7e0a34167b1990e09a9ae5758d3254057ea8',
+  'tests/staging-pages-window.test.mjs':'6fa8b190a1fc379ab9479f1a4c559263bde74f69',
+  'tests/staging-qa-pat-window.test.mjs':'0fab825161bb7eb4ccc33044cb94bf3b5b5b8aa5',
+});
+const guardedBootstrapReview='release/guarded-baseline-bootstrap-review.v1.json';
+const guardedBaselineBackendTree='3a58d6c8a3a68eea661e4fc329fd4a0ec68ae858';
+const cutoffVerifier='scripts/release/staging-write-window-evidence.mjs';
+const cutoffChannels=['auth','background','edge_functions','external_effects','management_sql','pg_cron','pg_net',
+  'postgres_direct','postgres_pooler','postgrest','storage_http_rest','storage_http_signed_tus','storage_http_tus','storage_s3'];
+const canonicalStageIssuer='.github/workflows/canonical-staging-alignment.yml';
+const canonicalStageProof='Verify isolated Staging write window and issue receipt';
 const admissionPolicy='release/reviewed-mac-prehost-admission.v1.json';
 const rollbackReview='release/isolated-storage-rollback-review.v1.json';
 const custodyStagePolicy=[admissionPolicy,rollbackReview].sort();
+const guardedFollowOnFiles=[guardedBootstrapReview,rollbackReview,admissionPolicy];
 const custodyCaller='.github/workflows/owner-467-external-dispatch.yml';
 const custodyFiles=[
   custodyCaller,'.github/workflows/locked-qa-staging.yml',
@@ -234,16 +264,7 @@ function isRetrySuccessor(directory,controller) {
   return git(directory,'show','-s','--format=%P',controller)===retryPredecessor;
 }
 
-export function custodyRuntimeBindings(directory,controller) {
-  check(sha.test(controller??''),'CUSTODY_CONTROLLER');
-  const retry=isRetrySuccessor(directory,controller);
-  const base=retry?retryBase:custodyBase, oldController=retry?retryPredecessor:previousController;
-  if(retry) {
-    check(same(changedPaths(directory,retryPredecessor,controller),[controllerPath]),'RETRY_CONTROLLER_DELTA');
-  }else{
-    check(git(directory,'show','-s','--format=%P',controller)===custodyBase&&
-      same(changedPaths(directory,custodyBase,controller),[...custodyFiles].sort()),'CUSTODY_CONTROLLER');
-  }
+function runtimeBindings(directory,base,oldController,controller) {
   const workflow='.github/workflows/mac-prehost-admission.yml';
   const from=repo+'/'+workflow+'@'+oldController, to=repo+'/'+workflow+'@'+controller;
   const [lockPath,...callers]=callerFiles;
@@ -259,6 +280,138 @@ export function custodyRuntimeBindings(directory,controller) {
     result[path]=source.replace(from,to);
   }
   return result;
+}
+
+function isGuardedBaselineSuccessor(directory,controller) {
+  return git(directory,'show','-s','--format=%P',controller)===guardedBaselineBase;
+}
+
+export function custodyRuntimeBindings(directory,controller) {
+  check(sha.test(controller??''),'CUSTODY_CONTROLLER');
+  if(isGuardedBaselineSuccessor(directory,controller)) {
+    check(same(changedPaths(directory,guardedBaselineBase,controller),[...guardedBaselineControllerFiles].sort()),
+      'GUARDED_BASELINE_CONTROLLER_DELTA');
+    return runtimeBindings(directory,guardedBaselineBase,guardedBaselinePredecessor,controller);
+  }
+  if(isRetrySuccessor(directory,controller)) {
+    check(same(changedPaths(directory,retryPredecessor,controller),[controllerPath]),'RETRY_CONTROLLER_DELTA');
+    return runtimeBindings(directory,retryBase,retryPredecessor,controller);
+  }
+  check(git(directory,'show','-s','--format=%P',controller)===custodyBase&&
+    same(changedPaths(directory,custodyBase,controller),[...custodyFiles].sort()),'CUSTODY_CONTROLLER');
+  return runtimeBindings(directory,custodyBase,previousController,controller);
+}
+
+function verifyGuardedMerge(directory,subject) {
+  if(subject.merge!==subject.head) {
+    check(git(directory,'show','-s','--format=%P',subject.merge)===subject.base+' '+subject.head&&
+      git(directory,'rev-parse',subject.merge+'^{tree}')===git(directory,'rev-parse',subject.head+'^{tree}'),
+    'GUARDED_BASELINE_MERGE');
+  }
+}
+
+function verifyGuardedSource(directory,commit,controller) {
+  for(const path of guardedBaselineControllerFiles) {
+    check(blob(directory,commit,path)===blob(directory,controller,path),'GUARDED_BASELINE_CONTROLLER_FILE');
+  }
+  for(const [path,pin] of Object.entries(guardedBaselineFiles)) {
+    check(blob(directory,commit,path)===pin,'GUARDED_BASELINE_PAYLOAD_FILE');
+  }
+  for(const [path,contents] of Object.entries(custodyRuntimeBindings(directory,controller))) {
+    check(gitBytes(directory,commit,path).equals(Buffer.from(contents)),'GUARDED_BASELINE_RUNTIME_FILE');
+  }
+}
+
+function guardedBaselineSourceScope(directory,subject,controller,changes) {
+  // A separate Owner review pins the immutable controller before Mac execution.
+  check(subject.base===guardedBaselineBase,'GUARDED_BASELINE_BASE');
+  verifyGuardedMerge(directory,subject);
+  check(same(changes,[...guardedBaselineControllerFiles,...Object.keys(guardedBaselineFiles),...callerFiles].sort()),
+    'GUARDED_BASELINE_SCOPE');
+  verifyGuardedSource(directory,subject.head,controller);
+  return 'guarded-baseline-source';
+}
+
+function exactKeys(record,keys) {
+  return record&&typeof record==='object'&&!Array.isArray(record)&&
+    same(Object.keys(record).sort(),[...keys].sort());
+}
+
+const nonzeroSha=(value,pattern)=>typeof value==='string'&&pattern.test(value)&&/[1-9a-f]/.test(value);
+const controlIdentity=value=>typeof value==='string'&&/^[A-Za-z0-9_.:-]{1,100}$/.test(value);
+
+function guardedBootstrapPolicy(directory,commit) {
+  const review=JSON.parse(gitBytes(directory,commit,guardedBootstrapReview).toString('utf8'));
+  const {issuer,baseline,target}=review;
+  const releaseLock=JSON.parse(gitBytes(directory,guardedBaselineBase,'release-lock.json').toString('utf8'));
+  const custodyLock=JSON.parse(gitBytes(directory,guardedBaselineBase,custodyBuildReview).toString('utf8'));
+  const targetKeys=['frontendSha','frontendTree','backendSha','backendTree'];
+  const withPackage=exactKeys(target,[...targetKeys,'entrySha256','configSha256']);
+  check(exactKeys(review,['schemaVersion','issuerCommit','issuer','baseline','target'])&&review.schemaVersion===1&&
+    nonzeroSha(review.issuerCommit,sha)&&baseline?.scope==='isolated-storage-legacy-predecessor'&&
+    baseline.frontendSha===releaseLock.frontendSha&&baseline.backendSha===releaseLock.backendSha&&
+    (exactKeys(target,targetKeys)||withPackage)&&target.frontendSha===custodyLock.frontendSha&&
+    target.backendSha===custodyLock.backendSha&&target.backendTree===guardedBaselineBackendTree&&
+    target.frontendTree===git(directory,'rev-parse',custodyLock.frontendSha+'^{tree}'),'GUARDED_BOOTSTRAP_PAIR');
+  validateGuardedStorageRollbackReview({...baseline,scope:'isolated-storage-all-application-write-rollback'});
+  check(!withPackage||(nonzeroSha(target.entrySha256,digestShape)&&nonzeroSha(target.configSha256,digestShape)&&
+    target.entrySha256!==baseline.entrySha256),'GUARDED_BOOTSTRAP_PACKAGE');
+  check(exactKeys(issuer,['workflowId','workflowPath','workflowBlob','jobName','proofStep','runner','sourceFiles',
+    'controls','bootstrapControlId'])&&id(issuer.workflowId)&&
+    typeof issuer.workflowPath==='string'&&/^\.github\/workflows\/[a-z0-9_-]+\.yml$/.test(issuer.workflowPath)&&
+    nonzeroSha(issuer.workflowBlob,sha)&&[issuer.jobName,issuer.proofStep].every(
+      value=>typeof value==='string'&&value.length>0&&value.length<=120)&&
+    exactKeys(issuer.runner,['id','name'])&&id(issuer.runner.id)&&controlIdentity(issuer.runner.name)&&
+    controlIdentity(issuer.bootstrapControlId)&&Array.isArray(issuer.sourceFiles)&&issuer.sourceFiles.length<=12&&
+    new Set(issuer.sourceFiles.map(file=>file?.path)).size===issuer.sourceFiles.length&&
+    issuer.sourceFiles.some(file=>file?.path===cutoffVerifier)&&issuer.sourceFiles.every(file=>
+      exactKeys(file,['path','blob'])&&typeof file.path==='string'&&/^scripts\/release\/[a-z0-9_-]+\.mjs$/.test(file.path)&&
+      nonzeroSha(file.blob,sha))&&exactKeys(issuer.controls,cutoffChannels)&&Object.values(issuer.controls).every(
+      control=>exactKeys(control,['id','mode'])&&controlIdentity(control.id)&&
+      ['provider_fence','sole_journal_ingress','verified_absent'].includes(control.mode)),'GUARDED_BOOTSTRAP_ISSUER');
+  return review;
+}
+
+function guardedRollbackPolicy(directory,commit,bootstrap) {
+  const rollback=validateGuardedStorageRollbackReview(JSON.parse(gitBytes(directory,commit,rollbackReview).toString('utf8')));
+  const {target,baseline}=bootstrap;
+  const [priorProject,priorId,priorVersion]=baseline.apiDeploymentId.split('_');
+  const [project,apiId,version]=rollback.apiDeploymentId.split('_');
+  check(rollback.frontendSha===target.frontendSha&&rollback.backendSha===target.backendSha&&
+    project===priorProject&&apiId===priorId&&Number(version)>Number(priorVersion)&&
+    rollback.apiBundleSha256!==baseline.apiBundleSha256&&rollback.entrySha256!==baseline.entrySha256&&
+    (!Object.hasOwn(target,'entrySha256')||(rollback.entrySha256===target.entrySha256&&
+      rollback.configSha256===target.configSha256)),'GUARDED_ROLLBACK_TARGET');
+}
+
+function guardedFollowOnScope(directory,subject,controller,changes) {
+  check(changes.length===1&&guardedFollowOnFiles.includes(changes[0]),'GUARDED_REVIEW_SCOPE');
+  check(git(directory,'show','-s','--format=%P',subject.head)===subject.base,'GUARDED_REVIEW_PARENT');
+  verifyGuardedMerge(directory,subject);
+  verifyGuardedSource(directory,subject.base,controller);
+  for(const path of ['release-lock.json',custodyBuildReview,custodyCaller,inspector]) {
+    check(blob(directory,subject.base,path)===blob(directory,guardedBaselineBase,path),'GUARDED_REVIEW_BASE');
+  }
+  const [path]=changes;
+  if(path===guardedBootstrapReview) {
+    check(!git(directory,'ls-tree',subject.base,'--name-only','--',path),'GUARDED_BOOTSTRAP_ALREADY_REVIEWED');
+    guardedBootstrapPolicy(directory,subject.head);
+    return 'guarded-baseline-bootstrap-review';
+  }
+  const bootstrap=guardedBootstrapPolicy(directory,subject.base);
+  if(path===rollbackReview) {
+    check(!git(directory,'ls-tree',subject.base,'--name-only','--',path),'GUARDED_ROLLBACK_ALREADY_REVIEWED');
+    guardedRollbackPolicy(directory,subject.head,bootstrap);
+    return 'guarded-baseline-rollback-review';
+  }
+  guardedRollbackPolicy(directory,subject.base,bootstrap);
+  const before=JSON.parse(gitBytes(directory,subject.base,admissionPolicy).toString('utf8'));
+  const after=JSON.parse(gitBytes(directory,subject.head,admissionPolicy).toString('utf8'));
+  const issuer=reviewedOwnerSingleStagingIssuer(after?.surfaces?.['staging-owner-single']);
+  check(before.schemaVersion===1&&before.surfaces&&!Object.hasOwn(before.surfaces,'staging-owner-single')&&
+    issuer.workflowPath===canonicalStageIssuer&&issuer.jobName==='canonical'&&issuer.proofStep===canonicalStageProof&&
+    same(after,{...before,surfaces:{...before.surfaces,'staging-owner-single':issuer}}),'GUARDED_STAGE_REGISTRY');
+  return 'guarded-baseline-stage-registry';
 }
 
 function retryTransitionScope(directory,subject,controller,changes) {
@@ -291,6 +444,13 @@ export function sourceScope(directory,subject,controller){
   git(directory,'merge-base','--is-ancestor',controller,subject.head);
   git(directory,'merge-base','--is-ancestor',subject.base,subject.head);
   const changes=changedPaths(directory,subject.base,subject.merge);
+  const guardedBaseline=isGuardedBaselineSuccessor(directory,controller);
+  if(guardedBaseline&&changes.includes(controllerPath)) {
+    return guardedBaselineSourceScope(directory,subject,controller,changes);
+  }
+  if(guardedBaseline&&guardedFollowOnFiles.some(path=>changes.includes(path))) {
+    return guardedFollowOnScope(directory,subject,controller,changes);
+  }
   if(isRetrySuccessor(directory,controller)&&changes.includes(controllerPath)) {
     return retryTransitionScope(directory,subject,controller,changes);
   }
@@ -310,7 +470,8 @@ export function sourceScope(directory,subject,controller){
     git(directory,'merge-base','--is-ancestor',controller,subject.base);
     const bindings=custodyRuntimeBindings(directory,controller);
     for(const path of custodyFiles) {
-      check(blob(directory,subject.base,path)===blob(directory,controller,path),'CUSTODY_REGISTRATION_SOURCE');
+      const pin=(guardedBaseline&&guardedBaselineFiles[path])||blob(directory,controller,path);
+      check(blob(directory,subject.base,path)===pin,'CUSTODY_REGISTRATION_SOURCE');
     }
     for(const [path,contents] of Object.entries(bindings)) {
       check(gitBytes(directory,subject.head,path).equals(Buffer.from(contents)),'CUSTODY_RUNTIME_FILE');
