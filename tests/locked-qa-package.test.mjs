@@ -510,3 +510,21 @@ test('Owner467 exact Ready PR queues every existing check without cancelling or 
     }
   }
 });
+
+test('Owner467 sparse evidence checkout is isolated and all substantive Mac Quick jobs enforce complete exact files', () => {
+  const inspector=readFileSync(new URL('../.github/workflows/inspect-qa-evidence.yml',import.meta.url),'utf8');
+  assert.match(inspector,/ref: \$\{\{ inputs\.bootstrap_selection_binding \}\}\n          path: owner467-source-witness\n          sparse-checkout: \/scripts\/release\//);
+  assert.match(inspector,/node "\$GITHUB_WORKSPACE\/owner467-source-witness\/scripts\/release\/mac-owner467-source-admission\.mjs" issue "\$GITHUB_WORKSPACE\/owner467-source-witness"/);
+  const quick=readFileSync(new URL('../.github/workflows/pr-quick-checks.yml',import.meta.url),'utf8');
+  const jobs=quick.slice(quick.indexOf('\njobs:\n')).split(/^  ([A-Za-z0-9_-]+):\n/m);
+  for(const jobName of ['qa-orchestrator-preflight','fast-parallel','browser-fixture-regression']){
+    const i=jobs.indexOf(jobName);assert.ok(i>0);const body=jobs[i+1];
+    const guard=body.match(/- name: Ensure exact complete Mac test working tree\n([\s\S]*?)(?=^      - |(?![\s\S]))/m)?.[1]||'';
+    assert.ok(body.indexOf('actions/checkout@')<body.indexOf('Ensure exact complete Mac test working tree'));
+    assert.match(guard,/test "\$\(git rev-parse HEAD\)" = "\$EXPECTED_MERGE"/);
+    assert.match(guard,/git sparse-checkout disable/);assert.match(guard,/git config --local core\.sparseCheckout false/);
+    assert.match(guard,/git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- \./);
+    assert.match(guard,/git ls-files -z \| git update-index --no-skip-worktree -z --stdin/);
+    assert.match(guard,/git diff --quiet --ignore-submodules -- \./);
+  }
+});
