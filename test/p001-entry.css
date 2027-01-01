@@ -1,0 +1,704 @@
+/* Public login only. The shared bundle also contains the previous landing theme. */
+body:has(.cycle-landing[data-p001]) {
+  --entry-width: min(1344px, calc(100% - 96px));
+  --entry-accent: #ffb44a;
+  --entry-focus: #ffd18b;
+  --entry-text: #f3f5f8;
+  --entry-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  background: radial-gradient(ellipse at 22% 2%, #152334 0, transparent 49%), #0c121b !important;
+  color: var(--entry-text) !important;
+}
+#root:has(.cycle-landing[data-p001]) {
+  display: flex;
+  flex-direction: column;
+  font-family: var(--entry-font);
+  color-scheme: dark;
+}
+#root:has([data-p001]) :is(.environment-production, .test-cabinets) {
+  order: 1;
+  width: var(--entry-width);
+  margin: 8px auto;
+}
+#root:has([data-p001]) .environment-production {
+  background: transparent;
+  color: #b8c4d3;
+  border: 0;
+  font-size: 13px;
+}
+#root:has([data-p001]) .language-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px calc((100% - var(--entry-width)) / 2) !important;
+  margin: 0;
+  min-height: 78px;
+  max-width: none !important;
+  background: #0c131de6 !important;
+  border-bottom: 1px solid #283442;
+}
+.p001-brand {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  font-size: 23px;
+  letter-spacing: -.65px;
+  font-weight: 730;
+  color: var(--entry-text);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.p001-brand::before {
+  content: "FQ";
+  display: grid;
+  place-items: center;
+  background: #ffb448;
+  color: #131923;
+  width: 43px;
+  height: 43px;
+  border-radius: 11px;
+  font-size: 20px;
+  font-weight: 850;
+  letter-spacing: -1.8px;
+}
+#root:has([data-p001]) .language-control {
+  display: flex;
+  gap: 2px;
+  background: #111c29 !important;
+  border: 1px solid #354152 !important;
+  padding: 4px;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+}
+#root:has([data-p001]) .language-control button {
+  min-width: 45px;
+  min-height: 38px;
+  padding: 7px 12px;
+  color: #b8c4d3 !important;
+  font-size: 13px;
+  font-weight: 650;
+  border: 1px solid transparent;
+  border-radius: 7px !important;
+  box-shadow: none !important;
+}
+#root:has([data-p001]) .language-control button:is([lang="ru"], [lang="en"]) span {
+  font-size: 0;
+}
+#root:has([data-p001]) .language-control button:is([lang="ru"], [lang="en"])::before {
+  content: attr(lang);
+  text-transform: uppercase;
+}
+#root:has([data-p001]) .language-control button[aria-pressed="true"] {
+  background: #29303b !important;
+  border-color: #906635;
+  color: #ffcb7c !important;
+}
+#root:has([data-p001]) .language-control button:hover {
+  background: #283444 !important;
+  color: white !important;
+}
+#root:has([data-p001]) .language-control button[aria-pressed="true"]:hover {
+  color: #ffcb7c !important;
+}
+#root .cycle-landing[data-p001] {
+  display: flex;
+  flex-direction: column;
+  width: var(--entry-width) !important;
+  max-width: none !important;
+  padding: 38px 0 0;
+  color: var(--entry-text) !important;
+  font-family: var(--entry-font) !important;
+}
+[data-p001] :is(.cycle-brand, .cycle-art, .lw-approved-plane, .cycle-eyebrow,
+  .cycle-hero-links > span, .cycle-login-top, .auth-private, .auth-card .spacer) {
+  display: none !important;
+}
+#root [data-p001] .cycle-hero {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1.32fr) minmax(360px, .88fr) !important;
+  column-gap: 52px !important;
+  row-gap: 35px !important;
+  align-items: center;
+  overflow: visible !important;
+  padding: 0 !important;
+  min-height: 0 !important;
+  background: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+#root [data-p001] .cycle-hero::before,
+#root [data-p001] .cycle-hero::after,
+#root [data-p001] .cycle-intro h1::after {
+  content: none !important;
+}
+#root [data-p001] .cycle-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  align-self: center !important;
+  gap: 0 24px;
+  width: auto !important;
+  padding: 0 !important;
+  grid-column: 1 !important;
+  grid-row: 1 !important;
+}
+[data-p001] .cycle-intro::before {
+  content: "";
+  grid-column: 1 / -1;
+  aspect-ratio: 3 / 2;
+  border: 1px solid #344152;
+  border-radius: 19px;
+  background: #1a2431 url("./p001-workspace.jpg") center / contain no-repeat;
+  margin-bottom: 27px;
+}
+#root [data-p001] .cycle-intro h1 {
+  grid-column: 1 / -1;
+  margin: 0 0 12px !important;
+  font-size: clamp(37px, 3.55vw, 55px) !important;
+  line-height: 1.05 !important;
+  letter-spacing: -2.4px !important;
+  font-weight: 770 !important;
+  color: var(--entry-text) !important;
+}
+#root [data-p001] .cycle-lead {
+  color: #b8c4d3 !important;
+  font-size: 17px !important;
+  max-width: 560px !important;
+  margin: 0;
+  line-height: 1.6 !important;
+}
+#root [data-p001] .cycle-hero-links {
+  margin: 0 !important;
+}
+#root [data-p001] .cycle-hero-links .lw-partner-cta {
+  background: #1e2530 !important;
+  border: 1px solid #bf8846 !important;
+  color: #ffd18b !important;
+  font-size: 16px !important;
+  font-weight: 650 !important;
+  min-height: 47px !important;
+  padding: 12px 17px !important;
+  box-shadow: none !important;
+  white-space: normal;
+}
+[data-p001] .lw-partner-cta::after {
+  content: "↗";
+  margin-left: 7px;
+  font: 21px/1 Arial, sans-serif;
+}
+#root [data-p001] .cycle-hero-links .lw-partner-cta:hover {
+  background: #362c20 !important;
+  border-color: #ffc574 !important;
+}
+#root [data-p001] .cycle-login {
+  --card-padding: 36px;
+  grid-column: 2 !important;
+  grid-row: 1 !important;
+  align-self: center !important;
+  min-width: 0;
+  max-width: none !important;
+  padding: 34px var(--card-padding) 30px !important;
+  background: linear-gradient(155deg, #1a2635, #131d2a 67%) !important;
+  border: 1px solid #354253 !important;
+  border-radius: 18px !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+  backdrop-filter: none !important;
+  color: var(--entry-text) !important;
+}
+[data-p001] .cycle-login::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: var(--card-padding);
+  width: 52px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--entry-accent);
+}
+#root [data-p001] .auth-form-wrap {
+  padding: 0 !important;
+  max-width: none;
+}
+#root [data-p001] .auth-card h2 {
+  font-size: 30px !important;
+  margin: 0 0 8px !important;
+  letter-spacing: -.7px !important;
+  font-weight: 740 !important;
+}
+#root [data-p001] .auth-card > .small {
+  display: block !important;
+  color: #a7b2c2 !important;
+  font-size: 15px !important;
+  line-height: 1.5 !important;
+  margin: 0 0 27px !important;
+}
+[data-p001] .auth-card form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+#root [data-p001] .auth-card .field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0 0 19px;
+  color: #dde4ee !important;
+  font-size: 14px !important;
+  font-weight: 650 !important;
+  line-height: 1.3;
+  gap: 9px !important;
+}
+#root [data-p001] .auth-card input {
+  width: 100%;
+  min-width: 0;
+  height: 54px !important;
+  font-size: 16px !important;
+  font-weight: 400;
+  padding: 0 15px !important;
+  color: #f2f6fd !important;
+  -webkit-text-fill-color: currentColor !important;
+  background: #101925 !important;
+  box-shadow: none !important;
+  border-radius: 10px !important;
+}
+#root [data-p001] .auth-card input:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 1000px #101925 inset !important;
+  caret-color: white;
+}
+#root [data-p001] .auth-card input::placeholder {
+  color: #98a8bc !important;
+  -webkit-text-fill-color: currentColor;
+  opacity: 1;
+}
+#root [data-p001] .auth-card input[name="password"] {
+  padding-right: 105px !important;
+}
+[data-p001] .auth-card .field:has([name="password"]),
+[data-p001] .p001-reveal {
+  grid-column: 1;
+  grid-row: 2;
+}
+#root [data-p001] .p001-reveal {
+  align-self: end;
+  justify-self: end;
+  margin: 0 7px 26px 0;
+  min-width: 66px;
+  min-height: 40px;
+  border: 0;
+  border-radius: 7px;
+  padding: 0 9px;
+  font-size: 13px;
+  font-weight: 650;
+  background: transparent;
+  color: #b9c8da;
+  cursor: pointer;
+  z-index: 1;
+}
+#root [data-p001] .p001-reveal:hover {
+  background: #263446;
+  color: white;
+}
+#root [data-p001] .auth-card form > .btn,
+#root [data-p001] #lw-contact-form .lw-submit {
+  min-height: 54px !important;
+  width: 100%;
+  background: linear-gradient(108deg, #ffc05d, #f7a03b) !important;
+  color: #151b23 !important;
+  border: 1px solid transparent !important;
+  border-radius: 10px !important;
+  font-size: 17px !important;
+  font-weight: 760 !important;
+  box-shadow: none !important;
+}
+#root [data-p001] .auth-card form > .btn:hover:not(:disabled),
+#root [data-p001] #lw-contact-form .lw-submit:hover:not(:disabled) {
+  background: #ffca78 !important;
+}
+#root [data-p001] .auth-card .section {
+  margin: 10px 0 0;
+  padding: 0;
+  text-align: center;
+  border: 0;
+}
+[data-p001] .auth-reset-help {
+  margin: 0;
+}
+#root [data-p001] .auth-reset-help summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 42px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #ffd08a;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#root [data-p001] .auth-reset-help summary:hover {
+  color: white;
+}
+#root [data-p001] .auth-reset-help .small {
+  margin: 8px 0;
+  color: #cbd6e3 !important;
+  font-size: 14px !important;
+  line-height: 1.55;
+  text-align: start;
+}
+[data-p001] .auth-reset-help:not([open]) + .btn {
+  display: none !important;
+}
+#root [data-p001] .auth-card .section .btn {
+  min-height: 44px;
+  padding: 9px 14px;
+  background: #293440 !important;
+  border: 1px solid #bf8846 !important;
+  border-radius: 8px;
+  color: #ffd08a !important;
+  font-size: 14px;
+  justify-content: center;
+}
+#root [data-p001] .auth-card .section .btn:hover:not(:disabled) {
+  background: #362c20 !important;
+  border-color: #ffc574 !important;
+}
+#root [data-p001] .auth-card :is(.error, .notice) {
+  margin: 0 0 16px;
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 14px;
+  color: #ffd2cd !important;
+  background: #48262b !important;
+}
+#root [data-p001] .auth-card .notice {
+  color: #b4f5e1 !important;
+  background: #153e36 !important;
+}
+[data-p001] .auth-card::after {
+  content: "";
+  display: block;
+  margin: 16px 0 20px;
+  border-top: 1px solid #354354;
+}
+#root [data-p001] #public-support-entry {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 47px;
+  margin: 0;
+  border: 1px solid #8193a9;
+  border-radius: 10px;
+  color: #edf2f8;
+  background: #1e2d40;
+  font-size: 15px;
+  font-weight: 650;
+}
+[data-p001] #public-support-entry::before {
+  content: "";
+  width: 17px;
+  height: 15px;
+  border: 2px solid currentColor;
+  border-bottom: 0;
+  border-radius: 11px 11px 3px 3px;
+  background: linear-gradient(currentColor, currentColor) left bottom / 3px 7px no-repeat,
+              linear-gradient(currentColor, currentColor) right bottom / 3px 7px no-repeat;
+}
+#root [data-p001] #public-support-entry:lang(zh)[aria-label] {
+  font-size: 0;
+}
+#root [data-p001] #public-support-entry:lang(zh)[aria-label]::after {
+  content: attr(aria-label);
+  font-size: 15px;
+}
+#root [data-p001] #public-support-entry:hover {
+  background: #2a3b50;
+  border-color: #c0cbdb;
+}
+#root [data-p001] .help-login {
+  margin: 8px 0 0;
+  text-align: center;
+}
+#root [data-p001] .help-login a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  color: #adbbcc !important;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#root [data-p001] .help-login a:hover {
+  color: white !important;
+}
+#root [data-p001] .cycle-stage-strip {
+  position: static !important;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  background: none !important;
+  margin: 0 !important;
+  height: auto !important;
+  padding: 25px 0 !important;
+  border: 0 !important;
+  border-block: 1px solid #2b3847 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+#root [data-p001] .cycle-stage-strip > div {
+  display: grid !important;
+  grid-template-columns: 31px minmax(0, 1fr);
+  align-content: start;
+  align-items: start !important;
+  justify-content: start !important;
+  gap: 6px 15px !important;
+  padding: 0 26px !important;
+  background: none !important;
+  border-left: 0 !important;
+  border-right-color: #2b3847 !important;
+}
+#root [data-p001] .cycle-stage-strip > div:nth-child(3) {
+  display: none !important;
+}
+#root [data-p001] .cycle-stage-strip > div:first-child {
+  padding-left: 0 !important;
+}
+#root [data-p001] .cycle-stage-strip > div:last-child {
+  padding-right: 0 !important;
+}
+#root [data-p001] .cycle-stage-strip > div::before {
+  grid-row: 1 / 3;
+  font-size: 28px;
+  color: var(--entry-accent);
+  text-align: center;
+}
+#root [data-p001] .cycle-stage-strip b {
+  font-size: 17px !important;
+  font-weight: 690 !important;
+  max-width: none !important;
+}
+[data-p001] .p001-description {
+  color: #a9b7c8;
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 0;
+}
+#root [data-p001] .cycle-header {
+  order: 1;
+  background: transparent !important;
+  border: none !important;
+  padding: 10px 0 !important;
+}
+#root [data-p001] .cycle-header nav {
+  flex-wrap: wrap;
+  gap: 8px 20px !important;
+  width: 100%;
+  justify-content: center !important;
+}
+#root [data-p001] .cycle-header nav a {
+  display: inline-flex !important;
+  align-items: center;
+  min-height: 44px;
+  color: #ffce86 !important;
+  font-size: 14px !important;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#root [data-p001] .cycle-header nav .cycle-signin-link {
+  background: #1e2530 !important;
+  border: 1px solid #bf8846 !important;
+  border-radius: 10px;
+}
+#root [data-p001] .cycle-header nav .cycle-signin-link:hover {
+  background: #362c20 !important;
+}
+#root:has([data-p001]) :is(.footer, .footer small, .footer span) {
+  color: #a9b7c8 !important;
+  font-size: 13px;
+}
+#root:has([data-p001]) .release-footer {
+  color: #b8c4d3;
+  font-size: 14px;
+  width: var(--entry-width);
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+#root:has([data-p001]) .release-footer summary {
+  min-height: 44px;
+  flex-wrap: wrap;
+}
+#root:has([data-p001]) .release-footer .release-action {
+  color: #ffce86;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#root:has([data-p001]) .release-footer summary:hover .release-action { color: white; }
+#root:has([data-p001]) .release-history {
+  color-scheme: light;
+  color: #13283e;
+}
+#root:has([data-p001]) .footer :is(a, button, summary) {
+  color: #ffce86 !important;
+  font-size: 14px;
+  padding: 12px 6px;
+  background: transparent !important;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#root:has([data-p001]) .footer :is(a, button, summary):hover {
+  color: white !important;
+}
+#root [data-p001] .cycle-header nav a:hover {
+  color: white !important;
+}
+#root [data-p001] .cycle-footer {
+  order: 2;
+  color: #a9b7c8 !important;
+  font-size: 13px;
+}
+#root [data-p001] .cycle-role-tags span {
+  background: #1c2634 !important;
+  color: #ffce86 !important;
+}
+#root [data-p001] .cycle-role-tabs button {
+  min-height: 44px;
+  border-color: #8193a9 !important;
+}
+#root [data-p001] #lw-contact-form :is(input:not(.lw-trap), textarea, select) {
+  min-height: 44px;
+  border-color: #8193a9 !important;
+  font-size: 16px;
+  max-width: 100%;
+  min-width: 0;
+}
+#root [data-p001] #lw-contact-form :is(.lw-contact-hint, label) {
+  font-size: 14px !important;
+  line-height: 1.5;
+}
+#root [data-p001] #lw-contact-form input[type="file"]::file-selector-button {
+  min-height: 36px;
+  cursor: pointer;
+  background: #ffc05d;
+  color: #151b23;
+}
+#root [data-p001] #lw-contact-form input[type="file"]::file-selector-button:hover {
+  background: #ffca78;
+}
+#root [data-p001] #lw-contact-form input[type="checkbox"] {
+  min-height: 20px;
+}
+body:has([data-p001]) dialog.public-support :is(input, textarea) {
+  font-size: 16px;
+  min-width: 0;
+}
+body:has([data-p001]) dialog.public-support button:hover:not(:disabled) {
+  background: #32618a;
+  border-color: #bddcff;
+}
+#root:has([data-p001]) :is(button, a, summary),
+body:has([data-p001]) dialog.public-support button {
+  transform: none !important;
+  filter: none !important;
+  text-shadow: none !important;
+  box-shadow: none !important;
+  transition: background-color .15s, border-color .15s, color .15s;
+}
+#root:has([data-p001]) :is(button, a, summary, input, textarea, select):focus-visible,
+body:has([data-p001]) dialog.public-support :focus-visible {
+  outline: 3px solid var(--entry-focus) !important;
+  outline-offset: 3px !important;
+}
+#root [data-p001] :is(.auth-card, #lw-contact-form) button:disabled,
+body:has([data-p001]) dialog.public-support button:disabled {
+  background: #344357 !important;
+  border: 1px dashed #899bb1 !important;
+  color: #d8e2ee !important;
+  opacity: 1 !important;
+  cursor: wait;
+}
+@media (min-width: 1500px) {
+  #root .cycle-landing[data-p001] { padding-top: 48px; }
+  #root [data-p001] .cycle-login {
+    --card-padding: 42px;
+    padding-block: 40px 34px !important;
+  }
+}
+@media (max-width: 1120px) {
+  body:has(.cycle-landing[data-p001]) { --entry-width: calc(100% - 64px); }
+  #root [data-p001] .cycle-hero {
+    grid-template-columns: minmax(0, 1.15fr) minmax(330px, .85fr) !important;
+    column-gap: 28px !important;
+  }
+  #root [data-p001] .cycle-intro { grid-template-columns: minmax(0, 1fr); }
+  #root [data-p001] .cycle-hero-links { margin-top: 18px !important; }
+  #root [data-p001] .cycle-lead { font-size: 16px !important; }
+  #root [data-p001] .cycle-login { --card-padding: 28px; }
+  #root [data-p001] .cycle-stage-strip > div { padding: 0 18px !important; }
+}
+@media (max-width: 760px) {
+  body:has(.cycle-landing[data-p001]) { --entry-width: calc(100% - 32px); }
+  #root:has([data-p001]) .language-bar { min-height: 67px; gap: 8px; }
+  .p001-brand { font-size: 19px; gap: 9px; }
+  .p001-brand::before { height: 35px; width: 35px; border-radius: 9px; font-size: 17px; }
+  #root:has([data-p001]) .language-control { padding: 3px; }
+  #root:has([data-p001]) .language-control button { min-width: 34px; padding: 6px; font-size: 12px; }
+  #root .cycle-landing[data-p001] { padding-top: 22px; }
+  #root [data-p001] .cycle-hero {
+    grid-template-columns: minmax(0, 1fr) !important;
+    row-gap: 22px !important;
+  }
+  #root [data-p001] .cycle-intro { display: contents; }
+  #root [data-p001] .cycle-intro h1 {
+    font-size: clamp(30px, 9vw, 35px) !important;
+    letter-spacing: -1.4px !important;
+    margin: 0 0 -14px !important;
+  }
+  #root [data-p001] .cycle-lead { font-size: 15px !important; line-height: 1.55 !important; }
+  #root [data-p001] .cycle-login {
+    --card-padding: 23px;
+    grid-column: 1 !important;
+    grid-row: 3 !important;
+    padding-block: 26px 24px !important;
+    border-radius: 15px !important;
+  }
+  #root [data-p001] .auth-card h2 { font-size: 27px !important; }
+  #root [data-p001] .auth-card > .small { font-size: 14px !important; margin-bottom: 21px !important; }
+  #root [data-p001] .auth-card .field { margin-bottom: 17px; }
+  #root [data-p001] .auth-card input { height: 49px !important; }
+  #root [data-p001] .p001-reveal { margin-bottom: 22px; }
+  #root [data-p001] .auth-card form > .btn { min-height: 50px !important; }
+  [data-p001] .auth-card::after { margin: 14px 0 16px; }
+  [data-p001] .cycle-intro::before { grid-row: 4; margin: 0; border-radius: 14px; }
+  #root [data-p001] .cycle-hero-links { grid-row: 5; margin: 0 !important; }
+  #root [data-p001] .cycle-hero-links .lw-partner-cta { width: 100%; }
+  #root [data-p001] .cycle-stage-strip {
+    grid-row: 6;
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 18px !important;
+    padding: 20px 0 !important;
+  }
+  #root [data-p001] .cycle-stage-strip > div { padding: 0 !important; border: none !important; }
+  #root [data-p001] .cycle-process { grid-template-columns: minmax(0, 1fr); padding: 20px 15px !important; }
+  #root [data-p001] #lw-partners { padding: 20px 16px !important; }
+  #root [data-p001] #lw-contact-form { grid-template-columns: minmax(0, 1fr); }
+  #root [data-p001] #lw-contact-form .lw-files { padding: 10px 8px; min-width: 0; }
+  #root [data-p001] #lw-contact-form input[type="file"] { padding: 6px; font-size: 13px; }
+  #root [data-p001] .cycle-process h2 { font-size: 27px !important; letter-spacing: -.7px; }
+  #root [data-p001] .cycle-role-workspace { min-width: 0; }
+  #root [data-p001] .cycle-role-tabs { flex-wrap: wrap; }
+}
+@media (max-width: 355px) {
+  .p001-brand { font-size: 16px; gap: 5px; }
+  .p001-brand::before { height: 30px; width: 30px; font-size: 15px; }
+  #root:has([data-p001]) .language-control button { min-width: 31px; padding: 5px; }
+  #root [data-p001] .cycle-login { --card-padding: 16px; }
+  #root [data-p001] .cycle-intro h1 { font-size: 30px !important; }
+  #root [data-p001] .auth-card .field { gap: 7px !important; }
+  #root [data-p001] .auth-card input[name="password"] { padding-right: 92px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #root:has([data-p001]) *, body:has([data-p001]) dialog.public-support * {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}
