@@ -5,7 +5,7 @@ import {pathToFileURL} from 'node:url';
 import {digest, qaProject, qaRun, sha40, sha64, validateLock, web} from './locked-release.mjs';
 import {assertCandidateSourceScope} from './locked-candidate-source-scope.mjs';
 import {readFiles, stagingFiles} from './locked-pages-assets.mjs';
-import {readOwnerSingleIntakeLock, readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
+import {readOwner467CustodyStagingLock,readOwnerSingleIntakeLock, readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
 import {owner472AdmissionInputs, parseOwner472Budget, issueOwner472MacEvidence} from './mac-owner472-admission.mjs';
 import {decodeOwner467Archive, downloadOwner467VerifiedArchive, readOwner467AuthenticatedJson} from './owner-467-external-authorizer.mjs';
 import {readGuardedStorageRollbackReview} from './locked-qa-protected-storage-rollback.mjs';
@@ -125,8 +125,10 @@ export function admissionInvocation(surface, env, event) {
 
 async function admitOwnerSingleStaging({phase,env,control,frontend,backend,invocation,approval}) {
   const policy=reviewedOwnerSingleStagingIssuer(approval?.surfaces?.['staging-owner-single']);
-  const lock=readOwnerSingleIntakeLock({...env,FREIGHT_OWNER_SINGLE_TASK_STAGING_LOCK:'true',
-    FREIGHT_OWNER_TASK_STAGING_LOCK:'true',FREIGHT_ISOLATED_CANDIDATE_LOCK:'false'},control);
+  const scopedEnv={...env,FREIGHT_OWNER_SINGLE_TASK_STAGING_LOCK:'true',
+    FREIGHT_OWNER_TASK_STAGING_LOCK:'true',FREIGHT_ISOLATED_CANDIDATE_LOCK:'false',
+    FREIGHT_OWNER_467_CUSTODY_STAGING_LOCK:String(invocation.ownerSingleStaging.custody===true)};
+  const lock=readOwner467CustodyStagingLock(scopedEnv,control) || readOwnerSingleIntakeLock(scopedEnv,control);
   if (phase==='resolve') {
     appendFileSync(env.GITHUB_OUTPUT,`frontend=${lock.frontendSha}\nbackend=${lock.backendSha}\nownerSingleStaging=true\n`);
     return;

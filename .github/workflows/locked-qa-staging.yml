@@ -75,7 +75,7 @@ on:
         type: boolean
         default: false
       owner_single_stage_receipt:
-        description: "Только STAGING ONLY для одной задачи: ID приватного прогона, ID артефакта и SHA-256 ZIP через двоеточие"
+        description: "Только STAGING ONLY для одной задачи: ID приватного прогона, ID артефакта и SHA-256 ZIP через двоеточие. Для отдельной пары №467 добавьте префикс 467:"
         type: string
         default: ''
       isolated_candidate:
@@ -86,6 +86,7 @@ on:
 env:
   FREIGHT_ISOLATED_CANDIDATE_LOCK: ${{ (inputs.confirmation == 'STAGING ONLY' || inputs.confirmation == 'RECOVER STAGING') && inputs.isolated_candidate && 'true' || 'false' }}
   FREIGHT_OWNER_SINGLE_TASK_STAGING_LOCK: ${{ (inputs.confirmation == 'STAGING ONLY' || inputs.confirmation == 'RECOVER STAGING') && inputs.owner_single_task_staging && 'true' || 'false' }}
+  FREIGHT_OWNER_467_CUSTODY_STAGING_LOCK: ${{ inputs.confirmation == 'STAGING ONLY' && inputs.owner_single_task_staging && startsWith(inputs.owner_single_stage_receipt, '467:') && 'true' || 'false' }}
   FREIGHT_OWNER_TASK_STAGING_LOCK: ${{ (inputs.confirmation == 'STAGING ONLY' || inputs.confirmation == 'RECOVER STAGING' || inputs.confirmation == 'PREPARE STAGING TASK HANDOFF') && (inputs.owner_task_staging || inputs.owner_single_task_staging && inputs.confirmation != 'PREPARE STAGING TASK HANDOFF') && 'true' || 'false' }}
 permissions:
   contents: read
