@@ -2,32 +2,40 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {verifyRegistrationBudget,verifyRegistrationAllocation,registrationArtifactBytes,registrationArtifactInventory,registrationNames,p001Lock} from '../scripts/release/mac-p001-registration-budget.mjs';
+import {decodeNativeSourceLog,readNativeJobLog,receiptPrefix,verifyCarriedProviderMetadata,carriedProvider,p001Lock} from '../scripts/release/mac-p001-registration-budget.mjs';
 import {validateFrontendPlan} from '../scripts/release/locked-release.mjs';
-const now=Date.parse('2027-01-01T21:00:00.000Z'),time=t=>new Date(t).toISOString();
-const subject={number:631,base:'a'.repeat(40),head:'b'.repeat(40),merge:'c'.repeat(40),tree:'d'.repeat(40),ruleset:30958260,revision:time(now-60000)};
-const digest=createHash('sha256').update(JSON.stringify(subject)).digest('hex');
-const doc={schemaVersion:1,kind:'owner-dashboard-observation',subjectSha256:digest,spendCapMicros:0,spendCapObservationSha256:'e'.repeat(64),meters:[
- {name:'github-hosted-minutes',includedRemaining:0,plannedUpperBound:0,observedAt:time(now-1000),periodEndsAt:time(now+3600000),observationSha256:'f'.repeat(64)},
- {name:'github-artifact-bytes',includedRemaining:registrationArtifactBytes,plannedUpperBound:registrationArtifactBytes,observedAt:time(now-2000),periodEndsAt:time(now+3600000),observationSha256:'1'.repeat(64)}]};
-const verify=v=>verifyRegistrationBudget(JSON.stringify(v),subject,now);
-test('exact P001 registration subject and actual fresh zero-spend owner declaration are required',()=>{
- const receipt=verify(doc);assert.equal(receipt.subjectSha256,digest);assert.equal(registrationArtifactBytes,4456448);
- assert.throws(()=>verify({...doc,spendCapMicros:1}),/BUDGET_SCOPE/);
- assert.throws(()=>verify({...doc,subjectSha256:'a'.repeat(64)}),/BUDGET_SCOPE/);
- const paid=structuredClone(doc);paid.meters[0].plannedUpperBound=1;assert.throws(()=>verify(paid),/BUDGET_METER/);
- const short=structuredClone(doc);short.meters[1].includedRemaining--;assert.throws(()=>verify(short),/BUDGET_METER/);
- const stale=structuredClone(doc);stale.meters[1].observedAt=time(now-900000);assert.throws(()=>verify(stale),/BUDGET_STALE/);
+const time='2027-01-01T22:00:00.1234567Z';
+test('native no-storage source receipt is unique canonical and bounded',()=>{
+ const receipt={kind:'owner467-mac-source',registrationTransport:'native-job-log',artifactAllocations:0,productionAuthorized:false};
+ const bytes=Buffer.from(JSON.stringify(receipt)+'\n'),line=time+' '+receiptPrefix+bytes.toString('base64url');
+ assert.deepEqual(decodeNativeSourceLog(line).receipt,receipt);
+ assert.throws(()=>decodeNativeSourceLog(line+'\n'+line),/LOG_RECEIPT_UNIQUE/);
+ assert.throws(()=>decodeNativeSourceLog('echo '+receiptPrefix),/LOG_RECEIPT_FORMAT/);
+ assert.throws(()=>decodeNativeSourceLog('x'.repeat(256*1024+1)),/LOG_SIZE/);
 });
-test('each of four actual allocation types checks expiry, exact cap and archive margin before upload',()=>{
- const receipt=verify(doc);
- for(const [kind,n] of [['source-witness',9000],['runtime-receipt',100],['runtime-pages',8192],['source-review-report',4194304]]){
-  assert.equal(verifyRegistrationAllocation(receipt,kind,n,now),true);
-  assert.throws(()=>verifyRegistrationAllocation(receipt,kind,n,receipt.expiresAt-59000),/ALLOCATION/);
- }
- assert.throws(()=>verifyRegistrationAllocation(receipt,'runtime-pages',8193,now),/ALLOCATION/);
- assert.throws(()=>verifyRegistrationAllocation(receipt,'source-review-report',4194305,now),/ALLOCATION/);
- assert.throws(()=>verifyRegistrationAllocation(receipt,'other',1,now),/ALLOCATION/);
+test('job-log API binds exact authenticated route and never sends token to the signed redirect',async()=>{
+ const calls=[];
+ const fetcher=async(url,opt)=>{
+  calls.push({url,opt});
+  return calls.length===1?new Response(null,{status:302,headers:{location:'https://results.actions.githubusercontent.com/signed'}}):new Response('native-log',{status:200});
+ };
+ assert.equal(await readNativeJobLog(123,'mock-token',fetcher),'native-log');
+ assert.match(calls[0].url,/\/actions\/jobs\/123\/logs$/);assert.equal(calls[0].opt.headers.Authorization,'Bearer mock-token');
+ assert.equal(calls[1].opt.headers,undefined);
+ await assert.rejects(readNativeJobLog(123,'mock-token',async()=>new Response(null,{status:302,headers:{location:'https://untrusted.example/log'}})),/LOG_REDIRECT/);
+});
+const providerRun={id:53158534147,workflow_id:432621338,path:'.github/workflows/actions-runtime-policy.yml',head_sha:carriedProvider.head,head_branch:'draft/owner-intake-existing-broker-v2',event:'pull_request',run_attempt:1,status:'completed',conclusion:'success',repository:{id:1437417858},head_repository:{id:1437417858},actor:{id:349383214},triggering_actor:{id:349383214}};
+const providerJob={id:164615193540,run_id:53158534147,head_sha:carriedProvider.head,run_attempt:1,status:'completed',conclusion:'success',name:'Round-trip workflow and Pages artifacts',runner_id:1000043986,runner_name:'GitHub Actions 1000043986',runner_group_name:'GitHub Actions',started_at:'2027-01-01T15:35:53Z',completed_at:'2027-01-01T15:36:01Z',labels:['ubuntu-24.04'],steps:['Create isolated samples','Run actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f','Run actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9','Download exact workflow receipt','Download exact Pages archive','Verify receipt and Pages archive bytes'].map(name=>({name,conclusion:'success'}))};
+const providerLog=[time+' Hosted Compute Agent',time+' Image: ubuntu-24.04',time+' Workflow and Pages artifact bytes verified',''].join('\n');
+test('prior genuine Linux provider result is carried distinctly from current Mac, not a new upload',()=>{
+ const proof=verifyCarriedProviderMetadata(providerRun,providerJob,providerLog,carriedProvider.workflowBlob);
+ assert.equal(proof.newProviderUpload,false);assert.equal(proof.currentMacRoundtripClaimed,false);
+ assert.throws(()=>verifyCarriedProviderMetadata(providerRun,{...providerJob,runner_id:21},providerLog,carriedProvider.workflowBlob),/CARRIED_PROVIDER_METADATA/);
+ assert.throws(()=>verifyCarriedProviderMetadata({...providerRun,conclusion:'failure'},providerJob,providerLog,carriedProvider.workflowBlob),/CARRIED_PROVIDER_METADATA/);
+ assert.throws(()=>verifyCarriedProviderMetadata(providerRun,providerJob,providerLog,'0'.repeat(40)),/CARRIED_PROVIDER_METADATA/);
+ assert.throws(()=>verifyCarriedProviderMetadata(providerRun,providerJob,providerLog.replace('Hosted Compute Agent','Mac'),carriedProvider.workflowBlob),/CARRIED_PROVIDER_LOG/);
+ const bad=structuredClone(providerJob);bad.steps[1].conclusion='skipped';
+ assert.throws(()=>verifyCarriedProviderMetadata(providerRun,bad,providerLog,carriedProvider.workflowBlob),/CARRIED_PROVIDER_METADATA/);
 });
 test('accepted exact P001 lock and source contract remain frontend-only and non-production-authorized',()=>{
  const lock=JSON.parse(readFileSync('release-lock.json'));assert.deepEqual(lock,p001Lock);
@@ -41,33 +49,23 @@ test('accepted exact P001 lock and source contract remain frontend-only and non-
  assert.equal(plan.api.backendSha,lock.backendSha);
  assert.throws(()=>validateFrontendPlan({...lock,backendSha:'a'.repeat(40)},review),/FRONTEND_REVIEW_IDENTITY_INVALID/);
 });
-test('exact registration artifacts and PR source route are bounded without changing live dispatch',()=>{
+test('source-only native log route has no current GitHub artifact allocations and preserves other live paths',()=>{
  const read=f=>readFileSync('.github/workflows/'+f+'.yml','utf8');
  const release=read('owner-portal-release'),runtime=read('actions-runtime-policy'),inspector=read('inspect-qa-evidence');
- assert.match(inspector,/Recheck fresh P001 source receipt budget before upload/);
- assert.equal((inspector.match(/Verify fresh registration .* budget/g)||[]).length,3);
- assert.equal((runtime.match(/Download admitted native registration/g)||[]).length,2);
- assert.doesNotMatch(runtime,/Confirm fresh registration budget before actual/);
+ assert.doesNotMatch(inspector,/registration_budget|Upload exact registration/);
+ assert.match(inspector,/Retain legacy source witness\n        if: steps\.exact-source\.outputs\.registration-source-only != 'true'/);
+ assert.match(runtime,/Independently verify genuine earlier Linux provider capability/);
+ assert.equal((runtime.match(/uses: actions\/upload-(?:pages-)?artifact/g)||[]).length,2);
+ for(const pin of ['b7c566a772e6b6bfb58ed0dc250532a479d7789f','fc324d3547104276b827a68afc52ff2a11cc49c9']) { const pos=runtime.indexOf('@'+pin);assert.ok(pos>0);assert.ok(runtime.slice(pos,pos+160).includes("if: needs.mac-prehost-admission.outputs.registration-source-admission == ''")); }
  assert.match(release,/P001_REVIEWED_SOURCE_ONLY_REGISTRATION_NOT_INHERITED_LIVE_ACCEPTANCE/);
- assert.match(release,/P001_REGISTRATION_SOURCE_NOT_VERIFIED/);
- assert.match(release,/Compare rerun source report against exact native registration bytes/);
  assert.match(release,/P001_REGISTRATION_REPORT_DIGEST/);
- assert.doesNotMatch(release,/Retain the exact P001 source-only registration report/);
- assert.match(release,/Retain the Production source review reports\n        if: always\(\) && needs\.mac-prehost-admission\.outputs\.registration-quota == ''/);
+ assert.doesNotMatch(release,/Download exact admitted registration source report/);
+ assert.match(release,/Retain the Production source review reports\n        if: always\(\) && needs\.mac-prehost-admission\.outputs\.registration-source-admission == ''/);
  assert.match(release,/locked-release\.mjs publication-backup/);
  assert.match(release,/locked-release-api\.mjs publish/);
  for(const f of ['controlled-sh59-publish','issue47-staging-check','owner-three-registers-stage1','qa-publication-security'])
-  assert.match(read(f),/runs-on: [^\n]*registration-quota != ''[^\n]*self-hosted[^\n]*freight-mac-qa[^\n]*ubuntu/);
+  assert.match(read(f),/runs-on: [^\n]*registration-source-admission != ''[^\n]*self-hosted[^\n]*freight-mac-qa[^\n]*ubuntu/);
  const quick=read('pr-quick-checks');
  assert.match(quick,/if: runner.environment == 'github-hosted'\n        uses: actions\/cache/);
  assert.doesNotMatch(quick,/uses: actions\/upload-artifact/);
-});
-
-test('native archive inventory binds exactly four actual artifacts and three pre-seal artifacts',()=>{
- const run={id:123,head_sha:subject.head,head_branch:'draft/owner-intake-existing-broker-v2',run_started_at:time(now-10000),status:'completed',updated_at:time(now-1000)};
- const items=Object.values(registrationNames).map((name,i)=>({id:i+1,name,expired:false,size_in_bytes:100,digest:'sha256:'+'a'.repeat(64),created_at:time(now-2000),expires_at:time(now+86400000),workflow_run:{id:run.id,head_sha:run.head_sha,head_branch:run.head_branch,repository_id:1437417858,head_repository_id:1437417858}}));
- assert.equal(Object.keys(registrationArtifactInventory(items,run,now)).length,4);
- assert.equal(Object.keys(registrationArtifactInventory(items.slice(0,3),run,now,{includeWitness:false})).length,3);
- for(const bad of [items.slice(1),[...items,items[0]],items.map((x,i)=>i===1?{...x,id:items[0].id}:x),items.map((x,i)=>i===0?{...x,digest:'unverified'}:x),items.map((x,i)=>i===0?{...x,expired:true}:x),items.map((x,i)=>i===0?{...x,size_in_bytes:65537}:x),items.map((x,i)=>i===0?{...x,workflow_run:{...x.workflow_run,id:124}}:x)])
-   assert.throws(()=>registrationArtifactInventory(bad,run,now),/ARTIFACT_/);
 });

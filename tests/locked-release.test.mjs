@@ -460,19 +460,19 @@ test('the deployment graph puts confirmed backup and API health before publishin
   const production=workflow.split('\n  deploy-pages:')[1];
   assert.match(production,/fromJSON\('\["ubuntu-24\.04"\]'\)/);
   assert.match(legacy,/cancel-in-progress: true/);
-  assert.match(legacy,/runs-on: [^\n]*registration-quota != ''[^\n]*freight-mac-qa[^\n]*ubuntu-latest/);
+  assert.match(legacy,/runs-on: [^\n]*registration-source-admission != ''[^\n]*freight-mac-qa[^\n]*ubuntu-latest/);
   assert.doesNotMatch(legacy,/runs-on: \[self-hosted/);
   const privacy=readFileSync('.github/workflows/qa-publication-security.yml','utf8');
-  assert.match(privacy,/runs-on: [^\n]*registration-quota != ''[^\n]*freight-mac-qa[^\n]*ubuntu-latest/);
+  assert.match(privacy,/runs-on: [^\n]*registration-source-admission != ''[^\n]*freight-mac-qa[^\n]*ubuntu-latest/);
   assert.doesNotMatch(privacy,/runs-on: \[self-hosted/);
-  assert.match(workflow,/mac-route-smoke:[\s\S]*?runs-on: [^\n]*registration-quota != ''[^\n]*freight-mac-qa[^\n]*ubuntu-24\.04-arm/);
+  assert.match(workflow,/mac-route-smoke:[\s\S]*?runs-on: [^\n]*registration-source-admission != ''[^\n]*freight-mac-qa[^\n]*ubuntu-24\.04-arm/);
   assert.match(workflow, /verify:\n    if: [^\n]+\n    runs-on: [^\n]+inputs\.release_runner/);
   assert.match(workflow, /deploy-pages:\n    needs: \[mac-prehost-admission, verify, backup, attest-staging\]\n    if: [^\n]+\n    runs-on: [^\n]+inputs\.release_runner/);
   // The coordinator must not occupy the only Mac runner while awaiting backend offline-safety.
   const backupJob = workflow.split('\n  backup:\n')[1].split('\n  attest-staging:')[0];
   assert.match(backupJob, /runs-on: ubuntu-latest/);
   assert.doesNotMatch(backupJob, /self-hosted|Check native Mac release toolchain/);
-  assert.match(workflow,/release-tests:\n    if: [^\n]*outputs\.admission-digest != ''[^\n]*registration-quota != ''[^\n]*merge-sha == github.sha[^\n]*github.event_name == 'pull_request'\)\n    runs-on: [^\n]*registration-quota != ''[^\n]*freight-mac-qa[^\n]*ubuntu-latest/);
+  assert.match(workflow,/release-tests:\n    if: [^\n]*outputs\.admission-digest != ''[^\n]*registration-source-admission != ''[^\n]*merge-sha == github.sha[^\n]*github.event_name == 'pull_request'\)\n    runs-on: [^\n]*registration-source-admission != ''[^\n]*freight-mac-qa[^\n]*ubuntu-latest/);
   const attestation=workflow.split('\n  attest-staging:\n')[1].split('\n  deploy-pages:')[0];
   assert.match(attestation,/needs: \[mac-prehost-admission, verify, backup\]/);
   assert.match(attestation,/environment: isolated-qa/);

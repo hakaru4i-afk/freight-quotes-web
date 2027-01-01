@@ -45,8 +45,8 @@ test('Owner-only release requires the locked pair, backup and verified API befor
  for(const [name,fallback] of [['release-tests','ubuntu-latest'],['mac-route-smoke','ubuntu-24.04-arm']]){
   const job=workflow.split('\n  '+name+':\n')[1].split(/^  [a-z][a-z-]+:/m)[0];
   assert.match(job,/needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != ''/);
-  assert.match(job,/needs\.mac-prehost-admission\.outputs\.registration-quota != '' && needs\.mac-prehost-admission\.outputs\.merge-sha == github.sha/);
-  assert.ok(job.includes("registration-quota != '' && fromJSON('[\"self-hosted\",\"macOS\",\"ARM64\",\"freight-mac-qa\"]') || '"+fallback+"'"));
+  assert.match(job,/needs\.mac-prehost-admission\.outputs\.registration-source-admission != '' && needs\.mac-prehost-admission\.outputs\.merge-sha == github.sha/);
+  assert.ok(job.includes("registration-source-admission != '' && fromJSON('[\"self-hosted\",\"macOS\",\"ARM64\",\"freight-mac-qa\"]') || '"+fallback+"'"));
   assert.match(job,/ref: \$\{\{ needs\.mac-prehost-admission\.outputs\.merge-sha \|\| github.sha \}\}/);
   assert.match(job,/queue: max/);
  }

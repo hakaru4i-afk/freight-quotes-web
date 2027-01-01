@@ -13,8 +13,8 @@ on:
         value: ${{ jobs.native-source.outputs.admission-digest || jobs.successor-review.outputs.admission-digest || jobs.bootstrap-review.outputs.admission-digest || jobs.admit.outputs.admission-digest }}
       merge-sha:
         value: ${{ jobs.native-source.outputs.merge-sha || jobs.successor-review.outputs.merge-sha || jobs.bootstrap-review.outputs.merge-sha }}
-      registration-quota:
-        value: ${{ jobs.successor-review.outputs.registration-quota }}
+      registration-source-admission:
+        value: ${{ jobs.successor-review.outputs.registration-source-admission }}
 permissions:
   actions: read
   contents: read
@@ -133,7 +133,7 @@ jobs:
     outputs:
       admission-digest: ${{ steps.gate.outputs.admission-digest }}
       merge-sha: ${{ steps.gate.outputs.merge-sha }}
-      registration-quota: ${{ steps.gate.outputs.registration-quota }}
+      registration-source-admission: ${{ steps.gate.outputs.registration-source-admission }}
     steps:
       - name: Confirm the existing private Mac lane
         shell: bash
