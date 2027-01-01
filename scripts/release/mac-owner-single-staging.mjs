@@ -11,6 +11,7 @@ const receiptKind = 'owner-single-staging-write-window';
 const privateApi = 'https://api.github.com/repos/' + backend;
 const publicApi = 'https://api.github.com/repos/' + web;
 const consumerTitle = 'Protected single Owner Staging / ';
+const custodyPrefix = '467:';
 const maxArchiveBytes = 64 * 1024;
 const check = (value, code) => { if (!value) throw Error('MAC_PREHOST_STAGING_' + code); };
 const positive = value => Number.isSafeInteger(value) && value > 0;
@@ -31,13 +32,15 @@ export function ownerSingleStagingInputs(surface, kind, env, inputs) {
   }
   const allowed = ['confirmation', 'owner_single_task_staging', 'owner_single_stage_receipt'];
   const selector = inputs.owner_single_stage_receipt;
-  const title = typeof selector === 'string' && /^([1-9][0-9]{0,15}):([1-9][0-9]{0,15}):([a-f0-9]{64})$/.exec(selector);
+  const custody = typeof selector === 'string' && selector.startsWith(custodyPrefix);
+  const receiptSelector = custody ? selector.slice(custodyPrefix.length) : selector;
+  const title = typeof receiptSelector === 'string' && /^([1-9][0-9]{0,15}):([1-9][0-9]{0,15}):([a-f0-9]{64})$/.exec(receiptSelector);
   check(kind === 'workflow_dispatch' && env.GITHUB_RUN_ATTEMPT === '1' &&
     env.GITHUB_WORKFLOW_REF === web + '/' + stagingWorkflowPath + '@refs/heads/main' &&
     env.QA_BROKER_WINDOW === '' && title && positive(Number(title[1])) && positive(Number(title[2])) &&
     nonzeroSha(title[3], sha64) && Object.entries(inputs).every(([key, value]) =>
       allowed.includes(key) || [undefined, null, false, 'false', ''].includes(value)), 'INPUT');
-  return Object.freeze({selector: title[0], runId: Number(title[1]), artifactId: Number(title[2]), archiveSha256: title[3]});
+  return Object.freeze({selector, ...(custody ? {custody:true} : {}), runId: Number(title[1]), artifactId: Number(title[2]), archiveSha256: title[3]});
 }
 
 export function reviewedOwnerSingleStagingIssuer(policy) {
@@ -143,6 +146,8 @@ export async function verifyUniqueOwnerSingleStageConsumer(invocation, binding, 
   const [branch, run, listing] = await Promise.all([read('/branches/main'), read('/actions/runs/' + invocation.runId),
     read('/actions/workflows/' + stagingWorkflowId + '/runs?' + params)]);
   const title = consumerTitle + binding.selector;
+  const alternateTitle = consumerTitle + (binding.custody ? binding.selector.slice(custodyPrefix.length) :
+    custodyPrefix + binding.selector);
   check(branch?.name === 'main' && branch.protected === true && branch.commit?.sha === invocation.executionSha &&
     run?.id === invocation.runId && run.workflow_id === stagingWorkflowId && run.path === stagingWorkflowPath &&
     run.head_sha === invocation.executionSha && run.head_branch === 'main' && run.event === 'workflow_dispatch' &&
@@ -151,7 +156,7 @@ export async function verifyUniqueOwnerSingleStageConsumer(invocation, binding, 
     [run.actor, run.triggering_actor].every(ownerIdentity) && [run.repository, run.head_repository].every(repo =>
       repository(repo, frontendRepositoryId, web)), 'CONSUMER_RUN');
   check(Array.isArray(listing?.workflow_runs) && listing.total_count === listing.workflow_runs.length && listing.total_count <= 50 &&
-    listing.workflow_runs.filter(candidate => candidate.display_title === title).length === 1 &&
+    listing.workflow_runs.filter(candidate => [title,alternateTitle].includes(candidate.display_title)).length === 1 &&
     listing.workflow_runs.some(candidate => candidate.id === run.id && candidate.display_title === title), 'RECEIPT_ALREADY_USED');
 }
 

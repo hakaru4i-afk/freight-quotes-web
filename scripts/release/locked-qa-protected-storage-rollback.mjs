@@ -1,7 +1,7 @@
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {digest,qaFunction,qaProject,qaRun,requireCheck,sha40,sha64} from './locked-release.mjs';
-import {ownerSingleIntakeScope} from './locked-qa-owner-staging-lock.mjs';
+import {owner467CustodyScope,ownerSingleIntakeScope} from './locked-qa-owner-staging-lock.mjs';
 
 const reviewPath = 'release/isolated-storage-rollback-review.v1.json';
 const releaseRoot = fileURLToPath(new URL('../..', import.meta.url));
@@ -21,7 +21,10 @@ export function readGuardedStorageRollbackReview(root = releaseRoot) {
   } catch {
     throw Error('QA_GUARDED_STORAGE_ROLLBACK_PROTECTED_MAIN_REQUIRED');
   }
-  const review = JSON.parse(git(['show',head+':'+reviewPath]));
+  return validateGuardedStorageRollbackReview(JSON.parse(git(['show',head+':'+reviewPath])));
+}
+
+export function validateGuardedStorageRollbackReview(review) {
   const [project,id,version,extra] = typeof review?.apiDeploymentId==='string' ?
     review.apiDeploymentId.split('_') : [];
   requireCheck(review && Object.keys(review).length===fields.length && fields.every(key=>Object.hasOwn(review,key)) &&
@@ -38,11 +41,13 @@ export function readGuardedStorageRollbackReview(root = releaseRoot) {
 // covered by the selected package. The review pins its actual served bytes;
 // a Task2-only draft or the old unguarded archive cannot satisfy this contract.
 export function requireGuardedStorageRollback(planned,snapshot,{origin,root=releaseRoot}={}) {
-  const guarded = Object.hasOwn(planned??{},'ownerIntakeWorkflowPinsSha256');
-  if(origin)requireCheck(guarded===(origin.scope===ownerSingleIntakeScope),
-    'QA_GUARDED_STORAGE_ROLLBACK_SCOPE_MISMATCH');
-  if(!guarded)return;
-  requireCheck(sha64.test(planned.ownerIntakeWorkflowPinsSha256),'QA_GUARDED_STORAGE_ROLLBACK_SCOPE_MISMATCH');
+  const intake = Object.hasOwn(planned??{},'ownerIntakeWorkflowPinsSha256');
+  const custody = Object.hasOwn(planned??{},'owner467CustodyPinsSha256');
+  requireCheck(!(intake&&custody) && (!origin || (intake===(origin.scope===ownerSingleIntakeScope) &&
+    custody===(origin.scope===owner467CustodyScope))), 'QA_GUARDED_STORAGE_ROLLBACK_SCOPE_MISMATCH');
+  if(!intake&&!custody)return;
+  const pin = custody ? planned.owner467CustodyPinsSha256 : planned.ownerIntakeWorkflowPinsSha256;
+  requireCheck(sha64.test(pin),'QA_GUARDED_STORAGE_ROLLBACK_SCOPE_MISMATCH');
   requireCheck(planned.fqR01SchemaRequired===false,'QA_GUARDED_STORAGE_LEGACY_SCHEMA_REQUIRED');
   const review = readGuardedStorageRollbackReview(root);
   const previous = snapshot?.previous;

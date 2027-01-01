@@ -5,6 +5,8 @@ import {setGlobalProxyFromEnv} from 'node:http';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {macBootstrapRulesAreExact,macBootstrapRulesRevision} from './mac-bootstrap-ref.mjs';
+import {validateGuardedStorageRollbackReview} from './locked-qa-protected-storage-rollback.mjs';
+import {reviewedOwnerSingleStagingIssuer} from './mac-owner-single-staging.mjs';
 import {decodeOwner467Archive,downloadOwner467VerifiedArchive,readOwner467AuthenticatedJson} from './owner-467-external-authorizer.mjs';
 
 const repo='hakaru4i-afk/freight-quotes-web', repoId=1437417858, owner='hakaru4i-afk', ownerId=349383214;
@@ -25,6 +27,22 @@ const controllerFiles=[
   '.github/workflows/mac-prehost-admission.yml',inspector,pairWorkflow,
   'scripts/release/mac-owner467-source-admission.mjs','scripts/release/mac-owner467-pair-selection.mjs',
   'tests/locked-qa-checkpoint-lease.test.mjs','tests/locked-qa-package.test.mjs','tests/locked-qa-pages-rollback.test.mjs',
+];
+const custodyBase='6c4acb668161e73ef2e75861aef5c405f3837676';
+const previousController='eb3193a79c23beb95c9358586632b425dbeeb51f';
+const custodyBuildReview='release/owner-467-custody-build-review.v1.json';
+const admissionPolicy='release/reviewed-mac-prehost-admission.v1.json';
+const rollbackReview='release/isolated-storage-rollback-review.v1.json';
+const custodyStagePolicy=[admissionPolicy,rollbackReview].sort();
+const custodyCaller='.github/workflows/owner-467-external-dispatch.yml';
+const custodyFiles=[
+  custodyCaller,'.github/workflows/locked-qa-staging.yml',
+  'scripts/release/locked-evidence-run.mjs','scripts/release/locked-qa-owner467-build.mjs',
+  'scripts/release/locked-qa-owner-staging-lock.mjs','scripts/release/locked-qa-package.mjs',
+  'scripts/release/locked-qa-protected-storage-rollback.mjs','scripts/release/locked-qa-provenance.mjs',
+  'scripts/release/mac-owner-single-staging.mjs','scripts/release/mac-owner467-source-admission.mjs',
+  'scripts/release/mac-prehost-admission.mjs','scripts/release/owner-467-external-authorizer.mjs',
+  'scripts/release/owner-467-native-custody.mjs','tests/owner-467-native-custody.test.mjs',
 ];
 const callerFiles=[
   '.github/actions-runtime-lock.json',
@@ -119,11 +137,83 @@ function blob(directory,commit,path){
   return match[1];
 }
 
+function changedPaths(directory,base,head) {
+  return git(directory,'diff','--name-only','--no-renames',base,head).split('\n').sort();
+}
+
+function gitBytes(directory,commit,path) {
+  const object=blob(directory,commit,path);
+  return execFileSync('git',['--no-replace-objects','-C',directory,'cat-file','blob',object],
+    {stdio:['ignore','pipe','pipe'],timeout:15000,maxBuffer:1024*1024});
+}
+
+export function custodyRuntimeBindings(directory,controller) {
+  check(sha.test(controller??'')&&git(directory,'show','-s','--format=%P',controller)===custodyBase&&
+    same(changedPaths(directory,custodyBase,controller),[...custodyFiles].sort()),'CUSTODY_CONTROLLER');
+  const workflow='.github/workflows/mac-prehost-admission.yml';
+  const from=repo+'/'+workflow+'@'+previousController, to=repo+'/'+workflow+'@'+controller;
+  const [lockPath,...callers]=callerFiles;
+  const lock=JSON.parse(gitBytes(directory,custodyBase,lockPath).toString('utf8'));
+  check(Object.hasOwn(lock,from)&&!Object.hasOwn(lock,to),'CUSTODY_RUNTIME_LOCK');
+  const digest=createHash('sha256').update(gitBytes(directory,controller,workflow)).digest('hex');
+  const rebound=Object.fromEntries(Object.entries(lock).map(([key,value]) =>
+    key===from ? [to,{path:workflow,sha256:digest}] : [key,value]));
+  const result={[lockPath]:JSON.stringify(rebound,null,2)+'\n'};
+  for(const path of callers) {
+    const source=gitBytes(directory,custodyBase,path).toString('utf8');
+    check(source.split(from).length===2,'CUSTODY_RUNTIME_CALLER');
+    result[path]=source.replace(from,to);
+  }
+  return result;
+}
+
 export function sourceScope(directory,subject,controller){
   check(sha.test(controller??''),'CONTROLLER');
   git(directory,'merge-base','--is-ancestor',controller,subject.head);
   git(directory,'merge-base','--is-ancestor',subject.base,subject.head);
-  const changes=git(directory,'diff','--name-only','--no-renames',subject.base,subject.merge).split('\n').sort();
+  const changes=changedPaths(directory,subject.base,subject.merge);
+  if(subject.base===custodyBase) {
+    const bindings=custodyRuntimeBindings(directory,controller);
+    check(same(changes,[...custodyFiles,...callerFiles].sort()),'CUSTODY_SOURCE_SCOPE');
+    for(const path of custodyFiles)check(blob(directory,subject.head,path)===blob(directory,controller,path),'CUSTODY_SOURCE_FILE');
+    for(const [path,contents] of Object.entries(bindings)) {
+      check(gitBytes(directory,subject.head,path).equals(Buffer.from(contents)),'CUSTODY_RUNTIME_FILE');
+    }
+    return 'custody-source';
+  }
+  const registration=changes.includes(custodyBuildReview);
+  const stageRegistration=changes.includes(admissionPolicy);
+  const reviewPaths=[...(registration?[custodyBuildReview]:[]),...(stageRegistration?custodyStagePolicy:[])].sort();
+  if(reviewPaths.length&&same(changes,reviewPaths)) {
+    git(directory,'merge-base','--is-ancestor',controller,subject.base);
+    const bindings=custodyRuntimeBindings(directory,controller);
+    for(const path of custodyFiles) {
+      check(blob(directory,subject.base,path)===blob(directory,controller,path),'CUSTODY_REGISTRATION_SOURCE');
+    }
+    for(const [path,contents] of Object.entries(bindings)) {
+      check(gitBytes(directory,subject.head,path).equals(Buffer.from(contents)),'CUSTODY_RUNTIME_FILE');
+    }
+    const record=JSON.parse(gitBytes(directory,subject.head,custodyBuildReview).toString('utf8'));
+    check(same(Object.keys(record).sort(),['backendSha','callerBlob','frontendSha','schemaVersion'])&&
+      record.schemaVersion===1&&sha.test(record.frontendSha??'')&&
+      (!registration || (record.frontendSha===subject.base&&
+        !git(directory,'ls-tree',subject.base,'--name-only','--',custodyBuildReview)))&&
+      /^(?!0{40}$)[a-f0-9]{40}$/.test(record.backendSha??'')&&
+      record.callerBlob===blob(directory,record.frontendSha,custodyCaller)&&
+      record.callerBlob===blob(directory,subject.head,custodyCaller),'CUSTODY_REGISTRATION');
+    git(directory,'merge-base','--is-ancestor',record.frontendSha,subject.base);
+    if(stageRegistration) {
+      const before=JSON.parse(gitBytes(directory,subject.base,admissionPolicy).toString('utf8'));
+      const after=JSON.parse(gitBytes(directory,subject.head,admissionPolicy).toString('utf8'));
+      check(before.schemaVersion===1&&!Object.hasOwn(before.surfaces,'staging-owner-single')&&
+        !git(directory,'ls-tree',subject.base,'--name-only','--',rollbackReview),'CUSTODY_STAGE_REGISTRATION');
+      const issuer=reviewedOwnerSingleStagingIssuer(after.surfaces?.['staging-owner-single']);
+      check(same(after,{...before,surfaces:{...before.surfaces,'staging-owner-single':issuer}}),
+        'CUSTODY_STAGE_POLICY');
+      validateGuardedStorageRollbackReview(JSON.parse(gitBytes(directory,subject.head,rollbackReview).toString('utf8')));
+    }
+    return 'custody-registration';
+  }
   if(subject.base===bootstrapBase){
     check(same(changes,[...controllerFiles,...callerFiles].sort()),'CONTROLLER_SCOPE');
     for(const path of controllerFiles){
@@ -300,6 +390,11 @@ async function localPreopen(directory,controller,head,read){
   'PREOPEN_REQUIRED_CHECKS');
   git(directory,'merge-base','--is-ancestor',draft.commit.sha,head);
   const scope=sourceScope(directory,{base:base.commit.sha,head,merge:head},controller);
+  if(scope.startsWith('custody-')) {
+    for(const [path,contents] of Object.entries(custodyRuntimeBindings(directory,controller))) {
+      check(gitBytes(directory,head,path).equals(Buffer.from(contents)),'CUSTODY_RUNTIME_FILE');
+    }
+  }
   const ref=repo+'/.github/workflows/mac-prehost-admission.yml@'+controller;
   const lock=JSON.parse(git(directory,'show',head+':.github/actions-runtime-lock.json'));
   check(lock[ref]?.path==='.github/workflows/mac-prehost-admission.yml'&&
@@ -313,6 +408,10 @@ async function localPreopen(directory,controller,head,read){
 
 async function main(){
   const [command,directory,controller,head]=process.argv.slice(2);
+  if(command==='custody-runtime-bindings'){
+    console.log(JSON.stringify(custodyRuntimeBindings(directory,controller),null,2));
+    return;
+  }
   if(command==='describe'||command==='preopen'){
     const ownerRead=path=>JSON.parse(execFileSync('gh',['api','--hostname','github.com','--method','GET',path],
       {encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:15000}));

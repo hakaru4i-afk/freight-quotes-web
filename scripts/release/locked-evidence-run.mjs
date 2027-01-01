@@ -3,7 +3,7 @@ import {readFileSync, writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fixtureRepair} from './locked-browser-fixtures.mjs';
 import {digest, requireCheck, sha40, validId, web} from './locked-release.mjs';
-import {ownerSingleIntakeScope, readIsolatedCandidate, readOwnerSingleIntakeLock, readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
+import {owner467CustodyScope, ownerSingleIntakeScope, readIsolatedCandidate, readOwner467CustodyStagingLock, readOwnerSingleIntakeLock, readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
 
 export const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
 
@@ -22,14 +22,15 @@ export function runReceipt(lock, kind, env = process.env) {
     env.GITHUB_ACTOR === 'hakaru4i-afk' && env.GITHUB_TRIGGERING_ACTOR === 'hakaru4i-afk' &&
     validId(env.GITHUB_RUN_ID) && validId(env.GITHUB_RUN_ATTEMPT) && sha40.test(env.GITHUB_SHA),
   'PROTECTED_MAIN_EVIDENCE_REQUIRED');
-  const single=readOwnerSingleIntakeLock(env);
+  const custody=readOwner467CustodyStagingLock(env);
+  const single=custody || readOwnerSingleIntakeLock(env);
   if(single)requireCheck(single.frontendSha===lock.frontendSha&&single.backendSha===lock.backendSha,
     'OWNER_INTAKE_STAGING_RECEIPT_PAIR_MISMATCH');
   const candidate = readIsolatedCandidate(env);
   if (candidate) requireCheck(candidate.lock.frontendSha === lock.frontendSha &&
     candidate.lock.backendSha === lock.backendSha, 'ISOLATED_CANDIDATE_EVIDENCE_PAIR_MISMATCH');
   return {...lock, kind, runId: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT, workflowSha: env.GITHUB_SHA,
-    ...(single?{scope:ownerSingleIntakeScope,productionAuthorized:false}:{}),
+    ...(single?{scope:custody ? owner467CustodyScope : ownerSingleIntakeScope,productionAuthorized:false}:{}),
     ...(candidate ? {scope: 'isolated-candidate', taskIdentity: candidate.taskIdentity,
       dispatchDigest: candidate.dispatchDigest, productionAuthorized: false} : {})};
 }

@@ -9,13 +9,14 @@ import {requiresRfqSchema,attachIsolatedRfqHealth} from './locked-rfq-schema.mjs
 import {requiresFqR01Schema,attachIsolatedFqR01Health,reviewedFqR01Sql} from './locked-qa-fq-r01-schema.mjs';
 import {attachIsolatedLegacyQaHealth} from './locked-qa-legacy-schema.mjs';
 import {reviewedOwnerIntakeWorkflowPins,ownerIntakeWorkflowPinsDigest} from './locked-qa-owner-intake-build.mjs';
+import {reviewedOwner467CustodyPins,owner467CustodyPinsDigest} from './locked-qa-owner467-build.mjs';
 
 const esbuildVersion = '0.25.12';
 const buildFlags = [
   '--bundle', '--minify', '--charset=utf8', '--format=esm', '--target=es2022',
   '--external:npm:*', '--external:https:*', '--external:jsr:*', '--external:node:*'
 ];
-const recipeSha256 = digest(Buffer.concat([readFileSync(new URL(import.meta.url)),readFileSync(new URL('./locked-rfq-schema.mjs',import.meta.url)),readFileSync(new URL('./locked-qa-fq-r01-schema.mjs',import.meta.url)),readFileSync(new URL('./locked-qa-legacy-schema.mjs',import.meta.url)),readFileSync(new URL('./locked-qa-owner-intake-build.mjs',import.meta.url))]));
+const recipeSha256 = digest(Buffer.concat([readFileSync(new URL(import.meta.url)),readFileSync(new URL('./locked-rfq-schema.mjs',import.meta.url)),readFileSync(new URL('./locked-qa-fq-r01-schema.mjs',import.meta.url)),readFileSync(new URL('./locked-qa-legacy-schema.mjs',import.meta.url)),readFileSync(new URL('./locked-qa-owner-intake-build.mjs',import.meta.url)),readFileSync(new URL('./locked-qa-owner467-build.mjs',import.meta.url))]));
 
 function apiSourceFiles(directory) {
   return readdirSync(directory, {withFileTypes: true})
@@ -41,11 +42,22 @@ function qaInput(source, lock) {
     requireCheck(entry.includes('declare const ISOLATED_STORAGE_UPLOAD_ADMISSION_REQUIRED:'),
       'ISOLATED_STORAGE_ADMISSION_CAPABILITY_MISSING');
   }
-  const flags = pins ? [...buildFlags,'--define:OWNER_SINGLE_INTAKE_REVIEWED_WORKFLOWS='+JSON.stringify(pins),
-    '--define:ISOLATED_STORAGE_UPLOAD_ADMISSION_REQUIRED=true'] : buildFlags;
+  const custodyPins = reviewedOwner467CustodyPins(lock);
+  const owner467CustodyPinsSha256 = owner467CustodyPinsDigest(custodyPins);
+  const flags = [...buildFlags];
+  if (pins) flags.push('--define:OWNER_SINGLE_INTAKE_REVIEWED_WORKFLOWS='+JSON.stringify(pins),
+    '--define:ISOLATED_STORAGE_UPLOAD_ADMISSION_REQUIRED=true');
+  if (custodyPins) {
+    const entry = readFileSync(join(directory,'index.ts'),'utf8');
+    requireCheck(!pins && entry.includes('declare const OWNER_467_CUSTODY_REVIEWED_WORKFLOW_SHA:') &&
+      entry.includes('declare const ISOLATED_STORAGE_UPLOAD_ADMISSION_REQUIRED:'),
+    'OWNER_467_CUSTODY_BACKEND_CAPABILITY_MISSING');
+    flags.push('--define:OWNER_467_CUSTODY_REVIEWED_WORKFLOW_SHA=' + JSON.stringify(custodyPins.workflowSha),
+      '--define:ISOLATED_STORAGE_UPLOAD_ADMISSION_REQUIRED=true');
+  }
   const inputSha256 = digest(JSON.stringify({sourceCommit:lock.backendSha,esbuildVersion,buildFlags:flags,recipeSha256,
-    target:[qaProject,qaFunction,qaRun],files,ownerIntakeWorkflowPinsSha256}));
-  return {inputSha256,flags,ownerIntakeWorkflowPinsSha256};
+    target:[qaProject,qaFunction,qaRun],files,ownerIntakeWorkflowPinsSha256,owner467CustodyPinsSha256}));
+  return {inputSha256,flags,ownerIntakeWorkflowPinsSha256,owner467CustodyPinsSha256};
 }
 
 export const qaInputSha256 = (source,lock)=>qaInput(source,lock).inputSha256;
@@ -55,6 +67,8 @@ export function verifyQaPackageProof(proof, lock, inputSha256, rfqRequired, fqR0
   if(rfqRequired!==undefined)requireCheck(proof?.rfqSchemaRequired===rfqRequired,'RFQ_QA_PROOF_REQUIREMENT_MISMATCH');
   requireCheck(proof?.ownerIntakeWorkflowPinsSha256===ownerIntakeWorkflowPinsDigest(reviewedOwnerIntakeWorkflowPins(lock)),
     'OWNER_INTAKE_QA_PROOF_PINS_MISMATCH');
+  requireCheck(proof?.owner467CustodyPinsSha256===owner467CustodyPinsDigest(reviewedOwner467CustodyPins(lock)),
+    'OWNER_467_CUSTODY_QA_PROOF_PINS_MISMATCH');
   requireCheck(proof?.sourceCommit === lock.backendSha && proof.qaInputSha256 === inputSha256 &&
     sha64.test(inputSha256) && sha64.test(proof.entrySha256) && sha64.test(proof.configSha256),
   'LOCKED_QA_PACKAGE_MISMATCH');
@@ -114,7 +128,7 @@ function prepareQaApi(source, out, lock) {
 }
 
 export function buildQaApi(source, out, lock) {
-  const {inputSha256,flags,ownerIntakeWorkflowPinsSha256} = qaInput(source,lock);
+  const {inputSha256,flags,ownerIntakeWorkflowPinsSha256,owner467CustodyPinsSha256} = qaInput(source,lock);
   const input = out + '-source';
   prepareQaApi(source, input, lock);
   mkdirSync(out);
@@ -127,6 +141,7 @@ export function buildQaApi(source, out, lock) {
   copyFileSync(join(input, 'deno.json'), join(out, 'deno.json'));
   const proof = {sourceCommit: lock.backendSha, qaInputSha256: inputSha256, rfqSchemaRequired:requiresRfqSchema(source), fqR01SchemaRequired:requiresFqR01Schema(source),
     ...(ownerIntakeWorkflowPinsSha256===undefined?{}:{ownerIntakeWorkflowPinsSha256}),
+    ...(owner467CustodyPinsSha256===undefined?{}:{owner467CustodyPinsSha256}),
     entrySha256: digest(readFileSync(join(out, 'index.ts'))),
     configSha256: digest(readFileSync(join(out, 'deno.json')))};
   return proof;

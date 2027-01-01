@@ -121,7 +121,8 @@ async function sourceProof(read,scope,now){
   const artifacts=inventory(await read('/actions/runs/'+run.id+'/artifacts?per_page=100'),'artifacts',1);
   const [artifact]=artifacts;
   const origin=artifact?.workflow_run,created=Date.parse(artifact?.created_at);
-  check(artifact?.id===scope.artifactId&&artifact.name===scope.archive&&artifact.expired===false&&Date.parse(artifact.expires_at)>now&&
+  check(artifact&&(scope.artifactId===undefined||artifact.id===scope.artifactId)&&artifact.name===scope.archive&&
+    artifact.expired===false&&Date.parse(artifact.expires_at)>now&&
     positive(artifact.size_in_bytes)&&artifact.size_in_bytes<=65536&&/^sha256:[a-f0-9]{64}$/.test(artifact.digest??'')&&
     created>=Date.parse(run.run_started_at)&&created<=Date.parse(run.updated_at)&&origin?.id===run.id&&origin.head_sha===sourceHead&&
     origin.head_branch==='main'&&origin.repository_id===repoId&&origin.head_repository_id===repoId,'SOURCE_ARTIFACT');
@@ -173,6 +174,20 @@ async function verifyHandoff(read,scope,run,proof){
     issue.state==='open'&&!issue.pull_request&&isOwner(issue.user)&&issue.repository_url===api&&issue.html_url===issueUrl&&
     (scope.action==='reserve'||issue.updated_at===proof.issueUpdatedAt)&&ref?.ref==='refs/heads/'+proof.branch&&
     ref.object?.type==='commit'&&ref.object.sha===restored.head,'CURRENT_HANDOFF');
+}
+
+export async function verifyOwner467RecoverySource({action,sourceRunId,artifactId,head,token,fetcher=fetch,now=Date.now}){
+  const definition=Object.hasOwn(scopes,action)?scopes[action]:null;
+  check(definition&&positive(sourceRunId)&&sha40.test(head)&&typeof token==='string'&&token.length>0&&
+    (action==='reserve' ? sourceRunId===restored.runId&&artifactId===restored.artifactId : artifactId===undefined),
+  'RECOVERY_SOURCE');
+  const scope={...definition,action,sourceRunId,artifactId,head};
+  const read=path=>json(api+path,token,fetcher);
+  const {run,artifact}=await sourceProof(read,scope,now());
+  const archiveBytes=await readArchive(artifact,token,fetcher);
+  const proof=decodeReport(archiveBytes,scope.member);
+  await verifyHandoff(read,scope,run,proof);
+  return Object.freeze({run,artifact,archiveBytes,proof});
 }
 
 async function purposeToken(env,scope,fetcher){
