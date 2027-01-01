@@ -52,6 +52,7 @@ const guardedBaselineFiles=Object.freeze({
   'scripts/release/staging-pages-window-inventory.mjs':'04c32eee25f49006339e73bbeff7d9cfb4f162b6',
   'scripts/release/staging-pages-window.mjs':'0528f1fd2abd8d85b657a45c516b2688703a04ef',
   'scripts/release/staging-qa-pat-window.mjs':'05aa665b00dee55d74629324dc8a389b5877e387',
+  'tests/locked-qa-package.test.mjs':'7efe1813d791d695b0ee87fa939367bce8c04f49',
   'tests/staging-guarded-baseline-plan.test.mjs':'41cee4dfc154a5c0e78f27f7a6eeec0e1c57a041',
   'tests/staging-pages-window-inventory.test.mjs':'302a7e0a34167b1990e09a9ae5758d3254057ea8',
   'tests/staging-pages-window.test.mjs':'6fa8b190a1fc379ab9479f1a4c559263bde74f69',

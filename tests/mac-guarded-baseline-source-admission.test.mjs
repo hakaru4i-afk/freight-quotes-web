@@ -22,7 +22,7 @@ const payloadPaths = [stagingWorkflow, 'scripts/release/mac-prehost-admission.mj
   'scripts/release/staging-pages-window.mjs', 'scripts/release/staging-pages-window-inventory.mjs',
   'scripts/release/staging-qa-pat-window.mjs', 'tests/staging-qa-pat-window.test.mjs',
   'tests/staging-guarded-baseline-plan.test.mjs', 'tests/staging-pages-window.test.mjs',
-  'tests/staging-pages-window-inventory.test.mjs'];
+  'tests/staging-pages-window-inventory.test.mjs', 'tests/locked-qa-package.test.mjs'];
 const gitEnv = {...process.env, GIT_NO_LAZY_FETCH: '1'};
 let temporary;
 let repository;
@@ -83,6 +83,8 @@ test('scope refuses changes to the pinned plan implementation and immutable cont
   assert.throws(() => sourceScope(repository, assemble(modifiedPlan), controller), /GUARDED_BASELINE_PAYLOAD_FILE/);
   const modifiedTest = commit(subject.head, [subject.head], {[testPath]: 'export default false;\n'});
   assert.throws(() => sourceScope(repository, assemble(modifiedTest), controller), /GUARDED_BASELINE_CONTROLLER_FILE/);
+  const modifiedRunnerPolicy = commit(subject.head, [subject.head], {'tests/locked-qa-package.test.mjs': 'export default false;\n'});
+  assert.throws(() => sourceScope(repository, assemble(modifiedRunnerPolicy), controller), /GUARDED_BASELINE_PAYLOAD_FILE/);
 });
 
 test('caller rebinding cannot change any other byte or preserve the old executor', () => {

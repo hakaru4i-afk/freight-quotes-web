@@ -215,7 +215,37 @@ test('locked staging and portable evidence use independent hosted Linux runners 
  assert.match(sourceGate,/!\(github\.event_name == 'pull_request' && github\.event\.pull_request\.number != 624 &&\s*github\.event\.pull_request\.head\.repo\.id == 1437417858 && github\.head_ref == 'draft\/owner-intake-existing-broker-v2'\)/);
  const quick=read('pr-quick-checks.yml');
  assert.match(quick,/Verify remaining locked Staging source contracts for Owner 467 source-only admission[\s\S]*tests\/locked-qa-checkpoint-lease\.test\.mjs[\s\S]*tests\/mac-owner-single-staging\.test\.mjs/);
- for(const source of [staging.replace(pair[0],''),backend,frontend]){
+ // The five guarded baseline jobs intentionally use this exact private Mac.
+ // Exempt jobs only by their explicit identity; every other job must remain hosted.
+ const jobs=staging.slice(staging.indexOf('\njobs:\n')+1);
+ const jobBlock=name=>{
+  const blocks=jobs.match(new RegExp('^  '+name+':\\n[\\s\\S]*?(?=^  [a-z][a-z0-9-]*:\\n|(?![\\s\\S]))','gm'));
+  assert.equal(blocks?.length,1,'one exact guarded job: '+name);
+  return blocks[0];
+ };
+ const guarded=['plan-guarded-baseline','reserve-guarded-baseline-pages','apply-guarded-baseline','publish-guarded-baseline-pages','verify-guarded-baseline'];
+ const guardedBlocks=guarded.map(jobBlock);
+ for(const block of guardedBlocks){
+  assert.deepEqual(block.match(/^    runs-on:.*$/gm),['    runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]']);
+  assert.match(block,/^    timeout-minutes: [1-9][0-9]*$/m);
+  assert.doesNotMatch(block,/continue-on-error:/);
+  assert.doesNotMatch(block.split('\n    steps:')[0],/\balways\(\)|\bfailure\(\)|\bcancelled\(\)/);
+ }
+ assert.match(guardedBlocks[0],/name: Require the existing private Mac before reading evidence[\s\S]*set -euo pipefail[\s\S]*test "\$RUNNER_ENVIRONMENT" = self-hosted[\s\S]*test "\$RUNNER_OS" = macOS[\s\S]*test "\$RUNNER_ARCH" = ARM64[\s\S]*test "\$\(id -un\)" = freight-qa/);
+ for(const block of guardedBlocks.slice(1)) assert.match(block,/^      - \*guarded-baseline-runner$/m);
+ const condition=block=>block.match(/^    if: >-\n([\s\S]*?)(?=^    runs-on:)/m)?.[1].trim().replace(/\s+/g,' ');
+ const protectedDispatch="github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && inputs.confirmation == 'STAGING ONLY' && inputs.guarded_baseline_receipt != '' && ";
+ assert.equal(condition(guardedBlocks[0]),protectedDispatch+"!inputs.guarded_baseline_apply && inputs.selection_commit == '' && inputs.selection_sha256 == '' && inputs.adopted_pair == '' && inputs.recovery_run == '' && inputs.recovery_attempt == '' && inputs.storage_inventory_sha256 == '' && inputs.task_dispatch_digests == '' && inputs.owner_single_stage_receipt == '' && !inputs.owner_task_staging && !inputs.owner_single_task_staging && !inputs.isolated_candidate && vars.FREIGHT_QA_BROKER_WINDOW == ''");
+ const applyCondition=protectedDispatch+"inputs.guarded_baseline_apply && vars.FREIGHT_QA_BROKER_WINDOW == ''";
+ assert.equal(condition(guardedBlocks[1]),applyCondition);
+ assert.match(guardedBlocks[2],/^    needs: reserve-guarded-baseline-pages$/m);
+ assert.equal(condition(guardedBlocks[2]),"needs.reserve-guarded-baseline-pages.result == 'success' && "+applyCondition);
+ assert.match(guardedBlocks[3],/^    needs: apply-guarded-baseline$/m);
+ assert.match(guardedBlocks[3],/^    if: needs\.apply-guarded-baseline\.result == 'success' && needs\.apply-guarded-baseline\.outputs\.state != '' && github\.run_attempt == 1$/m);
+ assert.match(guardedBlocks[4],/^    needs: \[apply-guarded-baseline, publish-guarded-baseline-pages\]$/m);
+ assert.match(guardedBlocks[4],/^    if: needs\.publish-guarded-baseline-pages\.result == 'success' && github\.run_attempt == 1$/m);
+ const hostedStaging=guardedBlocks.reduce((source,block)=>source.replace(block,''),staging.replace(pair[0],''));
+ for(const source of [hostedStaging,backend,frontend]){
   assert.doesNotMatch(source,/runs-on:.*(?:self-hosted|macOS)/);
   assert.match(source,/runs-on: ubuntu-24\.04/);
  }
