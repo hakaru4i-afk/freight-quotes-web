@@ -38,7 +38,7 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
-    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@db0c4d95f10afd0a35b15c596ee56e1324131253
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@3c13b15cd6e8b937d811234d52d26a17e6932eec
     with:
       surface: quick-pr
       budget-profile: quick-pr
@@ -533,4 +533,3 @@ jobs:
       - name: Consolidated legacy candidate staff and shared chat browser fixtures
         if: github.head_ref == 'integration/issue94-legacy' && (steps.changed.outputs.run == 'true' || steps.changed.outputs.transport == 'true')
         run: node --test --test-concurrency=2 tests/owner-team-users-browser.test.mjs tests/emergency-chat-preservation-browser.test.mjs tests/chat-unread-contrast.test.mjs
-
