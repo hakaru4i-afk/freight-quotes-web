@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {appendFileSync,readFileSync,writeFileSync} from 'node:fs';
 import {setGlobalProxyFromEnv} from 'node:http';
 import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
 import {pathToFileURL} from 'node:url';
 import {macBootstrapRulesAreExact,macBootstrapRulesRevision} from './mac-bootstrap-ref.mjs';
 import {validateGuardedStorageRollbackReview} from './locked-qa-protected-storage-rollback.mjs';
@@ -31,6 +32,10 @@ const controllerFiles=[
 const custodyBase='6c4acb668161e73ef2e75861aef5c405f3837676';
 const previousController='eb3193a79c23beb95c9358586632b425dbeeb51f';
 const custodyBuildReview='release/owner-467-custody-build-review.v1.json';
+const retryPredecessor='a1a698dd20d0d9effa115148a7622b96e9408c95';
+const retryBase='8ce212723df219d13c6898877fbec2e03ad994e8';
+const retainedRegistration='a28aaca981f72671b6e8de33a2dc5d16ad02abeb';
+const controllerPath='scripts/release/mac-owner467-source-admission.mjs';
 const admissionPolicy='release/reviewed-mac-prehost-admission.v1.json';
 const rollbackReview='release/isolated-storage-rollback-review.v1.json';
 const custodyStagePolicy=[admissionPolicy,rollbackReview].sort();
@@ -65,7 +70,79 @@ const repoIs=value=>value?.id===repoId&&value.full_name===repo;
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export const subjectDigest=subject=>createHash('sha256').update(JSON.stringify(subject)).digest('hex');
 const githubPath='/repos/'+repo;
-const api=token=>route=>readOwner467AuthenticatedJson('https://api.github.com'+githubPath+route,token,fetch);
+const transientCodes=new Set(['EAI_AGAIN','ECONNRESET']);
+const safeError=(phase,detail)=>Error('OWNER467_SOURCE_'+phase+'_'+detail);
+
+function transientReadError(error) {
+  for(let depth=0; depth<4&&error; depth++,error=error.cause) {
+    if(error.name==='TimeoutError')return 'TIMEOUT';
+    if(transientCodes.has(error.code))return error.code;
+    // Fetch wraps transport failures in TypeError. Don't retry validation failures.
+    if(error.name!=='TypeError')break;
+  }
+  return null;
+}
+
+export function sourceReaders(token,{fetcher=fetch,pause=delay}={}) {
+  // One retry per failed GET, with at most two extra GETs for this admission.
+  let remaining=2;
+  async function get(phase,operation) {
+    for(let attempt=0; ; attempt++) {
+      try { return await operation(); }
+      catch(error) {
+        const transient=transientReadError(error);
+        if(transient&&attempt===0&&remaining>0) {
+          remaining--;
+          await pause(250);
+          continue;
+        }
+        if(transient)throw safeError(phase,transient);
+        if(error?.message===safeError(phase,'LIMIT').message)throw error;
+        const reason=/^OWNER_467_AUTHORIZER_READ_(HTTP_[1-5][0-9]{2}|JSON|LIMIT)$/.exec(error?.message??'');
+        throw safeError(phase,reason?.[1]??'UNAVAILABLE');
+      }
+    }
+  }
+  const read=(route,phase)=>get(phase,()=>
+    readOwner467AuthenticatedJson('https://api.github.com'+githubPath+route,token,fetcher));
+
+  async function archive(artifact,phase) {
+    const maxBytes=artifact.size_in_bytes;
+    check(Number.isSafeInteger(maxBytes)&&maxBytes>0&&maxBytes<=65536,'ISSUER_ARTIFACT');
+    try {
+      return await downloadOwner467VerifiedArchive(artifact,token,(target,options)=>{
+        const redirect=options.redirect==='manual';
+        const hop=phase+(redirect?'_REDIRECT':'_BODY');
+        check((options.method??'GET')==='GET','ARCHIVE_METHOD');
+        return get(hop,async()=>{
+          const response=await fetcher(target,{...options,signal:AbortSignal.timeout(10000)});
+          if(redirect ? response.status!==302 : !response.ok) {
+            throw Error('OWNER_467_AUTHORIZER_READ_HTTP_'+response.status);
+          }
+          if(redirect||!response.body)return response;
+          // Keep reads within the retry boundary. Size and digest still pass
+          // through the native verifier before any extraction or receipt use.
+          let size=0;
+          const chunks=[];
+          for await(const part of response.body) {
+            size+=part.byteLength;
+            if(size>maxBytes)throw safeError(hop,'LIMIT');
+            chunks.push(part);
+          }
+          return new Response(Buffer.concat(chunks,size),{status:response.status,headers:response.headers});
+        });
+      });
+    } catch(error) {
+      if(/^OWNER467_SOURCE_[A-Z0-9_]+$/.test(error?.message??''))throw error;
+      const assertion=error?.code==='ERR_ASSERTION'&&error.message?.split('\n',1)[0];
+      if(['SOURCE_ARTIFACT_DIGEST_MISMATCH','SOURCE_ARTIFACT_SIZE_MISMATCH'].includes(assertion)) {
+        throw safeError(phase,assertion.slice('SOURCE_ARTIFACT_'.length));
+      }
+      throw safeError(phase,'INVALID_ARCHIVE');
+    }
+  }
+  return {read,archive};
+}
 
 function git(directory,...args){
   try {
@@ -93,14 +170,16 @@ function checkRules(policy,active,explicit){
   return macBootstrapRulesRevision(policy);
 }
 
-export async function readSubject({directory,token,draft,read=api(token),explicit=false,gitRead=git,prior=null}){
+export async function readSubject({directory,token,draft,read=sourceReaders(token).read,explicit=false,gitRead=git,prior=null}){
   const pulls='/pulls?'+new URLSearchParams({state:'open',base:'main',head:owner+':'+branch,per_page:'2'});
-  const open=await read(pulls);
+  const phase=prior===null?'SUBJECT':'FINAL_SUBJECT';
+  const open=await read(pulls,phase+'_LIST');
   check(Array.isArray(open)&&open.length===1&&id(open[0].number)&&open[0].number!==624,'PR_UNIQUE');
   const number=open[0].number;
   const [pr,base,head,policy,active]=await Promise.all([
-    read('/pulls/'+number),read('/branches/main'),read('/branches/'+encodeURIComponent(branch)),
-    read('/rulesets/'+ruleset),read('/rules/branches/'+encodeURIComponent(branch)),
+    read('/pulls/'+number,phase+'_PR'),read('/branches/main',phase+'_BASE'),
+    read('/branches/'+encodeURIComponent(branch),phase+'_HEAD'),
+    read('/rulesets/'+ruleset,phase+'_RULESET'),read('/rules/branches/'+encodeURIComponent(branch),phase+'_RULES'),
   ]);
   const revision=checkRules(policy,active,explicit);
   check(pr?.number===number&&pr.state==='open'&&pr.merged===false&&pr.draft===draft&&ownerIs(pr.user)&&
@@ -143,28 +222,68 @@ function changedPaths(directory,base,head) {
 
 function gitBytes(directory,commit,path) {
   const object=blob(directory,commit,path);
-  return execFileSync('git',['--no-replace-objects','-C',directory,'cat-file','blob',object],
-    {stdio:['ignore','pipe','pipe'],timeout:15000,maxBuffer:1024*1024});
+  try {
+    return execFileSync('git',['--no-replace-objects','-C',directory,'cat-file','blob',object],
+      {stdio:['ignore','pipe','pipe'],timeout:15000,maxBuffer:1024*1024});
+  } catch(error) {
+    throw safeError('GIT_BLOB',error?.code==='ETIMEDOUT'?'TIMEOUT':'UNAVAILABLE');
+  }
+}
+
+function isRetrySuccessor(directory,controller) {
+  return git(directory,'show','-s','--format=%P',controller)===retryPredecessor;
 }
 
 export function custodyRuntimeBindings(directory,controller) {
-  check(sha.test(controller??'')&&git(directory,'show','-s','--format=%P',controller)===custodyBase&&
-    same(changedPaths(directory,custodyBase,controller),[...custodyFiles].sort()),'CUSTODY_CONTROLLER');
+  check(sha.test(controller??''),'CUSTODY_CONTROLLER');
+  const retry=isRetrySuccessor(directory,controller);
+  const base=retry?retryBase:custodyBase, oldController=retry?retryPredecessor:previousController;
+  if(retry) {
+    check(same(changedPaths(directory,retryPredecessor,controller),[controllerPath]),'RETRY_CONTROLLER_DELTA');
+  }else{
+    check(git(directory,'show','-s','--format=%P',controller)===custodyBase&&
+      same(changedPaths(directory,custodyBase,controller),[...custodyFiles].sort()),'CUSTODY_CONTROLLER');
+  }
   const workflow='.github/workflows/mac-prehost-admission.yml';
-  const from=repo+'/'+workflow+'@'+previousController, to=repo+'/'+workflow+'@'+controller;
+  const from=repo+'/'+workflow+'@'+oldController, to=repo+'/'+workflow+'@'+controller;
   const [lockPath,...callers]=callerFiles;
-  const lock=JSON.parse(gitBytes(directory,custodyBase,lockPath).toString('utf8'));
+  const lock=JSON.parse(gitBytes(directory,base,lockPath).toString('utf8'));
   check(Object.hasOwn(lock,from)&&!Object.hasOwn(lock,to),'CUSTODY_RUNTIME_LOCK');
   const digest=createHash('sha256').update(gitBytes(directory,controller,workflow)).digest('hex');
   const rebound=Object.fromEntries(Object.entries(lock).map(([key,value]) =>
     key===from ? [to,{path:workflow,sha256:digest}] : [key,value]));
   const result={[lockPath]:JSON.stringify(rebound,null,2)+'\n'};
   for(const path of callers) {
-    const source=gitBytes(directory,custodyBase,path).toString('utf8');
+    const source=gitBytes(directory,base,path).toString('utf8');
     check(source.split(from).length===2,'CUSTODY_RUNTIME_CALLER');
     result[path]=source.replace(from,to);
   }
   return result;
+}
+
+function retryTransitionScope(directory,subject,controller,changes) {
+  // Structural admission only. The Owner must independently approve and pin
+  // the immutable successor before execution; this check is not that approval.
+  git(directory,'merge-base','--is-ancestor',retryBase,subject.base);
+  git(directory,'merge-base','--is-ancestor',retainedRegistration,subject.head);
+  const withRegistration=subject.base===retryBase;
+  if(!withRegistration) {
+    git(directory,'merge-base','--is-ancestor',retainedRegistration,subject.base);
+    check(same(changedPaths(directory,retryBase,subject.base),[custodyBuildReview]),'RETRY_BASE_DRIFT');
+  }
+  const expected=[controllerPath,...callerFiles,...(withRegistration?[custodyBuildReview]:[])].sort();
+  check(same(changes,expected),'RETRY_SCOPE');
+  check(blob(directory,subject.head,custodyBuildReview)===blob(directory,retainedRegistration,custodyBuildReview),
+    'RETRY_REGISTRATION_DRIFT');
+  for(const path of custodyFiles) {
+    check(blob(directory,subject.base,path)===blob(directory,retryPredecessor,path)&&
+      blob(directory,subject.head,path)===blob(directory,controller,path),'RETRY_CONTROLLER_SOURCE');
+  }
+  for(const [path,contents] of Object.entries(custodyRuntimeBindings(directory,controller))) {
+    check(blob(directory,subject.base,path)===blob(directory,retryBase,path)&&
+      gitBytes(directory,subject.head,path).equals(Buffer.from(contents)),'RETRY_RUNTIME_FILE');
+  }
+  return 'custody-retry-controller';
 }
 
 export function sourceScope(directory,subject,controller){
@@ -172,6 +291,9 @@ export function sourceScope(directory,subject,controller){
   git(directory,'merge-base','--is-ancestor',controller,subject.head);
   git(directory,'merge-base','--is-ancestor',subject.base,subject.head);
   const changes=changedPaths(directory,subject.base,subject.merge);
+  if(isRetrySuccessor(directory,controller)&&changes.includes(controllerPath)) {
+    return retryTransitionScope(directory,subject,controller,changes);
+  }
   if(subject.base===custodyBase) {
     const bindings=custodyRuntimeBindings(directory,controller);
     check(same(changes,[...custodyFiles,...callerFiles].sort()),'CUSTODY_SOURCE_SCOPE');
@@ -239,10 +361,10 @@ function ownerRun(run,runId,workflowId,path,head,headBranch,now){
   return start+receiptLifetime;
 }
 
-async function nativeArchive({read,token,run,jobName,steps,artifactName,member,artifactId,now}){
+async function nativeArchive({read,archive,phase,run,jobName,steps,artifactName,member,artifactId,now}){
   const path='/actions/runs/'+run.id;
   const [{jobs,total_count:jobCount},{artifacts,total_count:artifactCount}]=await Promise.all([
-    read(path+'/attempts/1/jobs?per_page=50'),read(path+'/artifacts?per_page=2'),
+    read(path+'/attempts/1/jobs?per_page=50',phase+'_JOBS'),read(path+'/artifacts?per_page=2',phase+'_ARTIFACTS'),
   ]);
   check(Array.isArray(jobs)&&jobs.length===jobCount&&jobs.filter(job=>job.name===jobName).length===1&&
     Array.isArray(artifacts)&&artifacts.length===1&&artifactCount===1,'ISSUER_INVENTORY');
@@ -260,18 +382,21 @@ async function nativeArchive({read,token,run,jobName,steps,artifactName,member,a
     origin.head_branch===run.head_branch&&origin.repository_id===repoId&&origin.head_repository_id===repoId&&
     Date.parse(artifact.created_at)>=start&&Date.parse(artifact.created_at)<=end&&Date.parse(artifact.expires_at)>now,
     'ISSUER_ARTIFACT');
-  const archive=await downloadOwner467VerifiedArchive(artifact,token,fetch);
-  const digest=createHash('sha256').update(archive).digest('hex');
+  const bytes=await archive(artifact,phase+'_ZIP');
+  const digest=createHash('sha256').update(bytes).digest('hex');
   check(artifact.digest==='sha256:'+digest,'ISSUER_DIGEST');
-  return {artifactId:artifact.id,digest,receipt:decodeOwner467Archive(archive,member)};
+  try {
+    return {artifactId:artifact.id,digest,receipt:decodeOwner467Archive(bytes,member)};
+  } catch(error) {
+    throw safeError(phase+'_ZIP_DECODE',error?.code==='ETIMEDOUT'?'TIMEOUT':'INVALID');
+  }
 }
 
-async function readPair(token,subject,runId,artifactId,now){
-  const read=api(token);
+async function readPair({read,archive},subject,runId,artifactId,now){
   check(id(runId)&&id(artifactId),'PAIR_ID');
-  const run=await read('/actions/runs/'+runId);
+  const run=await read('/actions/runs/'+runId,'PAIR_RUN');
   const expires=ownerRun(run,runId,pairWorkflowId,pairWorkflow,subject.base,'main',now);
-  const artifact=await nativeArchive({read,token,run,artifactId,now,jobName:'prepare-owner467-selection',
+  const artifact=await nativeArchive({read,archive,phase:'PAIR',run,artifactId,now,jobName:'prepare-owner467-selection',
     steps:['Verify exact protected Git-only pair','Run actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f'],
     artifactName:'exact-source-selection-attempt-1',member:'selection-receipt.json'});
   const receipt=artifact.receipt;
@@ -289,7 +414,7 @@ function actionContext(env){
 }
 
 async function issue(directory,inputs,env){
-  const token=env.GITHUB_TOKEN;
+  const token=env.GITHUB_TOKEN, reads=sourceReaders(token);
   const runId=Number(env.GITHUB_RUN_ID);
   const controller=inputs.bootstrap_selection_binding;
   check(actionContext(env)&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_REF===branchRef&&
@@ -297,7 +422,7 @@ async function issue(directory,inputs,env){
     env.GITHUB_WORKFLOW_SHA===env.GITHUB_SHA&&inputs.mode==='diagnostics'&&!inputs.run_id&&
     env.GITHUB_JOB==='owner467-source-only'&&sha.test(controller??'')&&
     git(directory,'rev-parse','HEAD')===controller&&token,'DRAFT_ISSUER');
-  const subject=await readSubject({directory,token,draft:true});
+  const subject=await readSubject({directory,token,draft:true,read:reads.read});
   check(subject.head===env.GITHUB_SHA&&inputs.bootstrap_head_sha===subject.head&&inputs.bootstrap_base_sha===subject.base&&
     inputs.bootstrap_merge_sha===subject.merge&&inputs.bootstrap_ruleset_id===String(subject.ruleset)&&
     inputs.bootstrap_invocation_sha256===subjectDigest(subject),'OWNER_CONFIRMED_SUBJECT');
@@ -308,21 +433,21 @@ async function issue(directory,inputs,env){
   if(scope==='installer'){
     const run=Number(inputs.bootstrap_selection_run_id), artifact=Number(inputs.bootstrap_selection_artifact_id);
     check(String(run)===inputs.bootstrap_selection_run_id&&String(artifact)===inputs.bootstrap_selection_artifact_id,'PAIR_ID');
-    pair=await readPair(token,subject,run,artifact,now);
+    pair=await readPair(reads,subject,run,artifact,now);
   }else{
     check(!inputs.bootstrap_selection_run_id&&!inputs.bootstrap_selection_artifact_id,'CONTROLLER_PAIR_UNEXPECTED');
   }
-  check(same(await readSubject({directory,token,draft:true,prior:subject}),subject),'PR_DRIFT');
+  check(same(await readSubject({directory,token,draft:true,read:reads.read,prior:subject}),subject),'PR_DRIFT');
   writeFileSync(join(env.RUNNER_TEMP,'mac-prehost-evidence.json'),JSON.stringify({
     kind:witnessKind,scope,subject,controller,runId,pair,observedAt:Date.now(),productionAuthorized:false,
   })+'\n',{mode:0o600,flag:'wx'});
 }
 
 async function verify(directory,controller,event,env){
-  const token=env.GITHUB_TOKEN, read=api(token), now=Date.now();
+  const token=env.GITHUB_TOKEN, reads=sourceReaders(token), {read,archive}=reads, now=Date.now();
   check(actionContext(env)&&env.GITHUB_EVENT_NAME==='pull_request'&&event.action==='ready_for_review'&&
     git(directory,'rev-parse','HEAD')===controller&&token,'REVIEW_CONTEXT');
-  const subject=await readSubject({directory,token,draft:false});
+  const subject=await readSubject({directory,token,draft:false,read});
   check(event.number===subject.number&&event.pull_request?.number===subject.number&&
     event.pull_request.head.sha===subject.head&&event.pull_request.base.sha===subject.base&&
     env.GITHUB_SHA===subject.merge&&env.GITHUB_REF==='refs/pull/'+subject.number+'/merge','REVIEW_SUBJECT');
@@ -330,17 +455,17 @@ async function verify(directory,controller,event,env){
   const title=witnessTitle+subjectDigest(subject);
   const query=new URLSearchParams({branch,event:'workflow_dispatch',status:'success',head_sha:subject.head,
     created:'>='+new Date(now-receiptLifetime).toISOString().replace(/\.\d{3}Z$/,'Z'),per_page:'20'});
-  const inventory=await read('/actions/workflows/'+inspectorId+'/runs?'+query);
+  const inventory=await read('/actions/workflows/'+inspectorId+'/runs?'+query,'WITNESS_INDEX');
   check(Array.isArray(inventory.workflow_runs)&&inventory.total_count===inventory.workflow_runs.length&&
     inventory.workflow_runs.length<=20,'WITNESS_LIST');
   const matches=inventory.workflow_runs.filter(run=>run.display_title===title);
   check(matches.length===1&&id(matches[0].id)&&matches[0].id!==Number(env.GITHUB_RUN_ID),'WITNESS_UNIQUE');
   const runId=matches[0].id;
-  const run=await read('/actions/runs/'+runId);
+  const run=await read('/actions/runs/'+runId,'WITNESS_RUN');
   const expires=ownerRun(run,runId,inspectorId,inspector,subject.head,branch,now);
   check(run.display_title===title&&blob(directory,run.head_sha,inspector)===blob(directory,controller,inspector),
     'WITNESS_WORKFLOW');
-  const artifact=await nativeArchive({read,token,run,now,jobName:witnessJob,
+  const artifact=await nativeArchive({read,archive,phase:'WITNESS',run,now,jobName:witnessJob,
     steps:['Verify and seal the exact Owner 467 source','Run actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f'],
     artifactName:'mac-prehost-evidence',member:'mac-prehost-evidence.json'});
   const witness=artifact.receipt;
@@ -349,12 +474,12 @@ async function verify(directory,controller,event,env){
     id(witness.observedAt)&&witness.observedAt>=Date.parse(run.run_started_at)&&
     witness.observedAt<=Date.parse(run.updated_at)&&witness.observedAt<=now,'WITNESS_SUBJECT');
   if(scope==='installer'){
-    check(same(witness.pair,await readPair(token,subject,witness.pair?.runId,witness.pair?.artifactId,Date.now())),
+    check(same(witness.pair,await readPair(reads,subject,witness.pair?.runId,witness.pair?.artifactId,Date.now())),
       'WITNESS_PAIR');
   }else{
     check(witness.pair===null,'WITNESS_SCOPE');
   }
-  check(same(await readSubject({directory,token,draft:false,prior:subject}),subject)&&Date.now()<expires&&
+  check(same(await readSubject({directory,token,draft:false,read,prior:subject}),subject)&&Date.now()<expires&&
     (witness.pair===null||Date.now()<witness.pair.expires),'REVIEW_DRIFT');
   appendFileSync(env.GITHUB_OUTPUT,'merge-sha='+subject.merge+'\nadmission-digest='+artifact.digest+'\n');
 }
@@ -434,7 +559,7 @@ async function main(){
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   main().catch(error=>{
-    console.error(/^OWNER467_SOURCE_[A-Z_]+$/.test(error?.message??'')?error.message:'OWNER467_SOURCE_UNAVAILABLE');
+    console.error(/^OWNER467_SOURCE_[A-Z0-9_]+$/.test(error?.message??'')?error.message:'OWNER467_SOURCE_UNAVAILABLE');
     process.exitCode=1;
   });
 }
