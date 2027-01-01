@@ -2,6 +2,7 @@ name: Owner production release from lock
 run-name: Portal release ${{ inputs.task_id || 'owner-manual' }} / ${{ inputs.request_id || github.run_id }}
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - .github/workflows/owner-portal-release.yml
       - .github/workflows/mac-prehost-admission.yml
@@ -83,12 +84,15 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   mac-prehost-admission:
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && github.head_ref == 'draft/owner-intake-existing-broker-v2' && format('fq-owner467-sequential-{0}', github.sha) || format('fq-ci-independent-{0}-{1}-release-admission', github.run_id, github.run_attempt) }}
+      queue: max
     if: >-
       (github.event_name != 'pull_request' || github.event.pull_request.number != 624 || github.event.action == 'ready_for_review') && (
       github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' &&
       github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
       ((github.event_name == 'pull_request' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository &&
-        github.event.pull_request.user.login == 'hakaru4i-afk') ||
+        github.event.pull_request.user.login == 'hakaru4i-afk' && (github.head_ref != 'draft/owner-intake-existing-broker-v2' || (github.event.action == 'ready_for_review' && github.event.pull_request.draft == false && github.run_attempt == 1))) ||
        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected)))
     permissions:
       actions: read
@@ -96,18 +100,43 @@ jobs:
       pull-requests: read
     uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@cd1ebe05788f0094f0303ac4cc9ba39cfb3c5f1b
     with:
-      surface: release
-      budget-profile: release
+      surface: ${{ github.event_name == 'pull_request' && github.head_ref == 'draft/owner-intake-existing-broker-v2' && 'quick-pr' || 'release' }}
+      budget-profile: ${{ github.event_name == 'pull_request' && github.head_ref == 'draft/owner-intake-existing-broker-v2' && 'quick-pr' || 'release' }}
   release-tests:
-    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name == 'pull_request')
-    runs-on: ubuntu-latest
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.head_ref != 'draft/owner-intake-existing-broker-v2' || (needs.mac-prehost-admission.outputs.registration-quota != '' && needs.mac-prehost-admission.outputs.merge-sha == github.sha)) && (github.event_name == 'pull_request')
+    runs-on: ${{ needs.mac-prehost-admission.outputs.registration-quota != '' && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || 'ubuntu-latest' }}
     needs: mac-prehost-admission
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && github.head_ref == 'draft/owner-intake-existing-broker-v2' && format('fq-owner467-sequential-{0}', github.sha) || format('fq-ci-independent-{0}-{1}-release-tests', github.run_id, github.run_attempt) }}
+      queue: max
+    permissions:
+      actions: read
+      contents: read
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          ref: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
           persist-credentials: false
           fetch-depth: 0
+      - name: Ensure exact complete Mac test working tree
+        if: needs.mac-prehost-admission.outputs.registration-quota != '' && runner.environment == 'self-hosted'
+        shell: bash
+        env:
+          EXPECTED_MERGE: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_MERGE"
+          if test "$(git config --bool --get core.sparseCheckout || true)" = true || git ls-files -t | awk '$1=="S"{found=1} END{exit !found}'; then
+            git sparse-checkout disable
+            git config --local core.sparseCheckout false
+            git config --local core.sparseCheckoutCone false
+            git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
+            git ls-files -z | git update-index --no-skip-worktree -z --stdin
+          fi
+          git ls-files -t | awk '$1=="S"{bad=1} END{exit(bad?1:0)}'
+          git diff --quiet --ignore-submodules -- .
+          test "$(git rev-parse HEAD)" = "$EXPECTED_MERGE"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
@@ -116,14 +145,19 @@ jobs:
       - run: node --test tests/owner-ci-release-control.test.mjs tests/owner-portal-one-click-release.test.mjs
       - run: node --test tests/production-review-inventory.test.mjs tests/manual-staging-owner-access.test.mjs
       - name: Inventory the locked Production sources
+        id: registration_inventory
+        env:
+          REGISTRATION_QUOTA: ${{ needs.mac-prehost-admission.outputs.registration-quota }}
         if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk'
         run: |
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
           import {execFileSync} from 'node:child_process';
           import {appendFileSync,writeFileSync} from 'node:fs';
           import {join} from 'node:path';
-          import {readCurrentSite,readLock} from './scripts/release/locked-release.mjs';
+          import {readCurrentSite,readLock,validateFrontendPlan} from './scripts/release/locked-release.mjs';
+          import {p001Lock} from './scripts/release/mac-p001-registration-budget.mjs';
           import {manifestIdentity,productionReviewPaths,readProtectedReview,verifyReviewedSource,verifyBuilderInput} from './scripts/release/a04-release-contract.mjs';
           import {inspectProductionSources} from './scripts/release/production-review-inventory.mjs';
           import {tree} from './scripts/release/production-promotion-audit.mjs';
@@ -179,10 +213,21 @@ jobs:
             }
             assert.equal(manifestIdentity(await readCurrentSite()),report.baseline.manifestSha256,'A04_LIVE_BASELINE_CHANGED');
             console.log('PRODUCTION_SOURCE_REVIEW_VERIFIED',JSON.stringify({checked:verified.checked,reviewRef:review.reviewRef}));
+            if(env.REGISTRATION_QUOTA){
+              assert.deepEqual(lock,p001Lock,'P001_REGISTRATION_LOCK_REQUIRED');
+              validateFrontendPlan(lock,review);
+              appendFileSync(env.GITHUB_OUTPUT,'source-only-verified=true\n');
+              const canonical=JSON.stringify({...report,registrationSourceOnly:true,stagingAuthorized:false,productionAuthorized:false})+'\n';
+              assert.equal(createHash('sha256').update(canonical).digest('hex'),JSON.parse(env.REGISTRATION_QUOTA).reportSha256,'P001_REGISTRATION_REPORT_DIGEST');
+              writeFileSync(join(env.RUNNER_TEMP,'production-source-inventory.json'),canonical);
+            }
             if(env.GITHUB_STEP_SUMMARY)appendFileSync(env.GITHUB_STEP_SUMMARY,'The exact source review passed validation.\n');
           }
           JS
       - name: Verify inherited bytes against live Production and locked Staging
+        env:
+          REGISTRATION_QUOTA: ${{ needs.mac-prehost-admission.outputs.registration-quota }}
+          REGISTRATION_SOURCE_VERIFIED: ${{ steps.registration_inventory.outputs.source-only-verified }}
         if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk'
         shell: bash
         run: |
@@ -198,6 +243,16 @@ jobs:
           import {live} from './scripts/release/locked-pages-assets.mjs';
           import {tree} from './scripts/release/production-promotion-audit.mjs';
           const env=process.env,lock=readLock(),{draft:path}=productionReviewPaths(lock);
+          if(env.REGISTRATION_QUOTA){
+            const {p001Lock}=await import('./scripts/release/mac-p001-registration-budget.mjs');
+            const {validateFrontendPlan}=await import('./scripts/release/locked-release.mjs');
+            const {readProtectedReview}=await import('./scripts/release/a04-release-contract.mjs');
+            assert.deepEqual(lock,p001Lock,'P001_REGISTRATION_LOCK_REQUIRED');
+            assert.equal(env.REGISTRATION_SOURCE_VERIFIED,'true','P001_REGISTRATION_SOURCE_NOT_VERIFIED');
+            validateFrontendPlan(lock,readProtectedReview('.',env.GITHUB_SHA,lock));
+            console.log('P001_REVIEWED_SOURCE_ONLY_REGISTRATION_NOT_INHERITED_LIVE_ACCEPTANCE');
+            process.exit(0);
+          }
           const git=(...args)=>execFileSync('git',args,{encoding:'utf8',maxBuffer:32*1024*1024});
           if(!git('ls-tree','--name-only',env.GITHUB_SHA,'--',path).trim()){console.log('PRODUCTION_INHERITED_REVIEW_NO_DRAFT');process.exit(0);}
           const draft=JSON.parse(git('show',`${env.GITHUB_SHA}:${path}`));
@@ -214,8 +269,24 @@ jobs:
           if(env.GITHUB_STEP_SUMMARY)appendFileSync(env.GITHUB_STEP_SUMMARY,'\n### Production inherited byte evidence\n\n'+summary+'\n');
           assert.equal(report.status,'INHERITED_BYTE_EVIDENCE_COMPLETE');
           JS
+      - name: Download exact admitted registration source report
+        if: needs.mac-prehost-admission.outputs.registration-quota != '' && steps.registration_inventory.outputs.source-only-verified == 'true'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          artifact-ids: ${{ fromJSON(needs.mac-prehost-admission.outputs.registration-quota).artifacts['source-review-report'].id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ fromJSON(needs.mac-prehost-admission.outputs.registration-quota).runId }}
+          path: ${{ runner.temp }}/registration-source-readback
+      - name: Compare rerun source report against exact native registration bytes
+        if: needs.mac-prehost-admission.outputs.registration-quota != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(find "$RUNNER_TEMP/registration-source-readback" -type f | wc -l | tr -d ' ')" = 1
+          cmp "$RUNNER_TEMP/production-source-inventory.json" "$RUNNER_TEMP/registration-source-readback/production-source-inventory.json"
       - name: Retain the Production source review reports
-        if: always() && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk'
+        if: always() && needs.mac-prehost-admission.outputs.registration-quota == '' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: production-source-review-${{ github.run_attempt }}
@@ -227,9 +298,12 @@ jobs:
 
   mac-route-smoke:
     needs: mac-prehost-admission
-    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk')
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.head_ref != 'draft/owner-intake-existing-broker-v2' || (needs.mac-prehost-admission.outputs.registration-quota != '' && needs.mac-prehost-admission.outputs.merge-sha == github.sha)) && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk')
     # Preserve the historical required-check ID while testing native ARM in GitHub's cloud.
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ needs.mac-prehost-admission.outputs.registration-quota != '' && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || 'ubuntu-24.04-arm' }}
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && github.head_ref == 'draft/owner-intake-existing-broker-v2' && format('fq-owner467-sequential-{0}', github.sha) || format('fq-ci-independent-{0}-{1}-mac-route-smoke', github.run_id, github.run_attempt) }}
+      queue: max
     timeout-minutes: 10
     steps:
       - name: Check release toolchain
@@ -243,7 +317,27 @@ jobs:
           for tool in gh jq git tar; do command -v "$tool" >/dev/null || { echo "::error::RELEASE_TOOL_MISSING: $tool"; exit 1; }; done
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          ref: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
           persist-credentials: false
+          fetch-depth: 0
+      - name: Ensure exact complete Mac test working tree
+        if: needs.mac-prehost-admission.outputs.registration-quota != '' && runner.environment == 'self-hosted'
+        shell: bash
+        env:
+          EXPECTED_MERGE: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_MERGE"
+          if test "$(git config --bool --get core.sparseCheckout || true)" = true || git ls-files -t | awk '$1=="S"{found=1} END{exit !found}'; then
+            git sparse-checkout disable
+            git config --local core.sparseCheckout false
+            git config --local core.sparseCheckoutCone false
+            git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
+            git ls-files -z | git update-index --no-skip-worktree -z --stdin
+          fi
+          git ls-files -t | awk '$1=="S"{bad=1} END{exit(bad?1:0)}'
+          git diff --quiet --ignore-submodules -- .
+          test "$(git rev-parse HEAD)" = "$EXPECTED_MERGE"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false

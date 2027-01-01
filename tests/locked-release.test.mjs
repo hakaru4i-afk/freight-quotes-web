@@ -14,7 +14,7 @@ import {createStagingPair,stagingPairBytes,verifyDownloadedPackage,qaPackageFile
 import {readSchemaVersion, verifyApiEvidence, verifyProductionPackage, verifyAuthContinuity, enableProductionPermanentDelete} from '../scripts/release/locked-release-api.mjs';
 import {requireReadySchema,assertProductionLinkedAwardSchema,migrationPath,validateMigrationContext,migrateProductionLinkedAwardSchema,reviewedMigrationSql} from '../scripts/release/locked-linked-award-schema.mjs';
 import {assertPreservesEntrypoints, bindAttestedStagingReceipt, bindPages, publicationRecord, validateApiProof} from '../scripts/release/locked-release-pages.mjs';
-import {assertTestedBackupSource,cabinetContrastRequired,protectedBackupSafetySource,publishedApiSource,releasePlan} from '../scripts/release/locked-release.mjs';
+import {assertTestedBackupSource,cabinetContrastRequired,protectedBackupSafetySource,publishedApiSource,releasePlan,frontendPlan,apiSourceFor} from '../scripts/release/locked-release.mjs';
 import {prepareApi} from '../scripts/release/locked-release-api.mjs';
 
 const lock = {frontendSha: 'a'.repeat(40), backendSha: 'b'.repeat(40)};
@@ -58,8 +58,19 @@ test('a same-backend change without protected review cannot select an API for de
   const origin = {...patch,frontendSha:'fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a'};
   const baseline = {frontendSourceCommit:origin.frontendSha, backendSourceCommit:origin.backendSha,
     apiFunction:targetFunction(origin),businessVersion:'SH-01.30.92 v'};
-  assert.throws(() => releasePlan(patch, baseline), /FRONTEND_REVIEW_REQUIRED/);
-  assert.throws(() => releasePlan({...patch,frontendSha:'77c2b7fe43db050b874de224b2689234a377ae56'},baseline), /FRONTEND_REVIEW_REQUIRED/);
+  // The actual P001 review can be registered independently of release authorization.
+  // Exercise a genuinely unregistered pair and an explicitly missing plan with
+  // the original exact P001 identity, and retain the invalid baseline refusal
+  // in the newly registered state.
+  const absent={...patch,frontendSha:'77c2b7fe43db050b874de224b2689234a377ae56'};
+  assert.throws(() => releasePlan(absent,baseline), /FRONTEND_REVIEW_REQUIRED/);
+  const registered=frontendPlan(patch);
+  if(registered){
+    assert.throws(() => releasePlan(patch,baseline), /FRONTEND_BASELINE_MISMATCH/);
+  }else{
+    assert.throws(() => releasePlan(patch,baseline), /FRONTEND_REVIEW_REQUIRED/);
+  }
+  assert.throws(() => apiSourceFor(patch,baseline,null), /FRONTEND_REVIEW_REQUIRED/);
   assert.throws(() => publishedApiSource({...baseline, frontendSourceCommit:patch.frontendSha}), /UNREVIEWED_FRONTEND_PATCH/);
   const other = {...patch,backendSha:'e'.repeat(40)};
   assert.equal(releasePlan(other,baseline).function,targetFunction(other));
@@ -449,19 +460,19 @@ test('the deployment graph puts confirmed backup and API health before publishin
   const production=workflow.split('\n  deploy-pages:')[1];
   assert.match(production,/fromJSON\('\["ubuntu-24\.04"\]'\)/);
   assert.match(legacy,/cancel-in-progress: true/);
-  assert.match(legacy,/runs-on: ubuntu-latest/);
+  assert.match(legacy,/runs-on: [^\n]*registration-quota != ''[^\n]*freight-mac-qa[^\n]*ubuntu-latest/);
   assert.doesNotMatch(legacy,/runs-on: \[self-hosted/);
   const privacy=readFileSync('.github/workflows/qa-publication-security.yml','utf8');
-  assert.match(privacy,/runs-on: ubuntu-latest/);
+  assert.match(privacy,/runs-on: [^\n]*registration-quota != ''[^\n]*freight-mac-qa[^\n]*ubuntu-latest/);
   assert.doesNotMatch(privacy,/runs-on: \[self-hosted/);
-  assert.match(workflow, /mac-route-smoke:[\s\S]*?runs-on: ubuntu-24\.04-arm/);
+  assert.match(workflow,/mac-route-smoke:[\s\S]*?runs-on: [^\n]*registration-quota != ''[^\n]*freight-mac-qa[^\n]*ubuntu-24\.04-arm/);
   assert.match(workflow, /verify:\n    if: [^\n]+\n    runs-on: [^\n]+inputs\.release_runner/);
   assert.match(workflow, /deploy-pages:\n    needs: \[mac-prehost-admission, verify, backup, attest-staging\]\n    if: [^\n]+\n    runs-on: [^\n]+inputs\.release_runner/);
   // The coordinator must not occupy the only Mac runner while awaiting backend offline-safety.
   const backupJob = workflow.split('\n  backup:\n')[1].split('\n  attest-staging:')[0];
   assert.match(backupJob, /runs-on: ubuntu-latest/);
   assert.doesNotMatch(backupJob, /self-hosted|Check native Mac release toolchain/);
-  assert.match(workflow, /release-tests:\n    if: [^\n]*outputs\.admission-digest != ''[^\n]*github.event_name == 'pull_request'\)\n    runs-on: ubuntu-latest/);
+  assert.match(workflow,/release-tests:\n    if: [^\n]*outputs\.admission-digest != ''[^\n]*registration-quota != ''[^\n]*merge-sha == github.sha[^\n]*github.event_name == 'pull_request'\)\n    runs-on: [^\n]*registration-quota != ''[^\n]*freight-mac-qa[^\n]*ubuntu-latest/);
   const attestation=workflow.split('\n  attest-staging:\n')[1].split('\n  deploy-pages:')[0];
   assert.match(attestation,/needs: \[mac-prehost-admission, verify, backup\]/);
   assert.match(attestation,/environment: isolated-qa/);

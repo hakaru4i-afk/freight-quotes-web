@@ -112,6 +112,9 @@ jobs:
       (github.event.pull_request.number != 624 ||
         (needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != ''))
     runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
+    permissions:
+      actions: read
+      contents: read
     timeout-minutes: 5
     steps:
       - name: Create isolated samples
@@ -122,18 +125,21 @@ jobs:
           printf '%s\n' 'excluded' > "$RUNNER_TEMP/sample-pages/.hidden"
           printf '%s\n' 'workflow receipt' > "$RUNNER_TEMP/receipt.txt"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: needs.mac-prehost-admission.outputs.registration-quota == ''
         with:
           name: runtime-receipt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/receipt.txt
           if-no-files-found: error
           retention-days: 1
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: needs.mac-prehost-admission.outputs.registration-quota == ''
         with:
           name: runtime-pages-${{ github.run_attempt }}
           path: ${{ runner.temp }}/sample-pages
       # Artifact listing can lag upload completion. Fetch each named artifact
       # into an explicit directory; pattern mode changes layout with match count.
       - name: Download exact workflow receipt
+        if: needs.mac-prehost-admission.outputs.registration-quota == ''
         id: receipt_download
         continue-on-error: true
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
@@ -141,17 +147,18 @@ jobs:
           name: runtime-receipt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/downloaded-artifacts/runtime-receipt-${{ github.run_attempt }}
       - name: Wait for workflow receipt visibility
-        if: steps.receipt_download.outcome == 'failure'
+        if: needs.mac-prehost-admission.outputs.registration-quota == '' && steps.receipt_download.outcome == 'failure'
         run: |
           rm -rf "$RUNNER_TEMP/downloaded-artifacts/runtime-receipt-$GITHUB_RUN_ATTEMPT"
           sleep 5
       - name: Retry exact workflow receipt
-        if: steps.receipt_download.outcome == 'failure'
+        if: needs.mac-prehost-admission.outputs.registration-quota == '' && steps.receipt_download.outcome == 'failure'
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: runtime-receipt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/downloaded-artifacts/runtime-receipt-${{ github.run_attempt }}
       - name: Download exact Pages archive
+        if: needs.mac-prehost-admission.outputs.registration-quota == ''
         id: pages_download
         continue-on-error: true
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
@@ -159,16 +166,54 @@ jobs:
           name: runtime-pages-${{ github.run_attempt }}
           path: ${{ runner.temp }}/downloaded-artifacts/runtime-pages-${{ github.run_attempt }}
       - name: Wait for Pages archive visibility
-        if: steps.pages_download.outcome == 'failure'
+        if: needs.mac-prehost-admission.outputs.registration-quota == '' && steps.pages_download.outcome == 'failure'
         run: |
           rm -rf "$RUNNER_TEMP/downloaded-artifacts/runtime-pages-$GITHUB_RUN_ATTEMPT"
           sleep 5
       - name: Retry exact Pages archive
-        if: steps.pages_download.outcome == 'failure'
+        if: needs.mac-prehost-admission.outputs.registration-quota == '' && steps.pages_download.outcome == 'failure'
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: runtime-pages-${{ github.run_attempt }}
           path: ${{ runner.temp }}/downloaded-artifacts/runtime-pages-${{ github.run_attempt }}
+      - name: Download admitted native registration runtime-receipt
+        if: needs.mac-prehost-admission.outputs.registration-quota != ''
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          artifact-ids: ${{ fromJSON(needs.mac-prehost-admission.outputs.registration-quota).artifacts['runtime-receipt'].id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ fromJSON(needs.mac-prehost-admission.outputs.registration-quota).runId }}
+          path: ${{ runner.temp }}/downloaded-artifacts/runtime-receipt-${{ github.run_attempt }}
+      - name: Download admitted native registration runtime-pages
+        if: needs.mac-prehost-admission.outputs.registration-quota != ''
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          artifact-ids: ${{ fromJSON(needs.mac-prehost-admission.outputs.registration-quota).artifacts['runtime-pages'].id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ fromJSON(needs.mac-prehost-admission.outputs.registration-quota).runId }}
+          path: ${{ runner.temp }}/downloaded-artifacts/runtime-pages-${{ github.run_attempt }}
+      - name: Verify admitted registration archive before extraction
+        if: needs.mac-prehost-admission.outputs.registration-quota != ''
+        run: |
+          python3 - <<'PY_VERIFY'
+          import os,tarfile
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP']); attempt=os.environ['GITHUB_RUN_ATTEMPT']; rb=root/'downloaded-artifacts'
+          for d,name in [('runtime-receipt','receipt.txt'),('runtime-pages','artifact.tar')]:
+              path=rb/(d+'-'+attempt)
+              assert [p.relative_to(path).as_posix() for p in path.rglob('*')]==[name]
+          with tarfile.open(rb/('runtime-pages-'+attempt)/'artifact.tar') as tar:
+              seen=set();files=set()
+              for m in tar.getmembers():
+                  n=m.name.removeprefix('./').rstrip('/')
+                  assert n not in seen;seen.add(n)
+                  if m.isdir(): assert n in ('','.','test');continue
+                  assert m.isfile() and n in ('index.html','test/index.html')
+                  assert tar.extractfile(m).read()==(root/'sample-pages'/n).read_bytes();files.add(n)
+              assert files=={'index.html','test/index.html'}
+          PY_VERIFY
       - name: Verify receipt and Pages archive bytes
         env:
           ATTEMPT: ${{ github.run_attempt }}

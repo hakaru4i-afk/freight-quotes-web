@@ -13,6 +13,8 @@ on:
         value: ${{ jobs.native-source.outputs.admission-digest || jobs.successor-review.outputs.admission-digest || jobs.bootstrap-review.outputs.admission-digest || jobs.admit.outputs.admission-digest }}
       merge-sha:
         value: ${{ jobs.native-source.outputs.merge-sha || jobs.successor-review.outputs.merge-sha || jobs.bootstrap-review.outputs.merge-sha }}
+      registration-quota:
+        value: ${{ jobs.successor-review.outputs.registration-quota }}
 permissions:
   actions: read
   contents: read
@@ -131,6 +133,7 @@ jobs:
     outputs:
       admission-digest: ${{ steps.gate.outputs.admission-digest }}
       merge-sha: ${{ steps.gate.outputs.merge-sha }}
+      registration-quota: ${{ steps.gate.outputs.registration-quota }}
     steps:
       - name: Confirm the existing private Mac lane
         shell: bash
@@ -173,6 +176,7 @@ jobs:
             [405893085,'.github/workflows/issue47-staging-check.yml'],
             [426294160,'.github/workflows/owner-three-registers-stage1.yml'],
             [409623923,'.github/workflows/qa-publication-security.yml'],
+            [426860313,'.github/workflows/owner-portal-release.yml'],
           ]);
           if(run.id!==Number(env.GITHUB_RUN_ID)||run.repository?.id!==1437417858||run.head_repository?.id!==1437417858||
              run.triggering_actor?.id!==349383214||workflows.get(run.workflow_id)!==run.path||
