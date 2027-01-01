@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import test from 'node:test';
-import {approveOwner467RunnerInstall,installOwner467RunnerWithApproval,prepareOwner467RunnerInstallPins} from './owner-467-runner-adapter-install-cli.mjs';
+import {approveOwner467RunnerInstall,requireIdleOwner467Dispatches,installOwner467RunnerWithApproval,prepareOwner467RunnerInstallPins} from './owner-467-runner-adapter-install-cli.mjs';
 
 const repo='hakaru4i-afk/freight-quotes-web',repoId=1437417858,owner={login:'hakaru4i-afk',id:349383214,type:'User'};
 const repository={id:repoId,full_name:repo},head='f'.repeat(40),backendSha='26452864a2310982d33738302b7615aa372619a3';
@@ -288,4 +288,17 @@ test('the recovery rebind refuses an unregistered workflow or an independently a
   proof.recoverySha256=hash(JSON.stringify(proof.recovery));
   await assert.rejects(g.approve({primary:{...primary,packageProofBytes:Buffer.from(JSON.stringify(proof))}}),/PACKAGE_SOURCE_UNPROVEN/);
   assert.deepEqual(g.operations,[]);
+});
+
+test('read-only idle preflight refuses a competing Owner dispatch or a truncated inventory',async()=>{
+  const urls=[];
+  await requireIdleOwner467Dispatches(async url=>{
+    urls.push(url);
+    return {total_count:1,workflow_runs:[{id:1,workflow_id:20}]};
+  });
+  assert.equal(urls.length,5);
+  await assert.rejects(requireIdleOwner467Dispatches(async url=>
+    url.includes('queued')?{total_count:1,workflow_runs:[{id:2,workflow_id:473882175}]}:
+      {total_count:0,workflow_runs:[]}),/OWNER_DISPATCH_NOT_IDLE/);
+  await assert.rejects(requireIdleOwner467Dispatches(async()=>({total_count:101,workflow_runs:[]})),/GITHUB_INVENTORY_UNCONFIRMED/);
 });

@@ -39,6 +39,7 @@ test('the only manual mode defaults to CANCEL and only protected Owner main may 
   assert.match(jobs,/^    environment:\n      name: isolated-qa\n      deployment: false\n    runs-on: ubuntu-24\.04$/m);
   assert.match(workflow,/^permissions:\n  actions: read\n  contents: read\n\nconcurrency:/m);
   assert.match(workflow,/^concurrency:\n  group: owner-portal-production-release\n  cancel-in-progress: false$/m);
+  assert.ok(jobs.includes("    concurrency:\n      group: ${{ inputs.mode == 'rebind' && 'isolated-owner-467-external-authority' || format('owner-467-adapter-install-{0}', github.run_id) }}\n      cancel-in-progress: false"));
   assert.doesNotMatch(workflow,/id-token: write|(?:actions|contents|issues|pages): write|secrets: inherit|github-pages|repo-service-role|BACKEND_RELEASE_TOKEN/);
 });
 
@@ -66,7 +67,7 @@ test('all Actions match existing immutable metadata and both checked-out source 
   assert.equal(workflow.match(/\bfreight-owner-467-runner-dispatch-qa\b/g).length,1);
 });
 
-test('immutable pins and two offline builds precede approval and the one create-only effect',()=>{
+test('immutable pins and two offline builds precede effects, and only verified rollback gets a failure receipt',()=>{
   assert.deepEqual(Array.from(workflow.matchAll(/^      - name: (.*)$/gm),entry=>entry[1]),
     [checkout,pins,tools,build,approval,install]);
   assert.ok(step(pins).includes(cli+' prepare "$ADAPTER_BACKEND" "$INSTALL_ROOT/pins.json"'));
@@ -89,7 +90,9 @@ test('immutable pins and two offline builds precede approval and the one create-
   assert.match(step(install),/SUPABASE_ACCESS_TOKEN: \$\{\{ secrets\.SUPABASE_ACCESS_TOKEN \}\}/);
   assert.doesNotMatch(workflow,/FQ_TASK25_DB_READ_TOKEN|continue-on-error|if: always\(\)|--apply|supabase functions/);
   const upload=workflow.split('      - uses: actions/upload-artifact@')[1];
-  assert.match(upload,/^b7c566a772e6b6bfb58ed0dc250532a479d7789f .*\n        if: success\(\)/);
-  assert.match(upload,/name: owner-467-runner-adapter-install-receipt-attempt-\$\{\{ github\.run_attempt \}\}/);
-  assert.match(upload,/path: \$\{\{ runner\.temp \}\}\/owner-467-runner-adapter\/install-receipt\.json\n          if-no-files-found: error/);
+  assert.match(step(install),/id: adapter_write/);
+  assert.match(upload,/^b7c566a772e6b6bfb58ed0dc250532a479d7789f .*\n        if: success\(\) \|\| \(failure\(\) && steps\.adapter_write\.outputs\.rollback_verified == 'true'\)/);
+  assert.ok(upload.includes("format('owner-467-runner-adapter-{0}-receipt-attempt-{1}', steps.adapter_write.outputs.rollback_verified == 'true' && 'rollback' || 'install', github.run_attempt)"));
+  assert.ok(upload.includes("steps.adapter_write.outputs.rollback_verified == 'true' && 'rollback-receipt.json' || 'install-receipt.json'"));
+  assert.match(upload,/if-no-files-found: error/);
 });

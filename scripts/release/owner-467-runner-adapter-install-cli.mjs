@@ -1,10 +1,10 @@
 import {execFileSync} from 'node:child_process';
-import {existsSync,lstatSync,readFileSync,writeFileSync} from 'node:fs';
-import {join} from 'node:path';
+import {appendFileSync,existsSync,lstatSync,readFileSync,writeFileSync} from 'node:fs';
+import {dirname,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
 import {digest,qaProject,requireCheck,sha40,web} from './locked-release.mjs';
-import {createOwner467RunnerAdapterInstaller,createOwner467RunnerAdapterReplacer} from './owner-467-runner-adapter-install.mjs';
+import {createOwner467RunnerAdapterInstaller,createOwner467RunnerAdapterReplacer,Owner467VerifiedRollbackError} from './owner-467-runner-adapter-install.mjs';
 import {invalidWorkflowPush} from './owner-467-runner-github.mjs';
 import {decodeOwner467Archive,downloadOwner467VerifiedArchive} from './owner-467-external-authorizer.mjs';
 
@@ -39,6 +39,9 @@ const branchRecoveryRebind=Object.freeze({runId:52692791431,runNumber:5,jobId:16
 const currentV4=Object.freeze({runId:52694215306,runNumber:6,jobId:163078006854,head:reviewedOriginal.workflowSha,
   artifactId:18217351279,digest:'sha256:c1fa432f754bc81e4ba2399b10b45544e4f123e4fbafa7b3ad6a511a9552f0c1',size:580});
 const reviewedHistory=[initialInstallation,previousRebind,branchRecoveryRebind,currentV4];
+const retainedV4=Object.freeze({id:'0caccda2-d4e0-456d-8bd1-59930d59c533',version:4,
+  entrySha256:'745a181bdaf6c5162900259460e53c812e0c45a76552da14a3996ead30d00932',
+  providerBundleSha256:'8b570d35e43f85636038b71326e9ecaa0cbd7fb66928a5ae6c6b36d97def99c7'});
 const sourceStep='Verify the exact protected source checkouts';
 const toolStep='Prepare the pinned adapter build tool';
 const buildStep='Build two isolated Owner runner adapter packages';
@@ -258,6 +261,14 @@ function verifyProtectedMain(branch,sha){
   check(branch?.name==='main'&&branch.protected===true&&branch.commit?.sha===sha,'PROTECTED_MAIN_CHANGED');
 }
 
+export async function requireIdleOwner467Dispatches(read){
+  const workflows=new Set([...registered.map(([,id])=>id),recoveryWorkflowId]);
+  const inventories=await Promise.all(['requested','queued','pending','waiting','in_progress'].map(async status=>
+    exactList(await read('actions/runs?status='+status+'&per_page=100'),'workflow_runs',100)));
+  check(inventories.every(runs=>runs.every(run=>positive(run.workflow_id)&&!workflows.has(run.workflow_id))),
+    'OWNER_DISPATCH_NOT_IDLE');
+}
+
 function reviewedPackage({packageProofBytes,entry,bundle,deno},pins,git){
   let proof;
   try{proof=JSON.parse(new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(packageProofBytes));}
@@ -292,7 +303,8 @@ export async function approveOwner467RunnerInstall({env,event,git,pins,primary,r
   return {status:'OWNER_467_RUNNER_INSTALL_APPROVAL_VERIFIED',...observed.scope,observedMs:now(),packageApproval};
 }
 
-export async function installOwner467RunnerWithApproval({env,event,git,pins,primary,approval,claimWriteAttempt,fetcher=fetch,now=Date.now}){
+export async function installOwner467RunnerWithApproval({env,event,git,pins,primary,approval,claimWriteAttempt,
+  claimRollbackAttempt,fetcher=fetch,now=Date.now}){
   check(typeof claimWriteAttempt==='function','WRITE_CLAIM_REQUIRED');
   const observed=await observeNative({env,event,phase:'install',git,fetcher});
   check(isDeepStrictEqual(observed.pins,pins),'REVIEWED_PINS_CHANGED');
@@ -312,14 +324,34 @@ export async function installOwner467RunnerWithApproval({env,event,git,pins,prim
   const candidate={evidence:approval,packageProofBytes:primary.packageProofBytes,entry:primary.entry,token:env.SUPABASE_ACCESS_TOKEN};
   if(observed.scope.mode==='rebind'){
     const previous=await previousAdapter(env.GITHUB_TOKEN,fetcher);
+    check(previous.id===retainedV4.id&&previous.version===retainedV4.version&&previous.entrySha256===retainedV4.entrySha256&&
+      typeof claimRollbackAttempt==='function','ROLLBACK_BASELINE_UNVERIFIED');
     const replace=createOwner467RunnerAdapterReplacer({verifyReplacementApproval:async submitted=>{
       await claim(submitted);
       return {approval:{...packageApproval,status:'OWNER_467_RUNNER_REPLACEMENT_APPROVED'},previous};
-    },beforeReplace:confirmMain,fetcher});
-    const {status,previous:replaced,...installation}=await replace(candidate);
-    check(status==='OWNER_467_RUNNER_ADAPTER_REPLACED'&&replaced?.id===previous.id&&replaced.version===previous.version,
-      'REPLACEMENT_UNVERIFIED');
-    return {...installation,status:'OWNER_467_RUNNER_ADAPTER_INSTALLED'};
+    },beforeReplace:async currentTarget=>{
+      check(currentTarget.ezbr_sha256===retainedV4.providerBundleSha256,'ROLLBACK_BASELINE_UNVERIFIED');
+      await confirmMain();
+      await requireIdleOwner467Dispatches(githubReader(env.GITHUB_TOKEN,fetcher));
+    },beforeRollback:async()=>{
+      const refreshed=await observeNative({env,event,phase:'install',git,fetcher});
+      check(isDeepStrictEqual(refreshed.scope,observed.scope)&&isDeepStrictEqual(refreshed.pins,observed.pins),
+        'ROLLBACK_AUTHORIZATION_CHANGED');
+      await requireIdleOwner467Dispatches(githubReader(env.GITHUB_TOKEN,fetcher));
+      await claimRollbackAttempt({...refreshed.scope,id:previous.id,expectedVersion:previous.version+1,
+        restoreEntrySha256:previous.entrySha256,forwardPackageProofSha256:packageApproval.packageProofSha256});
+    },fetcher});
+    try{
+      const {status,previous:replaced,...installation}=await replace(candidate);
+      check(status==='OWNER_467_RUNNER_ADAPTER_REPLACED'&&replaced?.id===previous.id&&replaced.version===previous.version,
+        'REPLACEMENT_UNVERIFIED');
+      return {...installation,status:'OWNER_467_RUNNER_ADAPTER_INSTALLED'};
+    }catch(error){
+      if(error instanceof Owner467VerifiedRollbackError)
+        throw new Owner467VerifiedRollbackError({...error.receipt,runId:observed.scope.runId,
+          workflowSha:observed.scope.workflowSha,jobId:observed.scope.jobId},error.cause);
+      throw error;
+    }
   }
   const install=createOwner467RunnerAdapterInstaller({verifyInstallApproval:async submitted=>{
     await claim(submitted);
@@ -387,10 +419,25 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
     }else{
       check(!existsSync(receiptPath),'RECEIPT_ALREADY_EXISTS');
       const claimWriteAttempt=value=>writeJson(extraPath+'.attempt',value);
-      const receipt=await installOwner467RunnerWithApproval({env,event,git,pins:readJson(pinsPath),primary:readPackage(packagePath),
-        approval:readJson(extraPath),claimWriteAttempt});
-      writeJson(receiptPath,receipt);
-      console.log(receipt.status);
+      const claimRollbackAttempt=value=>{
+        const {id,expectedVersion,restoreEntrySha256,forwardPackageProofSha256,...scope}=value;
+        check(isDeepStrictEqual(readJson(extraPath+'.attempt'),{...scope,packageProofSha256:forwardPackageProofSha256}),
+          'ROLLBACK_WRITE_CLAIM_UNVERIFIED');
+        writeJson(extraPath+'.rollback-attempt',value);
+      };
+      try{
+        const receipt=await installOwner467RunnerWithApproval({env,event,git,pins:readJson(pinsPath),primary:readPackage(packagePath),
+          approval:readJson(extraPath),claimWriteAttempt,claimRollbackAttempt});
+        writeJson(receiptPath,receipt);
+        console.log(receipt.status);
+      }catch(error){
+        if(error instanceof Owner467VerifiedRollbackError){
+          writeJson(join(dirname(receiptPath),'rollback-receipt.json'),error.receipt);
+          if(env.GITHUB_OUTPUT)appendFileSync(env.GITHUB_OUTPUT,'rollback_verified=true\n');
+          console.log(JSON.stringify(error.receipt));
+        }
+        throw error;
+      }
     }
   }catch(error){
     console.error(/^OWNER_467_RUNNER_INSTALL_[A-Z0-9_]+$/.test(error?.message??'')?error.message:'OWNER_467_RUNNER_INSTALL_CLI_FAILED');

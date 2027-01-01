@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Install or rebind only the isolated QA freight-owner-467-runner-dispatch-qa function
+        description: Install or rebind only the isolated QA freight-owner-467-runner-dispatch-qa function with verified v4 compensation if readback fails
         required: true
         type: choice
         default: CANCEL
@@ -30,6 +30,10 @@ jobs:
       name: isolated-qa
       deployment: false
     runs-on: ubuntu-24.04
+    # Rebind shares the native Owner-dispatch lock within the existing release lock.
+    concurrency:
+      group: ${{ inputs.mode == 'rebind' && 'isolated-owner-467-external-authority' || format('owner-467-adapter-install-{0}', github.run_id) }}
+      cancel-in-progress: false
     timeout-minutes: 15
     env:
       QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
@@ -104,6 +108,7 @@ jobs:
           umask 077
           node scripts/release/owner-467-runner-adapter-install-cli.mjs approve "$ADAPTER_BACKEND" "$INSTALL_ROOT/pins.json" "$INSTALL_ROOT/package" "$INSTALL_ROOT/rebuild" "$INSTALL_ROOT/approved.json"
       - name: Create and verify only the isolated Owner runner adapter
+        id: adapter_write
         env:
           GITHUB_TOKEN: ${{ github.token }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -113,9 +118,9 @@ jobs:
           umask 077
           node scripts/release/owner-467-runner-adapter-install-cli.mjs install "$ADAPTER_BACKEND" "$INSTALL_ROOT/pins.json" "$INSTALL_ROOT/package" "$INSTALL_ROOT/approved.json" "$INSTALL_ROOT/install-receipt.json"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        if: success()
+        if: success() || (failure() && steps.adapter_write.outputs.rollback_verified == 'true')
         with:
-          name: owner-467-runner-adapter-install-receipt-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/owner-467-runner-adapter/install-receipt.json
+          name: ${{ format('owner-467-runner-adapter-{0}-receipt-attempt-{1}', steps.adapter_write.outputs.rollback_verified == 'true' && 'rollback' || 'install', github.run_attempt) }}
+          path: ${{ runner.temp }}/owner-467-runner-adapter/${{ steps.adapter_write.outputs.rollback_verified == 'true' && 'rollback-receipt.json' || 'install-receipt.json' }}
           if-no-files-found: error
           retention-days: 7

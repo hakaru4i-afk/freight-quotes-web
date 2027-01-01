@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import test from 'node:test';
-import {createOwner467RunnerAdapterReplacer} from './owner-467-runner-adapter-install.mjs';
+import {createOwner467RunnerAdapterReplacer,Owner467VerifiedRollbackError} from './owner-467-runner-adapter-install.mjs';
 
 const project='ibclzdkxiozbzmniiygv',schema='freight_qa_rc20261110',slug='freight-owner-467-runner-dispatch-qa';
 const endpoint=`https://api.supabase.com/v1/projects/${project}/functions`;
@@ -143,4 +143,108 @@ test('simultaneous calls cannot make two replacement writes',async()=>{
   assert.equal(results.filter(result=>result.status==='fulfilled').length,1);
   assert.match(results.find(result=>result.status==='rejected').reason.message,/REPLACEMENT_ALREADY_ATTEMPTED|PREVIOUS_TARGET_CHANGED/);
   assert.equal(f.calls.filter(call=>call.startsWith('POST')).length,1);
+});
+
+function rollbackFixture(mode, oldEntry=Buffer.from('exact original v4 source\n')){
+  const {output,approval,previous:base}=fixture();
+  const previous={...base,entrySha256:hash(oldEntry),version:4};
+  const meta=(version,extra)=>({slug,name:slug,id,version,status:'ACTIVE',verify_jwt:false,import_map:false,
+    entrypoint_path:`file:///tmp/user_fn_${project}_${id}_${version}/source/index.ts`,
+    ezbr_sha256:hash('package:'+version),...extra});
+  const other={slug:'freight-api-qa-rc20261110',id:otherId,version:99};
+  const writes=[],order=[];
+  let version=4,transient=false;
+  const fetcher=async(url,request)=>{
+    const path=url.slice(endpoint.length);
+    assert.ok(url.startsWith(endpoint));
+    if(request.method==='POST'){
+      assert.equal(path,'/deploy?slug='+slug);
+      assert.deepEqual([...request.body.keys()],['metadata','file']);
+      assert.deepEqual(JSON.parse(request.body.get('metadata')),{name:slug,entrypoint_path:'index.ts',verify_jwt:false});
+      const bytes=Buffer.from(await request.body.get('file').arrayBuffer());
+      assert.equal(request.body.get('file').name,'index.ts');
+      assert.ok(bytes.equals(version===4?output.entry:oldEntry));
+      writes.push(bytes);
+      order.push('post-'+version);
+      version++;
+      if(mode==='unknown-forward'||(mode==='unknown-restore'&&version===6))throw Error('fixture transport timeout');
+      return Response.json(meta(version,mode==='wrong-ack'&&version===5?{id:wrongId}:{}));
+    }
+    if(path===''){
+      const target=mode==='projected-catalogue'?{slug,name:slug,id,version,status:'ACTIVE'}:meta(version);
+      return Response.json([target,mode==='catalogue-drift'&&version===5?{...other,version:100}:other]);
+    }
+    if(path==='/'+slug){
+      return Response.json(meta(version,mode==='identity-drift'&&version===5?{verify_jwt:true}:{}));
+    }
+    assert.equal(path,'/'+slug+'/body');
+    if(version===5&&mode!=='normal'&&mode!=='wrong-source'&&!transient){
+      transient=true;
+      return new Response(null,{status:503});
+    }
+    const form=new FormData();
+    const drift=version===5&&['wrong-source','reconcile-source-drift'].includes(mode)||version===6&&mode==='restore-source-drift';
+    form.append('file',new Blob([drift?'unknown source':version===5?output.entry:oldEntry]),'index.ts');
+    return new Response(form);
+  };
+  const replace=createOwner467RunnerAdapterReplacer({
+    verifyReplacementApproval:async submitted=>{assert.equal(submitted,output.evidence);return {approval,previous};},
+    beforeReplace:async()=>{order.push('authorized-rebind');},
+    beforeRollback:async()=>{
+      order.push('authorized-rollback');
+      if(mode==='native-rollback-denied')throw Error('fresh native protection failed');
+    },fetcher
+  });
+  return {replace,output,writes,order,previous};
+}
+
+test('one acknowledged v5 and a read failure restore the exact v4 source as v6 with failure status',async()=>{
+  const f=rollbackFixture('readback-unavailable');
+  await assert.rejects(f.replace(f.output),error=>{
+    assert.ok(error instanceof Owner467VerifiedRollbackError);
+    assert.equal(error.receipt.status,'OWNER_467_RUNNER_ADAPTER_ROLLBACK_VERIFIED');
+    assert.equal(error.receipt.id,id);
+    assert.equal(error.receipt.version,6);
+    assert.equal(error.receipt.originalVersion,4);
+    assert.equal(error.receipt.rebindVersion,5);
+    assert.equal(error.receipt.entrySha256,f.previous.entrySha256);
+    assert.equal(error.receipt.productionAuthorized,false);
+    assert.equal(error.receipt.providerBundleMatchesOriginal,false);
+    return true;
+  });
+  assert.deepEqual(f.order,['authorized-rebind','post-4','authorized-rollback','post-5']);
+  assert.equal(hash(f.writes[1]),f.previous.entrySha256);
+  await assert.rejects(f.replace(f.output),/REPLACEMENT_ALREADY_ATTEMPTED/);
+  assert.equal(f.writes.length,2);
+  const projected=rollbackFixture('projected-catalogue');
+  await assert.rejects(projected.replace(projected.output),Owner467VerifiedRollbackError);
+  assert.equal(projected.writes.length,2);
+});
+
+test('a successful v5 needs no restore and an unproven target never receives it',async()=>{
+  const ok=rollbackFixture('normal');
+  assert.equal((await ok.replace(ok.output)).version,5);
+  assert.equal(ok.writes.length,1);
+  for(const [mode,error] of [
+    ['unknown-forward',/REPLACEMENT_OUTCOME_UNKNOWN/],
+    ['wrong-ack',/REPLACEMENT_IDENTITY_UNPROVEN/],
+    ['identity-drift',/TARGET_IDENTITY_UNPROVEN/],
+    ['wrong-source',/SOURCE_BYTES_CHANGED/],
+    ['reconcile-source-drift',/SOURCE_BYTES_CHANGED/],
+    ['catalogue-drift',/CATALOGUE_CHANGED/],
+    ['native-rollback-denied',/fresh native protection failed/],
+  ]){
+    const f=rollbackFixture(mode);
+    await assert.rejects(f.replace(f.output),error);
+    assert.equal(f.writes.length,1,mode);
+  }
+});
+
+test('an unconfirmed restore remains unknown and cannot be retried within the invocation',async()=>{
+  for(const mode of ['unknown-restore','restore-source-drift']){
+    const f=rollbackFixture(mode);
+    await assert.rejects(f.replace(f.output),/ROLLBACK_OUTCOME_UNKNOWN/);
+    await assert.rejects(f.replace(f.output),/REPLACEMENT_ALREADY_ATTEMPTED/);
+    assert.equal(f.writes.length,2,mode);
+  }
 });
