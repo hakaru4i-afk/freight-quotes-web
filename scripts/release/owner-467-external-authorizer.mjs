@@ -9,12 +9,14 @@ import {requireCheck,sha40,web} from './locked-release.mjs';
 const repoId=1437417858,ownerId=349383214,ownerLogin='hakaru4i-afk',issueId=6864729242;
 const api='https://api.github.com/repos/'+web,main='refs/heads/main';
 const workflow='.github/workflows/owner-467-external-dispatch.yml';
+const workflowId=473882175;
+const restored=Object.freeze({head:'2bcceae020f6d3fdf61dfeb4ee2559dc0b2c3dc0',runId:52694311396,artifactId:18216453688});
 const reserveSource='.github/workflows/owner-467-resume.yml';
 const nativeSource='.github/workflows/owner-register-task-dispatch.yml';
 const issueUrl='https://github.com/'+web+'/issues/467';
-const callbackBase='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-owner-467-external-dispatch-qa/';
+const callbackBase='https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-owner-467-runner-dispatch-qa/';
 const plannedRuntime=Object.freeze({project:'ibclzdkxiozbzmniiygv',schema:'freight_qa_rc20261110',
-  runtime:'freight-api-qa-rc20261110',adapterSlug:'freight-owner-467-external-dispatch-qa',issueId});
+  runtime:'freight-api-qa-rc20261110',adapterSlug:'freight-owner-467-runner-dispatch-qa',issueId});
 const branch='owner-task/17ae1c47-371f-409a-8fea-3b97b21f3a8b';
 const nativeIdentityDigest='429f22c30514a0a56e6ed30356102ac6b66a1c92927b6b649d812a3e7ac6bb32';
 const digest=/^[a-f0-9]{64}$/;
@@ -25,10 +27,10 @@ const check=(condition,code)=>requireCheck(condition,'OWNER_467_AUTHORIZER_'+cod
 const scopes=Object.freeze({
   reserve:Object.freeze({job:'authorize-reservation',outer:'reserve-owner-467',audience:'freight-owner-467-reserve',path:reserveSource,
     archive:'owner-467-branch-proof-attempt-1',member:'owner-467-branch-proof.json',confirmation:'DISPATCH OWNER 467 IN QA',
-    callback:'dispatch',receiptStatus:'OWNER_467_EXTERNAL_DISPATCH_ACK_RECORDED'}),
+    callback:'recover-reserve',receiptStatus:'OWNER_467_EXTERNAL_DISPATCH_ACK_RECORDED'}),
   finalize:Object.freeze({job:'authorize-finalization',outer:'finalize-owner-467',audience:'freight-owner-467-finalize',path:nativeSource,
     archive:'owner-existing-native-handoff-attempt-1',member:'native-owner-handoff.json',confirmation:'FINALIZE OWNER 467 IN QA',
-    callback:'finalize',receiptStatus:'OWNER_467_EXTERNAL_DISPATCH_FINALIZED'}),
+    callback:'recover-finalize',receiptStatus:'OWNER_467_EXTERNAL_DISPATCH_FINALIZED'}),
 });
 
 function scopeFor(action,env,event){
@@ -42,6 +44,7 @@ function scopeFor(action,env,event){
     ['main',main].includes(event?.ref)&&inputs?.action===action&&inputs.confirmation===scope.confirmation&&
     Object.keys(inputs).length===4&&['source_run_id','artifact_id'].every(key=>typeof inputs[key]==='string'&&/^[1-9][0-9]{0,15}$/.test(inputs[key]))&&
     positive(sourceRunId)&&sourceRunId!==runId&&positive(artifactId)&&env.GITHUB_TOKEN,'CONTEXT');
+  check(action!=='reserve'||(sourceRunId===restored.runId&&artifactId===restored.artifactId),'RESTORE_SOURCE');
   return {...scope,action,runId,sourceRunId,artifactId,head:env.GITHUB_SHA};
 }
 
@@ -85,7 +88,7 @@ async function jobsFor(read,run){
 
 async function activeJob(read,scope){
   const run=await read('/actions/runs/'+scope.runId);
-  check(matchesRun(run,scope.runId,workflow,scope.head)&&positive(run.workflow_id)&&run.status==='in_progress'&&run.conclusion===null&&
+  check(matchesRun(run,scope.runId,workflow,scope.head)&&run.workflow_id===workflowId&&run.status==='in_progress'&&run.conclusion===null&&
     run.display_title==='Owner 467 external dispatch / '+scope.action+' / '+scope.runId,'AUTHORITY_RUN');
   const jobs=await jobsFor(read,run);
   const active=jobs.filter(job=>job.name===scope.outer+' / '+scope.job&&job.status==='in_progress'&&job.conclusion===null);
@@ -96,7 +99,8 @@ async function activeJob(read,scope){
 const stepSucceeded=(job,name)=>job.steps?.filter(step=>step?.name===name&&step.conclusion==='success').length===1;
 async function sourceProof(read,scope,now){
   const run=await read('/actions/runs/'+scope.sourceRunId);
-  check(matchesRun(run,scope.sourceRunId,scope.path,scope.head)&&run.status==='completed'&&run.conclusion==='success'&&
+  const sourceHead=scope.action==='reserve'?restored.head:scope.head;
+  check(matchesRun(run,scope.sourceRunId,scope.path,sourceHead)&&run.status==='completed'&&run.conclusion==='success'&&
     Date.parse(run.run_started_at)<=Date.parse(run.updated_at)&&Date.parse(run.updated_at)<=now,'SOURCE_RUN');
   const jobs=await jobsFor(read,run);
   if(scope.action==='reserve'){
@@ -119,7 +123,7 @@ async function sourceProof(read,scope,now){
   const origin=artifact?.workflow_run,created=Date.parse(artifact?.created_at);
   check(artifact?.id===scope.artifactId&&artifact.name===scope.archive&&artifact.expired===false&&Date.parse(artifact.expires_at)>now&&
     positive(artifact.size_in_bytes)&&artifact.size_in_bytes<=65536&&/^sha256:[a-f0-9]{64}$/.test(artifact.digest??'')&&
-    created>=Date.parse(run.run_started_at)&&created<=Date.parse(run.updated_at)&&origin?.id===run.id&&origin.head_sha===scope.head&&
+    created>=Date.parse(run.run_started_at)&&created<=Date.parse(run.updated_at)&&origin?.id===run.id&&origin.head_sha===sourceHead&&
     origin.head_branch==='main'&&origin.repository_id===repoId&&origin.head_repository_id===repoId,'SOURCE_ARTIFACT');
   return {run,artifact};
 }
@@ -152,15 +156,15 @@ async function readArchive(artifact,token,fetcher){
 export {json as readOwner467AuthenticatedJson,readArchive as downloadOwner467VerifiedArchive,decodeReport as decodeOwner467Archive};
 
 async function verifyHandoff(read,scope,run,proof){
-  check(proof?.issueId===issueId&&proof.issueNumber===467&&proof.branch===branch&&proof.baseSha===scope.head&&
+  check(proof?.issueId===issueId&&proof.issueNumber===467&&proof.branch===branch&&proof.baseSha===restored.head&&
     proof.productionAuthorized===false,'TASK_SCOPE');
   if(scope.action==='reserve'){
-    check(proof.status==='OWNER_467_BRANCH_RECONCILED'&&proof.runId===run.id&&proof.workflowSha===scope.head&&proof.issueUrl===issueUrl&&
+    check(proof.status==='OWNER_467_BRANCH_RECONCILED'&&proof.runId===run.id&&proof.workflowSha===restored.head&&proof.issueUrl===issueUrl&&
       proof.nativeIdentityDigest===nativeIdentityDigest&&proof.branchVerified===true&&proof.crmDispatchVerified===false,'RESTORE_PROOF');
   }else{
     check(proof.schemaVersion===1&&proof.kind==='existing_native_owner_handoff'&&proof.verifiedExisting===true&&proof.githubWrites===0&&
       proof.actualAdoptionVerified===false&&proof.workflowRunId===String(run.id)&&proof.workflowHead===scope.head&&proof.attempt===1&&
-      proof.sourceKey==='github:freight-quotes-web:issue:'+issueId&&proof.recordId==='GH-FE-467'&&proof.branchHead===scope.head&&
+      proof.sourceKey==='github:freight-quotes-web:issue:'+issueId&&proof.recordId==='GH-FE-467'&&proof.branchHead===restored.head&&proof.identityDigest===nativeIdentityDigest&&
       digest.test(proof.dispatchRequestDigest??'')&&typeof proof.issueUpdatedAt==='string'&&
       run.display_title==='Owner task '+proof.branch.slice('owner-task/'.length),'NATIVE_PROOF');
   }
@@ -168,7 +172,7 @@ async function verifyHandoff(read,scope,run,proof){
   check(protectedMain?.protected===true&&protectedMain.commit?.sha===scope.head&&issue?.id===issueId&&issue.number===467&&
     issue.state==='open'&&!issue.pull_request&&isOwner(issue.user)&&issue.repository_url===api&&issue.html_url===issueUrl&&
     (scope.action==='reserve'||issue.updated_at===proof.issueUpdatedAt)&&ref?.ref==='refs/heads/'+proof.branch&&
-    ref.object?.type==='commit'&&ref.object.sha===scope.head,'CURRENT_HANDOFF');
+    ref.object?.type==='commit'&&ref.object.sha===restored.head,'CURRENT_HANDOFF');
 }
 
 async function purposeToken(env,scope,fetcher){
@@ -201,8 +205,7 @@ async function postStagingCallback(action,request,binding,fetcher){
   const finalize=action==='finalize';
   check(receipt&&Object.keys(receipt).length===fields.length&&fields.every(key=>Object.hasOwn(receipt,key))&&
     receipt.status===scope.receiptStatus&&positive(receipt.runId)&&typeof receipt.requestDigest==='string'&&
-    digest.test(receipt.requestDigest)&&receipt.phase==='1'&&typeof receipt.epoch==='string'&&
-    /^[1-9][0-9]{0,15}$/.test(receipt.epoch)&&positive(Number(receipt.epoch))&&receipt.dispatchFinalized===finalize&&
+    digest.test(receipt.requestDigest)&&receipt.phase==='1'&&receipt.epoch==='1'&&receipt.dispatchFinalized===finalize&&
     receipt.productionAuthorized===false&&(finalize
       ? receipt.runId===request.sourceRunId&&receipt.requestDigest===binding.requestDigest
       : receipt.runId!==request.sourceRunId&&receipt.runId!==binding.authorityRunId),'CALLBACK_RECEIPT');

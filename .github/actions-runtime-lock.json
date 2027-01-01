@@ -55,13 +55,13 @@
     "path": ".github/workflows/owner-receiver-fixture-probe.yml",
     "sha256": "dddf85577391b9a023bd76c64e33b5f1b378a961fb4414fa52aadf36388aa62a"
   },
-  "hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-reserve-authority.yml@0ca9aa4bfb4efd734fb51dcab6254de64064d646": {
+  "hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-reserve-authority.yml@754b88a05e948ad903b8abc74945d7abad59edf3": {
     "path": ".github/workflows/owner-467-reserve-authority.yml",
-    "sha256": "b6004b44647aa64d186c72ba87ba521a434c9d359c6610ea785654b76ffc026a"
+    "sha256": "293ca6a4661ad61f72371f3b1edc1972cc4c56c7ba3caf1506430156fe566bec"
   },
-  "hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-finalize-authority.yml@0ca9aa4bfb4efd734fb51dcab6254de64064d646": {
+  "hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-finalize-authority.yml@754b88a05e948ad903b8abc74945d7abad59edf3": {
     "path": ".github/workflows/owner-467-finalize-authority.yml",
-    "sha256": "9f5cc02d91df029f9a1102a92b5b69d51d3d5e6146958e551c528f811ff0231f"
+    "sha256": "363884d1e65d11a3a00ce96daceb8d68d78c89cb3c7892d9b557a5c5a63b4e15"
   },
   "hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-runner-authority.yml@1c1f949d8f0fbbcc5cfeda5cf59d8cbe509f373d": {
     "path": ".github/workflows/owner-467-runner-authority.yml",
@@ -70,5 +70,21 @@
   "hakaru4i-afk/freight-quotes-web/.github/workflows/owner-467-runner-finalize-authority.yml@1c1f949d8f0fbbcc5cfeda5cf59d8cbe509f373d": {
     "path": ".github/workflows/owner-467-runner-finalize-authority.yml",
     "sha256": "3f59492eb8830d4e6aa86ce80e50eb0d6b329cddd610d7f686706f94c53b4bea"
+  },
+  "hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@96953b4db1619f71327be8fec10d0ac24e04b20b": {
+    "path": ".github/workflows/mac-prehost-admission.yml",
+    "sha256": "ca0ff13d75e7d3c525b3e7ad2202df4a47248f0fed4be766aaaea7f88fb222dd"
+  },
+  "hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@ca3ca1f2e3af50a3a386ad7209e41e636fb30cf0": {
+    "path": ".github/workflows/mac-prehost-admission.yml",
+    "sha256": "3fb604d7fb82e0394ca63a8b7d52240329ca990375cad94252a336b9c44990e5"
+  },
+  "hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@e30347bab558d567f6c1d29efbecd8178c4930ca": {
+    "path": ".github/workflows/mac-prehost-admission.yml",
+    "sha256": "f7302f37b45412fb46ae172571c10a0a24e50e3d17a38c841a3a9bba87bda04a"
+  },
+  "hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@4ea8a6ce60db2ad9c8084a185c955db20a39b7b5": {
+    "path": ".github/workflows/mac-prehost-admission.yml",
+    "sha256": "d9d4ed4f7718c18e4d2573311f05bbeb904ca677e7a290c3c2b65021ed9d0fbb"
   }
 }

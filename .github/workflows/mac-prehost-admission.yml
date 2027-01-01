@@ -1,0 +1,225 @@
+name: Mac admission before hosted jobs
+on:
+  workflow_call:
+    inputs:
+      surface:
+        type: string
+        required: true
+      budget-profile:
+        type: string
+        required: true
+    outputs:
+      admission-digest:
+        value: ${{ jobs.bootstrap-review.outputs.admission-digest || jobs.admit.outputs.admission-digest }}
+      merge-sha:
+        value: ${{ jobs.bootstrap-review.outputs.merge-sha }}
+permissions:
+  actions: read
+  contents: read
+jobs:
+  bootstrap-review:
+    name: Verify the Mac evidence for marked-ready PR 624
+    if: >-
+      inputs.surface == 'quick-pr' && inputs.budget-profile == 'quick-pr' &&
+      github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' &&
+      github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
+      github.event_name == 'pull_request' && github.event.action == 'ready_for_review' &&
+      github.event.pull_request.number == 624 && github.event.pull_request.draft == false &&
+      github.head_ref == 'draft/owner-intake-existing-broker-v2' && github.base_ref == 'main' &&
+      github.event.pull_request.head.repo.id == 1437417858 && github.event.pull_request.user.id == 349383214 &&
+      github.run_attempt == 1
+    runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      admission-digest: ${{ steps.gate.outputs.admission-digest }}
+      merge-sha: ${{ steps.gate.outputs.merge-sha }}
+    steps:
+      - name: Confirm the existing Mac runner user
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = self-hosted
+          test "$RUNNER_OS" = macOS
+          test "$RUNNER_ARCH" = ARM64
+          test "$(id -un)" = freight-qa
+          test "$HOME" = /Users/freight-qa
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Read the immutable workflow revision from GitHub
+        id: controller
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import {appendFileSync,readFileSync} from 'node:fs';
+          const env=process.env;
+          if(!/^[1-9][0-9]*$/.test(env.GITHUB_RUN_ID)) throw Error('INVALID_RUN');
+          const repo='hakaru4i-afk/freight-quotes-web';
+          const response=await fetch('https://api.github.com/repos/'+repo+'/actions/runs/'+env.GITHUB_RUN_ID,{
+            headers:{Authorization:'Bearer '+env.GITHUB_TOKEN,Accept:'application/vnd.github+json'},
+            redirect:'error',signal:AbortSignal.timeout(10000)
+          });
+          if(!response.ok) throw Error('CONTROLLER_RUN_UNAVAILABLE');
+          const run=await response.json();
+          const pr=JSON.parse(readFileSync(env.GITHUB_EVENT_PATH,'utf8')).pull_request;
+          const prefix=repo+'/.github/workflows/mac-prehost-admission.yml@';
+          const references=run.referenced_workflows?.filter(ref=>ref.path.startsWith(prefix));
+          const workflows=new Map([
+            [426034081,'.github/workflows/pr-quick-checks.yml'],
+            [432621338,'.github/workflows/actions-runtime-policy.yml'],
+            [425176465,'.github/workflows/controlled-sh59-publish.yml'],
+            [405893085,'.github/workflows/issue47-staging-check.yml'],
+            [426294160,'.github/workflows/owner-three-registers-stage1.yml'],
+            [409623923,'.github/workflows/qa-publication-security.yml'],
+          ]);
+          if(run.id!==Number(env.GITHUB_RUN_ID)||run.repository?.id!==1437417858||workflows.get(run.workflow_id)!==run.path||
+             run.event!=='pull_request'||run.run_attempt!==1||run.actor?.id!==349383214||
+             ![pr.head.sha,env.GITHUB_SHA].includes(run.head_sha)||references?.length!==1) throw Error('WRONG_CONTROLLER_RUN');
+          const [ref]=references;
+          if(!/^[a-f0-9]{40}$/.test(ref.sha??'')||ref.path!==prefix+ref.sha) throw Error('CONTROLLER_REF_NOT_IMMUTABLE');
+          appendFileSync(env.GITHUB_OUTPUT,'sha='+ref.sha+'\n');
+          JS
+      - name: Check out the same immutable callable revision
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ steps.controller.outputs.sha }}
+          path: mac-admission-control
+          fetch-depth: 1
+          fetch-tags: false
+          persist-credentials: false
+      - name: Bind the authentic source-only witness to this PR merge tree
+        id: gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CONTROL_SHA: ${{ steps.controller.outputs.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C mac-admission-control rev-parse HEAD)" = "$CONTROL_SHA"
+          # Fetch only the native PR merge graph. Missing ancestry still fails admission.
+          git -C mac-admission-control -c protocol.version=2 fetch --no-tags --no-recurse-submodules \
+            --depth=32 origin refs/pull/624/merge
+          test "$(git -C mac-admission-control rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          git -C mac-admission-control merge-base --is-ancestor "$CONTROL_SHA" "$PR_HEAD"
+          node mac-admission-control/scripts/release/mac-quick-pr-admission.mjs mac-admission-control
+  admit:
+    name: Verify the exact candidate before hosted jobs
+    if: >-
+      github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' &&
+      github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
+      !(inputs.surface == 'quick-pr' && github.event_name == 'pull_request' && github.event.pull_request.number == 624) &&
+      ((github.event_name == 'pull_request' && github.base_ref == 'main' &&
+        github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.id == 349383214) ||
+       (github.ref == 'refs/heads/main' && github.ref_protected &&
+        contains(fromJSON('["workflow_dispatch","workflow_run","schedule","push"]'), github.event_name)))
+    runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
+    timeout-minutes: 18
+    environment:
+      name: isolated-qa
+      deployment: false
+    outputs:
+      admission-digest: ${{ steps.gate.outputs.admission-digest }}
+    env:
+      ADMISSION_SURFACE: ${{ inputs.surface }}
+      ADMISSION_BUDGET_PROFILE: ${{ inputs.budget-profile }}
+    steps:
+      - name: Confirm the existing private Mac lane
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = self-hosted
+          test "$RUNNER_OS" = macOS
+          test "$RUNNER_ARCH" = ARM64
+          test "$(id -un)" = freight-qa
+          test "$HOME" = /Users/freight-qa
+      - name: Read the trusted control revision
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.sha }}
+          path: mac-admission-control
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Resolve independently verified evidence for this invocation
+        id: evidence
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ADMISSION_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          ADMISSION_PR_NUMBER: ${{ github.event.pull_request.number }}
+          QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            [[ "$ADMISSION_PR_HEAD" =~ ^[a-f0-9]{40}$ ]]
+            [[ "$ADMISSION_PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
+            git -C mac-admission-control fetch --no-tags origin "refs/pull/$ADMISSION_PR_NUMBER/merge"
+            test "$(git -C mac-admission-control rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          fi
+          node mac-admission-control/scripts/release/mac-prehost-admission.mjs resolve \
+            "$ADMISSION_SURFACE" "$ADMISSION_BUDGET_PROFILE" mac-admission-control
+      - name: Read the exact Frontend source as data
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ steps.evidence.outputs.frontend }}
+          path: mac-admission-frontend
+          persist-credentials: false
+      - name: Read the exact Backend source as data
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          ref: ${{ steps.evidence.outputs.backend }}
+          token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          path: mac-admission-backend
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the exact source, readiness and budget evidence
+        id: gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ADMISSION_ISSUER_RUN_ID: ${{ steps.evidence.outputs.issuer-run-id }}
+          STAGE_EVIDENCE_TOKEN: ${{ steps.evidence.outputs.ownerSingleStaging == 'true' && secrets.BACKEND_QA_READ_TOKEN || '' }}
+          STAGE_CATALOG_TOKEN: ${{ steps.evidence.outputs.ownerSingleStaging == 'true' && secrets.FQ_TASK25_DB_READ_TOKEN || '' }}
+          SUPABASE_ACCESS_TOKEN: ${{ (steps.evidence.outputs.owner472 == 'true' || steps.evidence.outputs.ownerSingleStaging == 'true') && secrets.SUPABASE_ACCESS_TOKEN || '' }}
+          QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node mac-admission-control/scripts/release/mac-prehost-admission.mjs verify \
+            "$ADMISSION_SURFACE" "$ADMISSION_BUDGET_PROFILE" mac-admission-control mac-admission-frontend mac-admission-backend
+      - name: Upload the exact Owner 472 Mac admission receipt
+        if: steps.evidence.outputs.owner472 == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: owner-472-mac-admission-attempt-1
+          path: ${{ runner.temp }}/owner-472-mac-admission.json
+          retention-days: 1
+          if-no-files-found: error
+      - name: Remove the local Owner 472 Mac admission receipt
+        if: always() && steps.evidence.outputs.owner472 == 'true'
+        shell: bash
+        run: rm -f -- "$RUNNER_TEMP/owner-472-mac-admission.json"
+      - name: Upload the protected single Owner Staging admission receipt
+        if: steps.evidence.outputs.ownerSingleStaging == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: mac-prehost-evidence
+          path: ${{ runner.temp }}/mac-prehost-evidence.json
+          retention-days: 1
+          if-no-files-found: error
+      - name: Remove the local single Owner Staging admission receipt
+        if: always() && steps.evidence.outputs.ownerSingleStaging == 'true'
+        shell: bash
+        run: rm -f -- "$RUNNER_TEMP/mac-prehost-evidence.json"

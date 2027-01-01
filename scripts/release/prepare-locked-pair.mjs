@@ -7,6 +7,7 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {digest,readCurrentSite,validateLock} from './locked-release.mjs';
 import {composeReleaseTree,prepareCandidateCommit} from './compose-release-tree.mjs';
+import {assertCandidateSourceScope} from './locked-candidate-source-scope.mjs';
 
 function verifyMain(repo,plan){
  const git=(...args)=>execFileSync('git',['-C',repo,...args],{encoding:'utf8',stdio:['pipe','pipe','pipe']}).trim();
@@ -27,6 +28,8 @@ export async function prepareLockedPair({plan,frontendRepo,backendRepo,readSite=
  assert.ok(plan.frontend.selections?.length||plan.backend.selections?.length,'EMPTY_PAIR_SELECTION');
  const frontend=prepareCandidateCommit(frontendRepo,plan.frontend);
  const backend=prepareCandidateCommit(backendRepo,plan.backend);
+ assertCandidateSourceScope(frontendRepo,frontend.candidateSha,'frontend');
+ assertCandidateSourceScope(backendRepo,backend.candidateSha,'backend');
  verifyMain(frontendRepo,plan.frontend);verifyMain(backendRepo,plan.backend);
  assert.deepEqual(baselineIdentity(await readSite()),baselineIdentity(live),'LIVE_BASELINE_CHANGED');
  const releaseLock=validateLock({frontendSha:frontend.candidateSha,backendSha:backend.candidateSha});
@@ -58,6 +61,8 @@ export async function verifyAdoptedPair({plan,releaseLock,frontendRepo,backendRe
  };
  const frontend=check(frontendRepo,plan.frontend,releaseLock.frontendSha,live.frontendSourceCommit);
  const backend=check(backendRepo,plan.backend,releaseLock.backendSha,live.backendSourceCommit);
+ assertCandidateSourceScope(frontendRepo,frontend.candidateSha,'frontend');
+ assertCandidateSourceScope(backendRepo,backend.candidateSha,'backend');
  assert.deepEqual(baselineIdentity(await readSite()),baselineIdentity(live),'LIVE_BASELINE_CHANGED');
  return {state:'ADOPTED_SOURCE_VERIFIED_NOT_ACCEPTED',releaseLock,frontend,backend,productionAuthorized:false};
 }

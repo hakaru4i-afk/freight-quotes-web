@@ -1,22 +1,99 @@
 name: Inspect scoped QA diagnostics
+run-name: ${{ inputs.mode == 'bootstrap-pr-624' && format('Mac admission evidence / quick-pr / {0}', inputs.bootstrap_invocation_sha256) || 'Inspect scoped QA diagnostics' }}
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: "Диагностика или подтверждение исходников PR №624 на Mac"
+        required: false
+        default: diagnostics
+        type: choice
+        options: [diagnostics, bootstrap-pr-624]
       run_id:
         description: "Обязательно — ID завершенного изолированного QA"
-        required: true
+        required: false
         type: string
       artifact_name:
         description: "Имя артефакта — оставить по умолчанию, если не требуется другое"
         required: false
         default: isolated-qa-redacted-evidence
         type: string
+      bootstrap_head_sha:
+        description: "Принятый HEAD PR №624"
+        type: string
+      bootstrap_base_sha:
+        description: "Точный SHA защищённой базы main"
+        type: string
+      bootstrap_merge_sha:
+        description: "Точный SHA проверочного слияния PR №624"
+        type: string
+      bootstrap_ruleset_id:
+        description: "ID действующего правила блокировки ветки PR №624"
+        type: string
+      bootstrap_invocation_sha256:
+        description: "SHA-256 принятого набора исходников и правил PR №624"
+        type: string
+      bootstrap_selection_run_id:
+        description: "ID успешного PREPARE SELECTION в защищённой main"
+        type: string
+      bootstrap_selection_artifact_id:
+        description: "ID исходного артефакта этого PREPARE SELECTION"
+        type: string
+      bootstrap_selection_binding:
+        description: "SHA паспорта, SHA-256 паспорта и SHA защищённой main Backend через двоеточие"
+        type: string
 permissions:
   contents: read
   actions: read
 jobs:
+  bootstrap-pr-source:
+    name: Verify exact PR 624 source on Mac
+    if: >-
+      inputs.mode == 'bootstrap-pr-624' && github.event_name == 'workflow_dispatch' &&
+      github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' &&
+      github.ref == 'refs/heads/draft/owner-intake-existing-broker-v2' && github.ref_protected &&
+      github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' &&
+      github.triggering_actor == github.actor && github.run_attempt == 1 &&
+      inputs.bootstrap_head_sha == github.sha && inputs.run_id == '' &&
+      inputs.bootstrap_selection_run_id != '' && inputs.bootstrap_selection_artifact_id != '' &&
+      inputs.bootstrap_selection_binding != ''
+    runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Confirm the existing private Mac lane
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = self-hosted
+          test "$RUNNER_OS" = macOS
+          test "$RUNNER_ARCH" = ARM64
+          test "$(id -un)" = freight-qa
+          test "$HOME" = /Users/freight-qa
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify and seal the source-only Mac witness
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/release/mac-pr-source-witness.mjs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: mac-prehost-evidence
+          path: ${{ runner.temp }}/mac-prehost-evidence.json
+          retention-days: 1
+          if-no-files-found: error
   diagnostics:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.mode == 'diagnostics'
     runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
     timeout-minutes: 5
     steps:

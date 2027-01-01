@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "surfaces": {
+    "quick-pr-source": {
+      "workflowId": 419092833,
+      "workflowPath": ".github/workflows/inspect-qa-evidence.yml",
+      "workflowBlob": "f22071c295e312e7c4656c63528a472514833c59",
+      "jobName": "Verify exact PR 624 source on Mac",
+      "runner": {
+        "id": 21,
+        "name": "freight-mac-web-qa"
+      },
+      "sourceFiles": [
+        {
+          "path": "scripts/release/locked-browser-fixtures.mjs",
+          "blob": "e0d52b2c477a5c168dc5d8acfbbd25d7604741e4"
+        },
+        {
+          "path": "scripts/release/locked-candidate-source-scope.mjs",
+          "blob": "ec37e5ca16bf72eca2500e81a229b525edb1a84e"
+        },
+        {
+          "path": "scripts/release/locked-classification-cutover-admission.mjs",
+          "blob": "d52a0844a11174d51712a7ea62b5df4c7cdeb068"
+        },
+        {
+          "path": "scripts/release/locked-cumulative-evidence.mjs",
+          "blob": "38a8041cc28b3e47aa27d299df612a45284962e1"
+        },
+        {
+          "path": "scripts/release/locked-dynamic-cumulative.mjs",
+          "blob": "f66ca144509c8821c860968a4e0c2c739468e3bc"
+        },
+        {
+          "path": "scripts/release/locked-e2e-evidence.mjs",
+          "blob": "336d2e5a8f082ff66984bc4f39a598a84843908e"
+        },
+        {
+          "path": "scripts/release/locked-evidence-run.mjs",
+          "blob": "fdfec5b88581df0dbc4542451063ff28b9451392"
+        },
+        {
+          "path": "scripts/release/locked-linked-award-schema.mjs",
+          "blob": "227cc9ae49eed546744397563b11d5f02d44b174"
+        },
+        {
+          "path": "scripts/release/locked-qa-fq-r01-schema.mjs",
+          "blob": "3a8083c93556675e8c7dccf5b2d402384270b17c"
+        },
+        {
+          "path": "scripts/release/locked-qa-legacy-schema.mjs",
+          "blob": "479e656d0626ee8110085474e616bcd0ef386fa1"
+        },
+        {
+          "path": "scripts/release/locked-qa-owner-intake-build.mjs",
+          "blob": "d540bf09ca862166ec3c43c7f808fbd61a2230e3"
+        },
+        {
+          "path": "scripts/release/locked-qa-owner-staging-lock.mjs",
+          "blob": "bc08b8def7997c0384e5780d3e11ae98ca3a1e9f"
+        },
+        {
+          "path": "scripts/release/locked-qa-package.mjs",
+          "blob": "f9ce6cfb9fc11d47483d6cc14447077d69b8270b"
+        },
+        {
+          "path": "scripts/release/locked-qa-task25.mjs",
+          "blob": "b841db7e3e313fbddcf34595ec5bdda703541e1d"
+        },
+        {
+          "path": "scripts/release/locked-release.mjs",
+          "blob": "0449637e031a163eefff0b387d1993b49782d4d3"
+        },
+        {
+          "path": "scripts/release/locked-rfq-schema.mjs",
+          "blob": "4de768a646ae0754f83bf7abcddf177fb73be2a7"
+        },
+        {
+          "path": "scripts/release/mac-be-selection-receipt.mjs",
+          "blob": "1da7440cdb9d53a4f8d0ca9b4f85b3c8a7b22237"
+        },
+        {
+          "path": "scripts/release/mac-bootstrap-ref.mjs",
+          "blob": "bae8ff6f49bee4a375416dafbd963c733f2f226e"
+        },
+        {
+          "path": "scripts/release/mac-pr-source-witness.mjs",
+          "blob": "a2d3a3e403990e4fe25e0a07f91a28d26138f1b9"
+        },
+        {
+          "path": "scripts/release/owner-467-external-authorizer.mjs",
+          "blob": "a468f6acf3199c2b3dcd5dfa9ab8d771b253dcc6"
+        },
+        {
+          "path": "scripts/release/qa-dependency-planner.mjs",
+          "blob": "782d996116e3d70a9074298926b3148c849c4b34"
+        },
+        {
+          "path": "scripts/release/qa-group-evidence.mjs",
+          "blob": "8a6d70f2953d5a2014eff60dd9d2a91069e67498"
+        },
+        {
+          "path": "scripts/release/qa-impact-plan.mjs",
+          "blob": "76c07adbc12c2b174da51471bd305397cbf610fa"
+        },
+        {
+          "path": "scripts/release/qa-reuse-policy.mjs",
+          "blob": "8199350b103c7e5b6bafa00f5c72b8768ab7e2bf"
+        },
+        {
+          "path": "scripts/release/qa-select-retry.mjs",
+          "blob": "8514173b3aeda620f9f023ab3a1100e625ad5455"
+        },
+        {
+          "path": "scripts/release/retry-cabinet-matrix.mjs",
+          "blob": "ef370a48825faeb79ec066060a8bf0df9d600370"
+        }
+      ],
+      "backendSelection": {
+        "backendSha": "3f0821deea66382a66c763d29e810644e9d5ea9c",
+        "backendTree": "3843abc54cc17b38696d4c7e295dfe1bb532b965"
+      }
+    }
+  }
+}

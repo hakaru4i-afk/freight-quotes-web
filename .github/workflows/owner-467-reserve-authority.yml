@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          ref: 167fc4b8a61fcd74a724a12c094d8249b12aba3c
+          ref: e30347bab558d567f6c1d29efbecd8178c4930ca
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.1.0
         with:
@@ -28,7 +28,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 167fc4b8a61fcd74a724a12c094d8249b12aba3c
+          test "$(git rev-parse HEAD)" = e30347bab558d567f6c1d29efbecd8178c4930ca
           node --test scripts/release/owner-467-external-authorizer.test.mjs
       - name: Verify the source archive and submit one isolated QA dispatch
         env:

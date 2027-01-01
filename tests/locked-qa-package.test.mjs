@@ -237,12 +237,14 @@ test('mobile staging dispatch requires an explicit selection and defaults to no 
  assert.doesNotMatch(selection,/contents: write|pages: write|id-token: write|deploy-pages|SUPABASE_ACCESS_TOKEN/);
  assert.match(staging,/inputs\.confirmation == 'STAGING ONLY'/);
  assert.match(staging,/SELECTION_INPUTS_REQUIRE_PREPARE_SELECTION/);
+ assert.match(staging,/^    needs: mac-prehost-admission$/m);
  const dispatchGate=staging.match(/^\s+if: ([^\n]+)/m)?.[1]||'';
+ assert.match(dispatchGate,/^needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != '' && \(/);
  for(const required of ["github.event_name == 'workflow_dispatch'", "github.repository == 'hakaru4i-afk/freight-quotes-web'", "github.ref == 'refs/heads/main'", "github.actor == 'hakaru4i-afk'", "github.triggering_actor == 'hakaru4i-afk'", "(inputs.confirmation == 'STAGING ONLY' && vars.FREIGHT_QA_BROKER_WINDOW == '')", "(inputs.confirmation == 'RECONCILE QA CHECKPOINT' && github.actor_id == '349383214' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-shared-recovery')"]){
   assert.ok(dispatchGate.includes(required), required);
  }
- assert.match(deployment,/^    needs: \[prepare, checkpoint-before-pages\]$/m);
- assert.match(deployment,/!cancelled\(\)/);
+ assert.match(deployment,/^    needs: \[mac-prehost-admission, prepare, checkpoint-before-pages\]$/m);
+ assert.match(deployment,/^    if: always\(\) && !cancelled\(\) && needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != '' && needs\.prepare\.result == 'success' && /m);
  assert.match(deployment,/inputs\.confirmation == 'STAGING ONLY' && needs\.checkpoint-before-pages\.result == 'skipped'/);
  assert.match(deployment,/inputs\.confirmation == 'RECONCILE QA CHECKPOINT' && needs\.checkpoint-before-pages\.result == 'success' && needs\.checkpoint-before-pages\.outputs\.lease_artifact != ''/);
  assert.match(deployment,/needs\.prepare\.result == 'success'/);

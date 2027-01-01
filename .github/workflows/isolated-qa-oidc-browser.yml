@@ -1,5 +1,5 @@
 name: Isolated QA browser with GitHub OIDC
-run-name: ${{ startsWith(inputs.diagnostic_mode, 'owner_candidate') && 'Isolated Owner candidate QA' || inputs.diagnostic_mode == 'owner_task_intake' && 'Isolated Owner task intake' || (inputs.diagnostic_mode == 'hosted_read_load' || inputs.diagnostic_mode == 'hosted_sustained_read_load') && 'Isolated hosted read-load diagnostic' || inputs.diagnostic_mode == 'task25_full' && 'Isolated task 2.5 / full' || inputs.diagnostic_mode == 'task25_probe' && 'Isolated task 2.5 / probe' || inputs.diagnostic_mode == 'task25_readback' && 'Isolated task 2.5 / readback' || inputs.qa_request != '' && format('Locked QA {0}', inputs.qa_request) || 'Isolated QA browser with GitHub OIDC' }}
+run-name: ${{ inputs.diagnostic_mode == 'owner_472_native_ack_courier' && format('Isolated Owner 472 ACK courier / {0}', inputs.source_run_id) || inputs.diagnostic_mode == 'owner_task_intake' && inputs.owner_task_confirmation == 'ONE NEW OWNER TASK' && format('Isolated Owner single task intake / {0}', github.run_id) || startsWith(inputs.diagnostic_mode, 'owner_candidate') && 'Isolated Owner candidate QA' || inputs.diagnostic_mode == 'owner_task_intake' && 'Isolated Owner task intake' || (inputs.diagnostic_mode == 'hosted_read_load' || inputs.diagnostic_mode == 'hosted_sustained_read_load') && 'Isolated hosted read-load diagnostic' || inputs.diagnostic_mode == 'task25_full' && 'Isolated task 2.5 / full' || inputs.diagnostic_mode == 'task25_probe' && 'Isolated task 2.5 / probe' || inputs.diagnostic_mode == 'task25_readback' && 'Isolated task 2.5 / readback' || inputs.qa_request != '' && format('Locked QA {0}', inputs.qa_request) || 'Isolated QA browser with GitHub OIDC' }}
 on:
   schedule:
     - cron: '0 6 1,15 * *' # 1st and 15th at 09:00 Minsk (06:00 UTC); diagnostic only
@@ -25,6 +25,7 @@ on:
           - legacy_retry
           - maintenance
           - owner_task_intake
+          - owner_472_native_ack_courier
           - owner_candidate
           - owner_candidate_nov14
           - owner_candidate_business
@@ -54,24 +55,57 @@ on:
         type: string
         default: ''
       owner_task_specs:
-        description: "Только owner_task_intake: два открытых issue Владельца в формате 552:F:P0,467:D:P1"
+        description: "Только owner_task_intake. Номера открытых задач Владельца в формате ISSUE:категория:приоритет, через запятую"
+        type: string
+        default: ''
+      owner_task_confirmation:
+        description: "Для одной новой задачи укажите ONE NEW OWNER TASK. Для двух задач оставьте поле пустым"
         type: string
         default: ''
       owner_task_deadline:
-        description: "Только owner_task_intake: дата для двух записей в изолированном Staging в формате YYYY-MM-DD"
+        description: "Только owner_task_intake. Срок для изолированного Staging в формате YYYY-MM-DD"
+        type: string
+        default: ''
+      owner_472_native_dispatch:
+        description: "После защищённого приёма только №472 выдать одноразовый резерв отправки"
+        type: boolean
+        default: false
+      owner_472_budget_evidence:
+        description: "Только №472: сверенные показатели квот и SHA-256 исходных наблюдений"
+        type: string
+        default: ''
+      owner_472_ack_payload:
+        description: "Только курьер №472: оригинальный ответ GitHub и его SHA-256"
         type: string
         default: ''
 concurrency:
-  # Hold the same lease as staging and production publication throughout QA.
-  group: owner-portal-production-release
+  # The courier must complete while the original protected run holds the normal lease.
+  group: ${{ inputs.diagnostic_mode == 'owner_472_native_ack_courier' && format('owner-472-ack-courier-{0}', inputs.source_run_id) || 'owner-portal-production-release' }}
   cancel-in-progress: false
 permissions:
   actions: read
   contents: read
   id-token: write
 jobs:
+  mac-prehost-admission:
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.number != 624 || github.event.action == 'ready_for_review') && (
+      github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
+      inputs.diagnostic_mode != 'owner_472_native_ack_courier' &&
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'))
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@ca3ca1f2e3af50a3a386ad7209e41e636fb30cf0
+    with:
+      surface: isolated-e2e
+      budget-profile: isolated-e2e
   broker-probe:
-    if: inputs.initialize_standard_owner != true && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && vars.FREIGHT_QA_BROKER_WINDOW != '' && !startsWith(vars.FREIGHT_QA_BROKER_WINDOW, 'task25-') && inputs.diagnostic_mode == 'broker_probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk'
+    needs: mac-prehost-admission
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (inputs.initialize_standard_owner != true && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && vars.FREIGHT_QA_BROKER_WINDOW != '' && !startsWith(vars.FREIGHT_QA_BROKER_WINDOW, 'task25-') && inputs.diagnostic_mode == 'broker_probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk')
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 6
@@ -104,7 +138,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
   task25-probe:
-    if: inputs.initialize_standard_owner != true && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_probe' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk'
+    needs: mac-prehost-admission
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (inputs.initialize_standard_owner != true && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_probe' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk')
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -192,7 +227,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   task25-readback-diagnostic:
-    if: inputs.initialize_standard_owner != true && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_readback' && inputs.source_run_id == '48968705667' && inputs.qa_request == '' && inputs.second_run_id == '' && inputs.broker_proof == '' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk' && github.run_attempt == 1
+    needs: mac-prehost-admission
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (inputs.initialize_standard_owner != true && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_readback' && inputs.source_run_id == '48968705667' && inputs.qa_request == '' && inputs.second_run_id == '' && inputs.broker_proof == '' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-probe' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk' && github.run_attempt == 1)
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -225,22 +261,25 @@ jobs:
           FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
         run: node tests/qa-task25-readback-diagnostic.mjs --readback
   real-qa:
+    needs: mac-prehost-admission
     # FULL has its own exclusive window. An empty window only enables ordinary QA.
     if: >-
-      github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' &&
+      needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+      (github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' &&
       ((vars.FREIGHT_QA_BROKER_WINDOW == 'task25-full' &&
         github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == 'task25_full' &&
         inputs.qa_request == '' && (inputs.second_run_id == '' || inputs.second_run_id == '49020144603' || inputs.second_run_id == '49160711296') && inputs.broker_proof == '' &&
         github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk') ||
        (vars.FREIGHT_QA_BROKER_WINDOW == '' &&
         ((github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode != 'maintenance' && inputs.diagnostic_mode != 'owner_task_intake' &&
+          inputs.diagnostic_mode != 'owner_472_native_ack_courier' && inputs.owner_472_native_dispatch != true && inputs.owner_472_ack_payload == '' &&
           inputs.diagnostic_mode != 'broker_probe' && inputs.diagnostic_mode != 'task25_probe' &&
           inputs.diagnostic_mode != 'task25_full' && inputs.diagnostic_mode != 'task25_cleanup' &&
           inputs.diagnostic_mode != 'task25_readback' && inputs.diagnostic_mode != 'owner_candidate_verify' &&
           inputs.broker_proof == '' &&
           github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' &&
           (!startsWith(inputs.diagnostic_mode, 'owner_candidate') || (github.ref_protected && github.actor_id == '349383214'))) ||
-         github.event_name == 'schedule')))
+         github.event_name == 'schedule'))))
     environment: isolated-qa
     # The isolated credentials broker requires a GitHub-hosted OIDC identity.
     runs-on: ubuntu-24.04 # Playwright 1.56.1 supports Ubuntu 24.04; avoid rolling image incompatibility
@@ -1348,12 +1387,14 @@ jobs:
           node --input-type=module -e 'import assert from "node:assert/strict";import {readFileSync} from "node:fs";const read=p=>{const {observedAt,...rest}=JSON.parse(readFileSync(p));return rest;};assert.deepEqual(read(process.argv[1]),read(process.argv[2]));' "$LOCKED_QA_DIR/before.json" "$LOCKED_QA_DIR/root-after.json"
           echo SH87_ROOT_DIAGNOSTIC_ONLY_NO_RELEASE_RECEIPT
   verify-isolated-candidate-phases:
+    needs: mac-prehost-admission
     if: >-
-      github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' &&
+      needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+      (github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' &&
       github.ref_protected && github.event_name == 'workflow_dispatch' &&
       github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
       inputs.diagnostic_mode == 'owner_candidate_verify' && inputs.initialize_standard_owner != true &&
-      inputs.qa_request == '' && inputs.broker_proof == '' && inputs.owner_task_specs == '' && inputs.owner_task_deadline == ''
+      inputs.qa_request == '' && inputs.broker_proof == '' && inputs.owner_task_specs == '' && inputs.owner_task_deadline == '')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -1384,7 +1425,8 @@ jobs:
           if-no-files-found: error
           retention-days: 2
   maintenance-rehearsal:
-    if: vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.initialize_standard_owner != true && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'maintenance') && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk'
+    needs: mac-prehost-admission
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.initialize_standard_owner != true && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.diagnostic_mode == 'maintenance') && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == 'hakaru4i-afk')
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 18
@@ -1525,7 +1567,8 @@ jobs:
         run: node tests/task12-ci-auth.mjs --verify-revoked
 
   isolated-owner-task-intake:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && inputs.diagnostic_mode == 'owner_task_intake' && inputs.initialize_standard_owner != true && inputs.qa_request == '' && inputs.source_run_id == '' && inputs.second_run_id == '' && inputs.broker_proof == '' && vars.FREIGHT_QA_BROKER_WINDOW == ''
+    needs: mac-prehost-admission
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && inputs.diagnostic_mode == 'owner_task_intake' && inputs.initialize_standard_owner != true && inputs.qa_request == '' && inputs.source_run_id == '' && inputs.second_run_id == '' && inputs.broker_proof == '' && vars.FREIGHT_QA_BROKER_WINDOW == '')
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -1538,6 +1581,8 @@ jobs:
       QA_SESSIONS_FILE: /tmp/freight-ci-qa/sessions.json
       QA_BROWSER_BACKEND_PROOF_FILE: /tmp/freight-ci-owner-task-runtime.json
       FREIGHT_OWNER_TASK_STAGING_LOCK: 'true'
+      FREIGHT_OWNER_SINGLE_TASK_STAGING_LOCK: ${{ inputs.owner_task_confirmation == 'ONE NEW OWNER TASK' && 'true' || 'false' }}
+      OWNER_TASK_CONFIRMATION: ${{ inputs.owner_task_confirmation }}
     outputs:
       receipt_sha256: ${{ steps.started.outputs.receipt_sha256 }}
       issues: ${{ steps.started.outputs.issues }}
@@ -1555,15 +1600,20 @@ jobs:
         id: lock
         env:
           OWNER_TASK_SPECS: ${{ inputs.owner_task_specs }}
+          OWNER_472_NATIVE_DISPATCH: ${{ inputs.owner_472_native_dispatch }}
+          OWNER_472_ACK_PAYLOAD_EMPTY: ${{ inputs.owner_472_ack_payload == '' }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node --input-type=module <<'JS'
           import {appendFileSync} from 'node:fs';
-          import {parseTaskSpecs,requireIntakeJob} from './scripts/release/isolated-owner-task-handoff.mjs';
+          import {parseTaskSpecs,requireIntakeJob,singleTaskIntake} from './scripts/release/isolated-owner-task-handoff.mjs';
           import {readQaStagingLock} from './scripts/release/locked-qa-owner-staging-lock.mjs';
           requireIntakeJob(process.env);
-          parseTaskSpecs(process.env.OWNER_TASK_SPECS);
+          const single = singleTaskIntake(process.env);
+          const tasks = parseTaskSpecs(process.env.OWNER_TASK_SPECS, single);
+          if (process.env.OWNER_472_ACK_PAYLOAD_EMPTY !== 'true' || (process.env.OWNER_472_NATIVE_DISPATCH === 'true' &&
+              (!single || tasks.length !== 1 || tasks[0].issue !== 472))) throw Error('OWNER_472_NATIVE_INTAKE_CONTEXT');
           const lock = readQaStagingLock();
           appendFileSync(process.env.GITHUB_OUTPUT, 'frontend=' + lock.frontendSha + '\nbackend=' + lock.backendSha + '\n');
           JS
@@ -1594,7 +1644,7 @@ jobs:
       - name: Verify the isolated Owner session
         id: qa_auth
         run: node tests/task12-ci-auth.mjs --owner-only
-      - name: Start two existing issues as native isolated Owner tasks
+      - name: Start the selected issues as native isolated Owner tasks
         id: started
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1614,14 +1664,14 @@ jobs:
         run: node tests/task12-ci-auth.mjs --owner-only --verify-revoked
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: isolated-owner-task-intake-${{ github.run_id }}
+          name: ${{ inputs.owner_task_confirmation == 'ONE NEW OWNER TASK' && format('isolated-owner-single-task-intake-{0}', github.run_id) || format('isolated-owner-task-intake-{0}', github.run_id) }}
           path: ${{ runner.temp }}/isolated-owner-task-intake.json
           retention-days: 7
           if-no-files-found: error
 
   isolated-owner-task-handoff:
-    needs: isolated-owner-task-intake
-    if: needs.isolated-owner-task-intake.result == 'success' && inputs.diagnostic_mode == 'owner_task_intake'
+    needs: [mac-prehost-admission, isolated-owner-task-intake]
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (needs.isolated-owner-task-intake.result == 'success' && inputs.diagnostic_mode == 'owner_task_intake')
     runs-on: ubuntu-24.04
     timeout-minutes: 4
     permissions:
@@ -1630,6 +1680,8 @@ jobs:
       issues: read
     env:
       FREIGHT_OWNER_TASK_STAGING_LOCK: 'true'
+      FREIGHT_OWNER_SINGLE_TASK_STAGING_LOCK: ${{ inputs.owner_task_confirmation == 'ONE NEW OWNER TASK' && 'true' || 'false' }}
+      OWNER_TASK_CONFIRMATION: ${{ inputs.owner_task_confirmation }}
     strategy:
       fail-fast: false
       matrix:
@@ -1638,6 +1690,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.sha }}
+          fetch-depth: ${{ inputs.owner_task_confirmation == 'ONE NEW OWNER TASK' && '0' || '1' }}
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
@@ -1645,7 +1698,7 @@ jobs:
           package-manager-cache: false
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          name: isolated-owner-task-intake-${{ github.run_id }}
+          name: ${{ inputs.owner_task_confirmation == 'ONE NEW OWNER TASK' && format('isolated-owner-single-task-intake-{0}', github.run_id) || format('isolated-owner-task-intake-{0}', github.run_id) }}
           path: ${{ runner.temp }}/verified-owner-task-intake
       - name: Create and verify the work ref for the existing issue
         env:
@@ -1656,7 +1709,111 @@ jobs:
         run: node scripts/release/isolated-owner-task-handoff.mjs handoff "$RUNNER_TEMP/verified-owner-task-intake/isolated-owner-task-intake.json"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: isolated-owner-task-handoff-${{ matrix.issue }}-${{ github.run_id }}
+          name: ${{ inputs.owner_task_confirmation == 'ONE NEW OWNER TASK' && format('isolated-owner-single-task-handoff-{0}-{1}', matrix.issue, github.run_id) || format('isolated-owner-task-handoff-{0}-{1}', matrix.issue, github.run_id) }}
           path: ${{ runner.temp }}/isolated-owner-task-handoff.json
           retention-days: 7
           if-no-files-found: error
+
+  isolated-owner-472-native-send:
+    needs: [mac-prehost-admission, isolated-owner-task-intake, isolated-owner-task-handoff]
+    if: >-
+      needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+      (github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' &&
+      github.repository_id == '1437417858' && github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 &&
+      vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.diagnostic_mode == 'owner_task_intake' && inputs.owner_task_confirmation == 'ONE NEW OWNER TASK' &&
+      inputs.owner_472_native_dispatch == true && inputs.owner_472_ack_payload == '' && needs.isolated-owner-task-intake.result == 'success' &&
+      needs.isolated-owner-task-intake.outputs.issues == '[472]' && needs.isolated-owner-task-handoff.result == 'success')
+    environment: isolated-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 19
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - name: Reserve the single native Owner 472 dispatch
+        run: node scripts/release/owner-472-native-transport.mjs reserve
+      - name: Verify the courier and persist the server-linked original ACK
+        run: node scripts/release/owner-472-native-transport.mjs ack
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: owner-472-server-ack-attempt-1
+          path: ${{ runner.temp }}/owner-472-server-ack.json
+          retention-days: 7
+          if-no-files-found: error
+      - name: Verify the protected native handoff and finalize the CRM dispatch
+        run: node scripts/release/owner-472-native-transport.mjs finalize
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: owner-472-crm-dispatch-finalized-attempt-1
+          path: ${{ runner.temp }}/owner-472-crm-dispatch-finalized.json
+          retention-days: 7
+          if-no-files-found: error
+      - name: Remove the private staging reservation from the runner
+        if: always()
+        run: rm -f -- "$RUNNER_TEMP/owner-472-private-reservation.json"
+
+  isolated-owner-472-ack-courier:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' &&
+      github.repository_id == '1437417858' && github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 &&
+      vars.FREIGHT_QA_BROKER_WINDOW == '' && inputs.diagnostic_mode == 'owner_472_native_ack_courier' &&
+      inputs.owner_task_confirmation == 'CARRY ORIGINAL OWNER 472 ACK' && inputs.source_run_id != '' && inputs.owner_472_ack_payload != '' &&
+      inputs.initialize_standard_owner != true && inputs.owner_472_native_dispatch != true && inputs.qa_request == '' &&
+      inputs.second_run_id == '' && inputs.broker_proof == '' && inputs.owner_task_specs == '' && inputs.owner_task_deadline == '' &&
+      inputs.owner_472_budget_evidence == ''
+    runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Confirm the existing private Mac lane
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = self-hosted
+          test "$RUNNER_OS" = macOS
+          test "$RUNNER_ARCH" = ARM64
+          test "$(id -un)" = freight-qa
+          test "$HOME" = /Users/freight-qa
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: refs/heads/main
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Confirm the exact protected checkout before retaining the response
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - name: Retain only the original GitHub response
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          QA_BROKER_WINDOW: ${{ vars.FREIGHT_QA_BROKER_WINDOW }}
+        run: node scripts/release/owner-472-native-transport.mjs courier
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: owner-472-original-github-ack-${{ inputs.source_run_id }}-attempt-1
+          path: ${{ runner.temp }}/owner-472-original-ack.json
+          retention-days: 7
+          if-no-files-found: error
+      - name: Remove the local courier response
+        if: always()
+        run: rm -f -- "$RUNNER_TEMP/owner-472-original-ack.json"

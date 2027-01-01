@@ -89,8 +89,9 @@ jobs:
           owner_467_record="GH-FE-467"
           if value==owner_467_source or record==owner_467_record:
               base=os.environ.get("FIXTURE_BASE_SHA", "")
-              if (value!=owner_467_source or record!=owner_467_record or not re.fullmatch(r"[a-f0-9]{40}", base) or
-                  base!=os.environ.get("GITHUB_SHA")):
+              # The native job verifies ancestry and reads this exact existing ref. Its execution
+              # SHA may advance, while the historical dispatch input stays byte-for-byte intact.
+              if value!=owner_467_source or record!=owner_467_record or base!="2bcceae020f6d3fdf61dfeb4ee2559dc0b2c3dc0":
                   raise SystemExit("OWNER_467_DISPATCH_BASE_UNVERIFIED")
           if value.lower().startswith("qa:owner-dispatch-receiver") or record.upper()=="OWNER-DISPATCH-QA-PROBE":
               if (value!="qa:owner-dispatch-receiver:v1" or record!="OWNER-DISPATCH-QA-PROBE" or

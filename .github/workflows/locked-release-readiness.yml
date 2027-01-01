@@ -9,8 +9,19 @@ permissions:
   contents: read
   actions: read
 jobs:
+  mac-prehost-admission:
+    if: (github.event_name != 'pull_request' || github.event.pull_request.number != 624 || github.event.action == 'ready_for_review')
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@96953b4db1619f71327be8fec10d0ac24e04b20b
+    with:
+      surface: locked-release-readiness
+      budget-profile: locked-release-readiness
   readiness:
-    if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk') || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.actor.login == 'hakaru4i-afk' && (github.event.workflow_run.path != '.github/workflows/isolated-qa-oidc-browser.yml' || !contains(fromJSON('["Isolated task 2.5 / full","Isolated task 2.5 / probe","Isolated task 2.5 / readback","Isolated hosted read-load diagnostic","Isolated Owner task intake"]'), github.event.workflow_run.display_title))))
+    needs: mac-prehost-admission
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk') || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.actor.login == 'hakaru4i-afk' && (github.event.workflow_run.path != '.github/workflows/isolated-qa-oidc-browser.yml' || !contains(fromJSON('["Isolated task 2.5 / full","Isolated task 2.5 / probe","Isolated task 2.5 / readback","Isolated hosted read-load diagnostic","Isolated Owner task intake"]'), github.event.workflow_run.display_title)))))
     concurrency:
       group: locked-release-readiness
       cancel-in-progress: true

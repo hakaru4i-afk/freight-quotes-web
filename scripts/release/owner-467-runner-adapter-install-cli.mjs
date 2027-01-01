@@ -11,6 +11,20 @@ import {decodeOwner467Archive,downloadOwner467VerifiedArchive} from './owner-467
 const repoId=1437417858,ownerId=349383214,owner='hakaru4i-afk',schema='freight_qa_rc20261110';
 const slug='freight-owner-467-runner-dispatch-qa';
 const backendSha='26452864a2310982d33738302b7615aa372619a3';
+const recoveryBackendSha='4bff33c231c82370c56ff9c18ecc79ce7e814c11';
+const recoveryWorkflow='owner-467-external-dispatch.yml';
+const recoveryWorkflowId=473882175;
+const recoveryJobSha='754b88a05e948ad903b8abc74945d7abad59edf3';
+const recoveryWorkflowBlobs={
+  [recoveryWorkflow]:'83f48fcd07a115c05e321d6943cf2ec69b66e4dc',
+  'owner-467-reserve-authority.yml':'37fe01cf5a2cb7d381d74529f6a6c0883242d7d8',
+  'owner-467-finalize-authority.yml':'d9c2b9988b7e913b36cf1391ad518e9a09c9fae7',
+};
+const reviewedOriginal=Object.freeze({
+  claimSha256:'445b83c656fd645637741747461aa456aa3ef7ff4901bfaa2fd9193aa18e4849',
+  intentSha256:'47a685823bc93c90724d5c0e7e11151217ceded99117f0137a16972499568267',
+  launcherRunId:52694411412,sinkRunId:52694448080,workflowSha:'2bcceae020f6d3fdf61dfeb4ee2559dc0b2c3dc0',
+});
 const registeredSha='c7adbacec23a8e362d4b54d8a92bf22aca6016f4';
 const reusableSha='1c1f949d8f0fbbcc5cfeda5cf59d8cbe509f373d';
 const entrypointSha='05f5825f4dc84cb2878ba7be211014f802bcc1be';
@@ -22,7 +36,9 @@ const previousRebind=Object.freeze({runId:52690654988,runNumber:4,jobId:16306638
   artifactId:18216685284,digest:'sha256:080a21005bef52dd6852ecb237a8b197d23f7b80925374b87648c90039b7e01f',size:580});
 const branchRecoveryRebind=Object.freeze({runId:52692791431,runNumber:5,jobId:163073330137,head:'1f6017d66a04504534af7449e2c74f1f7790da16',
   artifactId:18217120931,digest:'sha256:fc43d5465adc76bfa929924d1a6791d4726fdab8cd8a36714650877412465d94',size:580});
-const reviewedHistory=[initialInstallation,previousRebind,branchRecoveryRebind];
+const currentV4=Object.freeze({runId:52694215306,runNumber:6,jobId:163078006854,head:reviewedOriginal.workflowSha,
+  artifactId:18217351279,digest:'sha256:c1fa432f754bc81e4ba2399b10b45544e4f123e4fbafa7b3ad6a511a9552f0c1',size:580});
+const reviewedHistory=[initialInstallation,previousRebind,branchRecoveryRebind,currentV4];
 const sourceStep='Verify the exact protected source checkouts';
 const toolStep='Prepare the pinned adapter build tool';
 const buildStep='Build two isolated Owner runner adapter packages';
@@ -48,6 +64,9 @@ const backendFiles=[...['deno.json','evidence.mjs','handler.mjs','index.ts'].map
   ...['database-target.mjs','native-owner-dispatch.mjs','owner-467-bot-receipt-readback.mjs','owner-467-external-authorization.mjs',
     'owner-dispatch-journal.mjs','owner-package-approval-transport.mjs','task-classification.mjs'].map(name=>'src/transport-application/'+name),
   'scripts/release/build-edge-package.mjs'];
+const recoveryFiles=[...backendFiles,adapterSource+'recovery-index.ts',adapterSource+'recovery.mjs',
+  ...['owner-467-native-readback.mjs','owner-467-recovery-authority.mjs','owner-467-original-outcome-readback.mjs']
+    .map(name=>'src/transport-application/'+name)];
 const github='https://api.github.com/repos/'+web+'/';
 const positive=value=>Number.isSafeInteger(value)&&value>0;
 const check=(condition,code)=>requireCheck(condition,'OWNER_467_RUNNER_INSTALL_CLI_'+code);
@@ -175,9 +194,11 @@ const gitText=(cwd,...args)=>gitValue(cwd,args).toString('utf8').trim();
 export function owner467RunnerInstallGitChecks(frontendDirectory,backendDirectory){
   const fe=(...args)=>gitText(frontendDirectory,...args);
   const be=(...args)=>gitText(backendDirectory,...args);
+  const backendSource=be('rev-parse','HEAD');
   return {
     verifySource(workflowSha,mode){
-      check(fe('rev-parse','HEAD')===workflowSha&&be('rev-parse','HEAD')===backendSha,'SOURCE_HEAD_CHANGED');
+      check(fe('rev-parse','HEAD')===workflowSha&&backendSource===(mode==='rebind'?recoveryBackendSha:backendSha),
+        'SOURCE_HEAD_CHANGED');
       check(!fe('status','--porcelain','--untracked-files=all','--',...controlFiles)&&
         !be('status','--porcelain','--untracked-files=all','--',adapterSource,'src/transport-application','scripts/release/build-edge-package.mjs'),
       'SOURCE_CHECKOUT_DIRTY');
@@ -188,6 +209,11 @@ export function owner467RunnerInstallGitChecks(frontendDirectory,backendDirector
         const installedHead=reviewedHistory.at(-1).head;
         check(workflowSha!==installedHead,'SUCCESSOR_SOURCE_UNVERIFIED');
         fe('merge-base','--is-ancestor',installedHead,workflowSha);
+        fe('merge-base','--is-ancestor',recoveryJobSha,workflowSha);
+        check(Object.entries(recoveryWorkflowBlobs).every(([name,blob])=>
+          fe('rev-parse',workflowSha+':.github/workflows/'+name)===blob),'RECOVERY_WORKFLOW_CHANGED');
+        check(Object.entries(recoveryWorkflowBlobs).filter(([name])=>name!==recoveryWorkflow).every(([name,blob])=>
+          fe('rev-parse',recoveryJobSha+':.github/workflows/'+name)===blob),'RECOVERY_WORKFLOW_CHANGED');
       }
       check(registered.every(([name,,,blob])=>fe('rev-parse',`${workflowSha}:.github/workflows/${name}`)===blob)&&
         reused.every(([name,blob])=>fe('rev-parse',`${reusableSha}:.github/workflows/${name}`)===blob&&
@@ -197,7 +223,7 @@ export function owner467RunnerInstallGitChecks(frontendDirectory,backendDirector
       fe('merge-base','--is-ancestor',previous,current);
       return controlFiles.every(path=>fe('rev-parse',previous+':'+path)===fe('rev-parse',current+':'+path));
     },
-    backendFile(path){return gitValue(backendDirectory,['show',backendSha+':'+path]);}
+    backendFile(path){return gitValue(backendDirectory,['show',backendSource+':'+path]);}
   };
 }
 
@@ -214,8 +240,17 @@ async function observeNative({env,event,phase,git,fetcher}){
   check(registered.every(([name,id,title],index)=>workflows[index]?.id===id&&workflows[index].name===title&&
     workflows[index].path==='.github/workflows/'+name&&workflows[index].state==='active'),'REGISTERED_WORKFLOW_CHANGED');
   const jobId=await observeInstallHistory(read,scope,installer.id,phase,git.verifyHistoricalSource);
-  const pins={runnerWorkflowId:workflows[0].id,sinkWorkflowId:workflows[1].id,finalizerWorkflowId:workflows[2].id,
+  const legacy={runnerWorkflowId:workflows[0].id,sinkWorkflowId:workflows[1].id,finalizerWorkflowId:workflows[2].id,
     workflowSha:scope.workflowSha,launcherJobSha:reusableSha,finalizerJobSha:reusableSha};
+  let pins=legacy;
+  if(scope.mode==='rebind'){
+    const registeredRecovery=await read('actions/workflows/'+recoveryWorkflow);
+    check(registeredRecovery?.id===recoveryWorkflowId&&registeredRecovery.state==='active'&&
+      registeredRecovery.path==='.github/workflows/'+recoveryWorkflow&&
+      registeredRecovery.name==='Owner 467 protected QA dispatch','RECOVERY_WORKFLOW_CHANGED');
+    pins={legacy,recovery:{execution:{workflowSha:scope.workflowSha,reserveJobSha:recoveryJobSha,
+      finalizeJobSha:recoveryJobSha},reviewedOriginal}};
+  }
   return {pins,scope:{...scope,jobId,workflowId:installer.id}};
 }
 
@@ -228,12 +263,17 @@ function reviewedPackage({packageProofBytes,entry,bundle,deno},pins,git){
   try{proof=JSON.parse(new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(packageProofBytes));}
   catch{throw Error('OWNER_467_RUNNER_INSTALL_CLI_PACKAGE_JSON_INVALID');}
   const hashes=proof?.sourceHashes;
-  check(proof?.sourceCommit===backendSha&&proof.project===qaProject&&proof.function===slug&&proof.qaDataSchema===schema&&
+  const legacy=pins.legacy??pins;
+  const recovery=pins.recovery;
+  const sourceCommit=recovery?recoveryBackendSha:backendSha;
+  const files=recovery?recoveryFiles:backendFiles;
+  check(proof?.sourceCommit===sourceCommit&&proof.project===qaProject&&proof.function===slug&&proof.qaDataSchema===schema&&
     proof.entrySha256===digest(entry)&&proof.bundleSha256===proof.entrySha256&&proof.uncompressedBytes===entry.length&&entry.equals(bundle)&&
-    isDeepStrictEqual(proof.reviewedWorkflows,pins)&&proof.reviewedWorkflowsSha256===digest(JSON.stringify(pins))&&
-    deno.equals(git.backendFile(adapterSource+'deno.json'))&&hashes&&Object.keys(hashes).length===backendFiles.length&&
-    backendFiles.every(path=>hashes[path]===digest(git.backendFile(path))),'PACKAGE_SOURCE_UNPROVEN');
-  return {status:'OWNER_467_RUNNER_INSTALL_APPROVED',project:qaProject,slug,schema,sourceCommit:backendSha,
+    isDeepStrictEqual(proof.reviewedWorkflows,legacy)&&proof.reviewedWorkflowsSha256===digest(JSON.stringify(legacy))&&
+    isDeepStrictEqual(proof.recovery,recovery)&&proof.recoverySha256===(recovery?digest(JSON.stringify(recovery)):undefined)&&
+    deno.equals(git.backendFile(adapterSource+'deno.json'))&&hashes&&Object.keys(hashes).length===files.length&&
+    files.every(path=>hashes[path]===digest(git.backendFile(path))),'PACKAGE_SOURCE_UNPROVEN');
+  return {status:'OWNER_467_RUNNER_INSTALL_APPROVED',project:qaProject,slug,schema,sourceCommit,
     packageProofSha256:digest(packageProofBytes),entrySha256:proof.entrySha256,reviewedWorkflowsSha256:proof.reviewedWorkflowsSha256,
     productionAuthorized:false};
 }

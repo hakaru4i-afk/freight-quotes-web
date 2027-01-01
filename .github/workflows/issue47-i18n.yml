@@ -19,9 +19,21 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  mac-prehost-admission:
+    if: (github.event_name != 'pull_request' || github.event.pull_request.number != 624 || github.event.action == 'ready_for_review')
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@96953b4db1619f71327be8fec10d0ac24e04b20b
+    with:
+      surface: issue47-i18n
+      budget-profile: issue47-i18n
   language:
+    needs: mac-prehost-admission
     if: >-
-      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'))
+      needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+      ((github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

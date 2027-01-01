@@ -11,8 +11,9 @@ import {legacyQaSchemaQuery} from './locked-qa-legacy-schema.mjs';
 import {findStagingProof, verifyExpectedDeployment} from './locked-qa-provenance.mjs';
 import {verifyScoringPair,verifyServedScoring} from './locked-offer-scoring.mjs';
 import {digest, qaFunction, qaProject, qaRun, requireCheck, sha64, stagingUrl} from './locked-release.mjs';
-import {readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
+import {ownerSingleIntakeScope,readOwnerSingleIntakeLock,readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
 import {attestSelectedManualPublication} from './locked-qa-manual-staging.mjs';
+import {assertCandidateSourceScope} from './locked-candidate-source-scope.mjs';
 
 // Only idempotent readback requests may retry a transient upstream transport failure.
 export async function request(url, headers, {read=fetch, pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}) {
@@ -263,6 +264,11 @@ async function main() {
   const lock = readQaStagingLock();
   if (process.env.GITHUB_EVENT_NAME==='schedule') weeklyDiagnosticIdentity(lock);
   else runReceipt(lock, 'e2e');
+  const single=readOwnerSingleIntakeLock();
+  if(single){
+    assertCandidateSourceScope(frontend,lock.frontendSha,'frontend');
+    assertCandidateSourceScope(backend,lock.backendSha,'backend');
+  }
   if(task25FullRequested(lock)){
     await attestDedicated(mode,frontend,backend,packagePath,receiptPath,lock);
     return;
@@ -279,6 +285,8 @@ async function main() {
     staging = readJson(packagePath);
   } else throw Error('UNKNOWN_LOCKED_QA_COMMAND');
   requireCheck(staging.frontendSha === lock.frontendSha && staging.backendSha === lock.backendSha, 'QA_STAGING_RECEIPT_IDENTITY_MISMATCH');
+  requireCheck(single ? staging.scope===ownerSingleIntakeScope&&staging.productionAuthorized===false :
+    staging.scope!==ownerSingleIntakeScope,'OWNER_INTAKE_STAGING_RECEIPT_SCOPE_MISMATCH');
   const proof = verifyQaPackageProof(staging.package, lock, input, requiresRfqSchema(backend), requiresFqR01Schema(backend));
   const token = process.env.SUPABASE_ACCESS_TOKEN;
   const runtime = await attestRuntime(lock, frontend, proof, token, staging.deployment);

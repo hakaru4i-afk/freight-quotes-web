@@ -185,7 +185,7 @@ export function requireFreshTime(value, start, end) {
 }
 
 export function verifyRunReceipt(lock, kind, receipt, run) {
-  requireCheck(receipt?.scope !== 'isolated-candidate', 'ISOLATED_CANDIDATE_CANNOT_AUTHORIZE_RELEASE');
+  requireCheck(!['isolated-candidate','isolated-owner-intake-v2'].includes(receipt?.scope), 'ISOLATED_CANDIDATE_CANNOT_AUTHORIZE_RELEASE');
   requireCheck(receipt?.kind === kind && receipt.frontendSha === lock.frontendSha &&
     receipt.backendSha === lock.backendSha && receipt.runId === String(run.id) &&
     receipt.attempt === String(run.run_attempt) && receipt.workflowSha === run.head_sha,

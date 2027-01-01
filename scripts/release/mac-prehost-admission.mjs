@@ -1,0 +1,359 @@
+import {execFileSync} from 'node:child_process';
+import {appendFileSync, readFileSync, writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {digest, qaProject, qaRun, sha40, sha64, validateLock, web} from './locked-release.mjs';
+import {assertCandidateSourceScope} from './locked-candidate-source-scope.mjs';
+import {readFiles, stagingFiles} from './locked-pages-assets.mjs';
+import {readOwnerSingleIntakeLock, readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
+import {owner472AdmissionInputs, parseOwner472Budget, issueOwner472MacEvidence} from './mac-owner472-admission.mjs';
+import {decodeOwner467Archive, downloadOwner467VerifiedArchive, readOwner467AuthenticatedJson} from './owner-467-external-authorizer.mjs';
+import {readGuardedStorageRollbackReview} from './locked-qa-protected-storage-rollback.mjs';
+import {
+  bindOwnerSingleStageEvidence, ownerSingleStagingInputs, readOwnerSingleStagingReceipt, reviewedOwnerSingleStagingIssuer,
+  verifyActiveGuardedStageBaseline, verifyClosedOwnerSingleStageMarker, verifyUniqueOwnerSingleStageConsumer,
+} from './mac-owner-single-staging.mjs';
+
+const owner = 'hakaru4i-afk', ownerId = 349383214, repositoryId = 1437417858;
+const backendRepo = 'hakaru4i-afk/freight-quotes';
+const main = 'refs/heads/main';
+const approvalPath = 'release/reviewed-mac-prehost-admission.v1.json';
+const archiveMember = 'mac-prehost-evidence.json';
+const quotaMaxAgeMs = 15 * 60 * 1000;
+const dependentFiles = [
+  '.github/workflows/mac-prehost-admission.yml',
+  'scripts/release/mac-prehost-admission.mjs',
+  'scripts/release/locked-candidate-source-scope.mjs',
+  'scripts/release/locked-pages-assets.mjs',
+  'scripts/release/locked-qa-package.mjs',
+];
+const workflows = Object.freeze({
+  staging: 'locked-qa-staging.yml',
+  'isolated-e2e': 'isolated-qa-oidc-browser.yml',
+  'quick-pr': 'pr-quick-checks.yml',
+  release: 'owner-portal-release.yml',
+  'backend-regression': 'locked-backend-regression.yml',
+  'release-stabilization': 'release-stabilization.yml',
+  'carrier-acceptance-singleton': 'carrier-acceptance-singleton.yml',
+  'issue47-i18n': 'issue47-i18n.yml',
+  'owner-acceptance-regression': 'owner-acceptance-regression.yml',
+  'portal-contrast-accessibility': 'portal-contrast-accessibility.yml',
+  'staging-alignment': 'staging-alignment.yml',
+  'locked-release-readiness': 'locked-release-readiness.yml',
+  'owner-release-preflight': 'owner-release-preflight.yml',
+});
+const downstream = {
+  'locked-release-readiness': ['locked-backend-regression.yml','release-stabilization.yml','isolated-qa-oidc-browser.yml'],
+  'staging-alignment': ['reconcile-staging-provenance.yml'],
+};
+const channels = [
+  'auth', 'background', 'edge_functions', 'external_effects', 'management_sql',
+  'pg_cron', 'pg_net', 'postgres_direct', 'postgres_pooler', 'postgrest', 'storage_http_rest',
+  'storage_http_signed_tus', 'storage_http_tus', 'storage_s3',
+];
+const qaMeters = ['supabase-edge-invocations','supabase-egress','supabase-log-ingestion','supabase-storage'];
+const checkoutOptions = {encoding:'utf8', stdio:['ignore','pipe','pipe'], timeout:30000, maxBuffer:16*1024*1024};
+const check = (condition, code) => { if (!condition) throw Error('MAC_PREHOST_' + code); };
+const positive = value => Number.isSafeInteger(value) && value > 0;
+const natural = value => Number.isSafeInteger(value) && value >= 0;
+const own = (value, key) => Boolean(value && Object.hasOwn(value,key));
+const realOwner = value => value?.login === owner && value.id === ownerId;
+const sameSource = (first, second) => first && Object.keys(first).length===Object.keys(second).length &&
+  Object.entries(second).every(([key,value])=>first[key]===value);
+const enabled = value => value === true || value === 'true';
+
+export function matchesIssuerMac(job, runner) {
+  return positive(runner?.id) && typeof runner.name==='string' && runner.name.length>0 &&
+    job?.runner_id===runner.id && job.runner_name===runner.name && Array.isArray(job.labels) &&
+    ['self-hosted','macOS','ARM64','freight-mac-qa'].every(label=>job.labels.includes(label));
+}
+
+function git(directory, ...args) {
+  return execFileSync('git',['-C',directory,...args],checkoutOptions).trim();
+}
+
+export function admissionInvocation(surface, env, event) {
+  const workflow = own(workflows,surface) ? '.github/workflows/' + workflows[surface] : '';
+  check(workflow && env.GITHUB_ACTIONS === 'true' && env.GITHUB_REPOSITORY === web &&
+    env.GITHUB_REPOSITORY_ID === String(repositoryId) && env.GITHUB_WORKFLOW_REF?.startsWith(web+'/'+workflow+'@') &&
+    env.GITHUB_ACTOR === owner && env.GITHUB_ACTOR_ID === String(ownerId) && env.GITHUB_TRIGGERING_ACTOR === owner &&
+    positive(Number(env.GITHUB_RUN_ATTEMPT)) && positive(Number(env.GITHUB_RUN_ID)) && sha40.test(env.GITHUB_SHA ?? ''), 'UNTRUSTED_RUN');
+  const kind=env.GITHUB_EVENT_NAME, pr=event.pull_request, inputs=event.inputs ?? {};
+  if(kind==='pull_request') {
+    check(/^refs\/pull\/[1-9][0-9]*\/merge$/.test(env.GITHUB_REF ?? '') && pr?.base?.ref==='main' &&
+      realOwner(pr.user) && pr.head?.repo?.id===repositoryId && pr.base?.repo?.id===repositoryId &&
+      sha40.test(pr.head.sha) && sha40.test(pr.base.sha), 'UNTRUSTED_PR');
+  } else {
+    check(['workflow_dispatch','workflow_run','push','schedule'].includes(kind) && env.GITHUB_REF===main &&
+      env.GITHUB_REF_PROTECTED==='true','UNPROTECTED_REF');
+  }
+  const parent=event.workflow_run;
+  if(kind==='workflow_run') {
+    check(downstream[surface]?.some(path=>parent?.path==='.github/workflows/'+path) && positive(parent?.id) &&
+      parent.head_repository?.id===repositoryId && parent.head_branch==='main' && parent.event==='workflow_dispatch' &&
+      realOwner(parent.actor) && sha40.test(parent.head_sha??''),'UNTRUSTED_PARENT');
+  }
+  const ownerSingleStaging=ownerSingleStagingInputs(surface,kind,env,inputs);
+  let owner472;
+  if(surface==='isolated-e2e') {
+    if (enabled(inputs.owner_472_native_dispatch)) {
+      check(kind==='workflow_dispatch' && env.GITHUB_RUN_ATTEMPT==='1', 'OWNER_472_CONTEXT');
+      owner472=owner472AdmissionInputs(inputs);
+    } else {
+      check(!inputs.owner_472_budget_evidence && inputs.diagnostic_mode!=='owner_472_native_ack_courier' &&
+        !(inputs.diagnostic_mode==='owner_task_intake' && inputs.owner_task_confirmation==='ONE NEW OWNER TASK'), 'OWNER_SINGLE_JOB_CONTRACT');
+    }
+  }
+  const mode=kind==='pull_request' ? 'source-review' : inputs.confirmation || inputs.diagnostic_mode || kind;
+  // These modes build or restore source material outside the release lock.
+  check(surface!=='staging' || !['PREPARE SELECTION','RECOVER STAGING','PREPARE ISOLATED 2.5'].includes(mode),
+    'MODE_EVIDENCE_CONTRACT');
+  const live=kind!=='pull_request' && ['staging','isolated-e2e','release','staging-alignment',
+    'carrier-acceptance-singleton','portal-contrast-accessibility','owner-acceptance-regression'].includes(surface);
+  const writes=(surface==='staging' && ['STAGING ONLY','RECOVER STAGING','RECONCILE QA CHECKPOINT','PREPARE ISOLATED 2.5'].includes(mode)) ||
+    (surface==='release' && enabled(inputs.publish));
+  check(live===false || env.GITHUB_RUN_ATTEMPT==='1','LIVE_RERUN');
+  const checkout=kind==='pull_request'?pr.base.sha:env.GITHUB_SHA;
+  const head=kind==='pull_request'?pr.head.sha:env.GITHUB_SHA;
+  return {surface,workflow,kind,mode,live,writes,runId:Number(env.GITHUB_RUN_ID),attempt:Number(env.GITHUB_RUN_ATTEMPT),
+    ...(owner472?{owner472}:{}),
+    ...(ownerSingleStaging?{ownerSingleStaging}:{}),
+    checkout,head,executionSha:env.GITHUB_SHA,
+    invocationSha256:digest(JSON.stringify([kind,env.GITHUB_REF,head,checkout,env.GITHUB_SHA,mode,parent?.id??null,
+      Object.entries(inputs).sort(([a],[b])=>a.localeCompare(b))]))};
+}
+
+async function admitOwnerSingleStaging({phase,env,control,frontend,backend,invocation,approval}) {
+  const policy=reviewedOwnerSingleStagingIssuer(approval?.surfaces?.['staging-owner-single']);
+  const lock=readOwnerSingleIntakeLock({...env,FREIGHT_OWNER_SINGLE_TASK_STAGING_LOCK:'true',
+    FREIGHT_OWNER_TASK_STAGING_LOCK:'true',FREIGHT_ISOLATED_CANDIDATE_LOCK:'false'},control);
+  if (phase==='resolve') {
+    appendFileSync(env.GITHUB_OUTPUT,`frontend=${lock.frontendSha}\nbackend=${lock.backendSha}\nownerSingleStaging=true\n`);
+    return;
+  }
+  check(phase==='verify' && env.RUNNER_TEMP && env.GITHUB_TOKEN && invocation.live && invocation.writes, 'STAGING_CONTEXT');
+  const rollbackReview=readGuardedStorageRollbackReview(control);
+  check(git(backend,'rev-parse','refs/remotes/origin/main')===policy.workflowSha &&
+    git(backend,'rev-parse',policy.workflowSha+':'+policy.workflowPath)===policy.workflowBlob,'STAGING_ISSUER_SOURCE');
+  const actual=gitInventory({control,frontend,backend},lock,invocation,{});
+  const binding=invocation.ownerSingleStaging;
+  const {run,receipt}=await readOwnerSingleStagingReceipt({policy,binding,token:env.STAGE_EVIDENCE_TOKEN});
+  const evidence=bindOwnerSingleStageEvidence({receipt,issuer:run,invocation,rollbackReview});
+  verifyAdmissionEvidence(evidence,actual,invocation,Date.now(),run);
+  await verifyUniqueOwnerSingleStageConsumer(invocation,binding,run,env.GITHUB_TOKEN);
+  await Promise.all([
+    verifyActiveGuardedStageBaseline(rollbackReview,env.SUPABASE_ACCESS_TOKEN),
+    verifyClosedOwnerSingleStageMarker(evidence.writeWindow,env.STAGE_CATALOG_TOKEN,env.SUPABASE_ACCESS_TOKEN),
+  ]);
+  verifyAdmissionEvidence(evidence,actual,invocation,Date.now(),run);
+  const bytes=Buffer.from(JSON.stringify({...evidence,source:actual,issuerRunId:run.id,
+    issuerArtifactId:binding.artifactId,issuerArchiveSha256:binding.archiveSha256})+'\n');
+  check(bytes.length<=16384,'STAGING_EVIDENCE_SIZE');
+  writeFileSync(join(env.RUNNER_TEMP,archiveMember),bytes,{flag:'wx',mode:0o600});
+  appendFileSync(env.GITHUB_OUTPUT,`admission-digest=${digest(bytes)}\n`);
+}
+
+function verifySelectedLock(control, lock, invocation, env, inputs) {
+  if(invocation.kind==='pull_request') return;
+  const {surface,mode}=invocation;
+  if(surface==='owner-release-preflight') {
+    check(inputs?.frontend_sha===lock.frontendSha && inputs?.backend_sha===lock.backendSha &&
+      invocation.executionSha===lock.frontendSha,'LOCK_CHANGED');
+    return;
+  }
+  const stageLock=surface==='staging'&&['STAGING ONLY','RECOVER STAGING'].includes(mode);
+  const stageHandoff=surface==='staging'&&mode==='PREPARE STAGING TASK HANDOFF';
+  const single=stageLock&&enabled(inputs.owner_single_task_staging);
+  const ownerTask=single||((stageLock||stageHandoff)&&enabled(inputs.owner_task_staging))||
+    (surface==='isolated-e2e'&&mode==='owner_task_intake');
+  const isolated=(stageLock&&enabled(inputs.isolated_candidate))||
+    (surface==='isolated-e2e'&&mode.startsWith('owner_candidate'))||
+    (['backend-regression','release-stabilization'].includes(surface)&&enabled(inputs.isolated_candidate));
+  const selected=readQaStagingLock({...env,
+    FREIGHT_OWNER_SINGLE_TASK_STAGING_LOCK:String(single), FREIGHT_OWNER_TASK_STAGING_LOCK:String(ownerTask),
+    FREIGHT_ISOLATED_CANDIDATE_LOCK:String(isolated)},control);
+  check(selected.frontendSha===lock.frontendSha && selected.backendSha===lock.backendSha,'LOCK_CHANGED');
+}
+
+function gitInventory(sources, lock, invocation, policy) {
+  const {control, frontend, backend}=sources;
+  check(git(control,'rev-parse','HEAD')===invocation.checkout,'CONTROL_CHECKOUT');
+  git(control,'merge-base','--is-ancestor',lock.frontendSha,'refs/remotes/origin/main');
+  check(git(frontend,'rev-parse','HEAD')===lock.frontendSha &&
+    !git(frontend,'status','--porcelain','--untracked-files=all'),'FRONTEND_CHECKOUT');
+  git(backend,'merge-base','--is-ancestor',lock.backendSha,'refs/remotes/origin/main');
+  check(git(backend,'rev-parse','HEAD')===lock.backendSha &&
+    !git(backend,'status','--porcelain','--untracked-files=all'),'BACKEND_CHECKOUT');
+  const scope={excludeSla2027:!sameSource(policy.approvedSlaPair,lock)};
+  const feTree=assertCandidateSourceScope(frontend,lock.frontendSha,'frontend',scope);
+  const beTree=assertCandidateSourceScope(backend,lock.backendSha,'backend',scope);
+  if(invocation.kind==='pull_request') {
+    const parents=git(control,'show','-s','--format=%P',invocation.executionSha);
+    check(parents===invocation.checkout+' '+invocation.head,'PR_MERGE_PARENTAGE');
+  }
+  const executionTree=assertCandidateSourceScope(control,invocation.executionSha,'frontend',scope);
+  const served=invocation.surface==='release'?readFiles(frontend):stagingFiles(frontend);
+  const backendInputs=git(backend,'ls-tree','-r','-z',lock.backendSha,'--','src/transport-application');
+  check(backendInputs.length>0 && [...backendInputs.split('\0').filter(Boolean)].every(entry=>/^100(?:644|755) blob /.test(entry)), 'BACKEND_INPUT_TREE');
+  const executableInputs={frontendSha:lock.frontendSha,frontendTree:feTree,backendSha:lock.backendSha,backendTree:beTree,executionTree,
+    frontendFilesSha256:digest(JSON.stringify([...served].sort(([a],[b])=>a.localeCompare(b)).map(([name,bytes])=>[name,digest(bytes)]))),
+    backendInputsSha256:digest(backendInputs)};
+  const workflowTree=invocation.executionSha;
+  const workflowSha256=digest(JSON.stringify([...dependentFiles,invocation.workflow].map(path=>
+    [path,git(control,'rev-parse',workflowTree+':'+path)])));
+  return {...executableInputs,workflowSha256};
+}
+
+export function verifyAdmissionEvidence(evidence, expected, invocation, now, run) {
+  check(evidence?.schemaVersion===1 && evidence.surface===invocation.surface &&
+    evidence.invocationSha256===invocation.invocationSha256 && sameSource(evidence.source,expected),'EVIDENCE_SOURCE');
+  const observed=Date.parse(evidence.observedAt), expires=Date.parse(evidence.expiresAt), started=Date.parse(run.run_started_at);
+  check(observed>=started && observed<=Date.parse(run.updated_at) && observed<=now &&
+    expires>now && expires-observed<=24*60*60*1000,'EVIDENCE_EXPIRED');
+  check(!invocation.writes || evidence.consumerRunId===invocation.runId,'WRITE_WINDOW_RUN');
+  for(const name of ['baseline','graph','entryPoints','archivalScope','localChecks']) {
+    check(sha64.test(evidence.observations?.[name]??''),'EVIDENCE_INCOMPLETE');
+  }
+  if(invocation.live) {
+    for(const name of ['providerIdentity','compatibility','access']) {
+      check(sha64.test(evidence.observations?.[name]??''),'LIVE_EVIDENCE_INCOMPLETE');
+    }
+  }
+  const meters=['github-hosted-minutes','github-artifact-bytes',...(invocation.live?qaMeters:[])];
+  check(evidence.quota?.spendCapMicros===0 && Array.isArray(evidence.quota.meters),'BUDGET');
+  const budget=new Map(evidence.quota.meters.map(row=>[row?.name,row]));
+  check(budget.size===meters.length && budget.size===evidence.quota.meters.length,'BUDGET_SCOPE');
+  for(const name of meters) {
+    const meter=budget.get(name);
+    check(meter && sha64.test(meter.observationSha256??'') && natural(meter.includedRemaining) &&
+      natural(meter.plannedUpperBound) && (name!=='github-hosted-minutes'||positive(meter.plannedUpperBound)) &&
+      meter.plannedUpperBound<=meter.includedRemaining &&
+      Date.parse(meter.periodEndsAt)>now && Date.parse(meter.observedAt)<=observed && Date.parse(meter.observedAt)>=started,
+    'BUDGET_UNVERIFIED');
+    check(now-Date.parse(meter.observedAt)<quotaMaxAgeMs,'BUDGET_STALE');
+  }
+  if(invocation.writes) {
+    const window=evidence.writeWindow;
+    check(invocation.surface!=='staging' || (window?.project===qaProject&&window.qaRun===qaRun),'STAGING_WRITE_SCOPE');
+    check(sha64.test(window?.cutoffEvidenceSha256??'') && sha64.test(window.rollbackPackageSha256??'') &&
+      sha64.test(window.rollbackRestoreEvidenceSha256??'') && Array.isArray(window.writers),'WRITE_WINDOW_UNVERIFIED');
+    const writers=new Map(window.writers.map(writer=>[writer?.channel,writer]));
+    check(writers.size===channels.length && writers.size===window.writers.length,'WRITER_SCOPE');
+    for(const name of channels) {
+      const state=writers.get(name);
+      check(state?.closed===true && state.drained===true && state.pending===0 && state.unknown===0 &&
+        sha64.test(state.evidenceSha256??''),'WRITER_UNVERIFIED');
+    }
+  }
+}
+
+export function issuerRunName(invocation) {
+  const consumer=invocation.writes ? ' / '+invocation.runId : '';
+  return 'Mac admission evidence / '+invocation.surface+' / '+invocation.invocationSha256+consumer;
+}
+
+async function loadNativeEvidence(policy, invocation, token, control, selectedRun) {
+  check(positive(policy?.workflowId) && sha40.test(policy.workflowBlob??'') &&
+    typeof policy.jobName==='string' && policy.jobName.length>0 &&
+    /^\.github\/workflows\/[a-z0-9_-]+\.yml$/.test(policy.workflowPath??'') &&
+    Array.isArray(policy.sourceFiles) && policy.sourceFiles.length>0 &&
+    policy.sourceFiles.every(file=>/^[a-zA-Z0-9_][a-zA-Z0-9_./-]*$/.test(file?.path??'') &&
+      !file.path.split('/').includes('..') && sha40.test(file.blob??'')), 'ISSUER_POLICY');
+  const base='https://api.github.com/repos/'+web;
+  const read=path=>readOwner467AuthenticatedJson(base+path,token,fetch);
+  let runId=selectedRun;
+  if(!runId) {
+    const filter='?branch=main&event=workflow_dispatch&status=success&per_page=20';
+    const {workflow_runs:runs}=await read('/actions/workflows/'+policy.workflowId+'/runs'+filter);
+    check(Array.isArray(runs) && runs.length<=20,'ISSUER_INVENTORY');
+    runId=runs.find(run=>run?.display_title===issuerRunName(invocation))?.id;
+  }
+  check(positive(runId) && runId!==invocation.runId,'EVIDENCE_NOT_ISSUED');
+  const runPath='/actions/runs/'+runId;
+  const run=await read(runPath);
+  check(run.id===runId && run.workflow_id===policy.workflowId && run.path===policy.workflowPath &&
+    sha40.test(run.head_sha??'') && run.head_branch==='main' && run.event==='workflow_dispatch' &&
+    run.display_title===issuerRunName(invocation) &&
+    run.run_attempt===1 && run.conclusion==='success' && run.repository?.id===repositoryId &&
+    run.head_repository?.id===repositoryId && realOwner(run.actor) && realOwner(run.triggering_actor),'ISSUER_RUN');
+  git(control,'merge-base','--is-ancestor',run.head_sha,'refs/remotes/origin/main');
+  for(const entry of [{path:policy.workflowPath,blob:policy.workflowBlob},...policy.sourceFiles]) {
+    check(git(control,'rev-parse',run.head_sha+':'+entry.path)===entry.blob,'ISSUER_SOURCE');
+  }
+  const [{jobs,total_count:jobCount},{artifacts,total_count:artifactCount}]=await Promise.all([
+    read(runPath+'/attempts/1/jobs?per_page=2'),read(runPath+'/artifacts?per_page=2'),
+  ]);
+  check(Array.isArray(jobs) && jobs.length===1 && jobCount===1 &&
+    Array.isArray(artifacts) && artifacts.length===1 && artifactCount===1,'ISSUER_INVENTORY');
+  const [job]=jobs,[artifact]=artifacts;
+  check(positive(job.id) && job.run_id===run.id && job.run_attempt===1 && job.head_sha===run.head_sha &&
+    job.name===policy.jobName && job.conclusion==='success' && matchesIssuerMac(job,policy.runner),'ISSUER_MAC_JOB');
+  check(positive(artifact.id) && artifact.name==='mac-prehost-evidence' && artifact.expired===false &&
+    artifact.workflow_run?.id===run.id && artifact.workflow_run.head_sha===run.head_sha &&
+    artifact.workflow_run.head_repository_id===repositoryId && /^sha256:[a-f0-9]{64}$/.test(artifact.digest??'') &&
+    artifact.workflow_run.repository_id===repositoryId && Date.parse(artifact.expires_at)>Date.now() &&
+    Date.parse(artifact.created_at)>=Date.parse(run.run_started_at) && Date.parse(artifact.created_at)<=Date.parse(run.updated_at) &&
+    positive(artifact.size_in_bytes) && artifact.size_in_bytes<=65536,'ISSUER_ARTIFACT');
+  const bytes=await downloadOwner467VerifiedArchive(artifact,token,fetch);
+  const archiveSha256=digest(bytes);
+  check('sha256:'+archiveSha256===artifact.digest,'EVIDENCE_DIGEST');
+  return {run,archiveSha256,evidence:decodeOwner467Archive(bytes,archiveMember)};
+}
+
+export async function runMacAdmission({phase,surface,profile,control,frontend,backend},env=process.env) {
+  check(profile===surface && env.RUNNER_ENVIRONMENT==='self-hosted' && env.RUNNER_OS==='macOS' &&
+    env.RUNNER_ARCH==='ARM64' && process.platform==='darwin' && process.arch==='arm64' &&
+    process.env.HOME==='/Users/freight-qa','RUNNER');
+  const event=JSON.parse(readFileSync(env.GITHUB_EVENT_PATH,'utf8'));
+  const invocation=admissionInvocation(surface,env,event);
+  check(git(control,'rev-parse','HEAD')===invocation.checkout,'CONTROL_CHECKOUT');
+  git(control,'merge-base','--is-ancestor',invocation.checkout,'refs/remotes/origin/main');
+  if (invocation.owner472) {
+    check(env.QA_BROKER_WINDOW==='', 'OWNER_472_CONTEXT');
+    const scopedEnv={...env,FREIGHT_OWNER_SINGLE_TASK_STAGING_LOCK:'true',FREIGHT_OWNER_TASK_STAGING_LOCK:'true',
+      FREIGHT_ISOLATED_CANDIDATE_LOCK:'false',OWNER_TASK_CONFIRMATION:'ONE NEW OWNER TASK'};
+    const lock=readOwnerSingleIntakeLock(scopedEnv,control);
+    const budget=parseOwner472Budget(invocation.owner472.budgetEvidence,lock,invocation.owner472);
+    if (phase==='resolve') {
+      appendFileSync(env.GITHUB_OUTPUT,`frontend=${lock.frontendSha}\nbackend=${lock.backendSha}\nowner472=true\n`);
+      return;
+    }
+    check(phase==='verify' && env.RUNNER_TEMP && env.GITHUB_TOKEN, 'OWNER_472_CONTEXT');
+    const source=gitInventory({control,frontend,backend},lock,invocation,{});
+    const receipt=await issueOwner472MacEvidence({invocation,source,lock,budget,frontend,backend,env:scopedEnv});
+    const bytes=Buffer.from(JSON.stringify(receipt)+'\n');
+    writeFileSync(join(env.RUNNER_TEMP,'owner-472-mac-admission.json'),bytes,{flag:'wx',mode:0o600});
+    appendFileSync(env.GITHUB_OUTPUT,`admission-digest=${digest(bytes)}\n`);
+    return;
+  }
+  let approval;
+  try { approval=JSON.parse(git(control,'show',invocation.checkout+':'+approvalPath)); }
+  catch { check(false,'EVIDENCE_NOT_REGISTERED'); }
+  if (invocation.ownerSingleStaging) {
+    check(approval?.schemaVersion===1,'EVIDENCE_NOT_REGISTERED');
+    return admitOwnerSingleStaging({phase,env,control,frontend,backend,invocation,approval});
+  }
+  check(approval?.schemaVersion===1 && own(approval.surfaces,surface) && env.GITHUB_TOKEN,'EVIDENCE_NOT_REGISTERED');
+  const policy=approval.surfaces[surface];
+  const selectedRun=phase==='verify' ? Number(env.ADMISSION_ISSUER_RUN_ID) : undefined;
+  check(phase!=='verify' || positive(selectedRun),'ISSUER_RUN_CHANGED');
+  const {evidence,run,archiveSha256}=await loadNativeEvidence(policy,invocation,env.GITHUB_TOKEN,control,selectedRun);
+  const lock=validateLock({frontendSha:evidence.source?.frontendSha,backendSha:evidence.source?.backendSha});
+  verifySelectedLock(control,lock,invocation,env,event.inputs??{});
+  if(phase==='resolve') {
+    appendFileSync(env.GITHUB_OUTPUT,`frontend=${lock.frontendSha}\nbackend=${lock.backendSha}\nissuer-run-id=${run.id}\n`);
+    return;
+  }
+  check(phase==='verify','PHASE');
+  const actual=gitInventory({control,frontend,backend},lock,invocation,policy);
+  verifyAdmissionEvidence(evidence,actual,invocation,Date.now(),run);
+  appendFileSync(env.GITHUB_OUTPUT,`admission-digest=${digest(JSON.stringify({invocation,actual,archiveSha256}))}\n`);
+}
+
+if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
+  const [phase,surface,profile,control,frontend,backend]=process.argv.slice(2);
+  runMacAdmission({phase,surface,profile,control,frontend,backend}).catch(error=>{
+    console.error(/^MAC_PREHOST_[A-Z_]+$/.test(error?.message??'')?error.message:'MAC_PREHOST_EVIDENCE_UNAVAILABLE');
+    process.exitCode=1;
+  });
+}

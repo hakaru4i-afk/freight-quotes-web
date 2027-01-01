@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {readFileSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {readFileSync,mkdirSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {deployQa} from '../scripts/release/locked-staging.mjs';
 import {digest,qaFunction,qaProject,qaRun} from '../scripts/release/locked-release.mjs';
 import {assertQaBeforeDeploy,captureQaRollback,openRollback,requiresHistoricalQaRegion,requiresQaStagingRollback,restoreQaApi,sealRollback} from '../scripts/release/locked-qa-rollback.mjs';
 import {matchesTask25Pair,task25} from '../scripts/release/locked-qa-task25.mjs';
+import {ownerSingleIntakeScope} from '../scripts/release/locked-qa-owner-staging-lock.mjs';
+import {requireGuardedStorageRollback} from '../scripts/release/locked-qa-protected-storage-rollback.mjs';
 
 test('the exact Backend-only SLA fix keeps shared Staging rollback and stays out of the dedicated lane',()=>{
  const pair={frontendSha:task25.frontendSha,backendSha:'e0d4292a9a530631e4686fc0b168601935a7ab2c'};
@@ -109,7 +112,7 @@ test('protected workflow saves encrypted rollback before mutation and covers dow
  assert.ok(workflow.indexOf('id: rollback_backup')<workflow.indexOf('Require retained rollback artifact')&&workflow.indexOf('Require retained rollback artifact')<workflow.indexOf('prepare-api candidate-backend'));
  assert.match(workflow,/test -s "\$LOCKED_STAGE_DIR\/rollback\.enc"/);
  assert.match(workflow,/ROLLBACK_ARTIFACT: \$\{\{ steps\.rollback_backup\.outputs\.artifact-id \}\}/);
- assert.match(workflow,/rollback-api:[\s\S]*needs: \[prepare, deploy, verify\][\s\S]*needs.verify.result != 'success'/);
+ assert.match(workflow,/^  rollback-api:\n    needs: \[mac-prehost-admission, prepare, deploy, verify\]\n    if: .*needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != ''.*needs\.verify\.result != 'success'/m);
  assert.match(workflow,/path: \|\s*\$\{\{ env.LOCKED_STAGE_DIR \}\}\/rollback.enc/);
 });
 
@@ -126,8 +129,8 @@ test('provider file URI accepts exact v81 metadata and preserves rollback bytes'
 
 test('ordinary staging verifies a successful deploy when the checkpoint is skipped',()=>{
  const workflow=readFileSync('.github/workflows/locked-qa-staging.yml','utf8');
- assert.match(workflow,/^  deploy:\n    needs: \[prepare, checkpoint-before-pages\]\n    if: .*inputs.confirmation == 'STAGING ONLY' && needs.checkpoint-before-pages.result == 'skipped'/m);
- assert.match(workflow,/^  verify:\n    needs: deploy\n    # [^\n]+\n    if: always\(\) && !cancelled\(\) && needs.deploy.result == 'success'$/m);
+ assert.match(workflow,/^  deploy:\n    needs: \[mac-prehost-admission, prepare, checkpoint-before-pages\]\n    if: .*needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != ''.*inputs\.confirmation == 'STAGING ONLY' && needs\.checkpoint-before-pages\.result == 'skipped'/m);
+ assert.match(workflow,/^  verify:\n    needs: \[mac-prehost-admission, deploy\]\n    # [^\n]+\n    if: always\(\) && !cancelled\(\) && needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != '' && needs\.deploy\.result == 'success'$/m);
  const rollback=workflow.slice(workflow.indexOf('  rollback-pages:'),workflow.indexOf('  qa-lock-session-probe:'));
  assert.match(rollback,/verify-rollback-pages recovery-proof\.json\n      - name: Report unsuccessful staging deployment after verified rollback\n        if: inputs.confirmation == 'STAGING ONLY'\n        run: \|\n          echo '::error::STAGING_DEPLOYMENT_REVERTED'\n          exit 1/);
 });
@@ -146,4 +149,57 @@ test('provider file URI rejects foreign identity, authority, traversal and suffi
   await assert.rejects(captureQaRollback(f.client,planned),/QA_ROLLBACK_UNREVIEWED_PACKAGE_PATH|QA_ROLLBACK_UNSUPPORTED_PACKAGE/);
   assert.equal(f.writes(),0);
  }
+});
+
+test('guarded Storage rollback only accepts the reviewed active baseline and its exact archived bytes',()=>{
+ const root=mkdtempSync(join(tmpdir(),'qa-guarded-storage-'));
+ const git=args=>execFileSync('git',['-C',root,...args],{stdio:'ignore'});
+ const origin={scope:ownerSingleIntakeScope};
+ const planned={ownerIntakeWorkflowPinsSha256:digest('owner workflow pins'),fqR01SchemaRequired:false};
+ const oldApi='reviewed guarded API bytes',oldConfig='{}';
+ const review={
+  schemaVersion:1,scope:'isolated-storage-all-application-write-rollback',project:qaProject,
+  apiFunction:qaFunction,qaRun,frontendSha:'1'.repeat(40),backendSha:'2'.repeat(40),
+  apiDeploymentId:[qaProject,id,100].join('_'),apiBundleSha256:digest('guarded provider bundle'),
+  entrySha256:digest(oldApi),configSha256:digest(oldConfig),
+ };
+ const snapshot={
+  previous:{...settings,version:100,ezbr_sha256:review.apiBundleSha256},
+  health:{backendSha:review.backendSha,legacyQaSchemaReady:true,fqR01SchemaReady:null},
+  files:{'index.ts':Buffer.from(oldApi).toString('base64'),'deno.json':Buffer.from(oldConfig).toString('base64')},
+  pages:{pair:{environment:'staging',productionAuthorized:false,apiProject:qaProject,apiFunction:qaFunction,
+   frontendSha:review.frontendSha,backendSha:review.backendSha,
+   apiDeploymentId:review.apiDeploymentId,apiBundleSha256:review.apiBundleSha256}},
+ };
+ const options={origin,root};
+ try{
+  git(['init']);
+  git(['-c','user.name=Fixture','-c','user.email=fixture@invalid.test','commit','--allow-empty','-m','Unreviewed']);
+  assert.throws(()=>requireGuardedStorageRollback(planned,snapshot,options),/REVIEW_REQUIRED/);
+  assert.doesNotThrow(()=>requireGuardedStorageRollback({},snapshot,{root}));
+  assert.throws(()=>requireGuardedStorageRollback({},snapshot,options),/SCOPE_MISMATCH/);
+  assert.throws(()=>requireGuardedStorageRollback(planned,snapshot,{root,origin:{}}),/SCOPE_MISMATCH/);
+  mkdirSync(join(root,'release'));
+  writeFileSync(join(root,'release','isolated-storage-rollback-review.v1.json'),JSON.stringify(review));
+  git(['add','.']);
+  git(['-c','user.name=Fixture','-c','user.email=fixture@invalid.test','commit','-m','Review']);
+  assert.throws(()=>requireGuardedStorageRollback(planned,snapshot,options),/PROTECTED_MAIN_REQUIRED/);
+  git(['update-ref','refs/remotes/origin/main','HEAD']);
+  assert.doesNotThrow(()=>requireGuardedStorageRollback(planned,snapshot,options));
+  assert.throws(()=>requireGuardedStorageRollback({...planned,fqR01SchemaRequired:true},snapshot,options),
+   /LEGACY_SCHEMA_REQUIRED/);
+  assert.throws(()=>requireGuardedStorageRollback(planned,{...snapshot,health:{...snapshot.health,
+   fqR01SchemaReady:true}},options),/ACTIVE_BASELINE_REQUIRED/);
+  assert.throws(()=>requireGuardedStorageRollback(planned,{...snapshot,files:{...snapshot.files,
+   'index.ts':Buffer.from('unguarded previous bytes').toString('base64')}},options),/ACTIVE_BASELINE_REQUIRED/);
+  assert.throws(()=>requireGuardedStorageRollback(planned,{...snapshot,pages:{pair:{...snapshot.pages.pair,
+   backendSha:'c'.repeat(40)}}},options),/ACTIVE_BASELINE_REQUIRED/);
+ }finally{rmSync(root,{recursive:true,force:true});}
+});
+
+test('guarded Storage rollback cannot deploy an unreviewed archive',async()=>{
+ const {client}=fixture();
+ const snapshot=await captureQaRollback(client,{...planned,ownerIntakeWorkflowPinsSha256:digest('owner workflow pins'),fqR01SchemaRequired:false});
+ const forbidden={metadata:()=>assert.fail('must stop before provider access')};
+ await assert.rejects(restoreQaApi(forbidden,snapshot),/QA_GUARDED_STORAGE_ROLLBACK_/);
 });

@@ -1,9 +1,16 @@
 name: Locked QA staging only
+run-name: ${{ inputs.confirmation == 'STAGING ONLY' && inputs.owner_single_task_staging && format('Protected single Owner Staging / {0}', inputs.owner_single_stage_receipt) || 'Locked QA staging only' }}
 on:
   pull_request:
     paths:
       - '.github/workflows/locked-qa-staging.yml'
+      - '.github/workflows/mac-prehost-admission.yml'
+      - 'scripts/release/mac-owner-single-staging.mjs'
+      - 'scripts/release/mac-prehost-admission.mjs'
+      - 'tests/mac-owner-single-staging.test.mjs'
       - 'scripts/release/locked-staging.mjs'
+      - 'scripts/release/locked-candidate-source-scope.mjs'
+      - 'tests/locked-candidate-source-scope.test.mjs'
       - 'scripts/release/prepare-locked-pair.mjs'
       - 'scripts/release/compose-release-tree.mjs'
       - 'tests/compose-release-tree.test.mjs'
@@ -17,6 +24,8 @@ on:
       - 'tests/locked-qa-storage-readback.test.mjs'
       - 'tests/locked-qa-task-handoff.test.mjs'
       - 'tests/isolated-owner-task-handoff.test.mjs'
+      - 'scripts/release/owner-472-native-transport.mjs'
+      - 'scripts/release/owner-472-native-transport.test.mjs'
       - 'tests/manual-staging-owner-access.test.mjs'
       - 'test/staging-transport-20261111.js'
   workflow_dispatch:
@@ -59,6 +68,14 @@ on:
         description: "Use the isolated Owner task pair in STAGING ONLY, RECOVER STAGING or PREPARE STAGING TASK HANDOFF"
         type: boolean
         default: false
+      owner_single_task_staging:
+        description: "STAGING ONLY или RECOVER STAGING: отдельно принятая пара для одной задачи Владельца"
+        type: boolean
+        default: false
+      owner_single_stage_receipt:
+        description: "Только STAGING ONLY для одной задачи: ID приватного прогона, ID артефакта и SHA-256 ZIP через двоеточие"
+        type: string
+        default: ''
       isolated_candidate:
         description: "STAGING ONLY or RECOVER STAGING: use the reviewed isolated candidate pin"
         type: boolean
@@ -66,15 +83,33 @@ on:
 
 env:
   FREIGHT_ISOLATED_CANDIDATE_LOCK: ${{ (inputs.confirmation == 'STAGING ONLY' || inputs.confirmation == 'RECOVER STAGING') && inputs.isolated_candidate && 'true' || 'false' }}
-  FREIGHT_OWNER_TASK_STAGING_LOCK: ${{ (inputs.confirmation == 'STAGING ONLY' || inputs.confirmation == 'RECOVER STAGING' || inputs.confirmation == 'PREPARE STAGING TASK HANDOFF') && inputs.owner_task_staging && 'true' || 'false' }}
+  FREIGHT_OWNER_SINGLE_TASK_STAGING_LOCK: ${{ (inputs.confirmation == 'STAGING ONLY' || inputs.confirmation == 'RECOVER STAGING') && inputs.owner_single_task_staging && 'true' || 'false' }}
+  FREIGHT_OWNER_TASK_STAGING_LOCK: ${{ (inputs.confirmation == 'STAGING ONLY' || inputs.confirmation == 'RECOVER STAGING' || inputs.confirmation == 'PREPARE STAGING TASK HANDOFF') && (inputs.owner_task_staging || inputs.owner_single_task_staging && inputs.confirmation != 'PREPARE STAGING TASK HANDOFF') && 'true' || 'false' }}
 permissions:
   contents: read
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('locked-staging-pr-{0}', github.event.pull_request.number) || inputs.confirmation == 'PREPARE SELECTION' && format('locked-source-preparation-{0}', github.run_id) || inputs.confirmation == 'PREPARE STAGING TASK HANDOFF' && inputs.owner_task_staging && 'owner-portal-production-release' || inputs.confirmation == 'PREPARE STAGING TASK HANDOFF' && format('staging-owner-task-handoff-{0}', github.run_id) || inputs.confirmation == 'VERIFY MANUAL STAGING' && format('manual-staging-readback-{0}', github.run_id) || 'owner-portal-production-release' }}
   cancel-in-progress: false
 jobs:
+  mac-prehost-admission:
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.number != 624 || github.event.action == 'ready_for_review') && (
+      github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' &&
+      github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
+      ((github.event_name == 'pull_request' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.user.login == 'hakaru4i-afk') ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected && inputs.confirmation != 'CANCEL')))
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@4ea8a6ce60db2ad9c8084a185c955db20a39b7b5
+    with:
+      surface: staging
+      budget-profile: staging
   source-tests:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'
+    needs: mac-prehost-admission
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -90,7 +125,11 @@ jobs:
           set -euo pipefail
           git sparse-checkout disable
           git restore --source=HEAD --worktree -- .
-          node --test tests/locked-staging.test.mjs tests/locked-qa-package.test.mjs tests/locked-qa-rollback.test.mjs tests/locked-qa-pages-rollback.test.mjs tests/task25-qa-transport.test.mjs tests/locked-qa-task25-route.test.mjs tests/compose-release-tree.test.mjs tests/locked-qa-checkpoint-lease.test.mjs tests/locked-qa-owner-init.test.mjs tests/locked-qa-storage-readback.test.mjs tests/locked-qa-task-handoff.test.mjs tests/isolated-owner-task-handoff.test.mjs tests/manual-staging-owner-access.test.mjs
+          node --test tests/locked-staging.test.mjs tests/locked-qa-package.test.mjs tests/locked-qa-rollback.test.mjs tests/locked-qa-pages-rollback.test.mjs tests/task25-qa-transport.test.mjs tests/locked-qa-task25-route.test.mjs tests/compose-release-tree.test.mjs tests/locked-qa-checkpoint-lease.test.mjs tests/locked-qa-owner-init.test.mjs tests/locked-qa-storage-readback.test.mjs tests/locked-qa-task-handoff.test.mjs tests/isolated-owner-task-handoff.test.mjs tests/manual-staging-owner-access.test.mjs scripts/release/owner-472-native-transport.test.mjs
+      - name: Test exclusion of retired candidate execution
+        run: node --test tests/locked-candidate-source-scope.test.mjs
+      - name: Test admission of the exact single Owner Staging package
+        run: node --test tests/mac-owner-single-staging.test.mjs
       - name: Read-only complete live production inventory preflight (no credentials or deployment)
         run: node --input-type=module -e 'import {captureRoot} from "./scripts/release/locked-staging.mjs"; console.log("LIVE_ROOT_INVENTORY_PASS",(await captureRoot()).size)'
       - name: Verify staging pooler TLS before manual QA probe (no credentials)
@@ -134,7 +173,8 @@ jobs:
             -servername "$PGHOST" -verify_hostname "$PGHOST" -verify_return_error -CAfile "$ca_file" -brief </dev/null
           echo 'QA_LOCK_POOLER_TLS_PASS'
   prepare-selection:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'PREPARE SELECTION'
+    needs: mac-prehost-admission
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'PREPARE SELECTION')
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -208,7 +248,8 @@ jobs:
           retention-days: 2
   checkpoint-lease:
     name: Hold staging checkpoint lease
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && inputs.confirmation == 'RECONCILE QA CHECKPOINT' && inputs.selection_commit == '' && inputs.selection_sha256 == '' && inputs.adopted_pair == '' && inputs.recovery_run == '' && inputs.recovery_attempt == '' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-shared-recovery'
+    needs: mac-prehost-admission
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && inputs.confirmation == 'RECONCILE QA CHECKPOINT' && inputs.selection_commit == '' && inputs.selection_sha256 == '' && inputs.adopted_pair == '' && inputs.recovery_run == '' && inputs.recovery_attempt == '' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-shared-recovery')
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 85
@@ -256,7 +297,8 @@ jobs:
           node scripts/release/locked-qa-checkpoint-lease.mjs hold
 
   prepare:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && ((inputs.confirmation == 'STAGING ONLY' && vars.FREIGHT_QA_BROKER_WINDOW == '') || (inputs.confirmation == 'RECONCILE QA CHECKPOINT' && github.actor_id == '349383214' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-shared-recovery'))
+    needs: mac-prehost-admission
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && ((inputs.confirmation == 'STAGING ONLY' && vars.FREIGHT_QA_BROKER_WINDOW == '') || (inputs.confirmation == 'RECONCILE QA CHECKPOINT' && github.actor_id == '349383214' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-shared-recovery')))
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -344,7 +386,7 @@ jobs:
           set -euo pipefail
           git -C candidate-backend sparse-checkout disable
           git -C candidate-backend restore --source=HEAD --worktree -- .
-          node scripts/release/locked-staging.mjs preflight candidate-backend
+          node scripts/release/locked-staging.mjs preflight candidate-backend candidate-web
       - name: Assemble staging assets and preserve every inventoried live production asset
         shell: bash
         run: |
@@ -426,8 +468,8 @@ jobs:
           set -euo pipefail
           case "$LOCKED_STAGE_DIR" in "$RUNNER_TEMP"/locked-staging.*) rm -rf "$LOCKED_STAGE_DIR";; *) exit 1;; esac
   checkpoint-before-pages:
-    needs: prepare
-    if: needs.prepare.result == 'success' && inputs.confirmation == 'RECONCILE QA CHECKPOINT'
+    needs: [mac-prehost-admission, prepare]
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (needs.prepare.result == 'success' && inputs.confirmation == 'RECONCILE QA CHECKPOINT')
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -463,8 +505,8 @@ jobs:
           retention-days: 1
 
   deploy:
-    needs: [prepare, checkpoint-before-pages]
-    if: always() && !cancelled() && needs.prepare.result == 'success' && ((inputs.confirmation == 'STAGING ONLY' && needs.checkpoint-before-pages.result == 'skipped') || (inputs.confirmation == 'RECONCILE QA CHECKPOINT' && needs.checkpoint-before-pages.result == 'success' && needs.checkpoint-before-pages.outputs.lease_artifact != ''))
+    needs: [mac-prehost-admission, prepare, checkpoint-before-pages]
+    if: always() && !cancelled() && needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && needs.prepare.result == 'success' && ((inputs.confirmation == 'STAGING ONLY' && needs.checkpoint-before-pages.result == 'skipped') || (inputs.confirmation == 'RECONCILE QA CHECKPOINT' && needs.checkpoint-before-pages.result == 'success' && needs.checkpoint-before-pages.outputs.lease_artifact != ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
@@ -521,9 +563,9 @@ jobs:
             node scripts/release/locked-staging.mjs verify-root verified-stage/root-proof.json
           fi
   verify:
-    needs: deploy
+    needs: [mac-prehost-admission, deploy]
     # STAGING ONLY intentionally skips checkpoint-before-pages.
-    if: always() && !cancelled() && needs.deploy.result == 'success'
+    if: always() && !cancelled() && needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && needs.deploy.result == 'success'
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -615,8 +657,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   rollback-api:
-    needs: [prepare, deploy, verify]
-    if: always() && github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && ((inputs.confirmation == 'STAGING ONLY' && needs.prepare.outputs.rollback_artifact != '' && (needs.prepare.result != 'success' || needs.deploy.result != 'success' || needs.verify.result != 'success')) || (inputs.confirmation == 'RECOVER STAGING' && vars.FREIGHT_QA_BROKER_WINDOW == ''))
+    needs: [mac-prehost-admission, prepare, deploy, verify]
+    if: always() && needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && ((inputs.confirmation == 'STAGING ONLY' && needs.prepare.outputs.rollback_artifact != '' && (needs.prepare.result != 'success' || needs.deploy.result != 'success' || needs.verify.result != 'success')) || (inputs.confirmation == 'RECOVER STAGING' && vars.FREIGHT_QA_BROKER_WINDOW == ''))
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -673,8 +715,8 @@ jobs:
           name: locked-staging-recovery-pages-attempt-${{ github.run_attempt }}
           path: recovery-pages
   rollback-pages:
-    needs: rollback-api
-    if: always() && needs.rollback-api.result == 'success'
+    needs: [mac-prehost-admission, rollback-api]
+    if: always() && needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && needs.rollback-api.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: github-pages
@@ -708,7 +750,8 @@ jobs:
           exit 1
 
   qa-lock-session-probe:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && inputs.confirmation == 'PROBE QA LOCK SESSION' && inputs.selection_commit == '' && inputs.selection_sha256 == '' && inputs.adopted_pair == '' && inputs.recovery_run == '' && inputs.recovery_attempt == ''
+    needs: mac-prehost-admission
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && inputs.confirmation == 'PROBE QA LOCK SESSION' && inputs.selection_commit == '' && inputs.selection_sha256 == '' && inputs.adopted_pair == '' && inputs.recovery_run == '' && inputs.recovery_attempt == '')
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -772,7 +815,8 @@ jobs:
           \endif
           SQL
   task25-route:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-prepare' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'PREPARE ISOLATED 2.5'
+    needs: mac-prehost-admission
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && vars.FREIGHT_QA_BROKER_WINDOW == 'task25-prepare' && github.triggering_actor == 'hakaru4i-afk' && inputs.confirmation == 'PREPARE ISOLATED 2.5')
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -817,7 +861,8 @@ jobs:
           if-no-files-found: error
 
   qa-owner-init-lock-probe:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && inputs.confirmation == 'PROBE OWNER INIT LOCK' && inputs.selection_commit == '' && inputs.selection_sha256 == '' && inputs.adopted_pair == '' && inputs.recovery_run == '' && inputs.recovery_attempt == '' && vars.FREIGHT_QA_BROKER_WINDOW == ''
+    needs: mac-prehost-admission
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && inputs.confirmation == 'PROBE OWNER INIT LOCK' && inputs.selection_commit == '' && inputs.selection_sha256 == '' && inputs.adopted_pair == '' && inputs.recovery_run == '' && inputs.recovery_attempt == '' && vars.FREIGHT_QA_BROKER_WINDOW == '')
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -886,7 +931,8 @@ jobs:
           printf 'OWNER_INIT_ADMIN_CONFLICT_PASS holder_pid=%s challenger_pid=%s sqlstate=%s\n' "$observed" "$challenger" "$conflict"
 
   qa-storage-physical-readback:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && inputs.confirmation == 'VERIFY STAGING STORAGE BYTES' && inputs.selection_commit == '' && inputs.selection_sha256 == '' && inputs.adopted_pair == '' && inputs.recovery_run == '' && inputs.recovery_attempt == '' && vars.FREIGHT_QA_BROKER_WINDOW == ''
+    needs: mac-prehost-admission
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && inputs.confirmation == 'VERIFY STAGING STORAGE BYTES' && inputs.selection_commit == '' && inputs.selection_sha256 == '' && inputs.adopted_pair == '' && inputs.recovery_run == '' && inputs.recovery_attempt == '' && vars.FREIGHT_QA_BROKER_WINDOW == '')
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -908,7 +954,8 @@ jobs:
         run: node scripts/release/locked-qa-storage-readback.mjs
 
   qa-verify-manual-staging:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && inputs.confirmation == 'VERIFY MANUAL STAGING' && inputs.selection_commit == '' && inputs.selection_sha256 == '' && inputs.adopted_pair == '' && inputs.recovery_run == '' && inputs.recovery_attempt == '' && inputs.storage_inventory_sha256 == '' && inputs.task_dispatch_digests == '' && inputs.owner_task_staging != true
+    needs: mac-prehost-admission
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && inputs.confirmation == 'VERIFY MANUAL STAGING' && inputs.selection_commit == '' && inputs.selection_sha256 == '' && inputs.adopted_pair == '' && inputs.recovery_run == '' && inputs.recovery_attempt == '' && inputs.storage_inventory_sha256 == '' && inputs.task_dispatch_digests == '' && inputs.owner_task_staging != true)
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 3
@@ -938,7 +985,8 @@ jobs:
           if-no-files-found: error
 
   qa-prepare-owner-task-handoff:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && inputs.confirmation == 'PREPARE STAGING TASK HANDOFF' && inputs.selection_commit == '' && inputs.selection_sha256 == '' && inputs.adopted_pair == '' && inputs.recovery_run == '' && inputs.recovery_attempt == '' && inputs.storage_inventory_sha256 == '' && vars.FREIGHT_QA_BROKER_WINDOW == ''
+    needs: mac-prehost-admission
+    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name == 'workflow_dispatch' && github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor && github.run_attempt == 1 && inputs.confirmation == 'PREPARE STAGING TASK HANDOFF' && inputs.selection_commit == '' && inputs.selection_sha256 == '' && inputs.adopted_pair == '' && inputs.recovery_run == '' && inputs.recovery_attempt == '' && inputs.storage_inventory_sha256 == '' && vars.FREIGHT_QA_BROKER_WINDOW == '')
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 3

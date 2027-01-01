@@ -1,6 +1,7 @@
 name: Owner three registers — Stage 2 UI
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'owner-register-task-actions-20261121.*'
       - 'test/owner-register-task-actions-20261121.*'
@@ -14,14 +15,28 @@ on:
 permissions:
   contents: read
 jobs:
+  mac-prehost-admission:
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 624 && github.event.action == 'ready_for_review'
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@e30347bab558d567f6c1d29efbecd8178c4930ca
+    with:
+      surface: quick-pr
+      budget-profile: quick-pr
   stage1-unit:
+    needs: mac-prehost-admission
     if: >-
+      always() && !cancelled() && (github.event.pull_request.number != 624 ||
+        (needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '')) &&
       (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'))
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          ref: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:

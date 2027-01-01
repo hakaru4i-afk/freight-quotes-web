@@ -6,6 +6,9 @@ import {approveOwner467RunnerInstall,installOwner467RunnerWithApproval,prepareOw
 const repo='hakaru4i-afk/freight-quotes-web',repoId=1437417858,owner={login:'hakaru4i-afk',id:349383214,type:'User'};
 const repository={id:repoId,full_name:repo},head='f'.repeat(40),backendSha='26452864a2310982d33738302b7615aa372619a3';
 const reusableSha='1c1f949d8f0fbbcc5cfeda5cf59d8cbe509f373d';
+const recoveryBackend='4bff33c231c82370c56ff9c18ecc79ce7e814c11';
+const recoveryJob='754b88a05e948ad903b8abc74945d7abad59edf3';
+const recoveryWorkflow='owner-467-external-dispatch.yml';
 const filename='owner-467-runner-adapter-install.yml',workflow='.github/workflows/'+filename,jobName='install-owner-467-runner-adapter';
 const project='ibclzdkxiozbzmniiygv',schema='freight_qa_rc20261110',slug='freight-owner-467-runner-dispatch-qa';
 const github='https://api.github.com/repos/'+repo+'/',provider=`https://api.supabase.com/v1/projects/${project}/functions`;
@@ -15,6 +18,11 @@ const installations=[['owner-467-runner-dispatch.yml',473918043,'Owner 467 prote
   ['owner-467-bot-sink.yml',473918038,'Owner 467 protected QA bot handoff'],['owner-467-runner-finalize.yml',473918047,'Owner 467 protected QA runner finalization']];
 const pins={runnerWorkflowId:installations[0][1],sinkWorkflowId:installations[1][1],finalizerWorkflowId:installations[2][1],
   workflowSha:head,launcherJobSha:reusableSha,finalizerJobSha:reusableSha};
+const recoveryPins={legacy:pins,recovery:{execution:{workflowSha:head,reserveJobSha:recoveryJob,finalizeJobSha:recoveryJob},
+  reviewedOriginal:{
+    claimSha256:'445b83c656fd645637741747461aa456aa3ef7ff4901bfaa2fd9193aa18e4849',
+    intentSha256:'47a685823bc93c90724d5c0e7e11151217ceded99117f0137a16972499568267',
+    launcherRunId:52694411412,sinkRunId:52694448080,workflowSha:'2bcceae020f6d3fdf61dfeb4ee2559dc0b2c3dc0'}}};
 const stepNames=['Verify the exact protected source checkouts','Resolve protected Owner runner adapter pins','Prepare the pinned adapter build tool',
   'Build two isolated Owner runner adapter packages','Bind approved pins and exact package bytes','Create and verify only the isolated Owner runner adapter'];
 const uploadStep='Run actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f';
@@ -23,6 +31,10 @@ const packagePaths=[...['deno.json','evidence.mjs','handler.mjs','index.ts'].map
   ...['database-target.mjs','native-owner-dispatch.mjs','owner-467-bot-receipt-readback.mjs','owner-467-external-authorization.mjs',
     'owner-dispatch-journal.mjs','owner-package-approval-transport.mjs','task-classification.mjs'].map(name=>'src/transport-application/'+name),
   'scripts/release/build-edge-package.mjs'];
+const recoveryPaths=[...packagePaths,
+  ...['recovery-index.ts','recovery.mjs'].map(path=>'src/owner-467-runner-dispatch-qa/'+path),
+  ...['owner-467-native-readback.mjs','owner-467-recovery-authority.mjs','owner-467-original-outcome-readback.mjs']
+    .map(path=>'src/transport-application/'+path)];
 
 function fixture({driftBeforeCreate=false}={}){
   const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repoId),GITHUB_WORKFLOW_REF:`${repo}/${workflow}@refs/heads/main`,
@@ -42,6 +54,8 @@ function fixture({driftBeforeCreate=false}={}){
     ['actions/workflows/'+filename,{id:845,name:'Install isolated Owner 467 runner adapter',path:workflow,state:'active'}],
     ['actions/workflows/845/runs?per_page=50',list('workflow_runs',[activeRun,priorRun])],
     ['actions/runs/802',activeRun],['actions/runs/801/attempts/1',priorRun],['actions/runs/801/attempts/1/jobs?per_page=100',list('jobs',[priorJob])],
+    ['actions/workflows/'+recoveryWorkflow,{id:473882175,name:'Owner 467 protected QA dispatch',
+      path:'.github/workflows/'+recoveryWorkflow,state:'active'}],
     ...installations.map(([name,id,title])=>['actions/workflows/'+name,{id,name:title,path:'.github/workflows/'+name,state:'active'}])
   ]);
   let phase='prepare',attempt=false,created=false;
@@ -50,8 +64,11 @@ function fixture({driftBeforeCreate=false}={}){
     backendFile:path=>Buffer.from(path.endsWith('/deno.json')?'{}\n':path+'\n')};
   const source='Deno.serve(() => new Response("synthetic fixture"));\n';
   const pkg=(entry=Buffer.from(source))=>{
-    const proof={environment:'isolated-qa-rc20261110',project,function:slug,sourceCommit:backendSha,
-      builder:'esbuild@0.25.12 direct ESM; lazy private archives',sourceHashes:Object.fromEntries(packagePaths.map(path=>[path,hash(git.backendFile(path))])),
+    const rebind=event.inputs.mode==='rebind';
+    const files=rebind?recoveryPaths:packagePaths;
+    const proof={environment:'isolated-qa-rc20261110',project,function:slug,sourceCommit:rebind?recoveryBackend:backendSha,
+      builder:'esbuild@0.25.12 direct ESM; lazy private archives',sourceHashes:Object.fromEntries(files.map(path=>[path,hash(git.backendFile(path))])),
+      ...(rebind?{recovery:recoveryPins.recovery,recoverySha256:hash(JSON.stringify(recoveryPins.recovery))}:{}),
       bundleSha256:hash(entry),entrySha256:hash(entry),uncompressedBytes:entry.length,roundtrip:'PASS',qaDataSchema:schema,
       reviewedWorkflows:pins,reviewedWorkflowsSha256:hash(JSON.stringify(pins)),verifyJwt:false,productionAuthorized:false};
     return {entry,bundle:Buffer.from(entry),deno:git.backendFile('src/owner-467-runner-dispatch-qa/deno.json'),packageProofBytes:Buffer.from(JSON.stringify(proof))};
@@ -92,10 +109,11 @@ function fixture({driftBeforeCreate=false}={}){
     return new Response(form);
   };
   const common={env,event,git,fetcher,now:()=>clock};
+  const selectedPins=()=>event.inputs.mode==='rebind'?recoveryPins:pins;
   return {responses,operations,priorJob,env,event,activeRun,pkg,run,job,
     prepare:()=>{phase='prepare';return prepareOwner467RunnerInstallPins(common);},
-    approve:(options={})=>{phase='approve';return approveOwner467RunnerInstall({...common,pins,primary:pkg(),rebuild:pkg(),...options});},
-    install:(approval,options={})=>{phase='install';return installOwner467RunnerWithApproval({...common,pins,primary:pkg(),approval,
+    approve:(options={})=>{phase='approve';return approveOwner467RunnerInstall({...common,pins:selectedPins(),primary:pkg(),rebuild:pkg(),...options});},
+    install:(approval,options={})=>{phase='install';return installOwner467RunnerWithApproval({...common,pins:selectedPins(),primary:pkg(),approval,
       claimWriteAttempt:async value=>{
         assert.deepEqual(value,{runId:802,workflowSha:head,mode:'install',jobId:882,workflowId:845,packageProofSha256:approval.packageApproval.packageProofSha256});
         assert.equal(attempt,false);
@@ -107,7 +125,7 @@ function fixture({driftBeforeCreate=false}={}){
 function successorFixture(){
   const f=fixture();
   f.event.inputs.mode='rebind';
-  f.activeRun.run_number=6;
+  f.activeRun.run_number=7;
   const history=f.responses.get('actions/workflows/845/runs?per_page=50');
   const previous=[
     [52689341267,3,163062089823,'35f42b2fa538d4f1f9a3c7a2255744ab1d3f6036',18214604555,
@@ -115,7 +133,9 @@ function successorFixture(){
     [52690654988,4,163066385405,'6ea3cd658ab2dfbe52e7f0413e83d490e8c2b32f',18216685284,
       'sha256:080a21005bef52dd6852ecb237a8b197d23f7b80925374b87648c90039b7e01f'],
     [52692791431,5,163073330137,'1f6017d66a04504534af7449e2c74f1f7790da16',18217120931,
-      'sha256:fc43d5465adc76bfa929924d1a6791d4726fdab8cd8a36714650877412465d94']
+      'sha256:fc43d5465adc76bfa929924d1a6791d4726fdab8cd8a36714650877412465d94'],
+    [52694215306,6,163078006854,'2bcceae020f6d3fdf61dfeb4ee2559dc0b2c3dc0',18217351279,
+      'sha256:c1fa432f754bc81e4ba2399b10b45544e4f123e4fbafa7b3ad6a511a9552f0c1']
   ];
   const skippedRun={...f.run(803,2),status:'completed',conclusion:'skipped'};
   history.workflow_runs.push(skippedRun);
@@ -186,8 +206,10 @@ test('native history must be complete and earlier first attempts must prove the 
 
 test('successor preparation and approval accept only the exact completed protected predecessors',async()=>{
   const f=successorFixture();
-  assert.deepEqual(await f.prepare(),pins);
-  assert.equal((await f.approve()).mode,'rebind');
+  assert.deepEqual(await f.prepare(),recoveryPins);
+  const approval=await f.approve();
+  assert.equal(approval.mode,'rebind');
+  assert.equal(approval.packageApproval.sourceCommit,recoveryBackend);
   assert.deepEqual(f.operations,[]);
 });
 
@@ -208,7 +230,7 @@ test('successor refuses a missing or altered prior success, an extra prior effec
 });
 
 test('successor checks each artifact metadata pin before provider or local write claim',async()=>{
-  for(const index of [0,1,2]){
+  for(const index of [0,1,2,3]){
     const f=successorFixture();
     f.reviewed[index].artifact.digest='sha256:'+'1'.repeat(64);
     const approval=await f.approve();
@@ -254,4 +276,16 @@ test('moving protected main during provider readback stops before creating the r
   const f=fixture({driftBeforeCreate:true}),approval=await f.approve();
   await assert.rejects(f.install(approval),/PROTECTED_MAIN_CHANGED/);
   assert.deepEqual(f.operations.map(([method])=>method),['GET','GET']);
+});
+
+test('the recovery rebind refuses an unregistered workflow or an independently altered recovery proof',async()=>{
+  const f=successorFixture();
+  f.responses.get('actions/workflows/'+recoveryWorkflow).id++;
+  await assert.rejects(f.prepare(),/RECOVERY_WORKFLOW_CHANGED/);
+  const g=successorFixture();
+  const primary=g.pkg(),proof=JSON.parse(primary.packageProofBytes);
+  proof.recovery={...proof.recovery,execution:{...proof.recovery.execution,reserveJobSha:'b'.repeat(40)}};
+  proof.recoverySha256=hash(JSON.stringify(proof.recovery));
+  await assert.rejects(g.approve({primary:{...primary,packageProofBytes:Buffer.from(JSON.stringify(proof))}}),/PACKAGE_SOURCE_UNPROVEN/);
+  assert.deepEqual(g.operations,[]);
 });
