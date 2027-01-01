@@ -195,3 +195,26 @@ test('follow-on reviews refuse combined files, skipped stages and an extra commi
   const grafted=followOn(subject.merge,{[bootstrapPath]:jsonFile(bootstrap)},[subject.merge,controller]);
   assert.throws(()=>sourceScope(repository,grafted,controller),/GUARDED_REVIEW_PARENT/);
 });
+
+
+test('postmerge smoke repair admits only the exact source-test and runtime rebinding delta, retaining follow-on checks', () => {
+  const smokeBase='c0756bf7badff36c8d28ceb7babebe15636203ed';
+  const smokeTest='tests/owner-portal-one-click-release.test.mjs';
+  const successor=commit(smokeBase,[smokeBase],{
+    [controllerPath]:readSource(controllerPath),[testPath]:readSource(testPath),[smokeTest]:readSource(smokeTest),
+  });
+  const head=commit(successor,[successor],custodyRuntimeBindings(repository,successor));
+  const smokeSubject={base:smokeBase,head,merge:commit(head,[smokeBase,head],{})};
+  assert.equal(sourceScope(repository,smokeSubject,successor),'guarded-baseline-source');
+  const altered=followOn(head,{[smokeTest]:'export default false;\n'});
+  assert.throws(()=>sourceScope(repository,{base:smokeBase,head:altered.head,merge:altered.head},successor),
+    /GUARDED_BASELINE_CONTROLLER_FILE/);
+  const outside=followOn(head,{[stagingWorkflow]:'name: unexpected\n'});
+  assert.throws(()=>sourceScope(repository,{base:smokeBase,head:outside.head,merge:outside.head},successor),
+    /GUARDED_SMOKE_SCOPE/);
+  const broad=commit(successor,[smokeBase],{[stagingWorkflow]:'name: unexpected\n'});
+  assert.throws(()=>custodyRuntimeBindings(repository,broad),/GUARDED_SMOKE_CONTROLLER_DELTA/);
+  const {bootstrap}=reviews();
+  const boot=followOn(smokeSubject.merge,{[bootstrapPath]:jsonFile(bootstrap)});
+  assert.equal(sourceScope(repository,boot,successor),'guarded-baseline-bootstrap-review');
+});

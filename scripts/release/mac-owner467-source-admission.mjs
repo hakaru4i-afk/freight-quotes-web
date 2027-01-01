@@ -41,6 +41,10 @@ const guardedBaselinePredecessor='4bb945395f88cf285a1e6a6fb087f915feceba6d';
 const guardedBaselineControllerFiles=[
   controllerPath,'tests/mac-guarded-baseline-source-admission.test.mjs',
 ];
+const guardedSmokeBase='c0756bf7badff36c8d28ceb7babebe15636203ed';
+const guardedSmokePredecessor='6c8ee8ede0a806977e7f4f4752091418aefbb80e';
+const guardedSmokeTest='tests/owner-portal-one-click-release.test.mjs';
+const guardedSmokeControllerFiles=[...guardedBaselineControllerFiles,guardedSmokeTest];
 const guardedBaselineFiles=Object.freeze({
   '.github/workflows/locked-qa-staging.yml':'6c13dccbd9ccb0ebb1ebba77a7747bba5a6e2135',
   '.github/workflows/owner-portal-release.yml':'4579ab889830de3b903870846cb2ca6080f15a18',
@@ -286,8 +290,17 @@ function isGuardedBaselineSuccessor(directory,controller) {
   return git(directory,'show','-s','--format=%P',controller)===guardedBaselineBase;
 }
 
+function isGuardedSmokeSuccessor(directory,controller) {
+  return git(directory,'show','-s','--format=%P',controller)===guardedSmokeBase;
+}
+
 export function custodyRuntimeBindings(directory,controller) {
   check(sha.test(controller??''),'CUSTODY_CONTROLLER');
+  if(isGuardedSmokeSuccessor(directory,controller)) {
+    check(same(changedPaths(directory,guardedSmokeBase,controller),[...guardedSmokeControllerFiles].sort()),
+      'GUARDED_SMOKE_CONTROLLER_DELTA');
+    return runtimeBindings(directory,guardedSmokeBase,guardedSmokePredecessor,controller);
+  }
   if(isGuardedBaselineSuccessor(directory,controller)) {
     check(same(changedPaths(directory,guardedBaselineBase,controller),[...guardedBaselineControllerFiles].sort()),
       'GUARDED_BASELINE_CONTROLLER_DELTA');
@@ -311,7 +324,8 @@ function verifyGuardedMerge(directory,subject) {
 }
 
 function verifyGuardedSource(directory,commit,controller) {
-  for(const path of guardedBaselineControllerFiles) {
+  const paths=isGuardedSmokeSuccessor(directory,controller)?guardedSmokeControllerFiles:guardedBaselineControllerFiles;
+  for(const path of paths) {
     check(blob(directory,commit,path)===blob(directory,controller,path),'GUARDED_BASELINE_CONTROLLER_FILE');
   }
   for(const [path,pin] of Object.entries(guardedBaselineFiles)) {
@@ -320,6 +334,14 @@ function verifyGuardedSource(directory,commit,controller) {
   for(const [path,contents] of Object.entries(custodyRuntimeBindings(directory,controller))) {
     check(gitBytes(directory,commit,path).equals(Buffer.from(contents)),'GUARDED_BASELINE_RUNTIME_FILE');
   }
+}
+
+function guardedSmokeSourceScope(directory,subject,controller,changes) {
+  check(subject.base===guardedSmokeBase,'GUARDED_SMOKE_BASE');
+  verifyGuardedMerge(directory,subject);
+  check(same(changes,[...guardedSmokeControllerFiles,...callerFiles].sort()),'GUARDED_SMOKE_SCOPE');
+  verifyGuardedSource(directory,subject.head,controller);
+  return 'guarded-baseline-source';
 }
 
 function guardedBaselineSourceScope(directory,subject,controller,changes) {
@@ -444,7 +466,11 @@ export function sourceScope(directory,subject,controller){
   git(directory,'merge-base','--is-ancestor',controller,subject.head);
   git(directory,'merge-base','--is-ancestor',subject.base,subject.head);
   const changes=changedPaths(directory,subject.base,subject.merge);
-  const guardedBaseline=isGuardedBaselineSuccessor(directory,controller);
+  const guardedSmoke=isGuardedSmokeSuccessor(directory,controller);
+  const guardedBaseline=guardedSmoke||isGuardedBaselineSuccessor(directory,controller);
+  if(guardedSmoke&&changes.includes(controllerPath)) {
+    return guardedSmokeSourceScope(directory,subject,controller,changes);
+  }
   if(guardedBaseline&&changes.includes(controllerPath)) {
     return guardedBaselineSourceScope(directory,subject,controller,changes);
   }
