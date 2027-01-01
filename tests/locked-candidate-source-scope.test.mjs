@@ -132,16 +132,29 @@ test('the compiled legacy absence probe is allowed while active FQ-R01 remains b
 
 test('normal Staging and Owner intake apply the source scope before provider preflight or credentials',()=>{
   const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
-  const stage=read('scripts/release/locked-staging.mjs').split("if(mode==='preflight')")[1];
+  const source=read('scripts/release/locked-staging.mjs');
+  const stage=source.split("if(mode==='preflight')")[1];
   const stageGuard=stage.indexOf("assertCandidateSourceScope(b,lock.frontendSha,'frontend')");
-  assert.ok(stageGuard>=0&&stageGuard<stage.indexOf('await preflightQaSchema'));
-  assert.ok(stage.includes("assertCandidateSourceScope(a,lock.backendSha,'backend')"));
+  const backendGuard=stage.indexOf('assertStagingBackend(a,lock)');
+  assert.ok(backendGuard>=0&&stageGuard>=backendGuard&&stageGuard<stage.indexOf('await preflightQaSchema'));
+  // Only the exact, independently reviewed unchanged P001 backend is eligible
+  // for a readback proof. Every other source and actual deployment or restore
+  // must still use the original strict retired-source scanner.
+  const helper=source.split('function assertStagingBackend(source,lock){')[1].split('\n}')[0];
+  assert.match(helper,/if\(isFrontendOnly\(lock\)&&lock\.frontendSha==='e30df3503b8ec6d5c80009e3351059d057d12ca9'\)\s+return assertUnchangedSh92Backend\(source,lock\);\s+return assertCandidateSourceScope\(source,lock\.backendSha,'backend'\);/);
+  const deploy=source.split('export async function deployQa(')[1].split('async function planQaRollback')[0];
+  assert.match(deploy,/requireCheck\(!isFrontendOnly\(lock\),'FRONTEND_API_REDEPLOY_FORBIDDEN'\)/);
+  assert.match(deploy,/assertCandidateRuntimeScope\(entry\)/);
+  const restore=read('scripts/release/locked-qa-rollback.mjs').split('export async function restoreQaApi(')[1];
+  assert.match(restore,/assertCandidateRuntimeScope\(files\.get\('index.ts'\)\)/);
   const staging=read('.github/workflows/locked-qa-staging.yml');
   assert.match(staging,/locked-staging\.mjs preflight candidate-backend candidate-web/);
   assert.match(staging,/node --test tests\/locked-candidate-source-scope\.test\.mjs/);
   const rollbackPlan=read('scripts/release/locked-staging.mjs').split('async function planQaRollback')[1];
   const fallbackGuard=rollbackPlan.indexOf('assertQaFallbackRuntimeScope(snapshot)');
-  assert.ok(fallbackGuard>=0&&fallbackGuard<rollbackPlan.indexOf('await captureQaPages'));
+  const readbackGuard=rollbackPlan.indexOf('assertUnchangedSh92QaReadback(snapshot,lock)');
+  assert.ok(readbackGuard>=0&&fallbackGuard>readbackGuard&&fallbackGuard<rollbackPlan.indexOf('await captureQaPages'));
+  assert.match(rollbackPlan,/if\(isFrontendOnly\(lock\)&&lock\.frontendSha==='e30df3503b8ec6d5c80009e3351059d057d12ca9'\)\{\s+assertUnchangedSh92QaReadback\(snapshot,lock\);\s+assertUnchangedSh92Backend\(source,lock\);\s+\}else\{\s+assertQaFallbackRuntimeScope\(snapshot\);\s+assertCandidateSourceScope\(source,snapshot\.health\.backendSha,'backend'\);/);
   const intake=read('.github/workflows/isolated-qa-oidc-browser.yml').split('\n  isolated-owner-task-intake:')[1];
   const intakeGuard=intake.indexOf('locked-qa-runtime.mjs select-and-attest');
   assert.ok(intakeGuard>=0&&intakeGuard<intake.indexOf('task12-ci-oidc-bindings.mjs --owner-only'));
