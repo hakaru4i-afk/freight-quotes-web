@@ -1,11 +1,12 @@
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {appendFileSync,readFileSync,writeFileSync} from 'node:fs';
+import {appendFileSync,readFileSync,writeFileSync,mkdirSync,statSync} from 'node:fs';
 import {setGlobalProxyFromEnv} from 'node:http';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {pathToFileURL} from 'node:url';
 import {macBootstrapRulesAreExact,macBootstrapRulesRevision} from './mac-bootstrap-ref.mjs';
+import {verifyRegistrationBudget,verifyRegistrationAllocation,registrationArtifactInventory,registrationArtifactBytes,registrationInventoryReport} from './mac-p001-registration-budget.mjs';
 import {validateGuardedStorageRollbackReview} from './locked-qa-protected-storage-rollback.mjs';
 import {reviewedOwnerSingleStagingIssuer} from './mac-owner-single-staging.mjs';
 import {decodeOwner467Archive,downloadOwner467VerifiedArchive,readOwner467AuthenticatedJson} from './owner-467-external-authorizer.mjs';
@@ -52,6 +53,18 @@ const ordinaryReviewedHead='6d4e05d07f639b4ce0f94dc4ff39c5b0b1e1a115';
 const ordinaryReviewedTree='d54a585ee082cb4522d361c8bd462e858139ae1b';
 const ordinaryPriorController='c07471689e7f53028ed01391679bec40ec58d45c';
 const ordinaryBootstrapFiles=[controllerPath,'.github/workflows/mac-prehost-admission.yml','scripts/release/mac-prehost-admission.mjs','scripts/release/mac-ordinary-ui-admission.mjs','scripts/release/locked-candidate-source-scope.mjs'];
+// This exact independently accepted P001 data/control registration is a
+// source-only successor to the actually merged protected control revision.
+const registrationBase='6e5854098e6fd23506ef3526af44effca7eee014';
+const registrationReviewedHead='be8b7e5fd8b57e92473dbdc6594fa1a0666c79de';
+const registrationReviewedTree='28745f95a42a33016f76677d1b7474417e7ea2f4';
+const registrationPriorController='cd1ebe05788f0094f0303ac4cc9ba39cfb3c5f1b';
+const registrationFiles=[controllerPath,inspector,'.github/workflows/mac-prehost-admission.yml','scripts/release/mac-prehost-admission.mjs','scripts/release/mac-ordinary-ui-admission.mjs','scripts/release/locked-candidate-source-scope.mjs','scripts/release/mac-p001-registration-budget.mjs','scripts/release/locked-release.mjs'];
+const registrationData=Object.freeze({
+  'release-lock.json':'7e39432d061ffed1c36c9031a2b07cec43667fd3',
+  'release/production-reviews/e30df3503b8ec6d5c80009e3351059d057d12ca9/6cddebe066eebe6d1c07876d7349eae9acf023d2/contract.json':'2b2ae62953d974bdbbb977b5f5f57adf72d9b3ad',
+  'release/production-reviews/e30df3503b8ec6d5c80009e3351059d057d12ca9/6cddebe066eebe6d1c07876d7349eae9acf023d2/evidence.md':'4610237cd62de4ec48a96763fa01ab7709e64793',
+});
 const ordinaryCallers=[
   '.github/actions-runtime-lock.json',
   '.github/workflows/actions-runtime-policy.yml','.github/workflows/controlled-sh59-publish.yml',
@@ -159,9 +172,9 @@ export function sourceReaders(token,{fetcher=fetch,pause=delay}={}) {
   const read=(route,phase)=>get(phase,()=>
     readOwner467AuthenticatedJson('https://api.github.com'+githubPath+route,token,fetcher));
 
-  async function archive(artifact,phase) {
+  async function archive(artifact,phase,limit=65536) {
     const maxBytes=artifact.size_in_bytes;
-    check(Number.isSafeInteger(maxBytes)&&maxBytes>0&&maxBytes<=65536,'ISSUER_ARTIFACT');
+    check(Number.isSafeInteger(maxBytes)&&maxBytes>0&&maxBytes<=limit,'ISSUER_ARTIFACT');
     try {
       return await downloadOwner467VerifiedArchive(artifact,token,(target,options)=>{
         const redirect=options.redirect==='manual';
@@ -317,8 +330,21 @@ function isOrdinaryBootstrapSuccessor(directory,controller) {
   return git(directory,'show','-s','--format=%P',controller)===ordinaryBootstrapBase;
 }
 
+function isRegistrationSuccessor(directory,controller) {
+  return git(directory,'show','-s','--format=%P',controller)===registrationBase&&
+    changedPaths(directory,registrationBase,controller).includes('scripts/release/mac-p001-registration-budget.mjs');
+}
 export function custodyRuntimeBindings(directory,controller) {
   check(sha.test(controller??''),'CUSTODY_CONTROLLER');
+  if(isRegistrationSuccessor(directory,controller)) {
+    check(same(changedPaths(directory,registrationBase,controller),[...registrationFiles].sort()),'REGISTRATION_CONTROLLER_SCOPE');
+    check(git(directory,'rev-parse',registrationReviewedHead+'^{tree}')===registrationReviewedTree,'REGISTRATION_REVIEW_TREE');
+    for(const path of registrationFiles.filter(path=>path!==controllerPath))
+      check(blob(directory,controller,path)===blob(directory,registrationReviewedHead,path),'REGISTRATION_CONTROLLER_FILE');
+    for(const [path,pin] of Object.entries(registrationData))
+      check(blob(directory,registrationReviewedHead,path)===pin,'REGISTRATION_DATA_PIN');
+    return runtimeBindings(directory,registrationReviewedHead,registrationPriorController,controller,ordinaryCallers);
+  }
   if(isOrdinaryBootstrapSuccessor(directory,controller)) {
     check(same(changedPaths(directory,ordinaryBootstrapBase,controller),[...ordinaryBootstrapFiles].sort()),
       'ORDINARY_BOOTSTRAP_CONTROLLER_SCOPE');
@@ -512,11 +538,26 @@ function ordinaryBootstrapScope(directory,subject,controller,changes) {
   return 'custody-ordinary-bootstrap-source';
 }
 
+function registrationScope(directory,subject,controller,changes) {
+  check(subject.base===registrationBase,'REGISTRATION_BASE');
+  verifyGuardedMerge(directory,subject);
+  git(directory,'merge-base','--is-ancestor',registrationReviewedHead,subject.head);
+  const expected=[...new Set([...changedPaths(directory,registrationBase,registrationReviewedHead),...registrationFiles])].sort();
+  check(same(changes,expected),'REGISTRATION_SCOPE');
+  const bindings=custodyRuntimeBindings(directory,controller);
+  for(const path of expected){
+    if(Object.hasOwn(bindings,path))check(gitBytes(directory,subject.head,path).equals(Buffer.from(bindings[path])),'REGISTRATION_BINDING');
+    else check(blob(directory,subject.head,path)===blob(directory,registrationFiles.includes(path)?controller:registrationReviewedHead,path),'REGISTRATION_PAYLOAD');
+  }
+  for(const [path,pin] of Object.entries(registrationData))check(blob(directory,subject.head,path)===pin,'REGISTRATION_DATA_PIN');
+  return 'custody-p001-source-registration';
+}
 export function sourceScope(directory,subject,controller){
   check(sha.test(controller??''),'CONTROLLER');
   git(directory,'merge-base','--is-ancestor',controller,subject.head);
   git(directory,'merge-base','--is-ancestor',subject.base,subject.head);
   const changes=changedPaths(directory,subject.base,subject.merge);
+  if(isRegistrationSuccessor(directory,controller))return registrationScope(directory,subject,controller,changes);
   if(isOrdinaryBootstrapSuccessor(directory,controller)) {
     return ordinaryBootstrapScope(directory,subject,controller,changes);
   }
@@ -602,20 +643,32 @@ function ownerRun(run,runId,workflowId,path,head,headBranch,now){
   return start+receiptLifetime;
 }
 
-async function nativeArchive({read,archive,phase,run,jobName,steps,artifactName,member,artifactId,now}){
+async function nativeArchive({read,archive,phase,run,jobName,steps,artifactName,member,artifactId,now,registration=false}){
   const path='/actions/runs/'+run.id;
   const [{jobs,total_count:jobCount},{artifacts,total_count:artifactCount}]=await Promise.all([
-    read(path+'/attempts/1/jobs?per_page=50',phase+'_JOBS'),read(path+'/artifacts?per_page=2',phase+'_ARTIFACTS'),
+    read(path+'/attempts/1/jobs?per_page=50',phase+'_JOBS'),read(path+'/artifacts?per_page='+(registration?'10':'2'),phase+'_ARTIFACTS'),
   ]);
   check(Array.isArray(jobs)&&jobs.length===jobCount&&jobs.filter(job=>job.name===jobName).length===1&&
-    Array.isArray(artifacts)&&artifacts.length===1&&artifactCount===1,'ISSUER_INVENTORY');
-  const job=jobs.find(job=>job.name===jobName), [artifact]=artifacts;
+    Array.isArray(artifacts)&&artifacts.length===artifactCount&&artifactCount===(registration?4:1),'ISSUER_INVENTORY');
+  const job=jobs.find(job=>job.name===jobName),artifact=artifacts.find(a=>a.name===artifactName);
+  const registrationArtifacts=registration?registrationArtifactInventory(artifacts,run,now) : null;
   const start=Date.parse(run.run_started_at),end=Date.parse(run.updated_at);
   check(id(job.id)&&job.run_id===run.id&&job.run_attempt===1&&job.head_sha===run.head_sha&&
     job.status==='completed'&&job.conclusion==='success'&&job.runner_id===21&&job.runner_name==='freight-mac-web-qa'&&
     ['self-hosted','macOS','ARM64','freight-mac-qa'].every(label=>job.labels?.includes(label))&&
     jobs.every(other=>other===job||(other.status==='completed'&&other.conclusion==='skipped'))&&
     steps.every(name=>job.steps?.filter(step=>step.name===name&&step.conclusion==='success').length===1),'ISSUER_MAC_JOB');
+  const registrationUploadTimes=registration?Object.fromEntries(Object.entries({
+    'runtime-receipt':'Upload exact registration workflow receipt',
+    'runtime-pages':'Upload exact registration Pages sample',
+    'source-review-report':'Upload exact registration source report',
+    'source-witness':'Upload exact registration source witness'
+  }).map(([kind,name])=>{
+    const step=job.steps.find(step=>step.name===name&&step.conclusion==='success');
+    const begun=Date.parse(step?.started_at),done=Date.parse(step?.completed_at);
+    check(begun>=start&&done>=begun&&done<=end&&done-begun<=60000,'REGISTRATION_UPLOAD_STEP_TIME');
+    return [kind,{begun,done}];
+  })):null;
   const origin=artifact.workflow_run;
   check(id(artifact.id)&&(artifactId===undefined||artifact.id===artifactId)&&artifact.name===artifactName&&
     artifact.expired===false&&id(artifact.size_in_bytes)&&artifact.size_in_bytes<=65536&&
@@ -627,7 +680,7 @@ async function nativeArchive({read,archive,phase,run,jobName,steps,artifactName,
   const digest=createHash('sha256').update(bytes).digest('hex');
   check(artifact.digest==='sha256:'+digest,'ISSUER_DIGEST');
   try {
-    return {artifactId:artifact.id,digest,receipt:decodeOwner467Archive(bytes,member)};
+    return {artifactId:artifact.id,digest,receipt:decodeOwner467Archive(bytes,member),registrationArtifacts,registrationUploadTimes};
   } catch(error) {
     throw safeError(phase+'_ZIP_DECODE',error?.code==='ETIMEDOUT'?'TIMEOUT':'INVALID');
   }
@@ -679,11 +732,94 @@ async function issue(directory,inputs,env){
     check(!inputs.bootstrap_selection_run_id&&!inputs.bootstrap_selection_artifact_id,'CONTROLLER_PAIR_UNEXPECTED');
   }
   check(same(await readSubject({directory,token,draft:true,read:reads.read,prior:subject}),subject),'PR_DRIFT');
-  writeFileSync(join(env.RUNNER_TEMP,'mac-prehost-evidence.json'),JSON.stringify({
-    kind:witnessKind,scope,subject,controller,runId,pair,observedAt:Date.now(),productionAuthorized:false,
-  })+'\n',{mode:0o600,flag:'wx'});
+  const observedAt=Date.now();
+  const registration=scope==='custody-p001-source-registration';
+  check(registration===Boolean(inputs.registration_budget),'REGISTRATION_BUDGET_REQUIRED');
+  let reportSha256;
+  if(registration){
+    const quota=verifyRegistrationBudget(inputs.registration_budget,subject,observedAt);
+    const reviewDir='release/production-reviews/e30df3503b8ec6d5c80009e3351059d057d12ca9/6cddebe066eebe6d1c07876d7349eae9acf023d2/';
+    const review=JSON.parse(gitBytes(directory,subject.head,reviewDir+'contract.json'));
+    const baseline='fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a',candidate='e30df3503b8ec6d5c80009e3351059d057d12ca9';
+    check(review.baseline?.frontendSha===baseline&&review.candidate?.frontendSha===candidate,'REGISTRATION_SOURCE_IDENTITY');
+    // The 32-deep subject fetch proves the current proposal graph, not the
+    // historical source pair. Read only the two exact immutable commits and
+    // their trees when absent; do not claim shallow history proves ancestry.
+    for(const source of [baseline,candidate]){
+      let present=false;
+      try{present=git(directory,'rev-parse','--verify',source+'^{commit}')===source;}catch{}
+      if(!present)git(directory,'fetch','--no-tags','--no-recurse-submodules','--depth=1','--filter=blob:none','origin',source);
+      check(git(directory,'rev-parse','--verify',source+'^{commit}')===source,'REGISTRATION_SOURCE_COMMIT');
+      check(sha.test(git(directory,'rev-parse',source+'^{tree}')),'REGISTRATION_SOURCE_TREE');
+    }
+    const report=await registrationInventoryReport(directory,review,gitBytes(directory,subject.head,reviewDir+'evidence.md'));
+    verifyRegistrationAllocation(quota,'source-review-report',report.length,Date.now());
+    reportSha256=createHash('sha256').update(report).digest('hex');
+    writeFileSync(join(env.RUNNER_TEMP,'production-source-inventory.json'),report,{flag:'wx',mode:0o600});
+    const sample=join(env.RUNNER_TEMP,'sample-pages');mkdirSync(join(sample,'test'),{recursive:true});
+    for(const [file,text] of [['receipt.txt','workflow receipt\n'],['sample-pages/index.html','public root\n'],['sample-pages/test/index.html','isolated staging\n'],['sample-pages/.hidden','excluded\n']])
+      writeFileSync(join(env.RUNNER_TEMP,file),text,{flag:'wx',mode:0o600});
+  }
+  const bytes=Buffer.from(JSON.stringify({
+    kind:witnessKind,scope,subject,controller,runId,pair,observedAt,productionAuthorized:false,
+    ...(registration?{registrationBudget:inputs.registration_budget,registrationReportSha256:reportSha256}:{}),
+  })+'\n');
+  if(registration)verifyRegistrationAllocation(verifyRegistrationBudget(inputs.registration_budget,subject,observedAt),'source-witness',bytes.length,Date.now());
+  writeFileSync(join(env.RUNNER_TEMP,'mac-prehost-evidence.json'),bytes,{mode:0o600,flag:'wx'});
 }
 
+async function sealRegistrationArtifacts(directory,env){
+  const path=join(env.RUNNER_TEMP,'mac-prehost-evidence.json');
+  const witness=JSON.parse(readFileSync(path,'utf8')),controller=git(directory,'rev-parse','HEAD'),runId=Number(env.GITHUB_RUN_ID);
+  const {read,archive}=sourceReaders(env.GITHUB_TOKEN);
+  check(actionContext(env)&&env.GITHUB_EVENT_NAME==='workflow_dispatch'&&env.GITHUB_REF===branchRef&&
+    env.GITHUB_REF_PROTECTED==='true'&&env.GITHUB_WORKFLOW_REF===repo+'/'+inspector+'@'+branchRef&&env.GITHUB_JOB==='owner467-source-only'&&
+    witness.scope==='custody-p001-source-registration'&&witness.controller===controller&&witness.runId===runId&&witness.subject.head===env.GITHUB_SHA,'REGISTRATION_SEAL_CONTEXT');
+  const subject=await readSubject({directory,token:env.GITHUB_TOKEN,draft:true,read,prior:witness.subject});
+  check(same(subject,witness.subject)&&sourceScope(directory,subject,controller)===witness.scope,'REGISTRATION_SEAL_DRIFT');
+  const run=await read('/actions/runs/'+runId,'REGISTRATION_SEAL_RUN');
+  check(run?.id===runId&&run.workflow_id===inspectorId&&run.path===inspector&&run.event==='workflow_dispatch'&&
+    run.head_sha===subject.head&&run.head_branch===branch&&run.run_attempt===1&&run.status==='in_progress'&&ownerIs(run.actor)&&ownerIs(run.triggering_actor),'REGISTRATION_SEAL_RUN');
+  let inventory=await read('/actions/runs/'+runId+'/artifacts?per_page=10','REGISTRATION_SEAL_ARTIFACTS');
+  // Upload actions can finish before the provider inventory is visible.
+  // One bounded reread only when no unexpected artifact is present.
+  if(Array.isArray(inventory.artifacts)&&inventory.artifacts.length<3&&inventory.artifacts.every(a=>['registration-runtime-receipt','registration-runtime-pages','registration-source-report'].includes(a.name))){
+    await delay(1000);
+    inventory=await read('/actions/runs/'+runId+'/artifacts?per_page=10','REGISTRATION_SEAL_ARTIFACTS');
+  }
+  check(inventory.total_count===inventory.artifacts?.length,'REGISTRATION_SEAL_INVENTORY');
+  const items=registrationArtifactInventory(inventory.artifacts,run,Date.now(),{includeWitness:false});
+  const expected={'runtime-receipt':env.REGISTRATION_RECEIPT_ID,'runtime-pages':env.REGISTRATION_PAGES_ID,'source-review-report':env.REGISTRATION_REPORT_ID};
+  for(const [kind,item] of Object.entries(items)){
+    check(String(item.id)===expected[kind],'REGISTRATION_UPLOAD_ID');
+    const actual=inventory.artifacts.find(a=>a.id===item.id);
+    // Verify actual ZIP bytes/digest and exact provider-reported compressed size.
+    await archive(actual,'REGISTRATION_'+kind.toUpperCase().replaceAll('-','_'),kind==='source-review-report'?4194304+65536:65536);
+  }
+  const quota=verifyRegistrationBudget(witness.registrationBudget,subject,witness.observedAt);
+  const report=readFileSync(join(env.RUNNER_TEMP,'production-source-inventory.json'));
+  check(createHash('sha256').update(report).digest('hex')===witness.registrationReportSha256,'REGISTRATION_REPORT_DRIFT');
+  witness.registrationArtifacts=items;
+  const bytes=Buffer.from(JSON.stringify(witness)+'\n');
+  verifyRegistrationAllocation(quota,'source-witness',bytes.length,Date.now());
+  writeFileSync(path,bytes,{flag:'w',mode:0o600});
+}
+async function verifyRegistrationConsumer(read,subject,witness,env){
+  const id=Number(env.GITHUB_RUN_ID);
+  const run=await read('/actions/runs/'+id,'REGISTRATION_CONSUMER');
+  const ids=new Map([[426034081,'.github/workflows/pr-quick-checks.yml'],[432621338,'.github/workflows/actions-runtime-policy.yml'],
+    [425176465,'.github/workflows/controlled-sh59-publish.yml'],[405893085,'.github/workflows/issue47-staging-check.yml'],
+    [426294160,'.github/workflows/owner-three-registers-stage1.yml'],[409623923,'.github/workflows/qa-publication-security.yml'],
+    [426860313,'.github/workflows/owner-portal-release.yml']]);
+  check(run?.id===id&&ids.get(run.workflow_id)===run.path&&run.event==='pull_request'&&run.run_attempt===1&&
+    [subject.head,subject.merge].includes(run.head_sha)&&ownerIs(run.actor)&&ownerIs(run.triggering_actor)&&
+    repoIs(run.repository)&&repoIs(run.head_repository)&&Date.parse(run.created_at)>=witness.observedAt,'REGISTRATION_CONSUMER');
+  const query=new URLSearchParams({event:'pull_request',head_sha:run.head_sha,
+    created:'>='+new Date(witness.observedAt).toISOString().replace(/\.\d{3}Z$/,'Z'),per_page:'20'});
+  const list=await read('/actions/workflows/'+run.workflow_id+'/runs?'+query,'REGISTRATION_CONSUMER_LIST');
+  check(Array.isArray(list.workflow_runs)&&list.total_count===list.workflow_runs.length&&list.workflow_runs.length===1&&
+    list.workflow_runs[0].id===id,'REGISTRATION_CONSUMER_UNIQUE');
+}
 async function verify(directory,controller,event,env){
   const token=env.GITHUB_TOKEN, reads=sourceReaders(token), {read,archive}=reads, now=Date.now();
   check(actionContext(env)&&env.GITHUB_EVENT_NAME==='pull_request'&&event.action==='ready_for_review'&&
@@ -706,8 +842,9 @@ async function verify(directory,controller,event,env){
   const expires=ownerRun(run,runId,inspectorId,inspector,subject.head,branch,now);
   check(run.display_title===title&&blob(directory,run.head_sha,inspector)===blob(directory,controller,inspector),
     'WITNESS_WORKFLOW');
-  const artifact=await nativeArchive({read,archive,phase:'WITNESS',run,now,jobName:witnessJob,
-    steps:['Verify and seal the exact Owner 467 source','Run actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f'],
+  const registration=scope==='custody-p001-source-registration';
+  const artifact=await nativeArchive({read,archive,phase:'WITNESS',run,now,jobName:witnessJob,registration,
+    steps:['Verify and seal the exact Owner 467 source',...(registration?['Verify fresh registration workflow receipt budget','Upload exact registration workflow receipt','Verify fresh registration Pages sample budget','Upload exact registration Pages sample','Verify fresh registration source report budget','Upload exact registration source report','Download exact registration workflow receipt','Download exact registration Pages sample','Download exact registration source report','Verify native registration artifact roundtrip bytes','Seal exact native registration artifact identities','Recheck fresh P001 source receipt budget before upload','Upload exact registration source witness']:['Run actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f'])],
     artifactName:'mac-prehost-evidence',member:'mac-prehost-evidence.json'});
   const witness=artifact.receipt;
   check(witness?.kind===witnessKind&&witness.productionAuthorized===false&&witness.scope===scope&&
@@ -720,9 +857,23 @@ async function verify(directory,controller,event,env){
   }else{
     check(witness.pair===null,'WITNESS_SCOPE');
   }
+  check(registration===Boolean(witness.registrationBudget),'REGISTRATION_BUDGET_REQUIRED');
+  let quota=null;
+  if(registration){
+    quota=verifyRegistrationBudget(witness.registrationBudget,subject,witness.observedAt);
+    for(const [kind,item] of Object.entries(artifact.registrationArtifacts)){
+      const {begun,done}=artifact.registrationUploadTimes[kind];
+      check(begun>=witness.observedAt&&done<=quota.expiresAt&&Date.parse(item.createdAt)>=begun&&Date.parse(item.createdAt)<=done,'REGISTRATION_QUOTA_ALLOCATION_TIME');
+    }
+    const {['source-witness']:nativeWitness,...actual}=artifact.registrationArtifacts;
+    check(nativeWitness.id===artifact.artifactId&&same(witness.registrationArtifacts,actual)&&digestShape.test(witness.registrationReportSha256??''),'REGISTRATION_ARTIFACT_BINDING');
+    await verifyRegistrationConsumer(read,subject,witness,env);
+    quota={...quota,runId,artifacts:actual,reportSha256:witness.registrationReportSha256};
+  }
   check(same(await readSubject({directory,token,draft:false,read,prior:subject}),subject)&&Date.now()<expires&&
     (witness.pair===null||Date.now()<witness.pair.expires),'REVIEW_DRIFT');
-  appendFileSync(env.GITHUB_OUTPUT,'merge-sha='+subject.merge+'\nadmission-digest='+artifact.digest+'\n');
+  appendFileSync(env.GITHUB_OUTPUT,'merge-sha='+subject.merge+'\nadmission-digest='+artifact.digest+'\n'+
+    (quota?'registration-quota='+JSON.stringify(quota)+'\n':''));
 }
 
 async function localPreopen(directory,controller,head,read){
@@ -795,6 +946,7 @@ async function main(){
   setGlobalProxyFromEnv();
   const env=process.env, event=JSON.parse(readFileSync(env.GITHUB_EVENT_PATH,'utf8'));
   if(command==='issue')await issue(directory,event.inputs??{},env);
+  else if(command==='seal-registration')await sealRegistrationArtifacts(directory,env);
   else if(command==='verify')await verify(directory,controller,event,env);
   else check(false,'COMMAND');
 }
