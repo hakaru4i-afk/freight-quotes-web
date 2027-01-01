@@ -39,6 +39,11 @@ on:
       bootstrap_selection_artifact_id:
         description: "ID исходного артефакта этого PREPARE SELECTION"
         type: string
+      registration_budget:
+        description: "Только точная регистрация P001: свежие квоты GitHub, $0, SHA наблюдений"
+        type: string
+        required: false
+        default: ''
       bootstrap_selection_binding:
         description: "Для diagnostics на защищённой ветке — точный SHA контроллера. Для №624 — прежняя привязка паспорта."
         type: string
@@ -131,7 +136,155 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node "$GITHUB_WORKSPACE/owner467-source-witness/scripts/release/mac-owner467-source-admission.mjs" issue "$GITHUB_WORKSPACE/owner467-source-witness"
+      - name: Verify fresh registration workflow receipt budget
+        if: inputs.registration_budget != ''
+        run: |
+          node --input-type=module <<'JS'
+          import {readFileSync,statSync,readdirSync} from 'node:fs';
+          import {join} from 'node:path';
+          import {pathToFileURL} from 'node:url';
+          const {verifyRegistrationBudget,verifyRegistrationAllocation}=await import(pathToFileURL(join(process.env.GITHUB_WORKSPACE,'owner467-source-witness/scripts/release/mac-p001-registration-budget.mjs')));
+          const root=process.env.RUNNER_TEMP,receipt=JSON.parse(readFileSync(join(root,'mac-prehost-evidence.json'),'utf8'));
+          if(receipt.scope!=='custody-p001-source-registration')throw Error('P001_REGISTRATION_SCOPE');
+          const sizes=p=>statSync(p).isDirectory()?readdirSync(p).reduce((n,f)=>n+sizes(join(p,f)),0):statSync(p).size;
+          verifyRegistrationAllocation(verifyRegistrationBudget(receipt.registrationBudget,receipt.subject,receipt.observedAt),'runtime-receipt',sizes(join(root,'receipt.txt')));
+          JS
+      - name: Upload exact registration workflow receipt
+        timeout-minutes: 1
+        if: inputs.registration_budget != ''
+        id: registration-receipt
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: registration-runtime-receipt
+          path: ${{ runner.temp }}/receipt.txt
+          retention-days: 1
+          if-no-files-found: error
+      - name: Verify fresh registration Pages sample budget
+        if: inputs.registration_budget != ''
+        run: |
+          node --input-type=module <<'JS'
+          import {readFileSync,statSync,readdirSync} from 'node:fs';
+          import {join} from 'node:path';
+          import {pathToFileURL} from 'node:url';
+          const {verifyRegistrationBudget,verifyRegistrationAllocation}=await import(pathToFileURL(join(process.env.GITHUB_WORKSPACE,'owner467-source-witness/scripts/release/mac-p001-registration-budget.mjs')));
+          const root=process.env.RUNNER_TEMP,receipt=JSON.parse(readFileSync(join(root,'mac-prehost-evidence.json'),'utf8'));
+          if(receipt.scope!=='custody-p001-source-registration')throw Error('P001_REGISTRATION_SCOPE');
+          const sizes=p=>statSync(p).isDirectory()?readdirSync(p).reduce((n,f)=>n+sizes(join(p,f)),0):statSync(p).size;
+          verifyRegistrationAllocation(verifyRegistrationBudget(receipt.registrationBudget,receipt.subject,receipt.observedAt),'runtime-pages',sizes(join(root,'sample-pages')));
+          JS
+      - name: Upload exact registration Pages sample
+        timeout-minutes: 1
+        if: inputs.registration_budget != ''
+        id: registration-pages
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
+        with:
+          name: registration-runtime-pages
+          path: ${{ runner.temp }}/sample-pages
+          retention-days: 1
+      - name: Verify fresh registration source report budget
+        if: inputs.registration_budget != ''
+        run: |
+          node --input-type=module <<'JS'
+          import {readFileSync,statSync,readdirSync} from 'node:fs';
+          import {join} from 'node:path';
+          import {pathToFileURL} from 'node:url';
+          const {verifyRegistrationBudget,verifyRegistrationAllocation}=await import(pathToFileURL(join(process.env.GITHUB_WORKSPACE,'owner467-source-witness/scripts/release/mac-p001-registration-budget.mjs')));
+          const root=process.env.RUNNER_TEMP,receipt=JSON.parse(readFileSync(join(root,'mac-prehost-evidence.json'),'utf8'));
+          if(receipt.scope!=='custody-p001-source-registration')throw Error('P001_REGISTRATION_SCOPE');
+          const sizes=p=>statSync(p).isDirectory()?readdirSync(p).reduce((n,f)=>n+sizes(join(p,f)),0):statSync(p).size;
+          verifyRegistrationAllocation(verifyRegistrationBudget(receipt.registrationBudget,receipt.subject,receipt.observedAt),'source-review-report',sizes(join(root,'production-source-inventory.json')));
+          JS
+      - name: Upload exact registration source report
+        timeout-minutes: 1
+        if: inputs.registration_budget != ''
+        id: registration-report
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: registration-source-report
+          path: ${{ runner.temp }}/production-source-inventory.json
+          retention-days: 1
+          if-no-files-found: error
+      - name: Download exact registration workflow receipt
+        if: inputs.registration_budget != ''
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          artifact-ids: ${{ steps.registration-receipt.outputs.artifact-id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.run_id }}
+          path: ${{ runner.temp }}/registration-readback/receipt
+      - name: Download exact registration Pages sample
+        if: inputs.registration_budget != ''
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          artifact-ids: ${{ steps.registration-pages.outputs.artifact_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.run_id }}
+          path: ${{ runner.temp }}/registration-readback/pages
+      - name: Download exact registration source report
+        if: inputs.registration_budget != ''
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          artifact-ids: ${{ steps.registration-report.outputs.artifact-id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.run_id }}
+          path: ${{ runner.temp }}/registration-readback/report
+      - name: Verify native registration artifact roundtrip bytes
+        if: inputs.registration_budget != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_VERIFY'
+          from pathlib import Path
+          import os,tarfile
+          root=Path(os.environ['RUNNER_TEMP']); rb=root/'registration-readback'
+          for d,name in [('receipt','receipt.txt'),('report','production-source-inventory.json')]:
+              assert sorted(p.relative_to(rb/d).as_posix() for p in (rb/d).rglob('*'))==[name]
+              assert (rb/d/name).read_bytes()==(root/name).read_bytes()
+          assert sorted(p.relative_to(rb/'pages').as_posix() for p in (rb/'pages').rglob('*'))==['artifact.tar']
+          with tarfile.open(rb/'pages/artifact.tar') as tar:
+              seen=set(); files=set()
+              for m in tar.getmembers():
+                  n=m.name.removeprefix('./').rstrip('/')
+                  assert n not in seen; seen.add(n)
+                  if m.isdir(): assert n in ('','.','test'); continue
+                  assert m.isfile() and n in ('index.html','test/index.html')
+                  assert tar.extractfile(m).read()==(root/'sample-pages'/n).read_bytes(); files.add(n)
+              assert files=={'index.html','test/index.html'}
+          PY_VERIFY
+      - name: Seal exact native registration artifact identities
+        if: inputs.registration_budget != ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REGISTRATION_RECEIPT_ID: ${{ steps.registration-receipt.outputs.artifact-id }}
+          REGISTRATION_PAGES_ID: ${{ steps.registration-pages.outputs.artifact_id }}
+          REGISTRATION_REPORT_ID: ${{ steps.registration-report.outputs.artifact-id }}
+        run: node "$GITHUB_WORKSPACE/owner467-source-witness/scripts/release/mac-owner467-source-admission.mjs" seal-registration "$GITHUB_WORKSPACE/owner467-source-witness"
+      - name: Recheck fresh P001 source receipt budget before upload
+        if: inputs.registration_budget != ''
+        run: |
+          node --input-type=module <<'JS'
+          import {readFileSync,statSync} from 'node:fs';
+          import {join} from 'node:path';
+          import {pathToFileURL} from 'node:url';
+          const {verifyRegistrationBudget,verifyRegistrationAllocation}=await import(pathToFileURL(join(process.env.GITHUB_WORKSPACE,'owner467-source-witness/scripts/release/mac-p001-registration-budget.mjs')));
+          const path=join(process.env.RUNNER_TEMP,'mac-prehost-evidence.json'),receipt=JSON.parse(readFileSync(path,'utf8'));
+          if(receipt.scope!=='custody-p001-source-registration')throw Error('P001_REGISTRATION_SCOPE');
+          verifyRegistrationAllocation(verifyRegistrationBudget(receipt.registrationBudget,receipt.subject,receipt.observedAt),'source-witness',statSync(path).size);
+          JS
+      - name: Upload exact registration source witness
+        timeout-minutes: 1
+        if: inputs.registration_budget != ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: mac-prehost-evidence
+          path: ${{ runner.temp }}/mac-prehost-evidence.json
+          retention-days: 1
+          if-no-files-found: error
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: inputs.registration_budget == ''
         with:
           name: mac-prehost-evidence
           path: ${{ runner.temp }}/mac-prehost-evidence.json
@@ -139,7 +292,15 @@ jobs:
           if-no-files-found: error
       - name: Remove the local source witness
         if: always()
-        run: rm -f -- "$RUNNER_TEMP/mac-prehost-evidence.json"
+        env:
+          REGISTRATION_REQUESTED: ${{ inputs.registration_budget != '' }}
+        run: |
+          rm -f -- "$RUNNER_TEMP/mac-prehost-evidence.json"
+          if [[ "$REGISTRATION_REQUESTED" == true ]]; then
+            rm -f -- "$RUNNER_TEMP/receipt.txt" "$RUNNER_TEMP/production-source-inventory.json" "$RUNNER_TEMP/sample-pages/index.html" "$RUNNER_TEMP/sample-pages/test/index.html" "$RUNNER_TEMP/sample-pages/.hidden"
+            rmdir "$RUNNER_TEMP/sample-pages/test" "$RUNNER_TEMP/sample-pages" 2>/dev/null || true
+            rm -rf -- "$RUNNER_TEMP/registration-readback"
+          fi
   diagnostics:
     if: github.ref == 'refs/heads/main' && inputs.mode == 'diagnostics'
     runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
