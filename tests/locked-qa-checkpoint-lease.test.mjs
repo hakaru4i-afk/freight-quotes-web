@@ -125,7 +125,9 @@ test('workflow keeps one release mutex, adds no dispatch mode or secret to Pages
   const holder=src.match(/\n  checkpoint-lease:\n([\s\S]+?)\n  prepare:/)[1];
   assert.match(holder,/inputs.confirmation == 'RECONCILE QA CHECKPOINT'/);
   assert.match(holder,/PGSSLMODE: verify-full/);
-  assert.doesNotMatch(holder,/\bneeds:|pages: write|id-token: write|SUPABASE_ACCESS_TOKEN/);
+  assert.match(holder,/^    needs: mac-prehost-admission$/m);
+  assert.match(holder,/^    if: needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != '' && /m);
+  assert.doesNotMatch(holder,/pages: write|id-token: write|SUPABASE_ACCESS_TOKEN/);
   const deploy=src.match(/\n  deploy:\n([\s\S]+?)\n  verify:/)[1];
   assert.doesNotMatch(deploy,/FQ_STAGING_QA_LOCK_PASSWORD|SUPABASE_ACCESS_TOKEN/);
   assert.match(src,/node --test[^\n]*tests\/locked-qa-checkpoint-lease.test.mjs/);

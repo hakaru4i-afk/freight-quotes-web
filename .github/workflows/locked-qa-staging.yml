@@ -94,7 +94,11 @@ concurrency:
   cancel-in-progress: false
 jobs:
   mac-prehost-admission:
+    # The retained Owner467 source-only PR uses the exact Mac quick-pr receipt.
+    # Its static staging contract tests run in the gated Mac quick check below; no live inventory here.
     if: >-
+      !(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+        github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2') &&
       (github.event_name != 'pull_request' || github.event.pull_request.number != 624 || github.event.action == 'ready_for_review') && (
       github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' &&
       github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&

@@ -24,6 +24,7 @@ const backendPins=Object.freeze({
 const controllerFiles=[
   '.github/workflows/mac-prehost-admission.yml',inspector,pairWorkflow,
   'scripts/release/mac-owner467-source-admission.mjs','scripts/release/mac-owner467-pair-selection.mjs',
+  'tests/locked-qa-checkpoint-lease.test.mjs','tests/locked-qa-package.test.mjs','tests/locked-qa-pages-rollback.test.mjs',
 ];
 const callerFiles=[
   '.github/actions-runtime-lock.json',

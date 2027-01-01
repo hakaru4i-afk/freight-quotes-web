@@ -202,7 +202,20 @@ test('backend receipt CLI terminates successfully and binds a fresh report witho
 test('locked staging and portable evidence use independent hosted Linux runners without relaxing release proof',()=>{
  const read=name=>readFileSync(new URL('../.github/workflows/'+name,import.meta.url),'utf8');
  const staging=read('locked-qa-staging.yml'), backend=read('locked-backend-regression.yml'), frontend=read('release-stabilization.yml');
- for(const source of [staging,backend,frontend]){
+ const pair=staging.match(/^  prepare-owner467-selection:\n([\s\S]*?)(?=^  checkpoint-lease:)/m);
+ assert.ok(pair,'Git-only source selection is present');
+ assert.match(pair[1],/runs-on: \[self-hosted, macOS, ARM64, freight-mac-qa\]/);
+ assert.match(pair[1],/github\.ref == 'refs\/heads\/main' && github\.ref_protected/);
+ assert.match(pair[1],/inputs\.confirmation == 'PREPARE SELECTION'/);
+ assert.match(pair[1],/inputs\.selection_commit == '5ea7f1904880d9a92403bd22b23412d1862e28ed'/);
+ assert.match(pair[1],/deployment: false/);
+ assert.match(pair[1],/Verify exact protected Git-only pair/);
+ assert.doesNotMatch(pair[1],/contents: write|pages: write|id-token: write|deploy-pages|SUPABASE_ACCESS_TOKEN/);
+ const sourceGate=staging.match(/^  mac-prehost-admission:\n([\s\S]*?)(?=^  source-tests:)/m)?.[1]||'';
+ assert.match(sourceGate,/!\(github\.event_name == 'pull_request' && github\.event\.pull_request\.number != 624 &&\s*github\.event\.pull_request\.head\.repo\.id == 1437417858 && github\.head_ref == 'draft\/owner-intake-existing-broker-v2'\)/);
+ const quick=read('pr-quick-checks.yml');
+ assert.match(quick,/Verify remaining locked Staging source contracts for Owner 467 source-only admission[\s\S]*tests\/locked-qa-checkpoint-lease\.test\.mjs[\s\S]*tests\/mac-owner-single-staging\.test\.mjs/);
+ for(const source of [staging.replace(pair[0],''),backend,frontend]){
   assert.doesNotMatch(source,/runs-on:.*(?:self-hosted|macOS)/);
   assert.match(source,/runs-on: ubuntu-24\.04/);
  }
