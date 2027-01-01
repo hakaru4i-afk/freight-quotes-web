@@ -48,9 +48,9 @@ const guardedSmokeControllerFiles=[...guardedBaselineControllerFiles,guardedSmok
 // Independently approved, exact source-only adoption of existing ordinary
 // release control review. It authorizes no Staging/Production effects.
 const ordinaryBootstrapBase='6e5854098e6fd23506ef3526af44effca7eee014';
-const ordinaryReviewedHead='83d36a897607932033909f323b700a88fca353d1';
-const ordinaryReviewedTree='f7935241c78350c82be1225d788de2957a89ab4d';
-const ordinaryPriorController='75c15426096bf4e8974e5c0e23bc7da32faec4d0';
+const ordinaryReviewedHead='5bdae2944b506f129a12b6991520c1dfd6624535';
+const ordinaryReviewedTree='96e66e667157ddb042fe289dd211ac974c29c577';
+const ordinaryPriorController='da64f5c1a937991cc13f5bd020dcfc594b637416';
 const ordinaryBootstrapFiles=[controllerPath,'.github/workflows/mac-prehost-admission.yml','scripts/release/mac-prehost-admission.mjs','scripts/release/mac-ordinary-ui-admission.mjs','scripts/release/locked-candidate-source-scope.mjs'];
 const ordinaryCallers=[
   '.github/actions-runtime-lock.json',
@@ -120,12 +120,15 @@ const repoIs=value=>value?.id===repoId&&value.full_name===repo;
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export const subjectDigest=subject=>createHash('sha256').update(JSON.stringify(subject)).digest('hex');
 const githubPath='/repos/'+repo;
-const transientCodes=new Set(['EAI_AGAIN','ECONNRESET']);
+// Known transient Node/Undici transport failures only. The existing bounded
+// retry applies to read-only GET requests including the response-body stream.
+const transientCodes=new Set(['EAI_AGAIN','ECONNRESET','ETIMEDOUT',
+  'UND_ERR_SOCKET','UND_ERR_CONNECT_TIMEOUT','UND_ERR_HEADERS_TIMEOUT','UND_ERR_BODY_TIMEOUT']);
 const safeError=(phase,detail)=>Error('OWNER467_SOURCE_'+phase+'_'+detail);
 
 function transientReadError(error) {
   for(let depth=0; depth<4&&error; depth++,error=error.cause) {
-    if(error.name==='TimeoutError')return 'TIMEOUT';
+    if(error.name==='TimeoutError'||error.name==='AbortError')return 'TIMEOUT';
     if(transientCodes.has(error.code))return error.code;
     // Fetch wraps transport failures in TypeError. Don't retry validation failures.
     if(error.name!=='TypeError')break;
