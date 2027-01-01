@@ -128,10 +128,13 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Verify and seal the exact Owner 467 source
+        id: exact-source
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node "$GITHUB_WORKSPACE/owner467-source-witness/scripts/release/mac-owner467-source-admission.mjs" issue "$GITHUB_WORKSPACE/owner467-source-witness"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      - name: Retain legacy source witness
+        if: steps.exact-source.outputs.registration-source-only != 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: mac-prehost-evidence
           path: ${{ runner.temp }}/mac-prehost-evidence.json
