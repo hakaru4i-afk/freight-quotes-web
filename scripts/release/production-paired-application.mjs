@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {manifestIdentity} from './a04-release-contract.mjs';
 import {contrastBlock, contrastFollowingStyle, reviewedVedChatBlobs, vedChat} from './production-paired-source-promotion.mjs';
 
 const divergence = 'DIVERGENT_ENVIRONMENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW';
@@ -149,7 +150,7 @@ function verifyReplacements(oldBytes, newBytes, replacements) {
   assert.ok(next !== text && applyEdits(text, edits) === next, 'PAIRED_APP_UNDECLARED_SOURCE_DELTA');
 }
 
-function cacheReferences(html, assets) {
+function cacheReferences(html, assets, prefix = './') {
   const references = new Map();
   // Verify cache keys only on the canonical tags used by the entrypoints.
   // Tag boundaries include quoted attributes and HTML tag-name delimiters.
@@ -157,7 +158,8 @@ function cacheReferences(html, assets) {
   const rawElements = new Set(['script', 'style', 'textarea', 'title', 'noscript', 'iframe', 'xmp', 'noembed', 'noframes', 'plaintext']);
   let raw = null;
   let templates = 0;
-  const url = String.raw`"\.\/([^"?]+)\?v=(${cacheTokenSource})(?:&[^"<>\s]+)?"`;
+  const assetUrl = prefix === '../' ? String.raw`\.\.\/` : String.raw`\.\/`;
+  const url = String.raw`"${assetUrl}([^"?]+)\?v=(${cacheTokenSource})(?:&[^"<>\s]+)?"`;
   const script = new RegExp(`^<script(?: type="module"| defer)? src=${url}(?: defer)?>`);
   const stylesheet = new RegExp(`^<link rel="stylesheet" href=${url}>`);
   for (const token of html.matchAll(tokens)) {
@@ -175,7 +177,7 @@ function cacheReferences(html, assets) {
     const cache = script.exec(markup) ?? stylesheet.exec(markup);
     if (!cache || !assets.has(cache[1])) continue;
     const [tag, asset, key] = cache;
-    const literal = `./${asset}?v=`;
+    const literal = `${prefix}${asset}?v=`;
     const start = token.index + tag.indexOf(literal) + literal.length;
     assert.ok(html.indexOf(literal) === start - literal.length &&
       html.indexOf(literal, start) === -1, 'PAIRED_APP_AMBIGUOUS_CACHE_REFERENCE');
@@ -284,4 +286,87 @@ export function reviewProtectedPairedApplication(before, after, readBlob, report
   }));
   const status = report.failures.length ? 'FAIL' : review.length ? 'BLOCKED_DIVERGENT_RUNTIME' : 'PASS_STALE_OR_MISSING_GUARD_ONLY';
   return {...report, review, status, promoted: [...report.promoted, ...promoted]};
+}
+
+const foregroundPair = {
+  frontendSha: 'a6aa829457c94f95654775dc3378a26b22757b9e',
+  backendSha: 'c7115d838505feae0421122c97033a9e29df4764',
+  baselineManifestSha256: '80392ab1afb04f770eadfdeeb02d069ffec2c949bb1324ec3c4be1019fbaa3e7',
+};
+const lateBid = 'late-bid-staging-3ff2c9ab03f5.js';
+const lateBidAlias = 'late-bid-staging.js';
+const stagingOnlyRefresh = [
+  'lw-pending-tasks-all-roles-20261109.js',
+  'owner-command-center-20261108.js',
+  'portal-release-status-20261117.js',
+];
+const foregroundAssetPins = [
+  ['late-bid-staging-3ff2c9ab03f5.js', '84de09ee3d3c5ab6adca5a45fe74ed9ed10b2217', 'affe7e6aa98030b76d8705b02ad7d28e3a660a32', 12],
+  ['test/late-bid-staging-3ff2c9ab03f5.js', '447b037d674dc38b2d2608a95a4e014501322ecf', 'c4b6c6210d1b7ee7e4585d7d836b5bc7edc7bc1c', 12],
+  ['test/lw-pending-tasks-all-roles-20261109.js', '00a87e924c73f29845e2732654c6085dfc48b3b9', '1c36a3a3295c2dd96f93e182c5f08bfb31f84cf6', 12],
+  ['test/owner-command-center-20261108.js', '0f6515776fa4eecce3ebd5e618e9bbefce867784', '7083a52fc1d0016bd69ca2e1766b8261ea4a341a', 12],
+  ['test/portal-release-status-20261117.js', '3b770509a95851023e2a4bbd81dd2f5c1da636a7', '6753f20d6a2d1e7f4db31b954b0e335fb96cca3c', 12],
+  ['test/portal-feedback-center-20261107.js', '06cb7c31995f55e19a41d8938f023b8a13fa45db', 'ed228eee586f1da66a14c949d308a33d6ebbd3e5', 12],
+];
+const foregroundFindings = new Map([
+  ['test/index.html', divergence],
+  [`test/${lateBid}`, divergence],
+  [`test/${lateBidAlias}`, 'MISSING_PRODUCTION_RUNTIME'],
+  ...stagingOnlyRefresh.map(asset => [`test/${asset}`, 'STALE_PRODUCTION_RUNTIME']),
+]);
+
+// Run after the independent exact-pair source contract and builder input checks.
+export function reviewProtectedForegroundSource(before, after, readBlob, report, {manifest, lock}) {
+  if (lock.frontendSha !== foregroundPair.frontendSha || lock.backendSha !== foregroundPair.backendSha) return report;
+  assert.equal(manifestIdentity(manifest), foregroundPair.baselineManifestSha256, 'FOREGROUND_BASELINE_MANIFEST_MISMATCH');
+  const caches = new Map([['', new Map()], ['test/', new Map()]]);
+  verifyReviewedAssets(before, after, readBlob, foregroundAssetPins, caches, 'FOREGROUND_SOURCE_BLOB_MISMATCH');
+
+  const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+  for (const asset of [lateBid, ...stagingOnlyRefresh]) {
+    assert.equal(sha256(readGitFile(before, asset, readBlob).bytes), manifest.assets[asset], 'FOREGROUND_LIVE_ROOT_MISMATCH');
+  }
+  for (const asset of stagingOnlyRefresh) {
+    assert.equal(after.get(asset), before.get(asset), 'FOREGROUND_ROOT_SIDECAR_CHANGED');
+  }
+  for (const [prefix, assets] of caches) {
+    verifyCaches(readGitFile(before, `${prefix}index.html`, readBlob).bytes,
+      readGitFile(after, `${prefix}index.html`, readBlob).bytes, assets, false);
+  }
+
+  const manual = utf8(readGitFile(after, 'test/manual/index.html', readBlob).bytes);
+  const manualAssets = new Map(caches.get('test/'));
+  manualAssets.delete('portal-release-status-20261117.js');
+  for (const [asset, {key}] of cacheReferences(manual, manualAssets, '../')) {
+    assert.equal(key, manualAssets.get(asset).newBlob.slice(0, 12), 'FOREGROUND_MANUAL_CACHE_MISMATCH');
+  }
+  for (const entrypoint of ['index.html', 'test/index.html', 'test/manual/index.html']) {
+    assert.ok(!utf8(readGitFile(after, entrypoint, readBlob).bytes).includes(lateBidAlias), 'FOREGROUND_ALIAS_REFERENCED');
+  }
+
+  assert.ok(!before.has(lateBidAlias) && !after.has(lateBidAlias), 'FOREGROUND_ALIAS_OUTSIDE_STAGING');
+  const alias = readGitFile(after, `test/${lateBidAlias}`, readBlob);
+  const served = readGitFile(after, `test/${lateBid}`, readBlob);
+  assert.equal(alias.blobSha, served.blobSha, 'FOREGROUND_ALIAS_BYTES_MISMATCH');
+  const buildInfo = JSON.parse(utf8(readGitFile(after, 'test/build-info.json', readBlob).bytes));
+  const stagingManifest = JSON.parse(utf8(readGitFile(after, 'test/staging-manifest.json', readBlob).bytes));
+  const digest = sha256(served.bytes);
+  assert.equal(buildInfo.lateBidUiScript, lateBid, 'FOREGROUND_ALIAS_ASSET_MISMATCH');
+  assert.equal(buildInfo.lateBidUiSha, served.blobSha, 'FOREGROUND_ALIAS_GIT_MISMATCH');
+  assert.equal(buildInfo.currentAssetSha256[lateBid], digest, 'FOREGROUND_ALIAS_HASH_MISMATCH');
+  assert.deepEqual(buildInfo.task2.frontendCandidateComponents[lateBidAlias], {gitBlob: served.blobSha, sha256: digest},
+    'FOREGROUND_ALIAS_COMPONENT_MISMATCH');
+  for (const asset of [lateBid, lateBidAlias]) {
+    assert.equal(stagingManifest.assetHashes[`test/${asset}`], digest, 'FOREGROUND_ALIAS_MANIFEST_MISMATCH');
+  }
+
+  const eligible = ({path, root, reason}) => foregroundFindings.has(path) &&
+    foregroundFindings.get(path) === reason && root === path.slice('test/'.length);
+  const failures = report.failures.filter(finding => !eligible(finding));
+  const review = report.review.filter(finding => !eligible(finding));
+  const promoted = [...report.failures, ...report.review].filter(eligible).map(({path, root}) => ({
+    path, root, mode: 'verified-foreground-environment-source',
+  }));
+  const status = failures.length ? 'FAIL' : review.length ? 'BLOCKED_DIVERGENT_RUNTIME' : 'PASS_STALE_OR_MISSING_GUARD_ONLY';
+  return {...report, failures, review, status, promoted: [...report.promoted, ...promoted]};
 }

@@ -1,6 +1,6 @@
 # Stage 12 exact source registration — pending protected admission
 
-This is a non-runtime provenance record only. The development tree is preserved except for this record. Ancestors retained by this integration are not blanket approvals. The selected source paths below are proposed for independent exact-source admission; the existing protected candidate preparation, lock, QA, release, and fresh backup gates remain mandatory. No deployment or production authorization is issued.
+This provenance record documents source selection for independent review. The branch also includes the exact-pair promotion checks for the current candidate. Ancestors retained by this integration are not blanket approvals. The selected source paths below are proposed for independent exact-source admission; the existing protected candidate preparation, lock, QA, release, and fresh backup gates remain mandatory. No deployment or production authorization is issued.
 
 ```json
 {
@@ -556,3 +556,66 @@ Full source review, production promotion and the mandatory checks must be verifi
 on the resulting pair before publication.
 [Protected Staging attestation](https://github.com/hakaru4i-afk/freight-quotes-web/actions/runs/52392220676)
 · [Historical isolated E2E](https://github.com/hakaru4i-afk/freight-quotes-web/actions/runs/52513608247)
+
+## Earlier candidate based on the published SH92 Frontend
+
+The earlier candidate is `df37acc9dc9b9142f94143f4f7e988051cf1145d` with tree
+`72b332db7ebdcf4703e0ebd58884289ee6bdb331`. Its sole parent is the Frontend commit
+served by SH92, `fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a`.
+[Candidate source diff](https://github.com/hakaru4i-afk/freight-quotes-web/compare/fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a...df37acc9dc9b9142f94143f4f7e988051cf1145d)
+
+The delta keeps SH92's on-demand refresh behavior and removes the remaining
+periodic requests from the Staging sidecars and Manual access monitor. It carries
+the reviewed scoring logic and Owner classification flow. Manual Staging retains
+the deadline-only handoff where its canonical API supports that contract.
+
+Local validation passed 22 focused tests, including access denial and session
+revocation. The protected packager's offline Manual source check passed against
+the complete candidate Pages inventory. The integration branch retains the exact
+candidate and adds this provenance entry to the development tree. The candidate
+still requires independent source selection and acceptance as a new pair.
+
+## Earlier SH92-based candidate with foreground late-bid actions
+
+Commit `cbf3fb61fac25519268758dd1fbf15f766a181f5`, tree
+`a0328de808151f14b494b0e9fed72208abc3c6ec`, supersedes the earlier SH92 candidate.
+Its sole parent is the published SH92 Frontend commit
+`fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a`.
+[Candidate source diff](https://github.com/hakaru4i-afk/freight-quotes-web/compare/fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a...cbf3fb61fac25519268758dd1fbf15f766a181f5)
+
+The candidate keeps periodic requests removed and repairs the manual Start,
+Cancel and Owner Resolve controls for late bids. A successful write replaces a
+pending read with one bounded readback. The rendered controls require the same
+order and user context as the loaded data. Incomplete acknowledgments and failed
+readback require a successful manual refresh before another write.
+
+Twenty-four focused tests exercised the three page entrypoints locally with a
+simulated API. All five Staging asset contract tests passed. The protected
+packager checked the offline Manual source layout across 903 Pages assets.
+Independent selection of the exact Frontend and Backend and protected Staging
+acceptance are pending.
+
+## Current SH92-based candidate for independent review
+
+Frontend `a6aa829457c94f95654775dc3378a26b22757b9e`, tree
+`a9499274de6661b6038757b4eff7911a9592cbac`, supersedes the earlier candidate
+`cbf3fb61fac25519268758dd1fbf15f766a181f5`. Its sole parent is the published SH92
+Frontend `fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a`. The proposed Backend is
+`c7115d838505feae0421122c97033a9e29df4764`.
+[Candidate source diff](https://github.com/hakaru4i-afk/freight-quotes-web/compare/fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a...a6aa829457c94f95654775dc3378a26b22757b9e)
+
+Staging checks the release version after an explicit user action. A late-bid
+acknowledgment is read back even if the form is temporarily detached. The same
+view can reuse its verified state after replacement. An unconfirmed write
+requires an explicit refresh before the next write. The local suite passed 45
+checks. The Manual source layout passed across 903 packaged source assets.
+
+The proposed promotion check runs after the independent source contract and
+builder inventory checks. It binds the SH92 Production manifest, the exact
+candidate pair and the reviewed source blobs. It verifies the changed root and
+Staging cache keys, the Manual references, the Staging alias and the unchanged
+Production bytes for the three environment-specific sidecars. The offline
+replay accounted for six foreground differences and two Manual findings through
+its existing checker. Twelve boundary checks and 88 existing release checks
+passed. The real Staging attestation, package readback and production transition
+still require their respective evidence.

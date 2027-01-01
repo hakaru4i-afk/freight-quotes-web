@@ -10,7 +10,7 @@ import {readCurrentSite,readLock,sha40} from './locked-release.mjs';
 import {isP0,reviewP0Source} from './p0-carrier-promotion.mjs';
 import {requireReviewedBuilderInput,manifestIdentity} from './a04-release-contract.mjs';
 import {reviewPairedSourcePromotion} from './production-paired-source-promotion.mjs';
-import {reviewProtectedPairedApplication} from './production-paired-application.mjs';
+import {reviewProtectedForegroundSource,reviewProtectedPairedApplication} from './production-paired-application.mjs';
 import {readFiles,captureRoot} from './locked-pages-assets.mjs';
 import {reviewStagingHistoryDelta} from './a04-archive-proof.mjs';
 import {reviewFilterEntrypoints} from './a04-entrypoint-proof.mjs';
@@ -237,6 +237,7 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
       baselineFrontendSha:manifest.frontendSourceCommit,candidateFrontendSha:lock.frontendSha,
     });
     reviewed=reviewProtectedPairedApplication(before,after,readBlob,reviewed,pairedApplication);
+    reviewed=reviewProtectedForegroundSource(before,after,readBlob,reviewed,{manifest,lock});
     const report={...reviewed,fullSource,reviewedRootOnlyChanges:rootOnlyFailures};
     console.log(JSON.stringify({live:manifest.businessVersion,baseline:manifest.frontendSourceCommit,candidate:lock.frontendSha,...report},null,2));
     if(report.failures.length)throw Error('PRODUCTION_PROMOTION_INCOMPLETE');
