@@ -38,7 +38,7 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
-    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@52dd3494f3634841e760ffda09553f65f86e7e7d
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@eb3193a79c23beb95c9358586632b425dbeeb51f
     with:
       surface: quick-pr
       budget-profile: quick-pr
@@ -72,6 +72,24 @@ jobs:
         with:
           ref: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
           persist-credentials: false
+      - name: Ensure exact complete Mac test working tree
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        env:
+          EXPECTED_MERGE: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_MERGE"
+          if test "$(git config --bool --get core.sparseCheckout || true)" = true || git ls-files -t | awk '$1=="S"{found=1} END{exit !found}'; then
+            git sparse-checkout disable
+            git config --local core.sparseCheckout false
+            git config --local core.sparseCheckoutCone false
+            git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
+            git ls-files -z | git update-index --no-skip-worktree -z --stdin
+          fi
+          git ls-files -t | awk '$1=="S"{bad=1} END{exit(bad?1:0)}'
+          git diff --quiet --ignore-submodules -- .
+          test "$(git rev-parse HEAD)" = "$EXPECTED_MERGE"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
@@ -114,6 +132,24 @@ jobs:
           ref: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Ensure exact complete Mac test working tree
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        env:
+          EXPECTED_MERGE: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_MERGE"
+          if test "$(git config --bool --get core.sparseCheckout || true)" = true || git ls-files -t | awk '$1=="S"{found=1} END{exit !found}'; then
+            git sparse-checkout disable
+            git config --local core.sparseCheckout false
+            git config --local core.sparseCheckoutCone false
+            git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
+            git ls-files -z | git update-index --no-skip-worktree -z --stdin
+          fi
+          git ls-files -t | awk '$1=="S"{bad=1} END{exit(bad?1:0)}'
+          git diff --quiet --ignore-submodules -- .
+          test "$(git rev-parse HEAD)" = "$EXPECTED_MERGE"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
@@ -364,6 +400,24 @@ jobs:
           ref: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Ensure exact complete Mac test working tree
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        env:
+          EXPECTED_MERGE: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_MERGE"
+          if test "$(git config --bool --get core.sparseCheckout || true)" = true || git ls-files -t | awk '$1=="S"{found=1} END{exit !found}'; then
+            git sparse-checkout disable
+            git config --local core.sparseCheckout false
+            git config --local core.sparseCheckoutCone false
+            git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
+            git ls-files -z | git update-index --no-skip-worktree -z --stdin
+          fi
+          git ls-files -t | awk '$1=="S"{bad=1} END{exit(bad?1:0)}'
+          git diff --quiet --ignore-submodules -- .
+          test "$(git rev-parse HEAD)" = "$EXPECTED_MERGE"
       - name: Identify changes to browser fixtures
         id: changed
         env:
