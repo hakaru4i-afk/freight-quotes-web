@@ -17,13 +17,18 @@ import {verifyFrontendStaging} from './locked-release-pages.mjs';
 import {verifyExpectedDeployment} from './locked-qa-provenance.mjs';
 import {requireReviewedBuilderInput} from './a04-release-contract.mjs';
 import {tree} from './production-promotion-audit.mjs';
-import {assertCandidateRuntimeScope,assertCandidateSourceScope} from './locked-candidate-source-scope.mjs';
+import {assertCandidateRuntimeScope,assertCandidateSourceScope,assertUnchangedSh92Backend,assertUnchangedSh92QaReadback} from './locked-candidate-source-scope.mjs';
 
 import {requiresRfqSchema,reviewedRfqSql,validateRfqStagingContext} from './locked-rfq-schema.mjs';
 
 import {requiresFqR01Schema,validateFqR01Staging} from './locked-qa-fq-r01-schema.mjs';
 
 const manifestName='production-release-manifest.json';
+function assertStagingBackend(source,lock){
+ if(isFrontendOnly(lock)&&lock.frontendSha==='e30df3503b8ec6d5c80009e3351059d057d12ca9')
+  return assertUnchangedSh92Backend(source,lock);
+ return assertCandidateSourceScope(source,lock.backendSha,'backend');
+}
 export async function packageStage(candidate,out,receipt,lock){
  checkoutSha(candidate,lock.frontendSha,{cleanPath:'test'});
  assertCandidateSourceScope(candidate,lock.frontendSha,'frontend');
@@ -100,7 +105,7 @@ export async function deployQa(api,lock,proof,token,snapshot,origin){
 
 async function planQaRollback(source,api,snapshotFile,pages,lock,env){
  requireCheck(requiresQaStagingRollback(lock),'QA_ROLLBACK_PAIR_REQUIRED');
- assertCandidateSourceScope(source,lock.backendSha,'backend');
+ assertStagingBackend(source,lock);
  const proof=isFrontendOnly(lock) ? existingQaPackage(source,lock) : buildQaApi(source,api,lock);
  const token=env.SUPABASE_ACCESS_TOKEN;
  requireCheck(token,'QA_PROVIDER_CREDENTIAL_REQUIRED');
@@ -112,8 +117,13 @@ async function planQaRollback(source,api,snapshotFile,pages,lock,env){
    digest(Buffer.from(snapshot.files['deno.json'],'base64'))===proof.configSha256,
    'QA_UNCHANGED_API_DRIFT');
  }
- assertQaFallbackRuntimeScope(snapshot);
- assertCandidateSourceScope(source,snapshot.health.backendSha,'backend');
+ if(isFrontendOnly(lock)&&lock.frontendSha==='e30df3503b8ec6d5c80009e3351059d057d12ca9'){
+  assertUnchangedSh92QaReadback(snapshot,lock);
+  assertUnchangedSh92Backend(source,lock);
+ }else{
+  assertQaFallbackRuntimeScope(snapshot);
+  assertCandidateSourceScope(source,snapshot.health.backendSha,'backend');
+ }
  snapshot.pages=await captureQaPages(snapshot);
  if (isFrontendOnly(lock)) {
   const baseline=await readCurrentSite();
@@ -133,7 +143,7 @@ async function planQaRollback(source,api,snapshotFile,pages,lock,env){
 }
 
 async function prepareStagingApi(source,api,receipt,lock,env,snapshotFile) {
- assertCandidateSourceScope(source,lock.backendSha,'backend');
+ assertStagingBackend(source,lock);
  const rfqRequired=requiresRfqSchema(source),fqR01Required=requiresFqR01Schema(source);
  if(fqR01Required)validateFqR01Staging(source,lock,env);
  if(rfqRequired){validateRfqStagingContext(lock,env);reviewedRfqSql(source,'staging');}
@@ -168,7 +178,7 @@ function writeStagingPair(frontend,pages,receipt,lock) {
 
 async function verifyStagingApi(frontend,source,receipt,output,lock,env) {
  assertCandidateSourceScope(frontend,lock.frontendSha,'frontend');
- assertCandidateSourceScope(source,lock.backendSha,'backend');
+ assertStagingBackend(source,lock);
  const build=readJson(receipt);
  const run=runReceipt(lock,'qa-staging');
  requireCheck(Object.entries(run).every(([key,value])=>build[key]===value),'QA_STAGING_BUILD_ATTEMPT_MISMATCH');
@@ -185,7 +195,7 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
   checkoutSha(a,lock.backendSha,{ancestor:true,cleanPath:'src'});
   requireCheck(b,'CANDIDATE_SCOPE_FRONTEND_REQUIRED');
   checkoutSha(b,lock.frontendSha,{cleanPath:'test'});
-  assertCandidateSourceScope(a,lock.backendSha,'backend');
+  assertStagingBackend(a,lock);
   assertCandidateSourceScope(b,lock.frontendSha,'frontend');
   const baseline=await readCurrentSite();
   if (isFrontendOnly(lock)) {

@@ -3,7 +3,7 @@ import {appendFileSync, readFileSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {digest, qaProject, qaRun, sha40, sha64, validateLock, web} from './locked-release.mjs';
-import {assertCandidateSourceScope} from './locked-candidate-source-scope.mjs';
+import {assertCandidateSourceScope,assertUnchangedSh92Backend} from './locked-candidate-source-scope.mjs';
 import {readFiles, stagingFiles} from './locked-pages-assets.mjs';
 import {readOwner467CustodyStagingLock,readOwnerSingleIntakeLock, readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
 import {owner472AdmissionInputs, parseOwner472Budget, issueOwner472MacEvidence} from './mac-owner472-admission.mjs';
@@ -182,7 +182,7 @@ function verifySelectedLock(control, lock, invocation, env, inputs) {
   check(selected.frontendSha===lock.frontendSha && selected.backendSha===lock.backendSha,'LOCK_CHANGED');
 }
 
-function gitInventory(sources, lock, invocation, policy) {
+function gitInventory(sources, lock, invocation, policy, ordinaryPlan=null) {
   const {control, frontend, backend}=sources;
   check(git(control,'rev-parse','HEAD')===invocation.checkout,'CONTROL_CHECKOUT');
   git(control,'merge-base','--is-ancestor',lock.frontendSha,'refs/remotes/origin/main');
@@ -193,7 +193,8 @@ function gitInventory(sources, lock, invocation, policy) {
     !git(backend,'status','--porcelain','--untracked-files=all'),'BACKEND_CHECKOUT');
   const scope={excludeSla2027:!sameSource(policy.approvedSlaPair,lock)};
   const feTree=assertCandidateSourceScope(frontend,lock.frontendSha,'frontend',scope);
-  const beTree=assertCandidateSourceScope(backend,lock.backendSha,'backend',scope);
+  const beTree=ordinaryPlan&&lock.frontendSha==='e30df3503b8ec6d5c80009e3351059d057d12ca9'
+    ?assertUnchangedSh92Backend(backend,lock,ordinaryPlan):assertCandidateSourceScope(backend,lock.backendSha,'backend',scope);
   if(invocation.kind==='pull_request') {
     const parents=git(control,'show','-s','--format=%P',invocation.executionSha);
     check(parents===invocation.checkout+' '+invocation.head,'PR_MERGE_PARENTAGE');
@@ -423,13 +424,13 @@ export async function runMacAdmission({phase,surface,profile,control,frontend,ba
     await verifyNativeSource({control,invocation,policy,event,token:env.GITHUB_TOKEN});
     if(policy.ordinaryUi&&event.inputs?.ordinary_ui_budget) {
       const lock=readQaStagingLock({},control);
-      resolveOrdinaryUi({control,lock,invocation,policy,inputs:event.inputs});
+      const {plan}=resolveOrdinaryUi({control,lock,invocation,policy,inputs:event.inputs});
       if(phase==='resolve'){
         appendFileSync(env.GITHUB_OUTPUT,`frontend=${lock.frontendSha}\nbackend=${lock.backendSha}\nordinaryUi=true\n`);
         return;
       }
       check(phase==='verify'&&env.RUNNER_TEMP,'PHASE');
-      const source=gitInventory({control,frontend,backend},lock,invocation,policy);
+      const source=gitInventory({control,frontend,backend},lock,invocation,policy,plan);
       const evidence=await attestOrdinaryUi({control,frontend,backend,lock,invocation,policy,inputs:event.inputs,source,env});
       // The same protected Mac is the live issuer, not the PR or an arbitrary
       // detached artifact. Revalidate current run and protected source after readback.
