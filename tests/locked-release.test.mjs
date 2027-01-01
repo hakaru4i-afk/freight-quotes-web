@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import './locked-backup-inventory.test.mjs';
+import {ordinaryControlFixture} from './helpers/ordinary-control-fixture.mjs';
 import {spawnSync} from 'node:child_process';
 import {mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {delimiter, join} from 'node:path';
@@ -115,7 +116,7 @@ test('backup preflight checks exact publication source and reports only a fixed 
   const directory = mkdtempSync(join(tmpdir(), 'backup-preflight-'));
   t.after(() => rmSync(directory, {recursive: true, force: true}));
   const credential = 'SYNTHETIC_BACKUP_CREDENTIAL';
-  writeFileSync(join(directory, 'release-lock.json'), JSON.stringify(lock));
+  const controlSha=ordinaryControlFixture(directory,lock);
   writeFileSync(join(directory, 'gh'), `#!/usr/bin/env node
 const path = process.argv[3];
 const handler = 'src/transport-application/owner-register-execution.ts';
@@ -143,7 +144,7 @@ if (phase !== process.env.FIXTURE_BACKUP_PHASE) {
   const invoke = (phase, failure, token = credential, command = 'backup', sourceEnv = {}) =>
     spawnSync(process.execPath, [script, command], {
     cwd: directory, encoding: 'utf8', env: {...process.env, PATH: directory + delimiter + process.env.PATH,
-      BACKEND_RELEASE_TOKEN: token, GITHUB_RUN_ID: '100', GITHUB_OUTPUT: '',
+      BACKEND_RELEASE_TOKEN: token, GITHUB_RUN_ID: '100', GITHUB_SHA:controlSha, GITHUB_OUTPUT: '',
       FIXTURE_BACKUP_PHASE: phase, FIXTURE_BACKUP_FAILURE: failure, ...sourceEnv}
   });
   for (const [phase, failure, suffix] of [
@@ -630,12 +631,12 @@ test('direct production snapshot CLI exits successfully and preserves exact root
     return result.stdout.trim();
   };
   git('init','-q'); git('add','.'); git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture');
-  writeFileSync(join(dir,'release-lock.json'),JSON.stringify({frontendSha:git('rev-parse','HEAD'),backendSha:lock.backendSha}));
+  const controlSha=ordinaryControlFixture(dir,{frontendSha:git('rev-parse','HEAD'),backendSha:lock.backendSha});
   const preload = 'globalThis.fetch = async url => { const root = ' + JSON.stringify(root) +
     '; const name = new URL(url).pathname.split("/freight-quotes-web/")[1]; return Object.hasOwn(root,name) ? new Response(root[name]) : new Response("",{status:404}); };';
   const script = fileURLToPath(new URL('../scripts/release/locked-release-pages.mjs',import.meta.url));
   const result = spawnSync(process.execPath,['--import','data:text/javascript,'+encodeURIComponent(preload),script,'snapshot',candidate,out],
-    {cwd:dir,encoding:'utf8',timeout:15000});
+    {cwd:dir,encoding:'utf8',timeout:15000,env:{...process.env,GITHUB_SHA:controlSha}});
   assert.equal(result.status,0,result.stderr || String(result.error));
   assert.equal(readFileSync(join(out,'app.js'),'utf8'),root['app.js']);
   assert.equal(readFileSync(join(out,'production-release-manifest.json'),'utf8'),root['production-release-manifest.json']);
@@ -1006,7 +1007,16 @@ test('manual release form retains exact approval and compacts three optional evi
  const w=readFileSync('.github/workflows/owner-portal-release.yml','utf8');
  const header=w.split('\npermissions:')[0];
  const inputs=[...header.matchAll(/^      ([a-z0-9_]+):/gm)].map(m=>m[1]);
- assert.deepEqual(inputs,['publish','approval','workflow_sha','evidence_run_ids','release_runner','backup_runner','task_id','request_id']);
+ assert.deepEqual(inputs,['ordinary_ui_budget','publish','approval','workflow_sha','evidence_run_ids','release_runner','backup_runner','task_id','request_id']);
+ assert.match(header,/^      ordinary_ui_budget:\n        description: [^\n]+\n        type: string\n        required: false\n        default: ''$/m);
+ // This optional declaration is consumed by the independently reviewed native
+ // Mac admission, and does not replace the exact release approval/lock.
+ const mac=readFileSync('scripts/release/mac-prehost-admission.mjs','utf8');
+ const ui=readFileSync('scripts/release/mac-ordinary-ui-admission.mjs','utf8');
+ assert.match(mac,/policy\.ordinaryUi&&event\.inputs\?\.ordinary_ui_budget/);
+ assert.match(ui,/verifyOrdinaryBudget\(inputs\.ordinary_ui_budget,lock,invocation/);
+ assert.match(ui,/readProtectedReview\(control,invocation\.checkout,lock\)/);
+ assert.match(w,/verify:\n    if: needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != ''/);
  assert.ok(w.includes('RELEASE_APPROVAL: ${{ inputs.approval }}'));
  assert.ok(w.includes('APPROVED_WORKFLOW_SHA: ${{ inputs.workflow_sha }}'));
  const block=w.match(/          if \[\[ -n "\$EVIDENCE_RUN_IDS" \]\]; then\n[\s\S]*?          fi\n(?=          receipt=)/)?.[0];

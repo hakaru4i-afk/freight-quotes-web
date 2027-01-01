@@ -4,6 +4,7 @@ import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {delimiter, join} from 'node:path';
 import {tmpdir} from 'node:os';
 import test from 'node:test';
+import {ordinaryControlFixture} from './helpers/ordinary-control-fixture.mjs';
 import {fileURLToPath} from 'node:url';
 
 const frontendSha='a'.repeat(40), backendSha='b'.repeat(40);
@@ -12,7 +13,7 @@ function runCase(t, mode){
  const dir=mkdtempSync(join(tmpdir(),'freight-backup-inventory-'));
  t.after(()=>rmSync(dir,{recursive:true,force:true}));
  const trace=join(dir,'trace.txt');
- writeFileSync(join(dir,'release-lock.json'),JSON.stringify({frontendSha,backendSha}));
+ const controlSha=ordinaryControlFixture(dir,{frontendSha,backendSha});
  writeFileSync(join(dir,'gh'),`#!/usr/bin/env node
 const fs=require('node:fs');
 const p=process.argv[3]; const mode=process.env.FIXTURE_MODE;
@@ -36,7 +37,7 @@ else process.exit(98);
 console.log(JSON.stringify(result));
 `,{mode:0o700});
  const r=spawnSync(process.execPath,[script,'backup'],{cwd:dir,encoding:'utf8',timeout:5000,
- env:{...process.env,PATH:dir+delimiter+process.env.PATH,GITHUB_RUN_ID:'700',BACKEND_RELEASE_TOKEN:'SYNTHETIC_TEST_VALUE',
+ env:{...process.env,PATH:dir+delimiter+process.env.PATH,GITHUB_RUN_ID:'700',GITHUB_SHA:controlSha,BACKEND_RELEASE_TOKEN:'SYNTHETIC_TEST_VALUE',
  RELEASE_BACKUP_RUNNER:'github',FIXTURE_MODE:mode,FIXTURE_TRACE:trace}});
  assert.equal(r.status,1,r.stderr||r.error?.message);
  return {stderr:r.stderr,requests:readFileSync(trace,'utf8').split('\n').filter(Boolean)};
