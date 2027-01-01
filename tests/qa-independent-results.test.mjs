@@ -219,14 +219,28 @@ test('manual diagnostics use one exclusive choice and preserve ordinary and Owne
  assert.ok(source.includes('UNKNOWN_QA_DIAGNOSTIC_MODE'));
  const dispatchInputs = [...header.matchAll(/^      ([a-z0-9_]+):/gm)].map(match => match[1]);
  assert.deepEqual(dispatchInputs, [
-  'initialize_standard_owner', 'qa_request', 'diagnostic_mode', 'source_run_id',
+  'ordinary_ui_budget', 'initialize_standard_owner', 'qa_request', 'diagnostic_mode', 'source_run_id',
   'second_run_id', 'broker_proof', 'owner_task_specs', 'owner_task_confirmation',
   'owner_task_deadline', 'owner_472_native_dispatch', 'owner_472_budget_evidence',
   'owner_472_ack_payload',
  ]);
  const jobs = source.slice(source.indexOf('\njobs:\n'));
  const usedInputs = new Set(Array.from(jobs.matchAll(/\binputs(?:\?\.|\.)([a-z_][a-z0-9_]*)\b/g), match => match[1]));
- assert.deepEqual([...usedInputs].sort(), [...dispatchInputs].sort());
+ // The optional ordinary budget is consumed only by the protected reusable
+ // Mac admission implementation from the original native event. It is not
+ // copied into a diagnostic/Owner task job environment.
+ assert.deepEqual([...usedInputs].sort(), dispatchInputs.filter(name=>name!=='ordinary_ui_budget').sort());
+ assert.match(header,/^      ordinary_ui_budget:\n        description: [^\n]+\n        type: string\n        required: false\n        default: ''$/m);
+ const mac=readFileSync('scripts/release/mac-prehost-admission.mjs','utf8');
+ const ui=readFileSync('scripts/release/mac-ordinary-ui-admission.mjs','utf8');
+ assert.match(mac,/policy\.ordinaryUi&&event\.inputs\?\.ordinary_ui_budget/);
+ assert.match(mac,/resolveOrdinaryUi\(\{control,lock,invocation,policy,inputs:event\.inputs\}\)/);
+ assert.match(ui,/invocation\.kind==='workflow_dispatch'&&invocation\.attempt===1/);
+ assert.match(ui,/!inputs\.guarded_baseline_receipt&&\(!inputs\.diagnostic_mode\|\|inputs\.diagnostic_mode==='none'\)/);
+ assert.match(ui,/!\[true,'true'\]\.includes\(inputs\.initialize_standard_owner\)/);
+ assert.match(ui,/verifyOrdinaryBudget\(inputs\.ordinary_ui_budget,lock,invocation/);
+ assert.ok(mac.indexOf('if (invocation.owner472)')<mac.indexOf('policy.ordinaryUi&&event.inputs?.ordinary_ui_budget'));
+ assert.ok(mac.indexOf('if (invocation.ownerSingleStaging)')<mac.indexOf('policy.ordinaryUi&&event.inputs?.ordinary_ui_budget'));
  assert.match(header, /^      owner_472_budget_evidence:\n        description: [^\n]+\n        type: string\n        default: ''$/m);
  const courierCondition = jobs.split('\n  isolated-owner-472-ack-courier:\n')[1]?.split('\n    runs-on:')[0];
  assert.match(courierCondition ?? '', /inputs\.owner_472_budget_evidence == ''/);

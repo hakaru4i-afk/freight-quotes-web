@@ -1,5 +1,6 @@
 // Protected selection only. No generated release receipts or publication.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {readFileSync,writeFileSync,mkdtempSync,rmSync,appendFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
@@ -21,6 +22,57 @@ const macAdmissionSha='ca3ca1f2e3af50a3a386ad7209e41e636fb30cf0';
 const macAdmissionRef=web+'/.github/workflows/mac-prehost-admission.yml@'+macAdmissionSha;
 const currentRetryAuxiliaryJobs=Object.freeze([...preOwner472RetryAuxiliaryJobs,
  'isolated-owner-472-ack-courier','isolated-owner-472-native-send',macAdmissionJob,macBootstrapJob].sort());
+const macSuccessorJob='mac-prehost-admission / Verify the exact Owner 467 PR on Mac';
+const macNativeSourceJob='mac-prehost-admission / Verify ordinary source on Mac';
+const nativeRetryAuxiliaryJobs=Object.freeze([...currentRetryAuxiliaryJobs,macSuccessorJob,macNativeSourceJob].sort());
+const gitRead=(sha,path)=>execFileSync('git',['--no-replace-objects','show',sha+':'+path],{maxBuffer:2*1024*1024});
+const gitAncestor=(a,b)=>{
+ try{execFileSync('git',['--no-replace-objects','merge-base','--is-ancestor',a,b],{stdio:'ignore'});return true;}
+ catch{return false;}
+};
+const blobSha=bytes=>createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
+const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+// Derive the modern admission contract from the exact protected workflow
+// revision, not a movable ref or a PR fixture. Keep the old pinned profile.
+export function reviewedMacRetryProfile(workflowSha,ref,{read=gitRead,ancestor=gitAncestor}={}){
+ try{
+  assert.ok(/^[a-f0-9]{40}$/.test(workflowSha)&&/^[a-f0-9]{40}$/.test(ref?.sha));
+  const workflowPath='.github/workflows/mac-prehost-admission.yml';
+  const exactRef=web+'/'+workflowPath+'@'+ref.sha;
+  assert.equal(ref.path,exactRef);
+  assert.ok(ancestor(workflowSha,'refs/remotes/origin/main')&&ancestor(ref.sha,workflowSha));
+  const caller=read(workflowSha,'.github/workflows/isolated-qa-oidc-browser.yml').toString('utf8');
+  const callerBlock=caller.split('\n  mac-prehost-admission:\n')[1]?.split(/^  [a-z][a-z0-9-]*:\s*$/m)[0];
+  assert.ok(callerBlock);
+  assert.deepEqual([...callerBlock.matchAll(/^    uses: (.+)$/gm)].map(m=>m[1]),[exactRef]);
+  assert.match(callerBlock,/^      surface: isolated-e2e$/m);
+  assert.match(callerBlock,/^      budget-profile: isolated-e2e$/m);
+  const callable=read(ref.sha,workflowPath);
+  const lock=JSON.parse(read(workflowSha,'.github/actions-runtime-lock.json'));
+  assert.deepEqual(lock[exactRef],{path:workflowPath,sha256:digest(callable)});
+  if(ref.path===macAdmissionRef&&ref.sha===macAdmissionSha)
+   return {jobs:currentRetryAuxiliaryJobs,steps:['Confirm the existing private Mac lane','Verify the exact source, readiness and budget evidence']};
+  const policy=JSON.parse(read(workflowSha,'release/reviewed-mac-prehost-admission.v1.json')).surfaces['isolated-e2e'];
+  const control='scripts/release/mac-prehost-admission.mjs';
+  assert.equal(policy.type,'native-live');assert.equal(policy.workflowBlob,blobSha(callable));
+  assert.equal(policy.sourceBlob,blobSha(read(ref.sha,control)));
+  assert.equal(policy.sourceBlob,blobSha(read(workflowSha,control)));
+  assert.deepEqual(policy.runner,{id:21,name:'freight-mac-web-qa'});
+  assert.equal(policy.jobName,'Verify the exact candidate before hosted jobs');
+  const text=callable.toString('utf8').split('\njobs:\n')[1];
+  const jobs=[...text.matchAll(/^  ([a-z][a-z0-9-]*):\n    name: ([^\n]+)$/gm)].map(m=>[m[1],m[2]]);
+  assert.deepEqual(jobs,[['bootstrap-review',macBootstrapJob.split(' / ')[1]],
+   ['successor-review',macSuccessorJob.split(' / ')[1]],['native-source',macNativeSourceJob.split(' / ')[1]],
+   ['admit',macAdmissionJob.split(' / ')[1]]]);
+  const admit=text.split('\n  admit:\n')[1];
+  assert.match(admit,/^    runs-on: \[self-hosted, macOS, ARM64, freight-mac-qa\]$/m);
+  assert.match(admit,/^    environment:\n      name: isolated-qa$/m);
+  const steps=['Confirm the existing private Mac lane','Resolve independently verified evidence for this invocation','Read the exact Frontend source as data','Read the exact Backend source as data','Verify the exact source, readiness and budget evidence'];
+  for(const name of steps)assert.equal(admit.split('      - name: '+name+'\n').length,2);
+  return {jobs:nativeRetryAuxiliaryJobs,steps};
+ }catch{throw Error('RETRY_MAC_ADMISSION_WORKFLOW');}
+}
+
 // The only reviewed cross-revision source with this exact five-job inventory.
 // All run metadata and every job are still bound below; verifyReuseGit,
 // runtime, receipt validation and freshness remain mandatory afterward.
@@ -30,7 +82,7 @@ const reviewedLogisticSource=run=>run?.id===51390245842&&run.run_attempt===1&&ru
 const reviewedStage12BudgetSource=run=>run?.id===52065995292&&run.run_attempt===1&&run.head_sha==='5c696890cee309684dc463a9566b9735cb866ac4'&&run.conclusion==='failure';
 const exactPairCheckpointSha='3b1634926ce8caa342cf838ad0436c23120d5567';
 const reviewedExactPairCheckpoint=run=>run?.id===52555818169&&run.run_attempt===1&&run.head_sha===exactPairCheckpointSha&&run.conclusion==='failure';
-export function selectRealQaJob(inventory,{run,workflowSha}={}){
+export function selectRealQaJob(inventory,{run,workflowSha,admissionSource}={}){
  assert.ok(Array.isArray(inventory.jobs),'RETRY_JOB_INVENTORY_INVALID');
  assert.equal(inventory.total_count,inventory.jobs.length,'RETRY_JOB_INVENTORY_INCOMPLETE');
  const real=inventory.jobs.filter(j=>j.name==='real-qa');
@@ -52,20 +104,23 @@ export function selectRealQaJob(inventory,{run,workflowSha}={}){
   assert.equal(run.status,'completed');assert.ok(['success','failure'].includes(run.conclusion),'RETRY_SOURCE_NOT_COMPLETED');
   const checkpointInventory=run.head_sha===exactPairCheckpointSha||run.head_sha===sh91QuotaCheckpointWorkflow;
   const needsAdmission=!reviewedSource&&!checkpointInventory;
-  const expectedAuxiliary=reviewedSource?reviewedRetryAuxiliaryJobs:checkpointInventory?preOwner472RetryAuxiliaryJobs:currentRetryAuxiliaryJobs;
-  assert.deepEqual(auxiliary.map(j=>j.name).sort(),expectedAuxiliary,'RETRY_CURRENT_JOB_INVENTORY_MISMATCH');
+  let profile;
   if(needsAdmission){
    const refs=run.referenced_workflows;
    assert.ok(run.workflow_id===418947981&&run.repository.id===1437417858&&run.head_repository.id===1437417858&&
-    run.actor.id===349383214&&run.triggering_actor.id===349383214&&Array.isArray(refs)&&refs.length===1&&
-    refs[0]?.path===macAdmissionRef&&refs[0]?.sha===macAdmissionSha,'RETRY_MAC_ADMISSION_WORKFLOW');
+    run.actor.id===349383214&&run.triggering_actor.id===349383214&&Array.isArray(refs)&&refs.length===1,'RETRY_MAC_ADMISSION_WORKFLOW');
+   profile=reviewedMacRetryProfile(workflowSha,refs[0],admissionSource);
+  }
+  const expectedAuxiliary=reviewedSource?reviewedRetryAuxiliaryJobs:checkpointInventory?preOwner472RetryAuxiliaryJobs:profile.jobs;
+  assert.deepEqual(auxiliary.map(j=>j.name).sort(),expectedAuxiliary,'RETRY_CURRENT_JOB_INVENTORY_MISMATCH');
+  if(needsAdmission){
    const admission=auxiliary.find(j=>j.name===macAdmissionJob);
    const verifiedStep=name=>{
     const matching=admission.steps?.filter(step=>step.name===name);
     return matching?.length===1&&matching[0].status==='completed'&&matching[0].conclusion==='success';
    };
    assert.ok(validId(admission.id)&&admission.runner_id===21&&admission.runner_name==='freight-mac-web-qa'&&
-    ['Confirm the existing private Mac lane','Verify the exact source, readiness and budget evidence'].every(verifiedStep),
+    profile.steps.every(verifiedStep),
     'RETRY_MAC_ADMISSION_PROOF');
   }
   for(const j of inventory.jobs){
