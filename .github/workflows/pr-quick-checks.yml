@@ -13,6 +13,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   mac-prehost-admission:
+    # Source-only Owner PR: one queued job at a time; keep independent lanes unchanged.
+    concurrency:
+      group: >-
+        ${{ (github.event_name == 'pull_request' && github.event.action == 'ready_for_review' && github.event.pull_request.number != 624 && github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2') && format('fq-owner467-sequential-{0}', github.sha) || format('fq-ci-independent-{0}-{1}-{2}', github.run_id, github.run_attempt, 'mac-prehost-admission') }}
+      queue: max
     if: >-
       github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' &&
       github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
@@ -33,11 +38,16 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
-    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@f8bf14ac785aec3dd7cbdcebb330c8b10f86dc3a
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@52dd3494f3634841e760ffda09553f65f86e7e7d
     with:
       surface: quick-pr
       budget-profile: quick-pr
   qa-orchestrator-preflight:
+    # Source-only Owner PR: one queued job at a time; keep independent lanes unchanged.
+    concurrency:
+      group: >-
+        ${{ (github.event_name == 'pull_request' && github.event.action == 'ready_for_review' && github.event.pull_request.number != 624 && github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2') && format('fq-owner467-sequential-{0}', github.sha) || format('fq-ci-independent-{0}-{1}-{2}', github.run_id, github.run_attempt, 'qa-orchestrator-preflight') }}
+      queue: max
     needs: mac-prehost-admission
     name: >-
       ${{ (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
@@ -70,6 +80,11 @@ jobs:
         run: node --test tests/qa-dependency-planner.test.mjs tests/qa-orchestration-rehearsal.test.mjs tests/weekly-qa-diagnostic.test.mjs tests/locked-owner-candidate-phases.test.mjs
 
   fast-parallel:
+    # Source-only Owner PR: one queued job at a time; keep independent lanes unchanged.
+    concurrency:
+      group: >-
+        ${{ (github.event_name == 'pull_request' && github.event.action == 'ready_for_review' && github.event.pull_request.number != 624 && github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2') && format('fq-owner467-sequential-{0}', github.sha) || format('fq-ci-independent-{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, 'fast-parallel', matrix.group) }}
+      queue: max
     needs: [mac-prehost-admission, qa-orchestrator-preflight]
     name: >-
       ${{ (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
@@ -273,6 +288,11 @@ jobs:
         run: node --test --test-concurrency=2 tests/owner-all-registers-lifecycle.test.mjs tests/owner-answer-filters.test.mjs tests/owner-chatgpt-handoff.test.mjs tests/owner-register-publication.test.mjs tests/owner-workflow-lifecycle.test.mjs tests/process-model-diff.test.mjs tests/qa019-owner-registers-readable.test.mjs
 
   fast:
+    # Source-only Owner PR: one queued job at a time; keep independent lanes unchanged.
+    concurrency:
+      group: >-
+        ${{ (github.event_name == 'pull_request' && github.event.action == 'ready_for_review' && github.event.pull_request.number != 624 && github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2') && format('fq-owner467-sequential-{0}', github.sha) || format('fq-ci-independent-{0}-{1}-{2}', github.run_id, github.run_attempt, 'fast') }}
+      queue: max
     # Without admission, leave the exact required check missing. GitHub can
     # treat a skipped job with the required name as a successful check.
     name: >-
@@ -314,6 +334,11 @@ jobs:
           esac
 
   browser-fixture-regression:
+    # Source-only Owner PR: one queued job at a time; keep independent lanes unchanged.
+    concurrency:
+      group: >-
+        ${{ (github.event_name == 'pull_request' && github.event.action == 'ready_for_review' && github.event.pull_request.number != 624 && github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2') && format('fq-owner467-sequential-{0}', github.sha) || format('fq-ci-independent-{0}-{1}-{2}', github.run_id, github.run_attempt, 'browser-fixture-regression') }}
+      queue: max
     needs: [mac-prehost-admission, qa-orchestrator-preflight]
     name: >-
       ${{ (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
