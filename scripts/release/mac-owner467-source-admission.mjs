@@ -48,10 +48,10 @@ const guardedSmokeControllerFiles=[...guardedBaselineControllerFiles,guardedSmok
 // Independently approved, exact source-only adoption of existing ordinary
 // release control review. It authorizes no Staging/Production effects.
 const ordinaryBootstrapBase='6e5854098e6fd23506ef3526af44effca7eee014';
-const ordinaryReviewedHead='904b6883052fcbf18397f49e0098e751c9adf9eb';
-const ordinaryReviewedTree='90c1bd9f9eb9820db9ffbf097c8aaffa00734869';
-const ordinaryPriorController='3c13b15cd6e8b937d811234d52d26a17e6932eec';
-const ordinaryBootstrapFiles=[controllerPath,'.github/workflows/mac-prehost-admission.yml','scripts/release/mac-prehost-admission.mjs'];
+const ordinaryReviewedHead='c148f65cdef6e65ade66abdb4a04fd95c7f27263';
+const ordinaryReviewedTree='80d441fe4dc247fd84e8adf8ae7c93e592b2de4f';
+const ordinaryPriorController='d228f5aad81fcda8cac76e4fada57492ddb5050c';
+const ordinaryBootstrapFiles=[controllerPath,'.github/workflows/mac-prehost-admission.yml','scripts/release/mac-prehost-admission.mjs','scripts/release/mac-ordinary-ui-admission.mjs'];
 const ordinaryCallers=[
   '.github/actions-runtime-lock.json',
   '.github/workflows/actions-runtime-policy.yml','.github/workflows/controlled-sh59-publish.yml',

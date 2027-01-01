@@ -401,7 +401,7 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
-    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@d228f5aad81fcda8cac76e4fada57492ddb5050c
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@75c15426096bf4e8974e5c0e23bc7da32faec4d0
     with:
       surface: staging
       budget-profile: staging
