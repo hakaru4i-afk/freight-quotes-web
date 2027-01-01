@@ -8,6 +8,7 @@ import {readFiles, stagingFiles} from './locked-pages-assets.mjs';
 import {readOwner467CustodyStagingLock,readOwnerSingleIntakeLock, readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
 import {owner472AdmissionInputs, parseOwner472Budget, issueOwner472MacEvidence} from './mac-owner472-admission.mjs';
 import {decodeOwner467Archive, downloadOwner467VerifiedArchive, readOwner467AuthenticatedJson} from './owner-467-external-authorizer.mjs';
+import {resolveOrdinaryUi,attestOrdinaryUi} from './mac-ordinary-ui-admission.mjs';
 import {readGuardedStorageRollbackReview} from './locked-qa-protected-storage-rollback.mjs';
 import {
   bindOwnerSingleStageEvidence, ownerSingleStagingInputs, readOwnerSingleStagingReceipt, reviewedOwnerSingleStagingIssuer,
@@ -420,6 +421,24 @@ export async function runMacAdmission({phase,surface,profile,control,frontend,ba
     check(!invocation.ownerSingleStaging && !enabled(event.inputs?.isolated_candidate) &&
       !enabled(event.inputs?.owner_task_staging), 'NATIVE_SCOPE');
     await verifyNativeSource({control,invocation,policy,event,token:env.GITHUB_TOKEN});
+    if(policy.ordinaryUi&&event.inputs?.ordinary_ui_budget) {
+      const lock=readQaStagingLock({},control);
+      resolveOrdinaryUi({control,lock,invocation,policy,inputs:event.inputs});
+      if(phase==='resolve'){
+        appendFileSync(env.GITHUB_OUTPUT,`frontend=${lock.frontendSha}\nbackend=${lock.backendSha}\nordinaryUi=true\n`);
+        return;
+      }
+      check(phase==='verify'&&env.RUNNER_TEMP,'PHASE');
+      const source=gitInventory({control,frontend,backend},lock,invocation,policy);
+      const evidence=await attestOrdinaryUi({control,frontend,backend,lock,invocation,policy,inputs:event.inputs,source,env});
+      // The same protected Mac is the live issuer, not the PR or an arbitrary
+      // detached artifact. Revalidate current run and protected source after readback.
+      await verifyNativeSource({control,invocation,policy,event,token:env.GITHUB_TOKEN});
+      const bytes=Buffer.from(JSON.stringify(evidence)+'\n');
+      writeFileSync(join(env.RUNNER_TEMP,'ordinary-ui-native-admission.json'),bytes,{flag:'wx',mode:0o600});
+      appendFileSync(env.GITHUB_OUTPUT,`admission-digest=${digest(bytes)}\n`);
+      return;
+    }
     // Native source inspection cannot authorize effects. The separate issuer
     // must supply actual quota, access and recovery evidence for this run.
     check(policy.issuer, 'EVIDENCE_NOT_REGISTERED');

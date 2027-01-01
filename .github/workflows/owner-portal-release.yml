@@ -35,6 +35,11 @@ on:
       - staging-transport-20261111.js
   workflow_dispatch:
     inputs:
+      ordinary_ui_budget:
+        description: "Owner: fresh exact-pair JSON from GitHub and Supabase usage dashboards (UI-only)"
+        type: string
+        required: false
+        default: ''
       publish:
         description: "ВЫПУСК — отметить только после подтверждения Владельцем"
         type: boolean

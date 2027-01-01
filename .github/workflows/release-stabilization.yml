@@ -2,6 +2,11 @@ name: Release stabilization candidate
 on:
   workflow_dispatch:
     inputs:
+      ordinary_ui_budget:
+        description: "Owner: fresh exact-pair JSON from GitHub and Supabase usage dashboards (UI-only)"
+        type: string
+        required: false
+        default: ''
       isolated_candidate:
         description: "Verify the reviewed isolated candidate pin"
         type: boolean

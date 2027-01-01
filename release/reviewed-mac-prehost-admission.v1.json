@@ -123,8 +123,8 @@
     },
     "quick-pr": {
       "type": "native-read-only",
-      "workflowBlob": "677b18379fb04c1d49220d0a189f6baf7e6420e9",
-      "sourceBlob": "0f4f921c9c7a4cb5e9c61d7a63b21a40aab38dc2",
+      "workflowBlob": "44cd6271ea0de051e8cca0051d7ce4e32d165847",
+      "sourceBlob": "e965d49080fbdd9ba49a44d12974f004682dff66",
       "jobName": "Verify ordinary source on Mac",
       "runner": {
         "id": 21,
@@ -133,8 +133,8 @@
     },
     "locked-release-readiness": {
       "type": "native-read-only",
-      "workflowBlob": "677b18379fb04c1d49220d0a189f6baf7e6420e9",
-      "sourceBlob": "0f4f921c9c7a4cb5e9c61d7a63b21a40aab38dc2",
+      "workflowBlob": "44cd6271ea0de051e8cca0051d7ce4e32d165847",
+      "sourceBlob": "e965d49080fbdd9ba49a44d12974f004682dff66",
       "jobName": "Verify ordinary source on Mac",
       "runner": {
         "id": 21,
@@ -143,52 +143,112 @@
     },
     "staging": {
       "type": "native-live",
-      "workflowBlob": "677b18379fb04c1d49220d0a189f6baf7e6420e9",
-      "sourceBlob": "0f4f921c9c7a4cb5e9c61d7a63b21a40aab38dc2",
+      "workflowBlob": "44cd6271ea0de051e8cca0051d7ce4e32d165847",
+      "sourceBlob": "e965d49080fbdd9ba49a44d12974f004682dff66",
       "jobName": "Verify the exact candidate before hosted jobs",
       "runner": {
         "id": 21,
         "name": "freight-mac-web-qa"
+      },
+      "ordinaryUi": {
+        "schemaVersion": 1,
+        "issuerBlob": "f6b24f5fec86fb2f9f0cce2b7f9c18fdd942c74f",
+        "minimums": {
+          "github-hosted-minutes": 265,
+          "github-artifact-bytes": 65536,
+          "supabase-edge-invocations": 2,
+          "supabase-egress": 1,
+          "supabase-log-ingestion": 1,
+          "supabase-storage": 1
+        }
       }
     },
     "release": {
       "type": "native-live",
-      "workflowBlob": "677b18379fb04c1d49220d0a189f6baf7e6420e9",
-      "sourceBlob": "0f4f921c9c7a4cb5e9c61d7a63b21a40aab38dc2",
+      "workflowBlob": "44cd6271ea0de051e8cca0051d7ce4e32d165847",
+      "sourceBlob": "e965d49080fbdd9ba49a44d12974f004682dff66",
       "jobName": "Verify the exact candidate before hosted jobs",
       "runner": {
         "id": 21,
         "name": "freight-mac-web-qa"
+      },
+      "ordinaryUi": {
+        "schemaVersion": 1,
+        "issuerBlob": "f6b24f5fec86fb2f9f0cce2b7f9c18fdd942c74f",
+        "minimums": {
+          "github-hosted-minutes": 115,
+          "github-artifact-bytes": 65536,
+          "supabase-edge-invocations": 2,
+          "supabase-egress": 1,
+          "supabase-log-ingestion": 1,
+          "supabase-storage": 1
+        }
       }
     },
     "backend-regression": {
       "type": "native-live",
-      "workflowBlob": "677b18379fb04c1d49220d0a189f6baf7e6420e9",
-      "sourceBlob": "0f4f921c9c7a4cb5e9c61d7a63b21a40aab38dc2",
+      "workflowBlob": "44cd6271ea0de051e8cca0051d7ce4e32d165847",
+      "sourceBlob": "e965d49080fbdd9ba49a44d12974f004682dff66",
       "jobName": "Verify the exact candidate before hosted jobs",
       "runner": {
         "id": 21,
         "name": "freight-mac-web-qa"
+      },
+      "ordinaryUi": {
+        "schemaVersion": 1,
+        "issuerBlob": "f6b24f5fec86fb2f9f0cce2b7f9c18fdd942c74f",
+        "minimums": {
+          "github-hosted-minutes": 25,
+          "github-artifact-bytes": 65536,
+          "supabase-edge-invocations": 2,
+          "supabase-egress": 1,
+          "supabase-log-ingestion": 1,
+          "supabase-storage": 1
+        }
       }
     },
     "release-stabilization": {
       "type": "native-live",
-      "workflowBlob": "677b18379fb04c1d49220d0a189f6baf7e6420e9",
-      "sourceBlob": "0f4f921c9c7a4cb5e9c61d7a63b21a40aab38dc2",
+      "workflowBlob": "44cd6271ea0de051e8cca0051d7ce4e32d165847",
+      "sourceBlob": "e965d49080fbdd9ba49a44d12974f004682dff66",
       "jobName": "Verify the exact candidate before hosted jobs",
       "runner": {
         "id": 21,
         "name": "freight-mac-web-qa"
+      },
+      "ordinaryUi": {
+        "schemaVersion": 1,
+        "issuerBlob": "f6b24f5fec86fb2f9f0cce2b7f9c18fdd942c74f",
+        "minimums": {
+          "github-hosted-minutes": 440,
+          "github-artifact-bytes": 65536,
+          "supabase-edge-invocations": 2,
+          "supabase-egress": 1,
+          "supabase-log-ingestion": 1,
+          "supabase-storage": 1
+        }
       }
     },
     "isolated-e2e": {
       "type": "native-live",
-      "workflowBlob": "677b18379fb04c1d49220d0a189f6baf7e6420e9",
-      "sourceBlob": "0f4f921c9c7a4cb5e9c61d7a63b21a40aab38dc2",
+      "workflowBlob": "44cd6271ea0de051e8cca0051d7ce4e32d165847",
+      "sourceBlob": "e965d49080fbdd9ba49a44d12974f004682dff66",
       "jobName": "Verify the exact candidate before hosted jobs",
       "runner": {
         "id": 21,
         "name": "freight-mac-web-qa"
+      },
+      "ordinaryUi": {
+        "schemaVersion": 1,
+        "issuerBlob": "f6b24f5fec86fb2f9f0cce2b7f9c18fdd942c74f",
+        "minimums": {
+          "github-hosted-minutes": 151,
+          "github-artifact-bytes": 65536,
+          "supabase-edge-invocations": 2,
+          "supabase-egress": 1,
+          "supabase-log-ingestion": 1,
+          "supabase-storage": 1
+        }
       }
     }
   }

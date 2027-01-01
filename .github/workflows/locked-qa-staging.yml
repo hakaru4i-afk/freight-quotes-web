@@ -39,6 +39,11 @@ on:
       - 'test/staging-transport-20261111.js'
   workflow_dispatch:
     inputs:
+      ordinary_ui_budget:
+        description: "Owner: fresh exact-pair JSON from GitHub and Supabase usage dashboards (UI-only)"
+        type: string
+        required: false
+        default: ''
       confirmation:
         description: "Выбрать STAGING ONLY для подготовки теста; Production не разрешается"
         type: choice

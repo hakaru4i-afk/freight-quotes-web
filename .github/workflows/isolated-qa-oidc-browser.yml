@@ -5,6 +5,11 @@ on:
     - cron: '0 6 1,15 * *' # 1st and 15th at 09:00 Minsk (06:00 UTC); diagnostic only
   workflow_dispatch:
     inputs:
+      ordinary_ui_budget:
+        description: "Owner: fresh exact-pair JSON from GitHub and Supabase usage dashboards (UI-only)"
+        type: string
+        required: false
+        default: ''
       initialize_standard_owner:
         description: "Однократно инициализировать пустой реестр Owner на проверенной Staging v87 перед штатным E2E"
         type: boolean
