@@ -285,13 +285,7 @@ jobs:
        'Syntax and fast Node tests' || 'Quick checks awaiting Mac admission' }}
     needs: [mac-prehost-admission, qa-orchestrator-preflight, fast-parallel, browser-fixture-regression]
     # No checkout or PR-controlled executable in the final aggregation job.
-    if: >-
-      always() && needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
-      (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
-         github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
-         github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
-       (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
-        needs.mac-prehost-admission.outputs.merge-sha == github.sha))
+    if: always() && needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 && github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2') || (github.event.action == 'ready_for_review' && github.run_attempt == 1 && needs.mac-prehost-admission.outputs.merge-sha == github.sha))
     runs-on: ${{ needs.mac-prehost-admission.outputs.merge-sha != '' && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || 'ubuntu-latest' }}
     timeout-minutes: 2
     steps:
