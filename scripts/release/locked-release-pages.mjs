@@ -2,7 +2,7 @@ import {execFileSync} from 'node:child_process';
 import {existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {apiSourceFor, digest, isFrontendOnly, nextVersion, project, publishedApiSource, readCurrentSite, readLock, requireCheck, sha40, sha64, site, targetFunction, validId, verifyFrontendProjection} from './locked-release.mjs';
+import {apiSourceFor, digest, frontendPlan, isFrontendOnly, nextVersion, project, publishedApiSource, readCurrentSite, readLock, requireCheck, sha40, sha64, site, targetFunction, validId, verifyFrontendProjection} from './locked-release.mjs';
 import {readSchemaVersion} from './locked-release-api.mjs';
 import {isP0,promoteP0Root} from './p0-carrier-promotion.mjs';
 import {isA04ProcessCarry,carryA04ProcessRoot,isA04InheritedProcessCarry,carryA04InheritedProcessRoot,needsReviewedProcessCarry,carryReviewedProcessRoot} from './a04-process-carry.mjs';
@@ -10,6 +10,7 @@ import {readReleaseNotes, releaseNotesFor, restoreReleaseHistory} from './locked
 import {readFiles, captureRoot, rootInventory, stagingFiles, verifyStagingInventory, live} from './locked-pages-assets.mjs';
 import {createStagingPair, stagingPairBytes, stagingPairFile} from './locked-qa-runtime.mjs';
 import {verifyManualReleaseAssets, verifyServedAttestedManualAssets} from './locked-qa-manual-staging.mjs';
+import {verifyOrdinaryEvidence} from './ordinary-ui-evidence.mjs';
 export {readFiles} from './locked-pages-assets.mjs';
 
 const legacyApi = 'https://' + project + '.supabase.co/functions/v1/freight-api';
@@ -53,11 +54,26 @@ export function publicationRecord(proof, actions, evidence, backup) {
   requireCheck(new RegExp('^' + project + '_[a-f0-9-]{36}_' + proof.apiVersion + '$').test(proof.apiDeploymentId) &&
     /^\d{14}$/.test(proof.schemaVersion), 'PRODUCTION_API_OR_SCHEMA_RECEIPT_MISSING');
   const validRun = run => validId(run?.runId) && validId(run.attempt);
-  requireCheck(validRun(actions) && sha40.test(actions.workflowSha) && validRun(backup) && sha64.test(backup.ciphertextSha256) &&
-    ['frontend', 'backend', 'e2e'].every(kind => validRun(evidence?.[kind]) && sha40.test(evidence[kind].workflowSha)),
+  requireCheck(validRun(actions) && sha40.test(actions.workflowSha) && validRun(backup) && sha64.test(backup.ciphertextSha256),
   'PRODUCTION_ACTION_RECEIPTS_MISSING');
-  if (evidence.backend.backupControlSha) {
-    requireCheck(sha40.test(backup.workflowSha) && backup.workflowSha === evidence.backend.backupControlSha,
+  let testedBackup;
+  if (evidence?.kind === 'ordinary-interface-only') {
+    const lock = readLock();
+    verifyOrdinaryEvidence(evidence,lock,actions.workflowSha);
+    const {api}=frontendPlan(lock);
+    requireCheck(proof.frontendSha===api.frontendSha && proof.backendSha===api.backendSha &&
+      proof.apiFunction===api.apiFunction && proof.apiDeploymentId===api.apiDeploymentId &&
+      proof.apiVersion===api.backendApiVersion && proof.apiBundleSha256===api.backendApiBundleSha256 &&
+      proof.schemaVersion===api.databaseSchemaVersion && proof.releaseVersion===api.businessVersion,
+      'FRONTEND_API_IDENTITY_CHANGED');
+    testedBackup=evidence.backupSafety.backupControlSha;
+  } else {
+    requireCheck(['frontend', 'backend', 'e2e'].every(kind => validRun(evidence?.[kind]) && sha40.test(evidence[kind].workflowSha)),
+      'PRODUCTION_ACTION_RECEIPTS_MISSING');
+    testedBackup=evidence.backend.backupControlSha;
+  }
+  if (testedBackup) {
+    requireCheck(sha40.test(backup.workflowSha) && backup.workflowSha === testedBackup,
       'BACKUP_SAFETY_SOURCE_NOT_ATTESTED');
   }
   return {actions, evidence, backup: {runId: backup.runId, attempt: backup.attempt,

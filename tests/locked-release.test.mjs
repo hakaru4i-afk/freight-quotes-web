@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import './locked-backup-inventory.test.mjs';
 import {ordinaryControlFixture} from './helpers/ordinary-control-fixture.mjs';
-import {spawnSync} from 'node:child_process';
+import {execFileSync, spawnSync} from 'node:child_process';
 import {mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {delimiter, join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -560,6 +560,41 @@ test('independent served asset reads start together and preserve exact hashes', 
   }), /SERVED_STAGING_ASSET_MISMATCH:app.js/);
 });
 
+test('P001 checks every reviewed staging byte and keeps only the three browser hashes', async t => {
+  const patch = {frontendSha:'e30df3503b8ec6d5c80009e3351059d057d12ca9',
+    backendSha:'6cddebe066eebe6d1c07876d7349eae9acf023d2'};
+  const plan = frontendPlan(patch);
+  const root = mkdtempSync(join(tmpdir(), 'locked-p001-projection-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  mkdirSync(join(root, 'test'));
+  const browser = ['index.html', 'app.js', 'style.css'];
+  const names = new Set([...browser, ...Object.keys(plan.stage)]);
+  const bytes = new Map();
+  for (const name of names) {
+    const file = execFileSync('git', ['show', patch.frontendSha + ':test/' + name], {maxBuffer:32*1024*1024});
+    bytes.set(name, file);
+    writeFileSync(join(root, 'test', name), file);
+  }
+  const seen = [];
+  const read = async url => {
+    const name = url.pathname.split('/').pop();
+    seen.push(name);
+    return new Response(bytes.get(name));
+  };
+  const servedHashes = await verifyServedAssets(root, read, patch);
+  assert.deepEqual(seen, [...names]);
+  assert.deepEqual(servedHashes, Object.fromEntries(browser.map(name => [name, digest(bytes.get(name))])));
+  for (const name of names) {
+    const changed = async url => url.pathname.endsWith('/' + name) ? new Response('changed') : read(url);
+    await assert.rejects(verifyServedAssets(root, changed, patch), {message:'SERVED_STAGING_ASSET_MISMATCH:' + name});
+  }
+  // Even when the checkout and the live response agree, the protected digest must match.
+  const image = 'p001-workspace.jpg';
+  bytes.set(image, Buffer.from('changed'));
+  writeFileSync(join(root, 'test', image), bytes.get(image));
+  await assert.rejects(verifyServedAssets(root, read, patch), {message:'SERVED_STAGING_PROJECTION_MISMATCH:' + image});
+});
+
 
 test('backup proof log follows signed HTTPS redirect without forwarding credential', async () => {
   const calls = [];
@@ -1030,11 +1065,31 @@ test('manual release form retains exact approval and compacts three optional evi
  assert.match(w,/verify:\n    if: needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != ''/);
  assert.ok(w.includes('RELEASE_APPROVAL: ${{ inputs.approval }}'));
  assert.ok(w.includes('APPROVED_WORKFLOW_SHA: ${{ inputs.workflow_sha }}'));
- const block=w.match(/          if \[\[ -n "\$EVIDENCE_RUN_IDS" \]\]; then\n[\s\S]*?          fi\n(?=          receipt=)/)?.[0];
+ const block=w.match(/          if \[\[ "\$ORDINARY_UI_MODE" == 'INTERFACE ONLY' \]\]; then\n[\s\S]*?          fi\n(?=          receipt=)/)?.[0];
  assert.ok(block,'missing real input parser');
- const run=value=>spawnSync('bash',['-c','set -euo pipefail\n'+block+'\nprintf "%s|%s|%s" "${FRONTEND_RUN_ID:-}" "${BACKEND_RUN_ID:-}" "${E2E_RUN_ID:-}"'],{encoding:'utf8',env:{...process.env,EVIDENCE_RUN_IDS:value,FRONTEND_RUN_ID:'',BACKEND_RUN_ID:'',E2E_RUN_ID:''}});
+ const run=(value,mode='')=>spawnSync('bash',['-c','set -euo pipefail\n'+block+'\nprintf "%s|%s|%s" "${FRONTEND_RUN_ID:-}" "${BACKEND_RUN_ID:-}" "${E2E_RUN_ID:-}"'],{encoding:'utf8',env:{...process.env,ORDINARY_UI_MODE:mode,EVIDENCE_RUN_IDS:value,FRONTEND_RUN_ID:'',BACKEND_RUN_ID:'',E2E_RUN_ID:''}});
+ assert.equal(run('','INTERFACE ONLY').status,0);
+ assert.notEqual(run('12,34,56','INTERFACE ONLY').status,0);
  for(const [input,expected] of [['','||'],['12,34,56','12|34|56'],[',,56','||56'],['12,,','12||'],[',34,','|34|'],['12,,56','12||56']]){const result=run(input);assert.equal(result.status,0,result.stderr);assert.equal(result.stdout,expected);}
  for(const input of ['123','1,2','1,2,3,4','1,2,-3','1,2,0','1,2,3;echo bad',' 1,2,3'])assert.notEqual(run(input).status,0,input);
+});
+
+test('ordinary interface evidence cannot replace approval, change the lock or accept mixed evidence',async()=>{
+ const {publicationEvidence}=await import('../scripts/release/locked-release.mjs');
+ const lock=readLock();
+ const env={ORDINARY_UI_MODE:'INTERFACE ONLY',RELEASE_APPROVAL:approval(lock)};
+ await assert.rejects(publicationEvidence(lock,{...env,RELEASE_APPROVAL:''}),/OWNER_APPROVAL_FOR_EXACT_LOCK_REQUIRED/);
+ await assert.rejects(publicationEvidence({...lock,backendSha:'f'.repeat(40)},env),/OWNER_APPROVAL_FOR_EXACT_LOCK_REQUIRED/);
+ await assert.rejects(publicationEvidence(lock,{...env,ORDINARY_UI_MODE:'OTHER'}),/INVALID_RELEASE_EVIDENCE_MODE/);
+ await assert.rejects(publicationEvidence(lock,{...env,GITHUB_REF:'refs/heads/other'}),/ORDINARY_UI_RELEASE_CONTEXT/);
+ const backendJobs=readFileSync('.github/workflows/locked-backend-regression.yml','utf8');
+ for(const job of ['regression','schema-transition']){
+  const condition=backendJobs.split('\n  '+job+':\n')[1].split(/\n  [a-z-]+:\n/)[0];
+  assert.match(condition,/if: inputs\.ordinary_ui_mode != 'INTERFACE ONLY' && needs\.mac-prehost-admission\.result == 'success'/);
+ }
+ const safety=backendJobs.split('\n  backup-safety:\n')[1].split('\n  schema-transition:\n')[0];
+ assert.match(safety,/if: needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != ''/);
+ assert.match(safety,/Bind the tested controller after backup and recovery checks/);
 });
 
 
@@ -1162,19 +1217,31 @@ test('release preflight reports named missing evidence, not a masked generic err
   assert.equal(safeEvidenceError(new SyntaxError('private report contents')),'RELEASE_EVIDENCE_INVALID_JSON');
 });
 
-test('readiness discovers every missing group without approving release or retrying tests', () => {
+test('readiness discovers every missing group without approving release or retrying tests', async () => {
   const root=mkdtempSync(join(tmpdir(),'release-readiness-'));
   try {
     writeFileSync(join(root,'gh'),'#!/bin/sh\ncase "$1 $2" in "api repos/"*/actions/workflows/*/runs*) printf \'%s\\n\' \'{"total_count":0,"workflow_runs":[]}\';; *) exit 99;; esac\n',{mode:0o700});
     const env={...process.env,PATH:root+delimiter+process.env.PATH,WEB_TOKEN:'mock-read-only',RUNNER_TEMP:root,RELEASE_APPROVAL:'',FRONTEND_RUN_ID:'',BACKEND_RUN_ID:'',E2E_RUN_ID:''};
     const cli=fileURLToPath(new URL('../scripts/release/locked-release.mjs',import.meta.url));
-    const r=spawnSync(process.execPath,[cli,'readiness'],{encoding:'utf8',timeout:10000,env});
+    const fullSha=ordinaryControlFixture(root,lock);
+    const r=spawnSync(process.execPath,[cli,'readiness'],{cwd:root,encoding:'utf8',timeout:10000,env:{...env,GITHUB_SHA:fullSha}});
     assert.equal(r.status,1,r.stderr);
     assert.equal(r.stdout,'');
     for(const kind of ['frontend','backend','e2e']) {
       assert.ok(r.stderr.includes('FRESH_EXACT_PAIR_RUN_NOT_FOUND:'+kind),r.stderr);
     }
     assert.match(r.stderr,/RELEASE_EVIDENCE_BLOCKED:FRONTEND:BACKEND:E2E/);
+    const {isReviewedSh92Pair}=await import('../scripts/release/locked-candidate-source-scope.mjs');
+    if(isReviewedSh92Pair(readLock())){
+      const context={...env,GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:web,GITHUB_REPOSITORY_ID:'1437417858',
+        GITHUB_REF:'refs/heads/main',GITHUB_REF_PROTECTED:'true',GITHUB_EVENT_NAME:'workflow_run',
+        GITHUB_WORKFLOW_REF:web+'/.github/workflows/locked-release-readiness.yml@refs/heads/main',
+        GITHUB_SHA:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()};
+      const ordinary=spawnSync(process.execPath,[cli,'readiness'],{encoding:'utf8',timeout:10000,env:context});
+      assert.equal(ordinary.status,1,ordinary.stderr);
+      assert.match(ordinary.stderr,/ORDINARY_UI_RUN_MISSING/);
+      assert.equal(ordinary.stdout,'');
+    }
     const release=spawnSync(process.execPath,[cli,'evidence'],{encoding:'utf8',timeout:10000,env});
     assert.equal(release.status,1);
     assert.match(release.stderr,/OWNER_APPROVAL_FOR_EXACT_LOCK_REQUIRED/);

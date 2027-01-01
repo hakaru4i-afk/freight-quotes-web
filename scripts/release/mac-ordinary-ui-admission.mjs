@@ -5,14 +5,14 @@ import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {digest,qaProject,qaFunction,project,readCurrentSite,validateFrontendPlan,verifyFrontendProjection,web} from './locked-release.mjs';
-import {manifestIdentity,readProtectedReview,requireReviewedBuilderInput} from './a04-release-contract.mjs';
-import {tree} from './production-promotion-audit.mjs';
+import {digest,qaProject,qaFunction,project,readCurrentSite,validateFrontendPlan,web} from './locked-release.mjs';
+import {manifestIdentity,readProtectedReview} from './a04-release-contract.mjs';
 import {readFiles,live} from './locked-pages-assets.mjs';
 import {attestQaApi} from './locked-qa-runtime.mjs';
 import {existingQaPackage} from './locked-qa-package.mjs';
 import {githubPagesRequest,readPagesControl} from './staging-pages-window.mjs';
 import {PAGES_WRITER_WORKFLOWS,readPagesInventory} from './staging-pages-window-inventory.mjs';
+import {verifyUiSourceScope} from './locked-candidate-source-scope.mjs';
 
 const owner='hakaru4i-afk',ownerId=349383214,repositoryId=1437417858;
 const sha40=/^(?!0{40}$)[a-f0-9]{40}$/;
@@ -71,31 +71,27 @@ export function verifyPublisherSourceLock(control,mainSha){
   }
 }
 
-// Real, read-only provider metadata and health. Actual production publication
-// further re-downloads the entire package and verifies old auth implementation.
-export async function attestOrdinaryProductionApi(plan,manifest,token,{fetcher=fetch}={}){
-  check(typeof token==='string'&&token.length>0,'PROVIDER_CREDENTIAL');
+// The isolated QA job can read public health only. The protected github-pages
+// job checks provider metadata, package bytes and auth before publishing.
+export async function attestOrdinaryProductionApi(plan,manifest,{fetcher=fetch}={}){
   const slug=plan.api.apiFunction;
   check(/^freight-api-release-[a-f0-9]{32}$/.test(slug),'PRODUCTION_SLUG');
-  const url='https://api.supabase.com/v1/projects/'+project+'/functions/'+slug;
-  const get=async(target,headers={})=>{
-    const response=await fetcher(target,{headers,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(20000)});
-    check(response.ok,'PROVIDER_READBACK');return response.json();
+  const url='https://'+project+'.supabase.co/functions/v1/'+slug;
+  const get=async path=>{
+    const response=await fetcher(url+path,{method:'GET',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(20000)});
+    check(response.ok,'PRODUCTION_HEALTH');return response.json();
   };
-  const headers={Authorization:'Bearer '+token};
-  const [meta,health]=await Promise.all([get(url,headers),get('https://'+project+'.supabase.co/functions/v1/'+slug+'/health')]);
-  check(meta?.slug===slug&&meta.status==='ACTIVE'&&meta.verify_jwt===false&&
-    [project,meta.id,meta.version].join('_')===manifest.apiDeploymentId&&meta.version===manifest.backendApiVersion&&
-    meta.ezbr_sha256===manifest.backendApiBundleSha256&&health?.ok===true&&
+  const matches=health=>health?.ok===true&&
     health.projectRef===project&&health.environment==='production'&&health.deploymentId===manifest.apiDeploymentId&&
     health.backendSha===plan.api.backendSha&&health.frontendSha===plan.api.frontendSha&&
-    health.apiFunction===slug&&health.release===plan.api.businessVersion&&health.contract==='carrier-remedy-v1','PRODUCTION_API_IDENTITY');
-  const denial=await fetcher('https://'+project+'.supabase.co/functions/v1/'+slug+'/api/owner-register-execution?register=remarks',
-    {redirect:'error',cache:'no-store',signal:AbortSignal.timeout(20000)});
+    health.apiFunction===slug&&health.release===plan.api.businessVersion&&health.contract==='carrier-remedy-v1';
+  check(plan.api.apiDeploymentId===manifest.apiDeploymentId&&plan.api.backendApiVersion===manifest.backendApiVersion&&
+    plan.api.backendApiBundleSha256===manifest.backendApiBundleSha256&&matches(await get('/health')),'PRODUCTION_API_IDENTITY');
+  const denial=await fetcher(url+'/api/owner-register-execution?register=remarks',
+    {method:'GET',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(20000)});
   check(denial.status===403,'PRODUCTION_ANONYMOUS_ACCESS');
-  const again=await get(url,headers);
-  check(again.id===meta.id&&again.version===meta.version&&again.ezbr_sha256===meta.ezbr_sha256,'PRODUCTION_API_DRIFT');
-  return {apiDeploymentId:manifest.apiDeploymentId,apiBundleSha256:meta.ezbr_sha256,anonymousDenied:true};
+  check(matches(await get('/health')),'PRODUCTION_API_DRIFT');
+  return {scope:'public-health-and-anonymous-denial',apiDeploymentId:manifest.apiDeploymentId,anonymousDenied:true};
 }
 
 export async function attestOrdinaryStagingDenial(fetcher=fetch){
@@ -113,17 +109,18 @@ export async function attestOrdinaryUi({control,frontend,backend,lock,invocation
   const cwd=process.cwd();process.chdir(control);
   try {
     const baseline=await deps.readCurrentSite();
-    requireReviewedBuilderInput({workflowRoot:control,workflowSha:invocation.checkout,source:frontend,
-      before:tree(frontend,baseline.frontendSourceCommit),after:tree(frontend,lock.frontendSha),manifest:baseline,lock});
+    const {verifyOrdinaryScope}=await import('./ordinary-ui-scope.mjs');
+    const scope=verifyOrdinaryScope({control,frontend,backend,lock,manifest:baseline,workflowSha:invocation.checkout});
+    const verifiedTree=await verifyUiSourceScope(control,lock,lock.frontendSha,plan,baseline,deps.live);
+    check(verifiedTree===source.frontendTree,'FRONTEND_TREE_DRIFT');
     const candidateFiles=readFiles(frontend);
-    verifyFrontendProjection(lock,baseline,candidateFiles,plan);
     const bytes=[...candidateFiles.values()].reduce((n,file)=>n+file.length,0);
     check(bytes+candidateFiles.size*1024<=bounds.pagesBytes&&candidateFiles.size<=bounds.maxFiles,'PAGES_TRANSPORT_BOUND');
     check(manifestIdentity(baseline)===review.baseline.manifestSha256,'BASELINE_DRIFT');
     check(git(backend,'rev-parse','HEAD')===lock.backendSha&&lock.backendSha===baseline.backendSourceCommit,'BACKEND_CHANGED');
     const qa=await deps.attestQaApi(lock,existingQaPackage(backend,lock),env.SUPABASE_ACCESS_TOKEN,plan.qa);
     const stagingAnonymousDenied=await deps.attestOrdinaryStagingDenial();
-    const prod=await deps.attestOrdinaryProductionApi(plan,baseline,env.SUPABASE_ACCESS_TOKEN);
+    const prod=await deps.attestOrdinaryProductionApi(plan,baseline);
     const rawPair=await deps.live('test/active-runtime-pair.json');
     const pair=JSON.parse(rawPair);
     const expectedFrontend=invocation.surface==='staging'?baseline.frontendSourceCommit:lock.frontendSha;
@@ -146,7 +143,7 @@ export async function attestOrdinaryUi({control,frontend,backend,lock,invocation
     const newer=await deps.readCurrentSite();
     check(manifestIdentity(newer)===manifestIdentity(baseline)&&
       (await deps.live('test/active-runtime-pair.json')).equals(rawPair)&&Date.now()-startedAt<maxReadbackAge,'LIVE_DRIFT_OR_READBACK_EXPIRED');
-    return {scope:'ordinary-interface-only-native',source,invocationSha256:invocation.invocationSha256,
+    return {scope:'ordinary-interface-only-native',source,reviewedScope:scope,invocationSha256:invocation.invocationSha256,
       consumerRunId:invocation.runId,baselineSha256:manifestIdentity(baseline),qa,prod,stagingAnonymousDenied,
       stagingPairSha256:digest(rawPair),pages,bounds,
       providerMutationsAuthorized:false,dataMutationAuthorized:false,productionAuthorized:false};

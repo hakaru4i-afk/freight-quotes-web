@@ -1,5 +1,6 @@
 import {spawnSync} from 'node:child_process';
-import {requireCheck,sha40,frontendPlan,digest} from './locked-release.mjs';
+import {requireCheck,sha40,frontendPlan,digest,apiSourceFor} from './locked-release.mjs';
+import {reviewBuildMarkerDelta} from './production-promotion-audit.mjs';
 
 // Only candidate execution surfaces are inspected. Old documents, tests,
 // reviewed migration records and Git history are retained as evidence.
@@ -43,7 +44,7 @@ function git(directory,args) {
   return spawnSync('git',['--no-replace-objects','-C',directory,...args],{encoding:'utf8',maxBuffer:8*1024*1024});
 }
 
-export function assertCandidateSourceScope(directory,commit,side,{excludeSla2027=true}={}) {
+function scanCandidateSource(directory,commit,side,excludeSla2027) {
   requireCheck(sha40.test(commit??'')&&(side==='frontend'||side==='backend'),'CANDIDATE_SCOPE_SOURCE_REQUIRED');
   const tree=git(directory,['rev-parse','--verify',commit+'^{tree}']);
   requireCheck(!tree.error&&tree.status===0&&sha40.test(tree.stdout.trim()),'CANDIDATE_SCOPE_TREE_UNAVAILABLE');
@@ -55,8 +56,14 @@ export function assertCandidateSourceScope(directory,commit,side,{excludeSla2027
   const markers=excludeSla2027?[...retiredSourceMarkers,slaName.source]:retiredSourceMarkers;
   const scan=git(directory,['grep','--no-textconv','-l','-I','-i','-E','-e',markers.join('|'),tree.stdout.trim(),'--',...sourcePaths[side]]);
   requireCheck(!scan.error&&(scan.status===0||scan.status===1),'CANDIDATE_SCOPE_SCAN_UNAVAILABLE');
-  requireCheck(scan.status===1,'CANDIDATE_RETIRED_SOURCE');
-  return tree.stdout.trim();
+  const matches=scan.stdout.trim().split('\n').filter(Boolean).map(line=>line.slice(tree.stdout.trim().length+1));
+  return {tree:tree.stdout.trim(),matches};
+}
+
+export function assertCandidateSourceScope(directory,commit,side,{excludeSla2027=true}={}) {
+  const result=scanCandidateSource(directory,commit,side,excludeSla2027);
+  requireCheck(!result.matches.length,'CANDIDATE_RETIRED_SOURCE');
+  return result.tree;
 }
 
 export function assertCandidateRuntimeScope(bytes) {
@@ -85,9 +92,13 @@ const unchangedSh92=Object.freeze({
     'src/transport-application/fast-release-policy.mjs':'9badc9073df9ae8c8e5a366666d0148b6cf2e78f',
   }),
 });
+export function isReviewedSh92Pair(lock) {
+  return lock?.frontendSha===unchangedSh92.frontend && lock.backendSha===unchangedSh92.backend;
+}
+
 export function assertUnchangedSh92Review(lock,plan) {
   const p=unchangedSh92;
-  requireCheck(lock?.frontendSha===p.frontend&&lock.backendSha===p.backend&&
+  requireCheck(isReviewedSh92Pair(lock)&&
     plan?.baseline?.frontendSha===p.baselineFrontend&&plan.baseline.backendSha===p.backend&&
     plan.baseline.manifestSha256===p.manifest&&
     plan.api?.frontendSha===p.baselineFrontend&&plan.api.backendSha===p.backend&&
@@ -96,6 +107,38 @@ export function assertUnchangedSh92Review(lock,plan) {
     plan.qa.entrySha256===p.qaEntry&&plan.qa.configSha256===p.qaConfig,
     'UNCHANGED_SH92_REVIEW_REQUIRED');
   return p;
+}
+
+// Pages always repackages the whole site. Admit an unchanged historical
+// handler only if both published copies are already byte-identical and the
+// exact reviewed UI delta cannot introduce or re-enable that handler.
+export async function verifyUiSourceScope(control,lock,commit,plan,manifest,read) {
+  const scope=scanCandidateSource(control,commit,'frontend',true);
+  if(!scope.matches.length)return scope.tree;
+  const base=assertUnchangedSh92Review(lock,plan);
+  apiSourceFor(lock,manifest,plan);
+  const path='test/portal-feedback-center-20261107.js';
+  const filename=path.slice(5);
+  const error='UNCHANGED_SH92_UI_SCOPE';
+  requireCheck([lock.frontendSha,base.baselineFrontend].includes(commit)&&typeof read==='function',error);
+  const other=scanCandidateSource(control,commit===lock.frontendSha?base.baselineFrontend:lock.frontendSha,'frontend',true);
+  requireCheck([scope,other].every(s=>s.matches.length===1&&s.matches[0]===path),error);
+  const identity=sha=>git(control,['ls-tree',sha,'--',path]).stdout.trim();
+  const entry=identity(base.baselineFrontend);
+  requireCheck(entry==='100644 blob 06cb7c31995f55e19a41d8938f023b8a13fa45db\t'+path&&entry===identity(lock.frontendSha),error);
+  const changed=git(control,['diff','--name-only','--no-renames',base.baselineFrontend,lock.frontendSha]);
+  const expected=[...Object.keys(plan.root),...Object.keys(plan.stage).map(name=>'test/'+name)].sort();
+  requireCheck(changed.status===0&&expected.length===11&&JSON.stringify(changed.stdout.trim().split('\n').sort())===JSON.stringify(expected),error);
+  const added=git(control,['grep','-ilE','fast[-_]?release|owner-register-execution|pf-fast-release',lock.frontendSha,'--',...expected]);
+  requireCheck(added.status===1&&!added.error,error);
+  const app=sha=>'100644:'+git(control,['rev-parse',sha+':test/app.js']).stdout.trim();
+  const blob=id=>spawnSync('git',['--no-replace-objects','-C',control,'cat-file','blob',id],{maxBuffer:8*1024*1024}).stdout;
+  requireCheck(reviewBuildMarkerDelta(app(base.baselineFrontend),app(lock.frontendSha),blob),error);
+  const [root,stage]=await Promise.all([read(filename),read(path)]);
+  const hash=manifest.assets?.[path];
+  requireCheck(hash==='4416e0a408f2cf66eabb2973e2e61ee966ee3722194025558456c74930f52f96'&&
+    manifest.assets[filename]===hash&&Buffer.isBuffer(root)&&Buffer.isBuffer(stage)&&root.equals(stage)&&digest(root)===hash,error);
+  return scope.tree;
 }
 export function assertUnchangedSh92Backend(directory,lock,reviewedPlan=frontendPlan(lock)) {
   const p=assertUnchangedSh92Review(lock,reviewedPlan);

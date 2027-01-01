@@ -19,24 +19,27 @@ test('existing protected publisher workflow source has one shared exclusive disp
 test('ordinary production API proof uses GET-only and checks exact old identity, drift and denial',async()=>{
   const manifest={apiDeploymentId:project+'_11111111-1111-1111-1111-111111111111_9',backendApiVersion:9,
     backendApiBundleSha256:'f'.repeat(64)};
-  const plan={api:{apiFunction:'freight-api-release-'+'0'.repeat(32),frontendSha:lock.frontendSha,backendSha:lock.backendSha,businessVersion:'SH-01.30.92 v'}};
-  const meta={slug:plan.api.apiFunction,status:'ACTIVE',verify_jwt:false,id:'11111111-1111-1111-1111-111111111111',version:9,ezbr_sha256:'f'.repeat(64)};
+  const plan={api:{...manifest,apiFunction:'freight-api-release-'+'0'.repeat(32),frontendSha:lock.frontendSha,backendSha:lock.backendSha,businessVersion:'SH-01.30.92 v'}};
   const health={ok:true,projectRef:project,environment:'production',deploymentId:manifest.apiDeploymentId,apiFunction:plan.api.apiFunction,
     frontendSha:lock.frontendSha,backendSha:lock.backendSha,release:plan.api.businessVersion,contract:'carrier-remedy-v1'};
   let reads=0;
   const get=(drift=false,denial=403)=>async(url,options)=>{
-    assert.ok(!options.method||options.method==='GET');
+    assert.equal(options.method,'GET');
     assert.equal(options.redirect,'error');
-    if(url.endsWith('/health')){assert.deepEqual(options.headers,{});return Response.json(health);}
-    if(url.includes('/api/owner-register-execution')){assert.equal(options.headers,undefined);return new Response(null,{status:denial});}
+    assert.equal(options.headers,undefined);
+    assert.equal(new URL(url).origin,'https://'+project+'.supabase.co');
+    if(url.includes('/api/owner-register-execution'))return new Response(null,{status:denial});
+    assert.ok(url.endsWith('/health'));
     reads++;
-    assert.equal(options.headers.Authorization,'Bearer fixture-read-only');
-    return Response.json(drift&&reads>1?{...meta,version:10}:meta);
+    return Response.json(drift&&reads>1?{...health,deploymentId:health.deploymentId+'0'}:health);
   };
-  const result=await attestOrdinaryProductionApi(plan,manifest,'fixture-read-only',{fetcher:get()});
+  const result=await attestOrdinaryProductionApi(plan,manifest,{fetcher:get()});
   assert.equal(result.apiDeploymentId,manifest.apiDeploymentId);assert.equal(result.anonymousDenied,true);
-  reads=0;await assert.rejects(attestOrdinaryProductionApi(plan,manifest,'fixture-read-only',{fetcher:get(true)}),/PRODUCTION_API_DRIFT/);
-  reads=0;await assert.rejects(attestOrdinaryProductionApi(plan,manifest,'fixture-read-only',{fetcher:get(false,200)}),/PRODUCTION_ANONYMOUS_ACCESS/);
+  assert.equal(result.scope,'public-health-and-anonymous-denial');
+  assert.equal(reads,2);
+  await assert.rejects(attestOrdinaryProductionApi(plan,{...manifest,backendApiBundleSha256:'e'.repeat(64)},{fetcher:get()}),/PRODUCTION_API_IDENTITY/);
+  reads=0;await assert.rejects(attestOrdinaryProductionApi(plan,manifest,{fetcher:get(true)}),/PRODUCTION_API_DRIFT/);
+  reads=0;await assert.rejects(attestOrdinaryProductionApi(plan,manifest,{fetcher:get(false,200)}),/PRODUCTION_ANONYMOUS_ACCESS/);
   assert.equal(await attestOrdinaryStagingDenial(async(url,options)=>{assert.equal(options.headers,undefined);return new Response(null,{status:403});}),true);
   await assert.rejects(attestOrdinaryStagingDenial(async()=>new Response(null,{status:200})),/STAGING_ANONYMOUS_ACCESS/);
 });

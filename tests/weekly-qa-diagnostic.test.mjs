@@ -22,6 +22,16 @@ test('weekly output cannot be mistaken for protected release evidence',()=>{
  const compiler=readFileSync('scripts/release/locked-e2e-evidence.mjs','utf8');
  const at=workflow.indexOf('name: weekly-regression-diagnostic-attempt-');
  assert.ok(at>0);assert.match(workflow.slice(at,at+220),/evidence\/weekly-diagnostic\.json/);
- assert.match(workflow,/if: env\.WEEKLY_REGRESSION != 'true'[^\n]*\n\s*with:\n\s*name: locked-release-evidence-attempt-/);
+ const steps=workflow.split(/\n      - /);
+ const index=steps.findIndex(step=>step.includes('name: locked-release-evidence-attempt-')&&step.includes("env.CUMULATIVE_MODE != 'true'"));
+ assert.ok(index>0);
+ const upload=steps[index];
+ assert.match(upload,/^uses: actions\/upload-artifact@[a-f0-9]{40}/);
+ const condition=upload.match(/\n        if: (\(env\.WEEKLY_REGRESSION != 'true' && [^|\n]+\)) && \(inputs\.ordinary_ui_mode != 'INTERFACE ONLY' \|\| steps\.(ordinary_upload_bound_\d+)\.outcome == 'success'\)\n        with:\n          name: locked-release-evidence-attempt-/);
+ assert.ok(condition,'Protected evidence requires a non-weekly run and a successful ordinary UI bound');
+ const bound=steps[index-1];
+ assert.ok(bound.includes('id: '+condition[2]+'\n'));
+ assert.ok(bound.includes("if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && "+condition[1]+'\n'));
+ assert.match(bound,/run: python3 "\$GITHUB_WORKSPACE\/scripts\/release\/ordinary-ui-upload-bound\.py" evidence false/);
  assert.match(compiler,/if \(weekly\) \{[\s\S]*?authorized:false[\s\S]*?weekly-diagnostic\.json[\s\S]*?\} else \{\s*writeFileSync\(join\(output, 'private-authenticated-e2e\.json'/);
 });

@@ -403,16 +403,17 @@ jobs:
       pull-requests: read
     uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@237eb8e23c4adb3cb1eb86990c5f5393cd2c9439
     with:
-      surface: staging
-      budget-profile: staging
+      surface: ${{ github.event_name == 'pull_request' && 'quick-pr' || 'staging' }}
+      budget-profile: ${{ github.event_name == 'pull_request' && 'quick-pr' || 'staging' }}
   source-tests:
     needs: mac-prehost-admission
     if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.mac-prehost-admission.outputs.ordinary-source-only == 'true' && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          ref: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -769,7 +770,7 @@ jobs:
         id: ordinary_upload_bound_2
         if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (steps.rollback_plan.outputs.sealed == 'true')
         shell: bash
-        working-directory: ${ github.workspace }
+        working-directory: ${{ github.workspace }}
         env:
           ORDINARY_UPLOAD_PATHS: |
             ${{ env.LOCKED_STAGE_DIR }}/rollback.enc
@@ -820,7 +821,7 @@ jobs:
         id: ordinary_upload_bound_3
         if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (success())
         shell: bash
-        working-directory: ${ github.workspace }
+        working-directory: ${{ github.workspace }}
         env:
           ORDINARY_UPLOAD_PATHS: |
             ${{ env.LOCKED_STAGE_DIR }}/root-proof.json
@@ -839,7 +840,7 @@ jobs:
         id: ordinary_upload_bound_4
         if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (success())
         shell: bash
-        working-directory: ${ github.workspace }
+        working-directory: ${{ github.workspace }}
         env:
           ORDINARY_UPLOAD_PATHS: |
             ${{ env.LOCKED_STAGE_DIR }}/pages
@@ -1026,9 +1027,16 @@ jobs:
           FQ_TASK25_DB_READ_TOKEN: ${{ secrets.FQ_TASK25_DB_READ_TOKEN }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release/locked-qa-shared-checkpoint.mjs verify candidate-web _ verified-stage/build-proof.json
+      - name: Prepare the pinned browser for the reviewed UI readback
+        if: inputs.confirmation == 'STAGING ONLY' && inputs.ordinary_ui_mode == 'INTERFACE ONLY'
+        run: |
+          set -euo pipefail
+          npm install --no-save --ignore-scripts playwright@1.56.1
+          npx playwright install --with-deps chromium
       - name: Independently attest served staging assets and QA package bytes
         if: inputs.confirmation == 'STAGING ONLY'
         env:
+          ORDINARY_UI_MODE: ${{ inputs.ordinary_ui_mode }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         shell: bash
         run: |
@@ -1044,7 +1052,7 @@ jobs:
         id: ordinary_upload_bound_1
         if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (inputs.confirmation == 'STAGING ONLY')
         shell: bash
-        working-directory: ${ github.workspace }
+        working-directory: ${{ github.workspace }}
         env:
           ORDINARY_UPLOAD_PATHS: |
             locked-staging-attestation.json
@@ -1113,7 +1121,7 @@ jobs:
         id: ordinary_upload_bound_5
         if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (success())
         shell: bash
-        working-directory: ${ github.workspace }
+        working-directory: ${{ github.workspace }}
         env:
           ORDINARY_UPLOAD_PATHS: |
             recovery-proof.json
@@ -1128,7 +1136,7 @@ jobs:
         id: ordinary_upload_bound_6
         if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (success())
         shell: bash
-        working-directory: ${ github.workspace }
+        working-directory: ${{ github.workspace }}
         env:
           ORDINARY_UPLOAD_PATHS: |
             recovery-pages

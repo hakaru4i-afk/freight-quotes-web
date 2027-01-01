@@ -239,6 +239,13 @@ test('manual diagnostics use one exclusive choice and preserve ordinary and Owne
  assert.match(ui,/!inputs\.guarded_baseline_receipt&&\(!inputs\.diagnostic_mode\|\|inputs\.diagnostic_mode==='none'\)/);
  assert.match(ui,/!\[true,'true'\]\.includes\(inputs\.initialize_standard_owner\)/);
  assert.match(ui,/verifyOrdinaryMode\(inputs\.ordinary_ui_mode,policy\.ordinaryUi/);
+ const guard=jobs.split('      - name: Require verified read-only QA for interface-only admission\n')[1]?.split('\n      - ')[0];
+ assert.ok(guard);
+ assert.match(guard,/if: inputs\.ordinary_ui_mode == 'INTERFACE ONLY' && env\.CUMULATIVE_MODE != 'true'/);
+ assert.match(guard,/ORDINARY_QA_WRITE_SCOPE_UNVERIFIED'\n          exit 1/);
+ assert.ok(jobs.indexOf('qa-select-retry.mjs auto')<jobs.indexOf(guard));
+ assert.ok(jobs.indexOf(guard)<jobs.indexOf('node tests/task12-ci-oidc-bindings.mjs',jobs.indexOf(guard)));
+ assert.ok(jobs.indexOf(guard)<jobs.indexOf('      - name: Verify real QA sessions',jobs.indexOf(guard)));
  assert.ok(mac.indexOf('if (invocation.owner472)')<mac.indexOf('policy.ordinaryUi&&event.inputs?.ordinary_ui_mode'));
  assert.ok(mac.indexOf('if (invocation.ownerSingleStaging)')<mac.indexOf('policy.ordinaryUi&&event.inputs?.ordinary_ui_mode'));
  assert.match(header, /^      owner_472_budget_evidence:\n        description: [^\n]+\n        type: string\n        default: ''$/m);

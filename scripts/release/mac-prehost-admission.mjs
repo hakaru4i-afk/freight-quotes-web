@@ -70,11 +70,12 @@ export function matchesIssuerMac(job, runner) {
 }
 
 function git(directory, ...args) {
-  return execFileSync('git',['-C',directory,...args],checkoutOptions).trim();
+  return execFileSync('git',['--no-replace-objects','-C',directory,...args],checkoutOptions).trim();
 }
 
 export function admissionInvocation(surface, env, event) {
   const sourceCallers = ['pr-quick-checks.yml','actions-runtime-policy.yml','controlled-sh59-publish.yml',
+    'locked-qa-staging.yml','owner-portal-release.yml',
     'issue47-staging-check.yml','owner-three-registers-stage1.yml','qa-publication-security.yml'];
   const workflow = surface === 'quick-pr' ? sourceCallers.map(name => '.github/workflows/'+name)
     .find(path => env.GITHUB_WORKFLOW_REF?.startsWith(web+'/'+path+'@')) :
@@ -192,7 +193,9 @@ function gitInventory(sources, lock, invocation, policy, ordinaryPlan=null) {
   check(git(backend,'rev-parse','HEAD')===lock.backendSha &&
     !git(backend,'status','--porcelain','--untracked-files=all'),'BACKEND_CHECKOUT');
   const scope={excludeSla2027:!sameSource(policy.approvedSlaPair,lock)};
-  const feTree=assertCandidateSourceScope(frontend,lock.frontendSha,'frontend',scope);
+  // Ordinary UI verifies this exact tree against the protected review and
+  // both live copies inside attestOrdinaryUi before emitting any receipt.
+  const feTree=ordinaryPlan?git(frontend,'rev-parse','HEAD^{tree}'):assertCandidateSourceScope(frontend,lock.frontendSha,'frontend',scope);
   const beTree=ordinaryPlan&&lock.frontendSha==='e30df3503b8ec6d5c80009e3351059d057d12ca9'
     ?assertUnchangedSh92Backend(backend,lock,ordinaryPlan):assertCandidateSourceScope(backend,lock.backendSha,'backend',scope);
   if(invocation.kind==='pull_request') {
@@ -318,14 +321,37 @@ async function loadNativeEvidence(policy, invocation, token, control, selectedRu
   return {run,archiveSha256,evidence:decodeOwner467Archive(bytes,archiveMember)};
 }
 
+// The no-upload path is limited to regular public UI assets. Changes to
+// workflow, executable test, release or credential inputs require review.
+function verifyOrdinarySource(control,invocation,controller) {
+  const {checkout,executionSha,workflow}=invocation;
+  const raw=git(control,'diff','--raw','--no-renames','--no-abbrev','-z',checkout,executionSha);
+  const entries=raw.split('\0');
+  check(entries.pop()===''&&entries.length>0&&entries.length%2===0,'SOURCE_ONLY_SCOPE');
+  for(let i=0;i<entries.length;i+=2){
+    const path=entries[i+1];
+    check(/^:(?:000000|100644) 100644 [a-f0-9]{40} [a-f0-9]{40} [AM]$/.test(entries[i])&&
+      /^(?:test\/)?(?:index\.html|[a-zA-Z0-9_-]+\.(?:css|png|jpe?g|webp)|lw-premium-landing-20261108\.js)$/.test(path),
+      'SOURCE_ONLY_SCOPE');
+  }
+  const path='.github/workflows/mac-prehost-admission.yml';
+  const pin=web+'/'+path+'@'+controller;
+  const caller=git(control,'show',checkout+':'+workflow);
+  const lock=JSON.parse(git(control,'show',checkout+':.github/actions-runtime-lock.json'));
+  const bytes=execFileSync('git',['--no-replace-objects','-C',control,'show',controller+':'+path],
+    {stdio:['ignore','pipe','pipe'],timeout:30000,maxBuffer:1024*1024});
+  check(caller.split('\n').filter(line=>line==='    uses: '+pin).length===1&&
+    lock[pin]?.path===path&&lock[pin].sha256===digest(bytes),'SOURCE_ONLY_BINDING');
+}
+
 // The existing Mac is the issuer for read-only checks. GitHub supplies its
 // identity, attempt and exact workflow revision. No PR code or secret is used.
-export async function verifyNativeSource({control, invocation, policy, event, token}) {
+export async function verifyNativeSource({control, invocation, policy, event, token, fetcher=fetch}) {
   const sourceOnly = ['quick-pr','locked-release-readiness'].includes(invocation.surface);
   check(invocation.attempt === 1 && (sourceOnly ? !invocation.writes && !invocation.live :
     ['staging','release','release-stabilization','backend-regression','isolated-e2e'].includes(invocation.surface) &&
     invocation.kind === 'workflow_dispatch'), 'NATIVE_SCOPE');
-  const read = path => readOwner467AuthenticatedJson('https://api.github.com/repos/'+web+path,token,fetch);
+  const read = path => readOwner467AuthenticatedJson('https://api.github.com/repos/'+web+path,token,fetcher);
   const runPath = '/actions/runs/'+invocation.runId;
   const [branch,run,inventory,repo] = await Promise.all([read('/branches/main'),read(runPath),read(runPath+'/attempts/1/jobs?per_page=100'),read('')]);
   check(repo.id===repositoryId && repo.private===false && repo.visibility==='public', 'NATIVE_REPOSITORY');
@@ -349,34 +375,42 @@ export async function verifyNativeSource({control, invocation, policy, event, to
     const number = event.pull_request.number;
     check(positive(number) && !event.pull_request.draft, 'NATIVE_PR');
     const pr = await read('/pulls/'+number);
-    check(pr.state === 'open' && !pr.draft && realOwner(pr.user) && pr.merge_commit_sha === invocation.executionSha &&
+    check(pr.number===number && pr.state === 'open' && pr.draft===false && realOwner(pr.user) && pr.merge_commit_sha === invocation.executionSha &&
       pr.base?.repo?.id === repositoryId && pr.base?.sha === invocation.checkout && pr.base.ref === 'main' &&
-      pr.head?.repo?.id === repositoryId && pr.head?.sha === invocation.head &&
+      pr.head?.repo?.id === repositoryId && pr.head?.sha === invocation.head && pr.head.ref===event.pull_request.head.ref &&
+      typeof pr.head.ref==='string' && pr.head.ref.length>0 &&
       git(control,'show','-s','--format=%P',invocation.executionSha) === invocation.checkout+' '+invocation.head,
       'NATIVE_PR_CHANGED');
   } else {
     check(invocation.surface !== 'quick-pr', 'NATIVE_SCOPE');
   }
   const tree = assertCandidateSourceScope(control,invocation.executionSha,'frontend');
-  // PR verification includes the mandatory artifact round-trip. Its storage
-  // budget must come from the already trusted issuer rather than a declaration.
+  // Source-only workflows run on the existing Mac. The runtime audit must
+  // independently reverify the earlier provider round-trip, with no upload.
   if (invocation.kind === 'pull_request') {
-    check(policy.quotaIssuer, 'BUDGET_UNVERIFIED');
-    const issued = await loadNativeEvidence(policy.quotaIssuer,invocation,token,control);
-    const source = {executionTree:tree,frontendSha:invocation.head,baseSha:invocation.checkout};
-    verifyAdmissionEvidence(issued.evidence,source,invocation,Date.now(),issued.run);
+    if (policy.quotaIssuer) {
+      const issued = await loadNativeEvidence(policy.quotaIssuer,invocation,token,control);
+      const source = {executionTree:tree,frontendSha:invocation.head,baseSha:invocation.checkout};
+      verifyAdmissionEvidence(issued.evidence,source,invocation,Date.now(),issued.run);
+    } else {
+      check(invocation.surface==='quick-pr'&&policy.type==='native-read-only'&&
+        event.pull_request.number!==624&&event.pull_request.head.ref!=='draft/owner-intake-existing-broker-v2',
+        'BUDGET_UNVERIFIED');
+      verifyOrdinarySource(control,invocation,controlSha);
+    }
   }
   // The protected source controller, not an unreviewed PR revision, must be
   // the code executing on the Mac. A changed issuer needs a fresh review.
   check(git(control,'rev-parse',invocation.checkout+':scripts/release/mac-prehost-admission.mjs')===policy.sourceBlob,
     'NATIVE_CONTROLLER_CHANGED');
   const lock = readQaStagingLock({},control);
-  git(control,'merge-base','--is-ancestor',lock.frontendSha,'refs/remotes/origin/main');
+  git(control,'merge-base','--is-ancestor',lock.frontendSha,invocation.checkout);
   const [current,active] = await Promise.all([read('/branches/main'),read(runPath)]);
   if (invocation.kind === 'pull_request') {
     const currentPr = await read('/pulls/'+event.pull_request.number);
-    check(currentPr.state==='open' && !currentPr.draft && currentPr.merge_commit_sha===invocation.executionSha &&
-      currentPr.head?.sha===invocation.head && currentPr.base?.sha===invocation.checkout, 'NATIVE_PR_CHANGED');
+    check(currentPr.state==='open' && currentPr.draft===false && currentPr.merge_commit_sha===invocation.executionSha &&
+      currentPr.head?.sha===invocation.head && currentPr.base?.sha===invocation.checkout &&
+      currentPr.head.ref===event.pull_request.head.ref, 'NATIVE_PR_CHANGED');
   }
   check(current.protected && current.commit?.sha === invocation.checkout && active.head_sha === run.head_sha &&
     active.run_attempt === 1 && active.status === 'in_progress','NATIVE_RUN_CHANGED');
@@ -450,6 +484,8 @@ export async function runMacAdmission({phase,surface,profile,control,frontend,ba
     check(phase === 'source', 'PHASE');
     const result = await verifyNativeSource({control,invocation,policy,event,token:env.GITHUB_TOKEN});
     appendFileSync(env.GITHUB_OUTPUT,'admission-digest='+result+'\nmerge-sha='+invocation.executionSha+'\n');
+    if(invocation.kind==='pull_request'&&!policy.quotaIssuer)
+      appendFileSync(env.GITHUB_OUTPUT,'ordinary-source-only=true\n');
     return;
   }
   const selectedRun=phase==='verify' ? Number(env.ADMISSION_ISSUER_RUN_ID) : undefined;

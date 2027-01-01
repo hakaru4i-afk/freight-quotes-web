@@ -17,6 +17,10 @@ jobs:
         ${{ (github.event_name == 'pull_request' && github.event.action == 'ready_for_review' && github.event.pull_request.number != 624 && github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2') && format('fq-owner467-sequential-{0}', github.sha) || format('fq-ci-independent-{0}-{1}-{2}', github.run_id, github.run_attempt, 'mac-prehost-admission') }}
       queue: max
     if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+       github.head_ref != 'draft/owner-intake-existing-broker-v2' && github.base_ref == 'main' &&
+       github.event.pull_request.draft == false && github.event.pull_request.head.repo.id == 1437417858 &&
+       github.event.pull_request.user.id == 349383214 && github.actor_id == '349383214' && github.triggering_actor == github.actor) ||
       (github.event_name == 'pull_request' && github.event.pull_request.number == 624 && github.event.action == 'ready_for_review') ||
       (github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
        github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
@@ -51,7 +55,10 @@ jobs:
        'prevent-public-data-leaks' || 'Publication privacy checks awaiting Mac admission' }}
     needs: mac-prehost-admission
     if: >-
-      always() && !cancelled() && (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+      always() && !cancelled() &&
+      (github.event_name != 'pull_request' || (needs.mac-prehost-admission.result == 'success' &&
+       needs.mac-prehost-admission.outputs.admission-digest != '' && needs.mac-prehost-admission.outputs.merge-sha == github.sha)) &&
+      (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
          github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
          github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
        (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
@@ -60,7 +67,7 @@ jobs:
       (github.event.pull_request.number != 624 ||
         (needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '')) &&
       (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk'))
-    runs-on: ${{ needs.mac-prehost-admission.outputs.registration-source-admission != '' && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || 'ubuntu-latest' }}
+    runs-on: ${{ (needs.mac-prehost-admission.outputs.registration-source-admission != '' || needs.mac-prehost-admission.outputs.ordinary-source-only == 'true') && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0

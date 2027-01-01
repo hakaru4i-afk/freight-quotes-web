@@ -56,15 +56,18 @@ test('source-only native log route has no current GitHub artifact allocations an
  assert.match(inspector,/Retain legacy source witness\n        if: steps\.exact-source\.outputs\.registration-source-only != 'true'/);
  assert.match(runtime,/Independently verify genuine earlier Linux provider capability/);
  assert.equal((runtime.match(/uses: actions\/upload-(?:pages-)?artifact/g)||[]).length,2);
- for(const pin of ['b7c566a772e6b6bfb58ed0dc250532a479d7789f','fc324d3547104276b827a68afc52ff2a11cc49c9']) { const pos=runtime.indexOf('@'+pin);assert.ok(pos>0);assert.ok(runtime.slice(pos,pos+160).includes("if: needs.mac-prehost-admission.outputs.registration-source-admission == ''")); }
+ const noSource="needs.mac-prehost-admission.outputs.registration-source-admission == '' && needs.mac-prehost-admission.outputs.ordinary-source-only != 'true'";
+ assert.match(runtime,/if\(process.env.ORDINARY_SOURCE_ONLY==='true'\)\{\s+assert.equal\(process.env.SOURCE_ADMISSION,''\);/);
+ assert.match(runtime,/const proof=await verifyCarriedProvider\(\{token:process.env.GITHUB_TOKEN\}\)/);
+ for(const pin of ['b7c566a772e6b6bfb58ed0dc250532a479d7789f','fc324d3547104276b827a68afc52ff2a11cc49c9']) { const pos=runtime.indexOf('@'+pin);assert.ok(pos>0);assert.ok(runtime.slice(pos,pos+250).includes("if: "+noSource)); }
  assert.match(release,/P001_REVIEWED_SOURCE_ONLY_REGISTRATION_NOT_INHERITED_LIVE_ACCEPTANCE/);
  assert.match(release,/P001_REGISTRATION_REPORT_DIGEST/);
  assert.doesNotMatch(release,/Download exact admitted registration source report/);
- assert.match(release,/Retain the Production source review reports\n        if: always\(\) && needs\.mac-prehost-admission\.outputs\.registration-source-admission == ''/);
+ assert.ok(release.includes('Retain the Production source review reports\n        if: always() && '+noSource));
  assert.match(release,/locked-release\.mjs publication-backup/);
  assert.match(release,/locked-release-api\.mjs publish/);
  for(const f of ['controlled-sh59-publish','issue47-staging-check','owner-three-registers-stage1','qa-publication-security'])
-  assert.match(read(f),/runs-on: [^\n]*registration-source-admission != ''[^\n]*self-hosted[^\n]*freight-mac-qa[^\n]*ubuntu/);
+  assert.match(read(f),/runs-on: [^\n]*registration-source-admission != '' \|\| needs\.mac-prehost-admission\.outputs\.ordinary-source-only == 'true'[^\n]*self-hosted[^\n]*freight-mac-qa[^\n]*ubuntu/);
  const quick=read('pr-quick-checks');
  assert.match(quick,/if: runner.environment == 'github-hosted'\n        uses: actions\/cache/);
  assert.doesNotMatch(quick,/uses: actions\/upload-artifact/);

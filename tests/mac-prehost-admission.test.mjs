@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import test from 'node:test';
-import {admissionInvocation, issuerRunName, matchesIssuerMac, verifyAdmissionEvidence} from '../scripts/release/mac-prehost-admission.mjs';
+import {admissionInvocation, issuerRunName, matchesIssuerMac, verifyAdmissionEvidence, verifyNativeSource} from '../scripts/release/mac-prehost-admission.mjs';
 
 const github = 'hakaru4i-afk/freight-quotes-web';
 const main = 'refs/heads/main';
@@ -105,4 +108,69 @@ test('the six PR 624 acceptance workflows use one pinned source-receipt controll
   const lock=JSON.parse(read('.github/actions-runtime-lock.json'));
   assert.equal(lock[key]?.path,'.github/workflows/mac-prehost-admission.yml');
   assert.match(lock[key]?.sha256??'',/^[a-f0-9]{64}$/);
+});
+
+test('ordinary protected UI source uses the same immutable Mac gate across different PR trees',async t=>{
+  const root=mkdtempSync(join(tmpdir(),'mac-native-source-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const base=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
+  const objects=execFileSync('git',['rev-parse','--path-format=absolute','--git-path','objects'],{encoding:'utf8'}).trim();
+  const fixtureEnv={...process.env,GIT_NO_LAZY_FETCH:'1',GIT_ALTERNATE_OBJECT_DIRECTORIES:objects,
+    GIT_AUTHOR_NAME:'Local fixture',GIT_AUTHOR_EMAIL:'fixture@example.invalid',
+    GIT_COMMITTER_NAME:'Local fixture',GIT_COMMITTER_EMAIL:'fixture@example.invalid'};
+  const git=(args,input)=>execFileSync('git',['--no-replace-objects',...args],{cwd:root,encoding:'utf8',
+    env:fixtureEnv,input,stdio:['pipe','pipe','pipe']}).trim();
+  git(['init','--quiet']);
+  writeFileSync(join(root,'.git/objects/info/alternates'),objects+'\n');
+  writeFileSync(join(root,'release-lock.json'),git(['show',base+':release-lock.json']));
+  const path='.github/workflows/pr-quick-checks.yml';
+  const caller=git(['show',base+':'+path]);
+  const reference=caller.match(/^    uses: (hakaru4i-afk\/freight-quotes-web\/\.github\/workflows\/mac-prehost-admission\.yml@([0-9a-f]{40}))$/m);
+  assert.ok(reference);
+  const policy=JSON.parse(git(['show',base+':release/reviewed-mac-prehost-admission.v1.json'])).surfaces['quick-pr'];
+  assert.equal(policy.type,'native-read-only');
+  assert.equal(policy.quotaIssuer,undefined);
+  const owner={id:349383214,login:'hakaru4i-afk'},repo={id:1437417858,full_name:github,private:false,visibility:'public'};
+  function fixture(file,contents,number){
+    git(['read-tree',base]);
+    const blob=git(['hash-object','-w','--stdin'],contents);
+    git(['update-index','--add','--cacheinfo','100644',blob,file]);
+    const tree=git(['write-tree']);
+    const head=git(['commit-tree',tree,'-p',base,'-m','Synthetic change '+number]);
+    const merge=git(['commit-tree',tree,'-p',base,'-p',head,'-m','Synthetic merge '+number]);
+    const pr={number,state:'open',draft:false,user:owner,merge_commit_sha:merge,
+      base:{ref:'main',sha:base,repo},head:{ref:'ui-fixture-'+number,sha:head,repo}};
+    const event={pull_request:pr,action:'ready_for_review'};
+    const invocation=admissionInvocation('quick-pr',{...env,GITHUB_EVENT_NAME:'pull_request',
+      GITHUB_WORKFLOW_REF:github+'/'+path+'@refs/pull/'+number+'/merge',GITHUB_REF:'refs/pull/'+number+'/merge',
+      GITHUB_RUN_ID:String(number),GITHUB_SHA:merge},event);
+    const run={id:number,path,event:'pull_request',head_sha:head,run_attempt:1,status:'in_progress',
+      actor:owner,triggering_actor:owner,repository:repo,head_repository:repo,
+      referenced_workflows:[{path:reference[1],sha:reference[2]}]};
+    const job={id:1000+number,name:policy.jobName,run_id:number,run_attempt:1,status:'in_progress',
+      runner_id:policy.runner.id,runner_name:policy.runner.name,labels:['self-hosted','macOS','ARM64','freight-mac-qa']};
+    const fetcher=async(url,options)=>{
+      assert.ok(!options.method||options.method==='GET');
+      const route=new URL(url).pathname.split('/repos/'+github)[1];
+      const records={'':repo,'/branches/main':{protected:true,commit:{sha:base}},
+        ['/actions/runs/'+number]:run,['/pulls/'+number]:pr,
+        ['/actions/runs/'+number+'/attempts/1/jobs']:{total_count:1,jobs:[job]}};
+      assert.ok(Object.hasOwn(records,route),'No provider allocation or write allowed');
+      return Response.json(records[route]);
+    };
+    return {control:root,invocation,policy,event,token:'local-fixture',fetcher,run,job};
+  }
+  const a=fixture('style.css','body { color: #132435; }',1001);
+  const b=fixture('test/new-banner.css','.banner { color: #123456; }',1002);
+  const first=await verifyNativeSource(a),second=await verifyNativeSource(b);
+  assert.match(first,/^[a-f0-9]{64}$/);
+  assert.notEqual(first,second);
+  const outOfScope=fixture('scripts/release/unsafe.mjs','export {};',1003);
+  await assert.rejects(verifyNativeSource(outOfScope),/SOURCE_ONLY_SCOPE/);
+  await assert.rejects(verifyNativeSource({...a,invocation:{...a.invocation,writes:true}}),/NATIVE_SCOPE/);
+  a.job.runner_id++;
+  await assert.rejects(verifyNativeSource(a),/NATIVE_MAC_JOB/);
+  b.run.run_attempt=2;
+  await assert.rejects(verifyNativeSource(b),/NATIVE_RUN/);
+  assert.equal(git(['for-each-ref','refs/heads']),'');
 });

@@ -2,8 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
-import {captureRoot,assertRootUnchanged,rootInventory,live} from '../scripts/release/locked-staging.mjs';
+import {captureRoot,assertRootUnchanged,rootInventory,live,verifyPublicUiSession} from '../scripts/release/locked-staging.mjs';
 import {digest} from '../scripts/release/locked-release.mjs';
+
+test('the UI readback checks the anonymous session on isolated QA without issuing credentials',async()=>{
+ await verifyPublicUiSession(async(url,options)=>{
+  assert.equal(url,'https://ibclzdkxiozbzmniiygv.supabase.co/functions/v1/freight-api-qa-rc20261110/api/session?forceFunctionRegion=eu-central-1');
+  assert.equal(options.method,'GET');
+  assert.equal(options.headers,undefined);
+  assert.equal(options.redirect,'error');
+  return Response.json({authenticated:false,role:null});
+ });
+ await assert.rejects(verifyPublicUiSession(async()=>Response.json({authenticated:true,role:'owner'})),/UI_PUBLIC_SESSION_NOT_ANONYMOUS/);
+ await assert.rejects(verifyPublicUiSession(async()=>new Response(null,{status:403})),/UI_PUBLIC_SESSION_UNAVAILABLE/);
+});
 
 test('capture and preserve only exact published production root, never candidate root',async()=>{
  const names=['index.html','app.js','style.css','build-info.json','site-status.json'],files=new Map(names.map(n=>[n,Buffer.from(n)]));

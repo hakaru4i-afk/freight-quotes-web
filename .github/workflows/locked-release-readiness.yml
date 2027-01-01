@@ -36,7 +36,7 @@ jobs:
         with:
           package-manager-cache: false
           node-version: '24'
-      - name: Verify all three exact-pair receipts without release authorization
+      - name: Verify applicable exact-pair receipts without release authorization
         env:
           WEB_TOKEN: ${{ github.token }}
         shell: bash

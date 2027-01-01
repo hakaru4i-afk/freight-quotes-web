@@ -100,11 +100,11 @@ jobs:
       pull-requests: read
     uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@237eb8e23c4adb3cb1eb86990c5f5393cd2c9439
     with:
-      surface: ${{ github.event_name == 'pull_request' && github.head_ref == 'draft/owner-intake-existing-broker-v2' && 'quick-pr' || 'release' }}
-      budget-profile: ${{ github.event_name == 'pull_request' && github.head_ref == 'draft/owner-intake-existing-broker-v2' && 'quick-pr' || 'release' }}
+      surface: ${{ github.event_name == 'pull_request' && 'quick-pr' || 'release' }}
+      budget-profile: ${{ github.event_name == 'pull_request' && 'quick-pr' || 'release' }}
   release-tests:
     if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.head_ref != 'draft/owner-intake-existing-broker-v2' || (needs.mac-prehost-admission.outputs.registration-source-admission != '' && needs.mac-prehost-admission.outputs.merge-sha == github.sha)) && (github.event_name == 'pull_request')
-    runs-on: ${{ needs.mac-prehost-admission.outputs.registration-source-admission != '' && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || 'ubuntu-latest' }}
+    runs-on: ${{ (needs.mac-prehost-admission.outputs.registration-source-admission != '' || needs.mac-prehost-admission.outputs.ordinary-source-only == 'true') && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || 'ubuntu-latest' }}
     needs: mac-prehost-admission
     concurrency:
       group: ${{ github.event_name == 'pull_request' && github.head_ref == 'draft/owner-intake-existing-broker-v2' && format('fq-owner467-sequential-{0}', github.sha) || format('fq-ci-independent-{0}-{1}-release-tests', github.run_id, github.run_attempt) }}
@@ -120,7 +120,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Ensure exact complete Mac test working tree
-        if: needs.mac-prehost-admission.outputs.registration-source-admission != '' && runner.environment == 'self-hosted'
+        if: (needs.mac-prehost-admission.outputs.registration-source-admission != '' || needs.mac-prehost-admission.outputs.ordinary-source-only == 'true') && runner.environment == 'self-hosted'
         shell: bash
         env:
           EXPECTED_MERGE: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
@@ -274,7 +274,7 @@ jobs:
           assert.equal(report.status,'INHERITED_BYTE_EVIDENCE_COMPLETE');
           JS
       - name: Retain the Production source review reports
-        if: always() && needs.mac-prehost-admission.outputs.registration-source-admission == '' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk'
+        if: always() && needs.mac-prehost-admission.outputs.registration-source-admission == '' && needs.mac-prehost-admission.outputs.ordinary-source-only != 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: production-source-review-${{ github.run_attempt }}
@@ -288,7 +288,7 @@ jobs:
     needs: mac-prehost-admission
     if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.head_ref != 'draft/owner-intake-existing-broker-v2' || (needs.mac-prehost-admission.outputs.registration-source-admission != '' && needs.mac-prehost-admission.outputs.merge-sha == github.sha)) && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk' && github.actor == 'hakaru4i-afk')
     # Preserve the historical required-check ID while testing native ARM in GitHub's cloud.
-    runs-on: ${{ needs.mac-prehost-admission.outputs.registration-source-admission != '' && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || 'ubuntu-24.04-arm' }}
+    runs-on: ${{ (needs.mac-prehost-admission.outputs.registration-source-admission != '' || needs.mac-prehost-admission.outputs.ordinary-source-only == 'true') && fromJSON('["self-hosted","macOS","ARM64","freight-mac-qa"]') || 'ubuntu-24.04-arm' }}
     concurrency:
       group: ${{ github.event_name == 'pull_request' && github.head_ref == 'draft/owner-intake-existing-broker-v2' && format('fq-owner467-sequential-{0}', github.sha) || format('fq-ci-independent-{0}-{1}-mac-route-smoke', github.run_id, github.run_attempt) }}
       queue: max
@@ -309,7 +309,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Ensure exact complete Mac test working tree
-        if: needs.mac-prehost-admission.outputs.registration-source-admission != '' && runner.environment == 'self-hosted'
+        if: (needs.mac-prehost-admission.outputs.registration-source-admission != '' || needs.mac-prehost-admission.outputs.ordinary-source-only == 'true') && runner.environment == 'self-hosted'
         shell: bash
         env:
           EXPECTED_MERGE: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
@@ -437,13 +437,17 @@ jobs:
         id: evidence
         if: inputs.publish
         env:
+          ORDINARY_UI_MODE: ${{ inputs.ordinary_ui_mode }}
+          APPROVED_WORKFLOW_SHA: ${{ inputs.workflow_sha }}
           RELEASE_APPROVAL: ${{ inputs.approval }}
           EVIDENCE_RUN_IDS: ${{ inputs.evidence_run_ids }}
           REQUIRE_CABINET_CONTRAST: ${{ steps.contrast-contract.outputs.required }}
           WEB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [[ -n "$EVIDENCE_RUN_IDS" ]]; then
+          if [[ "$ORDINARY_UI_MODE" == 'INTERFACE ONLY' ]]; then
+            test -z "$EVIDENCE_RUN_IDS"
+          elif [[ -n "$EVIDENCE_RUN_IDS" ]]; then
             if [[ ! "$EVIDENCE_RUN_IDS" =~ ^([1-9][0-9]*)?,([1-9][0-9]*)?,([1-9][0-9]*)?$ ]]; then
               echo '::error::INVALID_EVIDENCE_RUN_IDS — ожидаются три позиции через запятую (числовой ID или пусто)'
               exit 1
@@ -473,6 +477,7 @@ jobs:
       - name: Capture, encrypt and verify recovery on the protected backup workflow
         id: backup
         env:
+          ORDINARY_UI_MODE: ${{ inputs.ordinary_ui_mode }}
           BACKEND_RELEASE_TOKEN: ${{ secrets.BACKEND_RELEASE_TOKEN_V2 }}
           RELEASE_EVIDENCE: ${{ needs.verify.outputs.evidence }}
           RELEASE_BACKUP_RUNNER: ${{ inputs.backup_runner || 'auto' }}
@@ -524,6 +529,8 @@ jobs:
       - name: Independently re-attest the active staging pair before production publication
         id: attest
         env:
+          ORDINARY_UI_MODE: ${{ inputs.ordinary_ui_mode }}
+          RELEASE_EVIDENCE: ${{ needs.verify.outputs.evidence }}
           GH_TOKEN: ${{ github.token }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
@@ -581,14 +588,20 @@ jobs:
           node-version: '24'
       - name: Verify release evidence history before preparing any Production API
         env:
+          ORDINARY_UI_MODE: ${{ inputs.ordinary_ui_mode }}
           ORIGINAL_EVIDENCE: ${{ needs.verify.outputs.evidence }}
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse --is-shallow-repository)" = false
-          for kind in frontend backend e2e; do
+          kinds=(frontend backend e2e)
+          if [[ "$ORDINARY_UI_MODE" == 'INTERFACE ONLY' ]]; then
+            kinds=(staging backupSafety)
+          fi
+          for kind in "${kinds[@]}"; do
             sha="$(jq -er --arg kind "$kind" '.[$kind].workflowSha | select(type == "string" and test("^[a-f0-9]{40}$"))' <<< "$ORIGINAL_EVIDENCE")"
             git cat-file -e "$sha:release-lock.json"
+            if [[ "$ORDINARY_UI_MODE" == 'INTERFACE ONLY' ]]; then test "$sha" = "$GITHUB_SHA"; fi
           done
       - name: Check protected smoke credentials before publishing any API
         env:
@@ -615,7 +628,7 @@ jobs:
         id: ordinary_upload_bound_1
         if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (success())
         shell: bash
-        working-directory: ${ github.workspace }
+        working-directory: ${{ github.workspace }}
         env:
           ORDINARY_UPLOAD_PATHS: |
             .rollback-pages
@@ -693,7 +706,7 @@ jobs:
         id: ordinary_upload_bound_2
         if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (steps.package_challenge.outputs.device_approval == 'true')
         shell: bash
-        working-directory: ${ github.workspace }
+        working-directory: ${{ github.workspace }}
         env:
           ORDINARY_UPLOAD_PATHS: |
             ${{ steps.package_challenge.outputs.challenge_path }}
@@ -720,7 +733,7 @@ jobs:
         id: ordinary_upload_bound_3
         if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (success())
         shell: bash
-        working-directory: ${ github.workspace }
+        working-directory: ${{ github.workspace }}
         env:
           ORDINARY_UPLOAD_PATHS: |
             .release-pages
@@ -756,6 +769,8 @@ jobs:
           exit 1
       - name: Revalidate the same protected evidence and Owner package approval before deployment
         env:
+          ORDINARY_UI_MODE: ${{ inputs.ordinary_ui_mode }}
+          APPROVED_WORKFLOW_SHA: ${{ inputs.workflow_sha }}
           GH_TOKEN: ${{ github.token }}
           WEB_TOKEN: ${{ github.token }}
           RELEASE_APPROVAL: ${{ inputs.approval }}
@@ -765,9 +780,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          export FRONTEND_RUN_ID="$(jq -er '.frontend.runId' <<< "$ORIGINAL_EVIDENCE")"
-          export BACKEND_RUN_ID="$(jq -er '.backend.runId' <<< "$ORIGINAL_EVIDENCE")"
-          export E2E_RUN_ID="$(jq -er '.e2e.runId' <<< "$ORIGINAL_EVIDENCE")"
+          if [[ "$ORDINARY_UI_MODE" != 'INTERFACE ONLY' ]]; then
+            export FRONTEND_RUN_ID="$(jq -er '.frontend.runId' <<< "$ORIGINAL_EVIDENCE")"
+            export BACKEND_RUN_ID="$(jq -er '.backend.runId' <<< "$ORIGINAL_EVIDENCE")"
+            export E2E_RUN_ID="$(jq -er '.e2e.runId' <<< "$ORIGINAL_EVIDENCE")"
+          fi
           current="$(node scripts/release/locked-release.mjs evidence)"
           test "$(jq -Sc . <<< "$current")" = "$(jq -Sc . <<< "$ORIGINAL_EVIDENCE")"
           node scripts/release/await-package-approval.mjs verify .release-pages .rollback-pages "$RUNNER_TEMP/a04-package-gate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log" "$RUNNER_TEMP/a04-package-approval-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"

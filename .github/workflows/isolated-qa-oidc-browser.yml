@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       ordinary_ui_mode:
-        description: "INTERFACE ONLY — only the exact reviewed visual change; no API or data mutation"
+        description: "INTERFACE ONLY — verified cumulative QA for the reviewed pair, without new test writes"
         type: string
         required: false
         default: ''
@@ -472,7 +472,7 @@ jobs:
           FQ_TASK25_DB_READ_TOKEN: ${{ env.QA_TASK25_FULL_REQUESTED == 'true' && secrets.FQ_TASK25_DB_READ_TOKEN || '' }}
         run: |
           set -euo pipefail
-          output=$(mktemp -d)
+          output=$(mktemp -d "$RUNNER_TEMP/fq-qa.XXXXXXXX")
           node scripts/release/locked-qa-runtime.mjs select-and-attest candidate-web candidate-backend \
             "$output/staging-proof.json" "$output/before.json"
           rm -rf reports
@@ -534,6 +534,11 @@ jobs:
           else
             node scripts/release/qa-select-retry.mjs auto "$LOCKED_QA_DIR"
           fi
+      - name: Require verified read-only QA for interface-only admission
+        if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && env.CUMULATIVE_MODE != 'true'
+        run: |
+          echo 'ORDINARY_QA_WRITE_SCOPE_UNVERIFIED'
+          exit 1
       - name: Validate cumulative inputs without opening QA sessions
         if: env.CUMULATIVE_MODE == 'true'
         run: |
@@ -553,7 +558,7 @@ jobs:
         id: ordinary_upload_bound_1
         if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (env.CUMULATIVE_MODE == 'true' && env.CABINET_ONLY != 'true' && env.QA_TASK25_ROUTE != 'true')
         shell: bash
-        working-directory: ${ github.workspace }
+        working-directory: ${{ github.workspace }}
         env:
           ORDINARY_UPLOAD_PATHS: |
             ${{ env.LOCKED_QA_DIR }}/evidence/*.json
@@ -614,7 +619,7 @@ jobs:
         id: ordinary_upload_bound_2
         if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (env.QA_STANDARD_OWNER_INIT == 'true')
         shell: bash
-        working-directory: ${ github.workspace }
+        working-directory: ${{ github.workspace }}
         env:
           ORDINARY_UPLOAD_PATHS: |
             ${{ env.LOCKED_QA_DIR }}/owner-init-proof.json
@@ -1010,7 +1015,7 @@ jobs:
         id: ordinary_upload_bound_3
         if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (always() && steps.record_retry_source.outputs.checkpoint == 'true')
         shell: bash
-        working-directory: ${ github.workspace }
+        working-directory: ${{ github.workspace }}
         env:
           ORDINARY_UPLOAD_PATHS: |
             ${{ env.LOCKED_QA_DIR }}/pending-retry-source.json
@@ -1027,7 +1032,7 @@ jobs:
         id: ordinary_upload_bound_4
         if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (always() && env.LOCKED_QA_DIR != '' && steps.qa_auth.outcome == 'success' && env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && env.RETRY_FAILED_CHAIN != 'true' && env.RETRY_SOURCE_RUN_ID == '') && env.CABINET_ONLY != 'true' && env.TASK25_RETRY_FROM == '' && steps.record_retry_source.outcome == 'success')
         shell: bash
-        working-directory: ${ github.workspace }
+        working-directory: ${{ github.workspace }}
         env:
           ORDINARY_UPLOAD_PATHS: |
             ${{ env.LOCKED_QA_DIR }}/full-retry-source.json
@@ -1076,7 +1081,7 @@ jobs:
         id: ordinary_upload_bound_5
         if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (env.RETRY_SOURCE_RUN_ID != '' && steps.selected_retry_verified.outcome == 'success')
         shell: bash
-        working-directory: ${ github.workspace }
+        working-directory: ${{ github.workspace }}
         env:
           ORDINARY_UPLOAD_PATHS: |
             ${{ env.LOCKED_QA_DIR }}/selected-retry-result.json
@@ -1240,7 +1245,7 @@ jobs:
         id: ordinary_upload_bound_6
         if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && steps.qa_acceptance.outputs.complete == 'true' && env.RETRY_FAILED_CHAIN != 'true') && env.RETRY_SOURCE_RUN_ID == '' && env.CABINET_ONLY != 'true' && env.QA_TASK25_ROUTE != 'true' && env.FREIGHT_ISOLATED_CANDIDATE_LOCK != 'true')
         shell: bash
-        working-directory: ${ github.workspace }
+        working-directory: ${{ github.workspace }}
         env:
           ORDINARY_UPLOAD_PATHS: |
             ${{ env.LOCKED_QA_DIR }}/evidence/*.json
@@ -1256,7 +1261,7 @@ jobs:
         id: ordinary_upload_bound_7
         if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (env.FREIGHT_ISOLATED_CANDIDATE_LOCK == 'true' && env.RETRY_SOURCE_RUN_ID == '' && env.QA_TASK25_ROUTE != 'true' && steps.qa_acceptance.outputs.complete == 'true')
         shell: bash
-        working-directory: ${ github.workspace }
+        working-directory: ${{ github.workspace }}
         env:
           ORDINARY_UPLOAD_PATHS: |
             ${{ env.LOCKED_QA_DIR }}/evidence/*.json
@@ -1272,7 +1277,7 @@ jobs:
         id: ordinary_upload_bound_8
         if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (env.WEEKLY_REGRESSION != 'true' && env.CUMULATIVE_MODE != 'true' && (env.PERFORMANCE_DIAGNOSTIC_RUN_ID == '' && env.REMAINING_ONLY != 'true' && steps.qa_acceptance.outputs.complete == 'true' && env.RETRY_FAILED_CHAIN != 'true') && env.RETRY_SOURCE_RUN_ID == '' && env.CABINET_ONLY != 'true' && env.QA_TASK25_ROUTE == 'true')
         shell: bash
-        working-directory: ${ github.workspace }
+        working-directory: ${{ github.workspace }}
         env:
           ORDINARY_UPLOAD_PATHS: |
             ${{ env.LOCKED_QA_DIR }}/evidence/*.json
@@ -1288,7 +1293,7 @@ jobs:
         id: ordinary_upload_bound_9
         if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (env.WEEKLY_REGRESSION == 'true' && success() && steps.qa_acceptance.outputs.complete == 'true' && env.RETRY_SOURCE_RUN_ID == '' && env.CABINET_ONLY != 'true')
         shell: bash
-        working-directory: ${ github.workspace }
+        working-directory: ${{ github.workspace }}
         env:
           ORDINARY_UPLOAD_PATHS: |
             ${{ env.LOCKED_QA_DIR }}/evidence/weekly-diagnostic.json
@@ -1304,7 +1309,7 @@ jobs:
         id: ordinary_upload_bound_10
         if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (env.CUMULATIVE_MODE != 'true' && (always()))
         shell: bash
-        working-directory: ${ github.workspace }
+        working-directory: ${{ github.workspace }}
         env:
           ORDINARY_UPLOAD_PATHS: |
             reports/isolated-rc/remaining-diagnostic.json
@@ -1334,7 +1339,7 @@ jobs:
             reports/task25-auth-precheck-*.json
             reports/ci-qa-environment-policy.json
             reports/isolated-rc/browser-results-*.json
-        run: python3 "$GITHUB_WORKSPACE/scripts/release/ordinary-ui-upload-bound.py" evidence false
+        run: python3 "$GITHUB_WORKSPACE/scripts/release/ordinary-ui-upload-bound.py" evidence true
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: (env.CUMULATIVE_MODE != 'true' && (always())) && (inputs.ordinary_ui_mode != 'INTERFACE ONLY' || steps.ordinary_upload_bound_10.outcome == 'success')
         with:
@@ -1398,7 +1403,7 @@ jobs:
         id: ordinary_upload_bound_11
         if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (steps.owner_candidate_phase_verified.outcome == 'success')
         shell: bash
-        working-directory: ${ github.workspace }
+        working-directory: ${{ github.workspace }}
         env:
           ORDINARY_UPLOAD_PATHS: |
             ${{ env.LOCKED_QA_DIR }}/isolated-candidate-phase.json
@@ -1443,7 +1448,7 @@ jobs:
         id: ordinary_upload_bound_12
         if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (env.HOSTED_READ_LOAD == 'true' && always())
         shell: bash
-        working-directory: ${ github.workspace }
+        working-directory: ${{ github.workspace }}
         env:
           ORDINARY_UPLOAD_PATHS: |
             reports/isolated-rc/hosted-read-load.json
@@ -1499,7 +1504,7 @@ jobs:
         id: ordinary_upload_bound_13
         if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (!cancelled() && env.TASK25_RETRY_FROM != '' && steps.select_retry.outcome == 'success')
         shell: bash
-        working-directory: ${ github.workspace }
+        working-directory: ${{ github.workspace }}
         env:
           ORDINARY_UPLOAD_PATHS: |
             ${{ env.LOCKED_QA_DIR }}/task25-continuation/manifest.json

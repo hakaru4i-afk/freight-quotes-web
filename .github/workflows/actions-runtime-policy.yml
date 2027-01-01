@@ -118,14 +118,14 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Checkout exact source-only review for carried provider capability
-        if: needs.mac-prehost-admission.outputs.registration-source-admission != ''
+        if: (needs.mac-prehost-admission.outputs.registration-source-admission != '' || needs.mac-prehost-admission.outputs.ordinary-source-only == 'true')
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ needs.mac-prehost-admission.outputs.merge-sha }}
           persist-credentials: false
           fetch-depth: 0
       - name: Ensure exact complete Mac test working tree
-        if: needs.mac-prehost-admission.outputs.registration-source-admission != '' && runner.environment == 'self-hosted'
+        if: (needs.mac-prehost-admission.outputs.registration-source-admission != '' || needs.mac-prehost-admission.outputs.ordinary-source-only == 'true') && runner.environment == 'self-hosted'
         shell: bash
         env:
           EXPECTED_MERGE: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
@@ -143,16 +143,17 @@ jobs:
           git diff --quiet --ignore-submodules -- .
           test "$(git rev-parse HEAD)" = "$EXPECTED_MERGE"
       - name: Prepare verified Mac source capability reader
-        if: needs.mac-prehost-admission.outputs.registration-source-admission != ''
+        if: (needs.mac-prehost-admission.outputs.registration-source-admission != '' || needs.mac-prehost-admission.outputs.ordinary-source-only == 'true')
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: '24'
           package-manager-cache: false
       - name: Independently verify genuine earlier Linux provider capability
-        if: needs.mac-prehost-admission.outputs.registration-source-admission != ''
+        if: (needs.mac-prehost-admission.outputs.registration-source-admission != '' || needs.mac-prehost-admission.outputs.ordinary-source-only == 'true')
         env:
           GITHUB_TOKEN: ${{ github.token }}
           SOURCE_ADMISSION: ${{ needs.mac-prehost-admission.outputs.registration-source-admission }}
+          ORDINARY_SOURCE_ONLY: ${{ needs.mac-prehost-admission.outputs.ordinary-source-only }}
         shell: bash
         run: |
           set -euo pipefail
@@ -160,14 +161,18 @@ jobs:
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           import {verifyCarriedProvider} from './scripts/release/mac-p001-registration-budget.mjs';
-          const a=JSON.parse(process.env.SOURCE_ADMISSION);
-          assert.equal(a.kind,'p001-source-only-native-log');
-          assert.equal(a.artifactAllocations,0);assert.equal(a.productionAuthorized,false);
+          if(process.env.ORDINARY_SOURCE_ONLY==='true'){
+            assert.equal(process.env.SOURCE_ADMISSION,'');
+          }else{
+            const a=JSON.parse(process.env.SOURCE_ADMISSION);
+            assert.equal(a.kind,'p001-source-only-native-log');
+            assert.equal(a.artifactAllocations,0);assert.equal(a.productionAuthorized,false);
+          }
           const proof=await verifyCarriedProvider({token:process.env.GITHUB_TOKEN});
           console.log('SOURCE_ONLY_CARRIED_PROVIDER_CAPABILITY',JSON.stringify(proof));
           JS
       - name: Create isolated samples
-        if: needs.mac-prehost-admission.outputs.registration-source-admission == ''
+        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && needs.mac-prehost-admission.outputs.ordinary-source-only != 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/sample-pages/test"
           printf '%s\n' 'public root' > "$RUNNER_TEMP/sample-pages/index.html"
@@ -175,21 +180,21 @@ jobs:
           printf '%s\n' 'excluded' > "$RUNNER_TEMP/sample-pages/.hidden"
           printf '%s\n' 'workflow receipt' > "$RUNNER_TEMP/receipt.txt"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        if: needs.mac-prehost-admission.outputs.registration-source-admission == ''
+        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && needs.mac-prehost-admission.outputs.ordinary-source-only != 'true'
         with:
           name: runtime-receipt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/receipt.txt
           if-no-files-found: error
           retention-days: 1
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        if: needs.mac-prehost-admission.outputs.registration-source-admission == ''
+        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && needs.mac-prehost-admission.outputs.ordinary-source-only != 'true'
         with:
           name: runtime-pages-${{ github.run_attempt }}
           path: ${{ runner.temp }}/sample-pages
       # Artifact listing can lag upload completion. Fetch each named artifact
       # into an explicit directory; pattern mode changes layout with match count.
       - name: Download exact workflow receipt
-        if: needs.mac-prehost-admission.outputs.registration-source-admission == ''
+        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && needs.mac-prehost-admission.outputs.ordinary-source-only != 'true'
         id: receipt_download
         continue-on-error: true
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
@@ -197,18 +202,18 @@ jobs:
           name: runtime-receipt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/downloaded-artifacts/runtime-receipt-${{ github.run_attempt }}
       - name: Wait for workflow receipt visibility
-        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && steps.receipt_download.outcome == 'failure'
+        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && needs.mac-prehost-admission.outputs.ordinary-source-only != 'true' && steps.receipt_download.outcome == 'failure'
         run: |
           rm -rf "$RUNNER_TEMP/downloaded-artifacts/runtime-receipt-$GITHUB_RUN_ATTEMPT"
           sleep 5
       - name: Retry exact workflow receipt
-        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && steps.receipt_download.outcome == 'failure'
+        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && needs.mac-prehost-admission.outputs.ordinary-source-only != 'true' && steps.receipt_download.outcome == 'failure'
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: runtime-receipt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/downloaded-artifacts/runtime-receipt-${{ github.run_attempt }}
       - name: Download exact Pages archive
-        if: needs.mac-prehost-admission.outputs.registration-source-admission == ''
+        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && needs.mac-prehost-admission.outputs.ordinary-source-only != 'true'
         id: pages_download
         continue-on-error: true
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
@@ -216,18 +221,18 @@ jobs:
           name: runtime-pages-${{ github.run_attempt }}
           path: ${{ runner.temp }}/downloaded-artifacts/runtime-pages-${{ github.run_attempt }}
       - name: Wait for Pages archive visibility
-        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && steps.pages_download.outcome == 'failure'
+        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && needs.mac-prehost-admission.outputs.ordinary-source-only != 'true' && steps.pages_download.outcome == 'failure'
         run: |
           rm -rf "$RUNNER_TEMP/downloaded-artifacts/runtime-pages-$GITHUB_RUN_ATTEMPT"
           sleep 5
       - name: Retry exact Pages archive
-        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && steps.pages_download.outcome == 'failure'
+        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && needs.mac-prehost-admission.outputs.ordinary-source-only != 'true' && steps.pages_download.outcome == 'failure'
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: runtime-pages-${{ github.run_attempt }}
           path: ${{ runner.temp }}/downloaded-artifacts/runtime-pages-${{ github.run_attempt }}
       - name: Verify receipt and Pages archive bytes
-        if: needs.mac-prehost-admission.outputs.registration-source-admission == ''
+        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && needs.mac-prehost-admission.outputs.ordinary-source-only != 'true'
         env:
           ATTEMPT: ${{ github.run_attempt }}
         run: |

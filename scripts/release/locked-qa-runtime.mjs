@@ -73,19 +73,24 @@ export async function verifyDownloadedHashes(form, proof, metadata) {
   }
 }
 
-// Read independent assets concurrently; any mismatch still blocks attestation.
+const servedAssetNames = ['index.html', 'app.js', 'style.css'];
+
+// Verify the full reviewed projection, keeping the browser and retry receipt at three hashes.
 export async function verifyServedAssets(frontend, read = request, lock) {
-  const names = ['index.html', 'app.js', 'style.css'];
   const plan = lock && frontendPlan(lock);
-  if (plan) names.push(...Object.keys(plan.stage).filter(name => !names.includes(name)));
-  const entries = await Promise.all(names.map(async name => {
+  const names = new Set([...servedAssetNames, ...Object.keys(plan?.stage ?? {})]);
+  const entries = await Promise.all([...names].map(async name => {
     const url = new URL(name, stagingUrl);
     url.searchParams.set('locked-qa', String(Date.now()));
     const bytes = Buffer.from(await (await read(url)).arrayBuffer());
     requireCheck(bytes.equals(readFileSync(join(frontend, 'test', name))), 'SERVED_STAGING_ASSET_MISMATCH:' + name);
-    return [name, digest(bytes)];
+    const hash = digest(bytes);
+    if (plan && Object.hasOwn(plan.stage, name)) {
+      requireCheck(hash === plan.stage[name], 'SERVED_STAGING_PROJECTION_MISMATCH:' + name);
+    }
+    return [name, hash];
   }));
-  return Object.fromEntries(entries);
+  return Object.fromEntries(entries.filter(([name]) => servedAssetNames.includes(name)));
 }
 
 // Candidate-dependent, read-only preflight before any API build or deployment.
@@ -178,7 +183,7 @@ export async function attestQaApi(lock, proof, token, expectedDeployment, read =
 
 // Canonical current runtime receipt, independent of historical shared-staging fields.
 export const stagingPairFile = 'active-runtime-pair.json';
-const stagingIdentityFiles = ['index.html','app.js','style.css','build-info.json','staging-manifest.json','site-status.json','release-status.json','staging-transport-20261111.js'];
+const stagingIdentityFiles = [...servedAssetNames,'build-info.json','staging-manifest.json','site-status.json','release-status.json','staging-transport-20261111.js'];
 export function stagingIdentityAssets(frontend) {
   return Object.fromEntries(stagingIdentityFiles.map(name=>[name,readFileSync(join(frontend,'test',name))]));
 }
@@ -201,12 +206,12 @@ export function createStagingPair(lock,deployment,assets) {
 export const stagingPairBytes = pair=>Buffer.from(JSON.stringify(pair,null,2)+'\n');
 export async function verifyActiveStagingPair(frontend,lock,deployment,servedHashes,read=request) {
   const assets=stagingIdentityAssets(frontend),pair=createStagingPair(lock,deployment,assets);
-  for(const name of ['index.html','app.js','style.css']) requireCheck(servedHashes[name]===pair.assets[name],'SERVED_STAGING_ASSET_MISMATCH:'+name);
+  for(const name of servedAssetNames) requireCheck(servedHashes[name]===pair.assets[name],'SERVED_STAGING_ASSET_MISMATCH:'+name);
   const fetchBytes=async name=>{
     const url=new URL(name,stagingUrl);url.searchParams.set('locked-qa',String(Date.now()));
     return Buffer.from(await (await read(url)).arrayBuffer());
   };
-  await Promise.all(stagingIdentityFiles.slice(3).map(async name=>{
+  await Promise.all(stagingIdentityFiles.slice(servedAssetNames.length).map(async name=>{
     requireCheck((await fetchBytes(name)).equals(assets[name]),'SERVED_STAGING_METADATA_MISMATCH:'+name);
   }));
   const receipt=await fetchBytes(stagingPairFile);
@@ -255,7 +260,7 @@ async function attestDedicated(mode,frontend,backend,packagePath,receiptPath,loc
   if(mode==='attest')requireCheck(JSON.stringify(broker)===JSON.stringify(expectedBroker),'TASK25_BROKER_CHANGED_DURING_RUN');
   else writeFileSync(packagePath,JSON.stringify({package:proof,deployment,broker})+'\n',{flag:'wx',mode:0o600});
   const activeRuntimePair=createStagingPair(lock,deployment,stagingIdentityAssets(frontend));
-  const servedHashes=Object.fromEntries(['index.html','app.js','style.css'].map(name=>[name,activeRuntimePair.assets[name]]));
+  const servedHashes=Object.fromEntries(servedAssetNames.map(name=>[name,activeRuntimePair.assets[name]]));
   const runtime={...lock,function:route.function,version:route.version,bundle:route.bundle,deployment,broker,activeRuntimePair,
     sourceCommit:lock.backendSha,qaEntrySha256:proof.entrySha256,qaInputSha256:proof.qaInputSha256,
     qaDataSchema:task25.schema,qaStorageBucket:task25.bucket,frontendTransport:'RUNNER_FROZEN_GIT',
@@ -295,7 +300,23 @@ async function main() {
   const token = process.env.SUPABASE_ACCESS_TOKEN;
   const runtime = await attestRuntime(lock, frontend, proof, token, staging.deployment);
   const manualStaging = await attestSelectedManualPublication(frontend, staging.manualStaging, token);
-  writeFileSync(receiptPath, JSON.stringify({...runtime, ...(manualStaging ? {manualStaging} : {})}) + '\n', {flag: 'wx', mode: 0o600});
+  const fresh = {...runtime, ...(manualStaging ? {manualStaging} : {})};
+  if (process.env.ORDINARY_UI_MODE === 'INTERFACE ONLY') {
+    const {verifyOrdinaryEvidence,ordinaryRuntimeDigest} = await import('./ordinary-ui-evidence.mjs');
+    const evidence = verifyOrdinaryEvidence(JSON.parse(process.env.RELEASE_EVIDENCE),lock,process.env.GITHUB_SHA);
+    requireCheck(staging.scope==='ordinary-interface-only' && staging.runId===evidence.staging.runId &&
+      staging.attempt===evidence.staging.attempt && staging.workflowSha===evidence.staging.workflowSha &&
+      digest(JSON.stringify(staging))===evidence.staging.receiptSha256 &&
+      ordinaryRuntimeDigest(fresh)===evidence.runtimeSha256,'ORDINARY_UI_STAGING_DRIFT');
+    const {verifyOrdinaryScope} = await import('./ordinary-ui-scope.mjs');
+    const {readCurrentSite} = await import('./locked-release.mjs');
+    const scope=verifyOrdinaryScope({control:process.cwd(),frontend,backend,lock,
+      manifest:await readCurrentSite(),workflowSha:process.env.GITHUB_SHA});
+    requireCheck(JSON.stringify(scope)===JSON.stringify(evidence.scope),'ORDINARY_UI_SOURCE_DRIFT');
+    const {attestOrdinaryStagingDenial}=await import('./mac-ordinary-ui-admission.mjs');
+    await attestOrdinaryStagingDenial();
+  }
+  writeFileSync(receiptPath, JSON.stringify(fresh) + '\n', {flag: 'wx', mode: 0o600});
 }
 
 // Start the CLI without top-level await: the dedicated route imports this module's hash verifier.

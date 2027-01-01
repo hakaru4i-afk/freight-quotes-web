@@ -743,7 +743,13 @@ async function dispatchBackup(env, lock) {
   requireCheck(sha40.test(trustedWorkflowSha), 'BACKUP_WORKFLOW_SHA_UNAVAILABLE');
   assertTestedBackupSource(lock, trustedWorkflowSha);
   if (protectedBackupSafetySource(lock)) {
-    const tested = JSON.parse(env.RELEASE_EVIDENCE ?? 'null')?.backend?.backupControlSha;
+    const evidence = JSON.parse(env.RELEASE_EVIDENCE ?? 'null');
+    let tested = evidence?.backend?.backupControlSha;
+    if (env.ORDINARY_UI_MODE === 'INTERFACE ONLY') {
+      const {verifyOrdinaryEvidence} = await import('./ordinary-ui-evidence.mjs');
+      verifyOrdinaryEvidence(evidence,lock,env.GITHUB_SHA);
+      tested = evidence.backupSafety.backupControlSha;
+    }
     requireCheck(tested === trustedWorkflowSha, 'BACKUP_SAFETY_SOURCE_NOT_ATTESTED');
   }
   const pause = () => new Promise(done => setTimeout(done, 15000));
@@ -785,7 +791,26 @@ async function dispatchBackup(env, lock) {
   return {runId: String(id), attempt: String(run.run_attempt), workflowSha: run.head_sha, ciphertextSha256: proof.ciphertextSha256};
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+export async function publicationEvidence(lock,env,options={}) {
+  requireCheck(env.RELEASE_APPROVAL === approval(lock), 'OWNER_APPROVAL_FOR_EXACT_LOCK_REQUIRED');
+  if (env.ORDINARY_UI_MODE === 'INTERFACE ONLY') {
+    const {fetchOrdinaryEvidence} = await import('./ordinary-ui-evidence.mjs');
+    return fetchOrdinaryEvidence(lock,env,options);
+  }
+  requireCheck(!env.ORDINARY_UI_MODE, 'INVALID_RELEASE_EVIDENCE_MODE');
+  return fetchEvidence(lock,env,options);
+}
+
+export async function readinessEvidence(lock,env,options={}) {
+  const {isReviewedSh92Pair}=await import('./locked-candidate-source-scope.mjs');
+  if (isReviewedSh92Pair(lock)) {
+    const {ordinaryReadiness}=await import('./ordinary-ui-evidence.mjs');
+    return ordinaryReadiness(lock,env,options);
+  }
+  return fetchEvidence(lock,env,options);
+}
+
+async function main() {
   try {
     const env = process.env;
     const lock = readLock();
@@ -796,11 +821,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
         break;
       }
       case 'evidence':
-        requireCheck(env.RELEASE_APPROVAL === approval(lock), 'OWNER_APPROVAL_FOR_EXACT_LOCK_REQUIRED');
-        console.log(JSON.stringify(fetchEvidence(lock, env, {report: item => console.error('RELEASE_EVIDENCE_STATUS ' + JSON.stringify(item))})));
+        console.log(JSON.stringify(await publicationEvidence(lock, env, {report: item => console.error('RELEASE_EVIDENCE_STATUS ' + JSON.stringify(item))})));
         break;
       case 'readiness':
-        console.log(JSON.stringify(fetchEvidence(lock, env, {report: item => console.error('RELEASE_EVIDENCE_STATUS ' + JSON.stringify(item))})));
+        console.log(JSON.stringify(await readinessEvidence(lock, env, {report: item => console.error('RELEASE_EVIDENCE_STATUS ' + JSON.stringify(item))})));
         break;
       case 'publication-backup':
       case 'backup': {
@@ -818,3 +842,5 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
     process.exitCode = 1;
   }
 }
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) main();

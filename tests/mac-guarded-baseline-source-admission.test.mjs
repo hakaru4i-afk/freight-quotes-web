@@ -10,6 +10,7 @@ import {qaFunction, qaProject, qaRun} from '../scripts/release/locked-release.mj
 import {custodyRuntimeBindings, sourceScope} from '../scripts/release/mac-owner467-source-admission.mjs';
 
 const base = '70df6c1638996ab9641771ce1da8b4df8d0975c2';
+const reviewedPayload = '1ef2343e7bfb35ed052ea10839b2f51de071c818';
 const controllerPath = 'scripts/release/mac-owner467-source-admission.mjs';
 const testPath = 'tests/mac-guarded-baseline-source-admission.test.mjs';
 const stagingWorkflow = '.github/workflows/locked-qa-staging.yml';
@@ -57,7 +58,10 @@ before(() => {
   writeFileSync(join(repository, 'objects', 'info', 'alternates'), objects + '\n');
   controller = commit(base, [base], {[controllerPath]: readSource(controllerPath), [testPath]: readSource(testPath)});
   const bindings = custodyRuntimeBindings(repository, controller);
-  const payload = Object.fromEntries(payloadPaths.map(path => [path, readSource(path)]));
+  // Reconstruct the historical guarded baseline from its reviewed bytes.
+  const payload = Object.fromEntries(payloadPaths.map(path => [
+    path, execFileSync('git', ['show', reviewedPayload + ':' + path], {cwd: repository, env: gitEnv})
+  ]));
   const head = commit(controller, [controller], {...bindings, ...payload});
   subject = assemble(head);
 });

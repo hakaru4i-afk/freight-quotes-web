@@ -17,7 +17,9 @@ import {verifyFrontendStaging} from './locked-release-pages.mjs';
 import {verifyExpectedDeployment} from './locked-qa-provenance.mjs';
 import {requireReviewedBuilderInput} from './a04-release-contract.mjs';
 import {tree} from './production-promotion-audit.mjs';
-import {assertCandidateRuntimeScope,assertCandidateSourceScope,assertUnchangedSh92Backend,assertUnchangedSh92QaReadback} from './locked-candidate-source-scope.mjs';
+import {verifyOrdinaryScope} from './ordinary-ui-scope.mjs';
+import {verifyServedScoring} from './locked-offer-scoring.mjs';
+import {assertCandidateRuntimeScope,assertCandidateSourceScope,assertUnchangedSh92Backend,assertUnchangedSh92QaReadback,verifyUiSourceScope} from './locked-candidate-source-scope.mjs';
 
 import {requiresRfqSchema,reviewedRfqSql,validateRfqStagingContext} from './locked-rfq-schema.mjs';
 
@@ -31,9 +33,13 @@ function assertStagingBackend(source,lock){
 }
 export async function packageStage(candidate,out,receipt,lock){
  checkoutSha(candidate,lock.frontendSha,{cleanPath:'test'});
- assertCandidateSourceScope(candidate,lock.frontendSha,'frontend');
+ if(!isFrontendOnly(lock))assertCandidateSourceScope(candidate,lock.frontendSha,'frontend');
  const root=await captureRoot(),stage=stagingFiles(candidate);
- if (isFrontendOnly(lock)) verifyFrontendProjection(lock,JSON.parse(root.get(manifestName)),readFiles(candidate));
+ if (isFrontendOnly(lock)) {
+  const baseline=JSON.parse(root.get(manifestName));
+  const plan=verifyFrontendProjection(lock,baseline,readFiles(candidate));
+  await verifyUiSourceScope('.',lock,lock.frontendSha,plan,baseline,live);
+ }
  mkdirSync(out);
  for(const [name,bytes] of [...root,...stage,['.nojekyll',Buffer.alloc(0)]]){
   const dest=join(out,name);mkdirSync(dirname(dest),{recursive:true});writeFileSync(dest,bytes);
@@ -57,6 +63,15 @@ async function verifyAnonymousDenial(lock) {
  const denial=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(20000)});
  requireCheck(denial.status!==402,'QA_PROVIDER_HTTP_402');
  requireCheck(denial.status===401||denial.status===403,'QA_PRIVATE_REGISTER_ACCESS_NOT_DENIED');
+}
+
+// A signed-out GET cannot stand in for authenticated QA evidence.
+export async function verifyPublicUiSession(fetcher=fetch) {
+ const url='https://'+qaProject+'.supabase.co/functions/v1/'+qaFunction+'/api/session?forceFunctionRegion=eu-central-1';
+ const response=await fetcher(url,{method:'GET',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(20000)});
+ requireCheck(response.status===200,'UI_PUBLIC_SESSION_UNAVAILABLE');
+ const session=await response.json();
+ requireCheck(session.authenticated===false&&session.role==null&&!session.sessionToken,'UI_PUBLIC_SESSION_NOT_ANONYMOUS');
 }
 
 function assertQaFallbackRuntimeScope(snapshot) {
@@ -132,8 +147,8 @@ async function planQaRollback(source,api,snapshotFile,pages,lock,env){
    digest(stagingPairBytes(pair))===baseline.assets['test/'+stagingPairFile] &&
    Object.entries(snapshot.pages.assets).every(([path,hash])=>baseline.assets[path]===hash),
    'FRONTEND_ROLLBACK_BASELINE_CHANGED');
- }
- assertCandidateSourceScope('.',snapshot.pages.pair.frontendSha,'frontend');
+  await verifyUiSourceScope('.',lock,pair.frontendSha,frontendPlan(lock),baseline,live);
+ } else assertCandidateSourceScope('.',snapshot.pages.pair.frontendSha,'frontend');
  const origin=runReceipt(lock,'qa-staging');
  requireGuardedStorageRollback(proof,snapshot,{origin});
  snapshot.manualStaging=await captureManualPublication(pages,snapshot.pages.assets,token);
@@ -176,8 +191,18 @@ function writeStagingPair(frontend,pages,receipt,lock) {
  writeFileSync(join(pages,'test',stagingPairFile),stagingPairBytes(createStagingPair(lock,build.deployment,assets)),{flag:'wx'});
 }
 
-async function verifyStagingApi(frontend,source,receipt,output,lock,env) {
- assertCandidateSourceScope(frontend,lock.frontendSha,'frontend');
+export async function verifyStagingApi(frontend,source,receipt,output,lock,env) {
+ const ordinary=env.ORDINARY_UI_MODE==='INTERFACE ONLY';
+ if(ordinary) {
+  const inputs=readJson(env.GITHUB_EVENT_PATH).inputs;
+  requireCheck(env.GITHUB_REF_PROTECTED==='true'&&env.GITHUB_RUN_ATTEMPT==='1'&&
+   env.GITHUB_WORKFLOW_REF===env.GITHUB_REPOSITORY+'/.github/workflows/locked-qa-staging.yml@refs/heads/main'&&
+   inputs?.confirmation==='STAGING ONLY'&&inputs.ordinary_ui_mode==='INTERFACE ONLY','ORDINARY_UI_STAGING_CONTEXT');
+ }
+ const plan=frontendPlan(lock);
+ const baseline=plan?await readCurrentSite():null;
+ if(plan)await verifyUiSourceScope('.',lock,lock.frontendSha,plan,baseline,live);
+ else assertCandidateSourceScope(frontend,lock.frontendSha,'frontend');
  assertStagingBackend(source,lock);
  const build=readJson(receipt);
  const run=runReceipt(lock,'qa-staging');
@@ -185,8 +210,24 @@ async function verifyStagingApi(frontend,source,receipt,output,lock,env) {
  const proof=verifyQaPackageProof(build.package,lock,qaInputSha256(source,lock),requiresRfqSchema(source),requiresFqR01Schema(source));
  const runtime=await attestRuntime(lock,frontend,proof,env.SUPABASE_ACCESS_TOKEN,build.deployment);
  const manualStaging=await verifyManualPublication(frontend,build.manualStaging,env.SUPABASE_ACCESS_TOKEN);
- if (isFrontendOnly(lock)) await verifyFrontendStaging(lock,await readCurrentSite(),readFiles(frontend));
- writeFileSync(output,JSON.stringify({...runtime,...run,package:proof,manualStaging,generatedAt:runtime.observedAt})+'\n',{flag:'wx',mode:0o600});
+ const attestation={...runtime,...run,package:proof,manualStaging,generatedAt:runtime.observedAt};
+ if (plan) {
+  const readback=await verifyFrontendStaging(lock,baseline,readFiles(frontend));
+  if(ordinary) {
+   requireCheck(!run.scope,'ORDINARY_UI_STAGING_CONTEXT');
+   const scope=verifyOrdinaryScope({control:process.cwd(),frontend,backend:source,lock,manifest:baseline,workflowSha:run.workflowSha});
+   const scoringSha256=await verifyServedScoring(frontend,source,lock);
+   await verifyAnonymousDenial(lock);
+   const {verifyOrdinaryBrowser}=await import('./ordinary-ui-browser.mjs');
+   const visual=await verifyOrdinaryBrowser({frontend,lock,plan});
+   attestation.scope='ordinary-interface-only';
+   attestation.productionAuthorized=false;
+   attestation.dataMutationAuthorized=false;
+   attestation.ordinaryUi={scope,visual,readback:{...readback,scoringSha256,anonymousDenied:true}};
+   attestation.generatedAt=new Date().toISOString();
+  } else await verifyPublicUiSession();
+ } else requireCheck(!ordinary,'ORDINARY_UI_REVIEW_REQUIRED');
+ writeFileSync(output,JSON.stringify(attestation)+'\n',{flag:'wx',mode:0o600});
 }
 
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
@@ -196,12 +237,15 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
   requireCheck(b,'CANDIDATE_SCOPE_FRONTEND_REQUIRED');
   checkoutSha(b,lock.frontendSha,{cleanPath:'test'});
   assertStagingBackend(a,lock);
-  assertCandidateSourceScope(b,lock.frontendSha,'frontend');
+  if(!isFrontendOnly(lock))assertCandidateSourceScope(b,lock.frontendSha,'frontend');
   const baseline=await readCurrentSite();
   if (isFrontendOnly(lock)) {
-   requireReviewedBuilderInput({workflowRoot:process.cwd(),workflowSha:process.env.GITHUB_SHA,source:b,
-    before:tree(b,baseline.frontendSourceCommit),after:tree(b,lock.frontendSha),manifest:baseline,lock});
-   verifyFrontendProjection(lock,baseline,readFiles(b));
+   // The protected workflow has full history. The candidate checkout only needs its locked commit.
+   const workflowRoot=process.cwd();
+   requireReviewedBuilderInput({workflowRoot,workflowSha:process.env.GITHUB_SHA,source:b,
+    before:tree(workflowRoot,baseline.frontendSourceCommit),after:tree(b,lock.frontendSha),manifest:baseline,lock});
+   const plan=verifyFrontendProjection(lock,baseline,readFiles(b));
+   await verifyUiSourceScope(workflowRoot,lock,lock.frontendSha,plan,baseline,live);
   } else {
    requireCheck(lock.backendSha!==baseline.backendSourceCommit || lock.frontendSha===baseline.frontendSourceCommit,
     'FRONTEND_REVIEW_REQUIRED');
@@ -232,7 +276,11 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
     run.status==='completed'&&['failure','cancelled','timed_out'].includes(run.conclusion),'QA_RECOVERY_UNTRUSTED_ORIGIN');
   }else requireCheck(origin.workflowSha===process.env.GITHUB_SHA&&Number(origin.attempt)<=Number(process.env.GITHUB_RUN_ATTEMPT),'QA_RECOVERY_ATTEMPT_MISMATCH');
   const snapshot=openRollback(readFileSync(a),origin,token);
-  assertCandidateSourceScope('.',snapshot.pages?.pair?.frontendSha,'frontend');
+  if(isFrontendOnly(lock)) {
+   const baseline=await readCurrentSite();
+   requireCheck(snapshot.pages?.pair?.frontendSha===baseline.frontendSourceCommit,'FRONTEND_ROLLBACK_BASELINE_CHANGED');
+   await verifyUiSourceScope('.',lock,snapshot.pages.pair.frontendSha,frontendPlan(lock),baseline,live);
+  } else assertCandidateSourceScope('.',snapshot.pages?.pair?.frontendSha,'frontend');
   await assertRecoverablePages(snapshot.pages,lock);
   verifyRootFiles(await captureRoot(),snapshot.pages.root);
   let restored;
