@@ -493,3 +493,20 @@ test('Owner467 source transport uses blobless graph and a fresh exact ref withou
   current={...native,merge_commit_sha:'7'.repeat(40)};await assert.rejects(readSubject({...args,prior:subject}),/OWNER467_SOURCE_MERGE_REF_DRIFT/);current=native;
   rule={...policy,enforcement:'disabled'};await assert.rejects(readSubject({...args,prior:subject}),/OWNER467_SOURCE_FREEZE/);
 });
+
+test('Owner467 exact Ready PR queues every existing check without cancelling or sharing unrelated lanes', () => {
+  const names=['actions-runtime-policy','controlled-sh59-publish','issue47-staging-check','owner-three-registers-stage1','pr-quick-checks','qa-publication-security'];
+  for(const name of names){
+    const workflow=readFileSync(new URL('../.github/workflows/'+name+'.yml',import.meta.url),'utf8');
+    const jobs=workflow.slice(workflow.indexOf('\njobs:\n')).split(/^  ([A-Za-z0-9_-]+):\n/m);
+    assert.ok(jobs.length>2,name);
+    for(let i=1;i<jobs.length;i+=2){
+      const [job,body]=[jobs[i],jobs[i+1]], block=body.match(/^    concurrency:\n([\s\S]*?)(?=^    \S)/m)?.[1]||'';
+      assert.match(block,/queue: max/,name+'/'+job);
+      assert.doesNotMatch(block,/cancel-in-progress/);
+      assert.ok(block.includes("github.event.action == 'ready_for_review'")&&block.includes("github.event.pull_request.number != 624")&&block.includes("github.repository_id == '1437417858'")&&block.includes('github.event.pull_request.head.repo.id == 1437417858')&&block.includes("github.head_ref == 'draft/owner-intake-existing-broker-v2'"));
+      assert.ok(block.includes("format('fq-owner467-sequential-{0}', github.sha)")&&block.includes('github.run_id, github.run_attempt')&&block.includes("'"+job+"'"));
+      assert.equal(block.includes('matrix.group'),job==='fast-parallel');
+    }
+  }
+});
