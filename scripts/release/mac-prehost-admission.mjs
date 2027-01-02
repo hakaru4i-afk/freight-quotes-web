@@ -8,7 +8,7 @@ import {readFiles, stagingFiles} from './locked-pages-assets.mjs';
 import {readOwner467CustodyStagingLock,readOwnerSingleIntakeLock, readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
 import {owner472AdmissionInputs, parseOwner472Budget, issueOwner472MacEvidence} from './mac-owner472-admission.mjs';
 import {decodeOwner467Archive, downloadOwner467VerifiedArchive, readOwner467AuthenticatedJson} from './owner-467-external-authorizer.mjs';
-import {resolveOrdinaryUi,attestOrdinaryUi} from './mac-ordinary-ui-admission.mjs';
+import {resolveOrdinaryUi,attestOrdinaryUi,ordinaryPhase} from './mac-ordinary-ui-admission.mjs';
 import {checkScope,verifyInterfaceJobs} from './ordinary-ui-evidence.mjs';
 import {readGuardedStorageRollbackReview} from './locked-qa-protected-storage-rollback.mjs';
 import {
@@ -524,20 +524,21 @@ export async function runMacAdmission({phase,surface,profile,control,frontend,ba
       return;
     }
     check(direct===interfaceOnly && !env.INTERFACE_DIGEST,'INTERFACE_ROUTE');
-    const native=await verifyNativeSource({control,invocation,policy,event,token:env.GITHUB_TOKEN,direct});
+    const verifySource=()=>verifyNativeSource({control,invocation,policy,event,token:env.GITHUB_TOKEN,direct});
+    const native=direct?await ordinaryPhase('NATIVE_SOURCE',verifySource):await verifySource();
     if(policy.ordinaryUi&&event.inputs?.ordinary_ui_mode) {
       const lock=readQaStagingLock({},control);
-      const {plan}=resolveOrdinaryUi({control,lock,invocation,policy,inputs:event.inputs});
+      const {plan}=await ordinaryPhase('REVIEW',()=>resolveOrdinaryUi({control,lock,invocation,policy,inputs:event.inputs}));
       if(phase==='resolve'){
         appendFileSync(env.GITHUB_OUTPUT,`frontend=${lock.frontendSha}\nbackend=${lock.backendSha}\nordinaryUi=true\n`);
         return;
       }
       check(phase==='verify'&&env.RUNNER_TEMP,'PHASE');
-      const source=gitInventory({control,frontend,backend},lock,invocation,policy,plan);
-      const evidence=await attestOrdinaryUi({control,frontend,backend,lock,invocation,policy,inputs:event.inputs,source,env});
+      const source=await ordinaryPhase('GIT_INVENTORY',()=>gitInventory({control,frontend,backend},lock,invocation,policy,plan));
+      const evidence=await ordinaryPhase('ATTESTATION',()=>attestOrdinaryUi({control,frontend,backend,lock,invocation,policy,inputs:event.inputs,source,env}));
       // The same protected Mac is the live issuer, not the PR or an arbitrary
       // detached artifact. Revalidate current run and protected source after readback.
-      const verified=await verifyNativeSource({control,invocation,policy,event,token:env.GITHUB_TOKEN,direct});
+      const verified=await ordinaryPhase('NATIVE_RECHECK',verifySource);
       if(direct)check(sameSource(native,verified),'INTERFACE_JOB_DRIFT');
       const bytes=Buffer.from(JSON.stringify(direct?{...evidence,...verified}:evidence)+'\n');
       check(bytes.length<=65536,'ORDINARY_RECEIPT_BOUND');
@@ -576,7 +577,7 @@ export async function runMacAdmission({phase,surface,profile,control,frontend,ba
 if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
   const [phase,surface,profile,control,frontend,backend]=process.argv.slice(2);
   runMacAdmission({phase,surface,profile,control,frontend,backend}).catch(error=>{
-    console.error(/^MAC_PREHOST_[A-Z_]+$/.test(error?.message??'')?error.message:'MAC_PREHOST_EVIDENCE_UNAVAILABLE');
+    console.error(/^MAC_PREHOST_[A-Z0-9_]+$/.test(error?.message??'')?error.message:'MAC_PREHOST_EVIDENCE_UNAVAILABLE');
     process.exitCode=1;
   });
 }

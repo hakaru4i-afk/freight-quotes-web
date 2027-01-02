@@ -88,6 +88,7 @@ const unchangedSh92=Object.freeze({
   qaConfig:'c763bbdc70830ca35a00587d5a4d6486f5b137445812d4e349ce3f5604d1729c',
   qaId:'0d4cedaf-3bcd-487b-b820-7b6a0b8d5a82',
   classifier:Object.freeze({
+    'src/transport-application/engineering-registers.ts':'7d98f94b495d8d27c67045bb2de39576712e33a4',
     'src/transport-application/owner-register-execution.ts':'053c048344bc6d8f7e5e92fdbcd836ac41eeba46',
     'src/transport-application/fast-release-policy.mjs':'9badc9073df9ae8c8e5a366666d0148b6cf2e78f',
   }),
@@ -147,10 +148,11 @@ export function assertUnchangedSh92Backend(directory,lock,reviewedPlan=frontendP
   const paths=git(directory,['ls-tree','-r','--name-only','-z',p.tree,'--','.github/workflows','staging']);
   requireCheck(!paths.error&&paths.status===0&&!paths.stdout.split('\0').some(path=>retiredSchema.test(path)||
     (retiredWorkflow.test(path)&&(retiredName.test(path)||slaName.test(path)))),'CANDIDATE_RETIRED_SOURCE');
-  // Full strict scan first. Every match must be one of the two reviewed,
-  // immutable classifier blobs; no additional reference is permitted.
+  // The unchanged SH92 tree contains two classifier files and one consumer
+  // of the priority list. Bind the consumer to its sole reviewed import.
+  const pattern=[...retiredSourceMarkers,slaName.source].join('|');
   const scan=git(directory,['grep','--no-textconv','-l','-I','-i','-E','-e',
-    [...retiredSourceMarkers,slaName.source].join('|'),p.tree,'--',...sourcePaths.backend]);
+    pattern,p.tree,'--',...sourcePaths.backend]);
   const expected=Object.keys(p.classifier).map(path=>p.tree+':'+path).sort();
   requireCheck(!scan.error&&scan.status===0&&JSON.stringify(scan.stdout.trim().split('\n').sort())===JSON.stringify(expected),
     'UNCHANGED_SH92_CLASSIFIER_SCOPE');
@@ -158,6 +160,11 @@ export function assertUnchangedSh92Backend(directory,lock,reviewedPlan=frontendP
     const actual=git(directory,['rev-parse',p.tree+':'+path]);
     requireCheck(!actual.error&&actual.status===0&&actual.stdout.trim()===blob,'UNCHANGED_SH92_CLASSIFIER_BLOB');
   }
+  const consumer='src/transport-application/engineering-registers.ts';
+  const imported=git(directory,['grep','--no-textconv','-n','-I','-i','-E','-e',pattern,p.tree,'--',consumer]);
+  requireCheck(!imported.error&&imported.status===0&&
+    imported.stdout===p.tree+':'+consumer+":1:import {priorities} from './fast-release-policy.mjs';\n",
+    'UNCHANGED_SH92_PRIORITY_IMPORT');
   // The four existing classifier markers may be present ONLY in the pinned
   // objects above. All other execution, schema, workflow and SLA markers
   // remain forbidden everywhere, including those objects.
