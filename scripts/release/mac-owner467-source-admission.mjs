@@ -79,12 +79,13 @@ const ordinaryCallers=[
 // authority for arbitrary edits to the workflow or its callers.
 const admitReview=Object.freeze({
   base:'a004f06b5cfcc658cb805c172d5bb75a7736e58d',
-  head:'a89a5ad304db0fb5b6fdebf75d7036a63d3a02b0',
-  tree:'2df7b8115436f8f04c5e1a24fc16a3c64f8c2567',
-  priorController:'8cf27fcacbe8a5294324203187acfc83d8d53d48',
+  head:'d0cce5aba44616fe45c2e91c628d99f09c90fca2',
+  tree:'61c0d2bf599e17e4abfd489cb425b599f227338b',
+  priorHead:'9912d80d79f3e0c45337d488aece7e35f00bcc13',
+  priorController:'79e5812cdeadb3843857277b125b3ceddb79c513',
   workflow:'.github/workflows/mac-prehost-admission.yml',
-  workflowBlob:'e8a03c2b18fbb0aeb26322fe80562e985825a758',
-  policyBlob:'25abb5228071fba061712c8daee77eb40bac72a7',
+  workflowBlob:'38f6a0a1bc6c34ca1a6f1ce4065fb98d7f8db7ab',
+  policyBlob:'a8857dc51caea2309c648295518c40a4c6a1c3cd',
 });
 const admitScope='custody-p001-admit-registration';
 const isP001Registration=scope=>scope==='custody-p001-source-registration'||scope===admitScope;
@@ -351,13 +352,22 @@ function isRegistrationSuccessor(directory,controller) {
 export function custodyRuntimeBindings(directory,controller) {
   check(sha.test(controller??''),'CUSTODY_CONTROLLER');
   if(git(directory,'show','-s','--format=%P',controller)===admitReview.base) {
-    const {base,head,tree,workflow,priorController}=admitReview;
+    const {base,head,tree,workflow,priorHead,priorController}=admitReview;
     check(git(directory,'rev-parse',head+'^{tree}')===tree&&
-      git(directory,'show','-s','--format=%P',head)===priorController&&
+      git(directory,'show','-s','--format=%P',head)===priorHead&&
+      git(directory,'show','-s','--format=%P',priorHead)==='a89a5ad304db0fb5b6fdebf75d7036a63d3a02b0 '+priorController&&
       git(directory,'show','-s','--format=%P',priorController)===base,'ADMIT_REVIEW_GRAPH');
-    check(same(changedPaths(directory,base,head),[...ordinaryCallers,workflow,admissionPolicy].sort())&&
+    check(same(changedPaths(directory,priorHead,head),[workflow,admissionPolicy].sort())&&
+      same(changedPaths(directory,base,head),[...ordinaryCallers,workflow,admissionPolicy,controllerPath].sort())&&
       same(changedPaths(directory,base,controller),[workflow,admissionPolicy,controllerPath].sort()),
       'ADMIT_CONTROLLER_SCOPE');
+    const original=gitBytes(directory,priorHead,workflow).toString('utf8');
+    const mapping=original.replace('    environment: isolated-qa\n','    environment:\n      name: isolated-qa\n');
+    const priorPolicy=gitBytes(directory,priorHead,admissionPolicy).toString('utf8');
+    check(mapping!==original&&gitBytes(directory,head,workflow).equals(Buffer.from(mapping))&&
+      gitBytes(directory,head,admissionPolicy).equals(Buffer.from(
+        priorPolicy.replaceAll(blob(directory,priorHead,workflow),admitReview.workflowBlob))),
+      'ADMIT_ENVIRONMENT_MAPPING');
     check(blob(directory,head,workflow)===admitReview.workflowBlob&&
       blob(directory,head,admissionPolicy)===admitReview.policyBlob&&
       blob(directory,controller,workflow)===admitReview.workflowBlob&&
