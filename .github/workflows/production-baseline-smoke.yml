@@ -4,6 +4,7 @@ on:
     paths:
       - .github/workflows/production-baseline-smoke.yml
       - scripts/release/production-baseline-smoke.mjs
+      - scripts/release/p0-443-public-browser.mjs
       - tests/production-baseline-smoke.test.mjs
   workflow_dispatch:
 permissions:
@@ -14,8 +15,8 @@ concurrency:
 jobs:
   offline:
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -25,6 +26,11 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - run: node --test tests/production-baseline-smoke.test.mjs
+      - name: Read-only P0 public browser probe
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.56.1
+          npx playwright install --with-deps chromium
+          node scripts/release/p0-443-public-browser.mjs
   production-readonly:
     if: github.repository == 'hakaru4i-afk/freight-quotes-web' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
