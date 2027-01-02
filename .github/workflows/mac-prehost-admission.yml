@@ -8,6 +8,10 @@ on:
       budget-profile:
         type: string
         required: true
+      interface-digest:
+        type: string
+        required: false
+        default: ''
     outputs:
       admission-digest:
         value: ${{ jobs.native-source.outputs.admission-digest || jobs.successor-review.outputs.admission-digest || jobs.bootstrap-review.outputs.admission-digest || jobs.admit.outputs.admission-digest }}
@@ -298,6 +302,7 @@ jobs:
           package-manager-cache: false
       - name: Resolve independently verified evidence for this invocation
         id: evidence
+        if: inputs.interface-digest == ''
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ADMISSION_PR_HEAD: ${{ github.event.pull_request.head.sha }}
@@ -315,23 +320,14 @@ jobs:
           node mac-admission-control/scripts/release/mac-prehost-admission.mjs resolve \
             "$ADMISSION_SURFACE" "$ADMISSION_BUDGET_PROFILE" mac-admission-control
       - name: Read the exact Frontend source as data
+        if: inputs.interface-digest == ''
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ steps.evidence.outputs.frontend }}
           path: mac-admission-frontend
           persist-credentials: false
-      - name: Verify isolated QA credentials for the locked interface before private checkout
-        if: steps.evidence.outputs.ordinaryUi == 'true'
-        working-directory: mac-admission-control
-        env:
-          BACKEND_QA_READ_TOKEN: ${{ secrets.BACKEND_QA_READ_TOKEN }}
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          EXPECTED_BACKEND: ${{ steps.evidence.outputs.backend }}
-        run: |
-          set -euo pipefail
-          node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; if (readLock().backendSha !== process.env.EXPECTED_BACKEND) throw Error("QA_BACKEND_LOCK_MISMATCH");'
-          node scripts/release/check-qa-credentials.mjs e2e
       - name: Read the exact Backend source as data
+        if: inputs.interface-digest == ''
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: hakaru4i-afk/freight-quotes
@@ -344,6 +340,7 @@ jobs:
         id: gate
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          INTERFACE_DIGEST: ${{ inputs.interface-digest }}
           ADMISSION_ISSUER_RUN_ID: ${{ steps.evidence.outputs.issuer-run-id }}
           STAGE_EVIDENCE_TOKEN: ${{ steps.evidence.outputs.ownerSingleStaging == 'true' && secrets.BACKEND_QA_READ_TOKEN || '' }}
           STAGE_CATALOG_TOKEN: ${{ steps.evidence.outputs.ownerSingleStaging == 'true' && secrets.FQ_TASK25_DB_READ_TOKEN || '' }}
@@ -352,6 +349,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ -n "$INTERFACE_DIGEST" ]]; then
+            node mac-admission-control/scripts/release/mac-prehost-admission.mjs verify-interface \
+              "$ADMISSION_SURFACE" "$ADMISSION_BUDGET_PROFILE" mac-admission-control
+            exit 0
+          fi
           node mac-admission-control/scripts/release/mac-prehost-admission.mjs verify \
             "$ADMISSION_SURFACE" "$ADMISSION_BUDGET_PROFILE" mac-admission-control mac-admission-frontend mac-admission-backend
       - name: Upload the exact Owner 472 Mac admission receipt

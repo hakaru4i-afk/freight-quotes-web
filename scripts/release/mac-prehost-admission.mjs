@@ -9,6 +9,7 @@ import {readOwner467CustodyStagingLock,readOwnerSingleIntakeLock, readQaStagingL
 import {owner472AdmissionInputs, parseOwner472Budget, issueOwner472MacEvidence} from './mac-owner472-admission.mjs';
 import {decodeOwner467Archive, downloadOwner467VerifiedArchive, readOwner467AuthenticatedJson} from './owner-467-external-authorizer.mjs';
 import {resolveOrdinaryUi,attestOrdinaryUi} from './mac-ordinary-ui-admission.mjs';
+import {checkScope,verifyInterfaceJobs} from './ordinary-ui-evidence.mjs';
 import {readGuardedStorageRollbackReview} from './locked-qa-protected-storage-rollback.mjs';
 import {
   bindOwnerSingleStageEvidence, ownerSingleStagingInputs, readOwnerSingleStagingReceipt, reviewedOwnerSingleStagingIssuer,
@@ -62,6 +63,8 @@ const realOwner = value => value?.login === owner && value.id === ownerId;
 const sameSource = (first, second) => first && Object.keys(first).length===Object.keys(second).length &&
   Object.entries(second).every(([key,value])=>first[key]===value);
 const enabled = value => value === true || value === 'true';
+const interfaceWorkflows = Object.freeze({staging:430050506,release:426860313,'backend-regression':429580577});
+const interfaceReceipt = 'ordinary-ui-native-admission.json';
 
 export function matchesIssuerMac(job, runner) {
   return positive(runner?.id) && typeof runner.name==='string' && runner.name.length>0 &&
@@ -346,7 +349,7 @@ function verifyOrdinarySource(control,invocation,controller) {
 
 // The existing Mac is the issuer for read-only checks. GitHub supplies its
 // identity, attempt and exact workflow revision. No PR code or secret is used.
-export async function verifyNativeSource({control, invocation, policy, event, token, fetcher=fetch}) {
+export async function verifyNativeSource({control, invocation, policy, event, token, fetcher=fetch, direct=false, verifyDigest}) {
   const sourceOnly = ['quick-pr','locked-release-readiness'].includes(invocation.surface);
   check(invocation.attempt === 1 && (sourceOnly ? !invocation.writes && !invocation.live :
     ['staging','release','release-stabilization','backend-regression','isolated-e2e'].includes(invocation.surface) &&
@@ -356,18 +359,39 @@ export async function verifyNativeSource({control, invocation, policy, event, to
   const [branch,run,inventory,repo] = await Promise.all([read('/branches/main'),read(runPath),read(runPath+'/attempts/1/jobs?per_page=100'),read('')]);
   check(repo.id===repositoryId && repo.private===false && repo.visibility==='public', 'NATIVE_REPOSITORY');
   const refs = run.referenced_workflows?.filter(ref => ref.path === web+'/.github/workflows/mac-prehost-admission.yml@'+ref.sha);
+  const interfaceOnly=direct||verifyDigest!==undefined;
   const headMatches = run.head_sha === invocation.executionSha ||
     (invocation.kind === 'pull_request' && run.head_sha === invocation.head);
   check(branch.protected && branch.commit?.sha === invocation.checkout && run.id === invocation.runId &&
     run.path === invocation.workflow && headMatches && run.event === invocation.kind &&
     run.run_attempt === 1 && run.repository?.id === repositoryId && run.head_repository?.id === repositoryId &&
-    realOwner(run.actor) && realOwner(run.triggering_actor) && refs?.length === 1,
+    realOwner(run.actor) && realOwner(run.triggering_actor) && (refs?.length === 1 || (direct && !run.referenced_workflows?.length)),
     'NATIVE_RUN');
-  const controlSha = refs[0].sha;
+  let controlSha = refs?.[0]?.sha;
+  if(interfaceOnly) {
+    check(run.workflow_id===interfaceWorkflows[invocation.surface] && run.head_branch==='main' &&
+      run.repository.full_name===web && run.head_repository.full_name===web &&
+      event.inputs?.ordinary_ui_mode==='INTERFACE ONLY' && invocation.kind==='workflow_dispatch' &&
+      invocation.attempt===1,'INTERFACE_RUN');
+    // The caller executes before GitHub necessarily reports the reusable job.
+    // Its immutable pin is already present in the protected workflow and lock.
+    const caller=git(control,'show',invocation.checkout+':'+invocation.workflow);
+    const pins=[...caller.matchAll(/^    uses: hakaru4i-afk\/freight-quotes-web\/\.github\/workflows\/mac-prehost-admission\.yml@([a-f0-9]{40})$/gm)];
+    check(pins.length===1 && (!controlSha || controlSha===pins[0][1]),'INTERFACE_CONTROLLER');
+    controlSha=pins[0][1];
+    git(control,'merge-base','--is-ancestor',controlSha,invocation.checkout);
+    const pin=web+'/.github/workflows/mac-prehost-admission.yml@'+controlSha;
+    const runtime=JSON.parse(git(control,'show',invocation.checkout+':.github/actions-runtime-lock.json'));
+    const bytes=execFileSync('git',['--no-replace-objects','-C',control,'show',controlSha+':.github/workflows/mac-prehost-admission.yml'],{maxBuffer:1024*1024});
+    check(runtime[pin]?.sha256===digest(bytes) && runtime[pin]?.path==='.github/workflows/mac-prehost-admission.yml',
+      'INTERFACE_RUNTIME_LOCK');
+  }
   check(sha40.test(controlSha) && git(control,'rev-parse',controlSha+':.github/workflows/mac-prehost-admission.yml') === policy.workflowBlob &&
     git(control,'rev-parse',controlSha+':scripts/release/mac-prehost-admission.mjs') === policy.sourceBlob,
     'NATIVE_CONTROLLER');
-  const jobs = inventory.jobs?.filter(job => job.name === policy.jobName || job.name.endsWith(' / '+policy.jobName));
+  const jobs = inventory.jobs?.filter(job => interfaceOnly ?
+    job.name===(direct?policy.jobName:'mac-prehost-admission / '+policy.jobName) :
+    job.name === policy.jobName || job.name.endsWith(' / '+policy.jobName));
   check(inventory.total_count === inventory.jobs?.length && jobs?.length === 1 &&
     jobs[0].run_id === invocation.runId && jobs[0].run_attempt === 1 && jobs[0].status === 'in_progress' && matchesIssuerMac(jobs[0],policy.runner),
     'NATIVE_MAC_JOB');
@@ -405,6 +429,41 @@ export async function verifyNativeSource({control, invocation, policy, event, to
     'NATIVE_CONTROLLER_CHANGED');
   const lock = readQaStagingLock({},control);
   git(control,'merge-base','--is-ancestor',lock.frontendSha,invocation.checkout);
+  if(verifyDigest!==undefined) {
+    const issuer=verifyInterfaceJobs(run,inventory,true);
+    const {plan}=resolveOrdinaryUi({control,lock,invocation,policy,inputs:event.inputs});
+    const artifacts=await read(runPath+'/artifacts?per_page=100');
+    check(artifacts.total_count===1 && artifacts.artifacts?.length===1,'INTERFACE_ARTIFACT_COUNT');
+    const artifact=artifacts.artifacts[0],origin=artifact.workflow_run;
+    const created=Date.parse(artifact.created_at);
+    check(artifact.name==='ordinary-ui-native-admission-attempt-1' && positive(artifact.id) &&
+      artifact.expired===false && Date.parse(artifact.expires_at)>Date.now() &&
+      positive(artifact.size_in_bytes) && artifact.size_in_bytes<=65536 &&
+      /^sha256:[a-f0-9]{64}$/.test(artifact.digest??'') && origin?.id===run.id &&
+      origin.head_sha===run.head_sha && origin.head_branch==='main' &&
+      origin.repository_id===repositoryId && origin.head_repository_id===repositoryId &&
+      created>=Date.parse(issuer.started_at) && created<=Date.parse(issuer.completed_at),
+      'INTERFACE_ARTIFACT');
+    const archive=await downloadOwner467VerifiedArchive(artifact,token,fetcher);
+    check('sha256:'+digest(archive)===artifact.digest,'INTERFACE_ARCHIVE');
+    const receipt=decodeOwner467Archive(archive,interfaceReceipt);
+    check(sha64.test(verifyDigest) && digest(JSON.stringify(receipt)+'\n')===verifyDigest &&
+      receipt.scope==='ordinary-interface-only-native' && receipt.consumerRunId===run.id &&
+      receipt.issuerJobId===issuer.id && receipt.controllerSha===controlSha &&
+      receipt.invocationSha256===invocation.invocationSha256 && receipt.productionAuthorized===false &&
+      receipt.providerMutationsAuthorized===false && receipt.dataMutationAuthorized===false &&
+      receipt.stagingAnonymousDenied===true && receipt.prod?.anonymousDenied===true &&
+      receipt.prod.apiDeploymentId===plan.api.apiDeploymentId &&
+      receipt.qa?.project===plan.qa.project && receipt.qa.function===plan.qa.function &&
+      receipt.qa.id===plan.qa.id && receipt.qa.version===plan.qa.version && receipt.qa.bundle===plan.qa.bundle &&
+      receipt.baselineSha256===plan.baseline.manifestSha256 && sha64.test(receipt.stagingPairSha256) &&
+      receipt.source?.frontendSha===lock.frontendSha && receipt.source.backendSha===lock.backendSha &&
+      receipt.source.frontendTree===receipt.reviewedScope?.frontendTree &&
+      receipt.source.backendTree===receipt.reviewedScope?.backendTree &&
+      receipt.source.executionTree===tree && (!invocation.writes || receipt.pages?.ordinaryRunId===run.id),
+      'INTERFACE_RECEIPT');
+    checkScope(receipt.reviewedScope,lock,plan,invocation.checkout);
+  }
   const [current,active] = await Promise.all([read('/branches/main'),read(runPath)]);
   if (invocation.kind === 'pull_request') {
     const currentPr = await read('/pulls/'+event.pull_request.number);
@@ -414,6 +473,7 @@ export async function verifyNativeSource({control, invocation, policy, event, to
   }
   check(current.protected && current.commit?.sha === invocation.checkout && active.head_sha === run.head_sha &&
     active.run_attempt === 1 && active.status === 'in_progress','NATIVE_RUN_CHANGED');
+  if(direct)return {controllerSha:controlSha,issuerJobId:jobs[0].id};
   return digest(JSON.stringify({invocation,tree,lock,controlSha,jobId:jobs[0].id,runner:policy.runner}));
 }
 
@@ -455,7 +515,16 @@ export async function runMacAdmission({phase,surface,profile,control,frontend,ba
   if (policy.type === 'native-live') {
     check(!invocation.ownerSingleStaging && !enabled(event.inputs?.isolated_candidate) &&
       !enabled(event.inputs?.owner_task_staging), 'NATIVE_SCOPE');
-    await verifyNativeSource({control,invocation,policy,event,token:env.GITHUB_TOKEN});
+    const interfaceOnly=own(interfaceWorkflows,surface)&&event.inputs?.ordinary_ui_mode==='INTERFACE ONLY';
+    const direct=env.GITHUB_JOB==='mac-interface-admission';
+    if(phase==='verify-interface'){
+      check(interfaceOnly && !direct && env.GITHUB_JOB==='admit' && sha64.test(env.INTERFACE_DIGEST??''),'INTERFACE_GATE');
+      await verifyNativeSource({control,invocation,policy,event,token:env.GITHUB_TOKEN,verifyDigest:env.INTERFACE_DIGEST});
+      appendFileSync(env.GITHUB_OUTPUT,'admission-digest='+env.INTERFACE_DIGEST+'\n');
+      return;
+    }
+    check(direct===interfaceOnly && !env.INTERFACE_DIGEST,'INTERFACE_ROUTE');
+    const native=await verifyNativeSource({control,invocation,policy,event,token:env.GITHUB_TOKEN,direct});
     if(policy.ordinaryUi&&event.inputs?.ordinary_ui_mode) {
       const lock=readQaStagingLock({},control);
       const {plan}=resolveOrdinaryUi({control,lock,invocation,policy,inputs:event.inputs});
@@ -468,10 +537,11 @@ export async function runMacAdmission({phase,surface,profile,control,frontend,ba
       const evidence=await attestOrdinaryUi({control,frontend,backend,lock,invocation,policy,inputs:event.inputs,source,env});
       // The same protected Mac is the live issuer, not the PR or an arbitrary
       // detached artifact. Revalidate current run and protected source after readback.
-      await verifyNativeSource({control,invocation,policy,event,token:env.GITHUB_TOKEN});
-      const bytes=Buffer.from(JSON.stringify(evidence)+'\n');
+      const verified=await verifyNativeSource({control,invocation,policy,event,token:env.GITHUB_TOKEN,direct});
+      if(direct)check(sameSource(native,verified),'INTERFACE_JOB_DRIFT');
+      const bytes=Buffer.from(JSON.stringify(direct?{...evidence,...verified}:evidence)+'\n');
       check(bytes.length<=65536,'ORDINARY_RECEIPT_BOUND');
-      writeFileSync(join(env.RUNNER_TEMP,'ordinary-ui-native-admission.json'),bytes,{flag:'wx',mode:0o600});
+      writeFileSync(join(env.RUNNER_TEMP,interfaceReceipt),bytes,{flag:'wx',mode:0o600});
       appendFileSync(env.GITHUB_OUTPUT,`admission-digest=${digest(bytes)}\n`);
       return;
     }

@@ -21,7 +21,7 @@ function checkIdentity(value, lock, workflowSha) {
     value.frontendSha === lock.frontendSha && value.backendSha === lock.backendSha, 'IDENTITY');
 }
 
-function checkScope(scope, lock, plan, workflowSha) {
+export function checkScope(scope, lock, plan, workflowSha) {
   const pinned = assertUnchangedSh92Review(lock, plan);
   checkIdentity(scope, lock, workflowSha);
   check(scope.kind === type && scope.baselineSha256 === plan.baseline.manifestSha256 &&
@@ -102,6 +102,35 @@ export function verifyOrdinaryEvidence(evidence,lock,workflowSha,now=Date.now())
   return evidence;
 }
 
+// Both jobs are in the same protected run. Only the direct job reads
+// isolated-qa secrets. The reusable job checks its immutable receipt.
+export function verifyInterfaceJobs(run, inventory, verifying) {
+  const name='Verify the exact candidate before hosted jobs';
+  const jobs=inventory.jobs;
+  const direct=jobs.filter(job=>job.name===name);
+  const consumer=jobs.filter(job=>job.name==='mac-prehost-admission / '+name);
+  check(direct.length===1 && consumer.length===1 && inventory.total_count===jobs.length,'MAC_INVENTORY');
+  const [issuer]=direct;
+  const [gate]=consumer;
+  check([issuer,gate].every(job=>validId(job.id) && job.run_id===run.id && job.head_sha===run.head_sha &&
+    job.run_attempt===1 && job.runner_id===21 && job.runner_name==='freight-mac-web-qa' &&
+    ['self-hosted','macOS','ARM64','freight-mac-qa'].every(label=>job.labels?.includes(label))) &&
+    issuer.id!==gate.id && issuer.status==='completed' && issuer.conclusion==='success' &&
+    (verifying ? gate.status==='in_progress' : gate.status==='completed' && gate.conclusion==='success'),
+    'MAC');
+  const required=['Verify isolated QA credentials before checkout','Read the trusted control revision',
+    'Resolve independently verified evidence for this invocation',
+    'Verify isolated QA credentials for the locked interface before private checkout',
+    'Read the exact Backend source as data','Read the exact Frontend source as data',
+    'Verify the exact source, readiness and budget evidence','Upload the native ordinary UI-only receipt',
+    'Clear the local ordinary UI-only receipt'];
+  const succeeded=(job,step)=>job.steps?.filter(item=>item.name===step && item.status==='completed' &&
+    item.conclusion==='success').length===1;
+  check(required.every(step=>succeeded(issuer,step)) &&
+    (verifying || succeeded(gate,'Verify the exact source, readiness and budget evidence')),'MAC_STEPS');
+  return issuer;
+}
+
 async function latestRun(path, workflowSha, read, now) {
   // Select the newest dispatch even if it failed. A stale success cannot
   // override a failed attempt or a change of protected workflow revision.
@@ -123,9 +152,7 @@ async function latestRun(path, workflowSha, read, now) {
   check(Array.isArray(jobs.jobs) && jobs.total_count===jobs.jobs.length &&
     jobs.jobs.every(job=>job.run_id===run.id && job.head_sha===workflowSha && job.run_attempt===1 &&
       job.status==='completed' && ['success','skipped'].includes(job.conclusion)), 'JOB_INVENTORY');
-  const mac=jobs.jobs.filter(job=>job.name.endsWith('Verify the exact candidate before hosted jobs'));
-  check(mac.length===1 && mac[0].runner_id===21 && mac[0].runner_name==='freight-mac-web-qa' &&
-    mac[0].conclusion==='success','MAC');
+  verifyInterfaceJobs(run,jobs,false);
   const confirm=async()=>{
     const current=await read(base);
     check(current.id===run.id && current.head_sha===workflowSha && current.run_attempt===1 &&
