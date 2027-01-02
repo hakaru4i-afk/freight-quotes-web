@@ -197,7 +197,7 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
-    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@17e210f456ba131580f8e5a299fdaadd350de13c
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@bcf612754a9981c8136be88eae30d62067cf451c
     with:
       surface: ${{ github.event_name == 'pull_request' && 'quick-pr' || 'release' }}
       budget-profile: ${{ github.event_name == 'pull_request' && 'quick-pr' || 'release' }}
