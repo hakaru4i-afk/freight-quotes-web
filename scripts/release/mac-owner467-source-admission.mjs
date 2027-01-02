@@ -78,14 +78,21 @@ const ordinaryCallers=[
 // The new controller is a sibling of the reviewed payload, not an
 // authority for arbitrary edits to the workflow or its callers.
 const admitReview=Object.freeze({
-  base:'a004f06b5cfcc658cb805c172d5bb75a7736e58d',
-  head:'d0cce5aba44616fe45c2e91c628d99f09c90fca2',
-  tree:'61c0d2bf599e17e4abfd489cb425b599f227338b',
-  priorHead:'9912d80d79f3e0c45337d488aece7e35f00bcc13',
-  priorController:'79e5812cdeadb3843857277b125b3ceddb79c513',
-  workflow:'.github/workflows/mac-prehost-admission.yml',
-  workflowBlob:'38f6a0a1bc6c34ca1a6f1ce4065fb98d7f8db7ab',
-  policyBlob:'a8857dc51caea2309c648295518c40a4c6a1c3cd',
+  base:'d5a56eadc95e548c2c0f921b192d7e228bba6a73',
+  head:'650aba33f4039a430f2587c03bbe58def2f4bd65',
+  tree:'2d52ef0f6a1e7ec67b6c758eb3bc588e1ba45580',
+  priorHead:'10ae62b6820e6dcb22856200459c6e089f14ec34',
+  priorController:'51eee22bcfd18d45749f454dbf1c3393a253d78f',
+  files:Object.freeze({
+    '.github/workflows/locked-backend-regression.yml':'660a12b32530c4a720683d49d7f4763ad2270337',
+    '.github/workflows/locked-qa-staging.yml':'d70a8db41656d1f5613461b338722a2bc9080865',
+    '.github/workflows/mac-prehost-admission.yml':'a814b5a180565e012dafd2bf4b06933a4a0513b9',
+    '.github/workflows/owner-portal-release.yml':'5c3997809d66c1d68615c3b72970a541fb583906',
+    'release/reviewed-mac-prehost-admission.v1.json':'7836e2c5a8d740a14d52e40d0ae00408fa224cff',
+    'scripts/release/mac-prehost-admission.mjs':'4d777faa915c8c192e2d3141a28cb222da130edf',
+    'scripts/release/ordinary-ui-evidence.mjs':'dc97ce52d90e6d007f24b56392860d01a1c81115',
+    'tests/locked-qa-package.test.mjs':'d1ae25d42780dbde2357147e9a201154633254e8',
+  }),
 });
 const admitScope='custody-p001-admit-registration';
 const isP001Registration=scope=>scope==='custody-p001-source-registration'||scope===admitScope;
@@ -352,26 +359,19 @@ function isRegistrationSuccessor(directory,controller) {
 export function custodyRuntimeBindings(directory,controller) {
   check(sha.test(controller??''),'CUSTODY_CONTROLLER');
   if(git(directory,'show','-s','--format=%P',controller)===admitReview.base) {
-    const {base,head,tree,workflow,priorHead,priorController}=admitReview;
+    const {base,head,tree,priorHead,priorController,files}=admitReview;
     check(git(directory,'rev-parse',head+'^{tree}')===tree&&
-      git(directory,'show','-s','--format=%P',head)===priorHead&&
-      git(directory,'show','-s','--format=%P',priorHead)==='a89a5ad304db0fb5b6fdebf75d7036a63d3a02b0 '+priorController&&
-      git(directory,'show','-s','--format=%P',priorController)===base,'ADMIT_REVIEW_GRAPH');
-    check(same(changedPaths(directory,priorHead,head),[workflow,admissionPolicy].sort())&&
-      same(changedPaths(directory,base,head),[...ordinaryCallers,workflow,admissionPolicy,controllerPath].sort())&&
-      same(changedPaths(directory,base,controller),[workflow,admissionPolicy,controllerPath].sort()),
+      git(directory,'show','-s','--format=%P',head)===base&&
+      git(directory,'show','-s','--format=%P',base)==='a004f06b5cfcc658cb805c172d5bb75a7736e58d '+priorHead&&
+      git(directory,'rev-parse',priorHead+'^{tree}')===git(directory,'rev-parse',base+'^{tree}')&&
+      git(directory,'show','-s','--format=%P',priorHead)==='d0cce5aba44616fe45c2e91c628d99f09c90fca2 '+priorController,'ADMIT_REVIEW_GRAPH');
+    const paths=Object.keys(files);
+    check(same(changedPaths(directory,base,head),paths.sort())&&
+      same(changedPaths(directory,base,controller),[...paths,controllerPath].sort()),
       'ADMIT_CONTROLLER_SCOPE');
-    const original=gitBytes(directory,priorHead,workflow).toString('utf8');
-    const mapping=original.replace('    environment: isolated-qa\n','    environment:\n      name: isolated-qa\n');
-    const priorPolicy=gitBytes(directory,priorHead,admissionPolicy).toString('utf8');
-    check(mapping!==original&&gitBytes(directory,head,workflow).equals(Buffer.from(mapping))&&
-      gitBytes(directory,head,admissionPolicy).equals(Buffer.from(
-        priorPolicy.replaceAll(blob(directory,priorHead,workflow),admitReview.workflowBlob))),
-      'ADMIT_ENVIRONMENT_MAPPING');
-    check(blob(directory,head,workflow)===admitReview.workflowBlob&&
-      blob(directory,head,admissionPolicy)===admitReview.policyBlob&&
-      blob(directory,controller,workflow)===admitReview.workflowBlob&&
-      blob(directory,controller,admissionPolicy)===admitReview.policyBlob,'ADMIT_REVIEW_BYTES');
+    for(const [path,pin] of Object.entries(files)) {
+      check(blob(directory,head,path)===pin&&blob(directory,controller,path)===pin,'ADMIT_REVIEW_BYTES');
+    }
     check(gitBytes(directory,controller,controllerPath).equals(readFileSync(import.meta.filename)),
       'ADMIT_CONTROLLER_SOURCE');
     return runtimeBindings(directory,head,priorController,controller,ordinaryCallers);
@@ -606,9 +606,9 @@ export function sourceScope(directory,subject,controller){
     if(Object.hasOwn(subject,'number'))check(merge!==head&&subject.tree===tree,'ADMIT_MERGE');
     verifyGuardedMerge(directory,subject);
     const bindings=custodyRuntimeBindings(directory,controller);
-    check(same(changes,[...ordinaryCallers,admitReview.workflow,admissionPolicy,controllerPath].sort()),
-      'ADMIT_SCOPE');
-    for(const path of [admitReview.workflow,admissionPolicy,controllerPath]) {
+    const expected=[...new Set([...ordinaryCallers,...Object.keys(admitReview.files),controllerPath])].sort();
+    check(same(changes,expected),'ADMIT_SCOPE');
+    for(const path of expected.filter(path=>!Object.hasOwn(bindings,path))) {
       check(blob(directory,head,path)===blob(directory,controller,path),'ADMIT_CONTROLLER_FILE');
     }
     for(const [path,bytes] of Object.entries(bindings)) {

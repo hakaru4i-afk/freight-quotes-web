@@ -126,7 +126,7 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
-    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@51eee22bcfd18d45749f454dbf1c3393a253d78f
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@17e210f456ba131580f8e5a299fdaadd350de13c
     with:
       surface: backend-regression
       budget-profile: backend-regression
