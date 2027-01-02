@@ -34,7 +34,7 @@ export async function live(path,{fetcher=fetch,delay=ms=>new Promise(done=>setTi
    return Buffer.from(await r.arrayBuffer());
   } catch(e){failure=e; if(attempt<3)await delay(attempt*1000);}
  }
- throw Error('LIVE_PRODUCTION_READ_FAILED:'+path+':'+(failure?.message||'NETWORK_ERROR'));
+ throw Error('LIVE_PRODUCTION_READ_FAILED:'+path+':'+(failure?.message||'NETWORK_ERROR'), {cause:failure});
 }
 // Read back every published staging asset, using the same immutable manifest as
 // production. This deliberately does not rewrite the already attested staging build.

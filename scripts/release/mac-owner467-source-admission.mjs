@@ -78,15 +78,22 @@ const ordinaryCallers=[
 // The new controller is a sibling of the reviewed payload, not an
 // authority for arbitrary edits to the workflow or its callers.
 const admitReview=Object.freeze({
-  base:'67c704959183551c883150f409b6c096ed4fea86',
-  head:'c747ce360fca258825e41773f6fc4e072c685b20',
-  tree:'705987e3b789adcaf29cfca54e5d46ca7504d6d0',
-  priorHead:'df7cf04cbd33f15fbfc01502c9efc7901f5091fa',
-  priorController:'bcf612754a9981c8136be88eae30d62067cf451c',
+  base:'8e460ab4f65f2a2865a9e5cf1396eaafde5dba26',
+  head:'08b8b27fce7a699e503d607ec575bd7ff04ccc56',
+  tree:'a2d98367be8e56c80d090b18b2ba89888c654b3d',
+  priorHead:'d79c687412315a1bb2e37814c4672ec083f4f2c2',
+  priorController:'1a2749e13b11e56ffbba1574fea5c9548a79f625',
   files:Object.freeze({
-    '.github/workflows/locked-backend-regression.yml':'02ddc66d87545d99efe8e7b0defac8bcbebf3e07',
-    '.github/workflows/locked-qa-staging.yml':'e8d7f8c382b21c64ce9b90fdfb89ccf3d9ea4ec0',
-    'scripts/release/ordinary-ui-checkout.mjs':'305f50df0a83486475b06230ac06a10f92d61737',
+    '.github/workflows/locked-qa-staging.yml':'e1bc0e2d59380c64a20a22a134c16e4b615f42d3',
+    '.github/workflows/owner-portal-release.yml':'2d30a1fbf49e89b2e4f461f8b11e97e28b5794b1',
+    'release/reviewed-mac-prehost-admission.v1.json':'9652645b981085ad8a0ee8a4b465cfc92fc1d0b5',
+    'scripts/release/locked-candidate-source-scope.mjs':'3c380ff5d0c26cf2d97daa6aab79dc87f7dcbd72',
+    'scripts/release/locked-pages-assets.mjs':'de3a52606523144b3a42a4b89c3e0ff780fb5571',
+    'scripts/release/mac-ordinary-ui-admission.mjs':'fa36b934ca6a454446f017c1a1f3e9146ae99206',
+    'scripts/release/mac-prehost-admission.mjs':'ed31c9edf52d73bd168a63db740623fc90c0fb41',
+    'tests/locked-qa-package.test.mjs':'783ea28ae643b745121f24b9dd487fb1de0d4984',
+    'tests/mac-ordinary-ui-admission.test.mjs':'f807bfad7e6161d5e25c73f805b9aa0d62201cef',
+    'tests/ordinary-unchanged-sh92.test.mjs':'ca54008e3f071f6ab949958ce7ff2e0a17d58f65',
   }),
 });
 const admitScope='custody-p001-admit-registration';
@@ -357,9 +364,9 @@ export function custodyRuntimeBindings(directory,controller) {
     const {base,head,tree,priorHead,priorController,files}=admitReview;
     check(git(directory,'rev-parse',head+'^{tree}')===tree&&
       git(directory,'show','-s','--format=%P',head)===base&&
-      git(directory,'show','-s','--format=%P',base)==='1eac42e43f4deb3857ab64f986afc9ecdc74d395 '+priorHead&&
+      git(directory,'show','-s','--format=%P',base)==='67c704959183551c883150f409b6c096ed4fea86 '+priorHead&&
       git(directory,'rev-parse',priorHead+'^{tree}')===git(directory,'rev-parse',base+'^{tree}')&&
-      git(directory,'show','-s','--format=%P',priorHead)==='b99a05a82c7eee45f35d056f311ba5a0764cc87d '+priorController,'ADMIT_REVIEW_GRAPH');
+      git(directory,'show','-s','--format=%P',priorHead)==='c747ce360fca258825e41773f6fc4e072c685b20 '+priorController,'ADMIT_REVIEW_GRAPH');
     const paths=Object.keys(files);
     check(same(changedPaths(directory,base,head),paths.sort())&&
       same(changedPaths(directory,base,controller),[...paths,controllerPath].sort()),

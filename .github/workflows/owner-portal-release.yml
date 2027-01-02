@@ -96,6 +96,8 @@ jobs:
     permissions:
       actions: read
       contents: read
+      deployments: read
+      pages: read
     outputs:
       admission-digest: ${{ steps.gate.outputs.admission-digest }}
     steps:
