@@ -2,9 +2,30 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {verifyOrdinaryMode,ordinaryTransportBounds,verifyPublisherSourceLock,attestOrdinaryProductionApi,attestOrdinaryStagingDenial} from '../scripts/release/mac-ordinary-ui-admission.mjs';
 import {project} from '../scripts/release/locked-release.mjs';
+import {ordinaryPhase,readPagesResponse} from '../scripts/release/mac-ordinary-ui-admission.mjs';
+import {githubPagesRequest} from '../scripts/release/staging-pages-window.mjs';
+import {live} from '../scripts/release/locked-pages-assets.mjs';
 const now=Date.parse('2027-01-01T12:00:00Z');
 const lock={frontendSha:'a'.repeat(40),backendSha:'b'.repeat(40)};
 const invocation={surface:'staging'};
+test('ordinary admission distinguishes access, transport, source drift and unsafe errors',async()=>{
+  const secret='fixture-private-value';
+  const request=githubPagesRequest('fixture', (url,options)=>readPagesResponse(url,options,async()=>new Response(secret,{status:403})));
+  const fail=(phase,action,reason)=>assert.rejects(ordinaryPhase(phase,action),{
+    message:'MAC_PREHOST_'+phase+'_'+reason
+  });
+  await fail('PAGES_INVENTORY',()=>request('/pages'),'HTTP_403');
+  await fail('SITE_BASELINE',()=>live('test/example.js',{
+    fetcher:async()=>{throw new DOMException(secret,'TimeoutError');},delay:async()=>{}
+  }),'TIMEOUT');
+  await fail('QA_API',()=>{throw new TypeError('fetch failed',{cause:{code:'ECONNRESET'}});},'NETWORK');
+  await fail('GIT_INVENTORY',()=>{throw Error('UNCHANGED_SH92_TREE');},'UNCHANGED_SH92_TREE');
+  await fail('GIT_INVENTORY',()=>{throw Object.assign(Error(secret),{status:128,stderr:secret});},'SOURCE_UNAVAILABLE');
+  await fail('STAGING_PAIR',()=>JSON.parse(secret),'INVALID_JSON');
+  await fail('QA_PACKAGE',()=>{throw Error(secret);},'FAILED');
+  await assert.rejects(ordinaryPhase('ATTESTATION',()=>ordinaryPhase('PAGES_CONTROL',()=>request('/environments'))),
+    {message:'MAC_PREHOST_PAGES_CONTROL_HTTP_403'});
+});
 test('exact visual-only mode uses reviewed finite transport bounds, never claims provider observation',()=>{
  const policy={schemaVersion:2,bounds:{...ordinaryTransportBounds}};
  const bound=verifyOrdinaryMode('INTERFACE ONLY',policy);

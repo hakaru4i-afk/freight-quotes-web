@@ -396,6 +396,8 @@ jobs:
     permissions:
       actions: read
       contents: read
+      deployments: read
+      pages: read
     outputs:
       admission-digest: ${{ steps.gate.outputs.admission-digest }}
     steps:
@@ -500,7 +502,7 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
-    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@1a2749e13b11e56ffbba1574fea5c9548a79f625
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@2bc9ecbbde6ad56dd02797bb830861fcdf372b75
     with:
       surface: ${{ github.event_name == 'pull_request' && 'quick-pr' || 'staging' }}
       budget-profile: ${{ github.event_name == 'pull_request' && 'quick-pr' || 'staging' }}

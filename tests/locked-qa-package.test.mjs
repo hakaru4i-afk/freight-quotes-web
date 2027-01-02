@@ -253,14 +253,16 @@ test('locked staging and portable evidence use independent hosted Linux runners 
  assert.match(sourceTests,/needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != '' && \(github.event_name == 'pull_request'/);
  assert.match(sourceTests,/^    runs-on: \$\{\{ needs\.mac-prehost-admission\.outputs\.ordinary-source-only == 'true' && fromJSON\('\["self-hosted","macOS","ARM64","freight-mac-qa"\]'\) \|\| 'ubuntu-24\.04' \}\}$/m);
  assert.doesNotMatch(sourceTests,/environment:|secrets\.|deploy-pages|id-token: write|upload-artifact/);
- const withoutInterfaceAdmission=source=>{
+ const withoutInterfaceAdmission=(source,readsPages)=>{
   const direct=source.match(/^  mac-interface-admission:\n[\s\S]*?(?=^  mac-prehost-admission:)/m)?.[0];
   assert.ok(direct);
   assert.match(direct,/github\.ref == 'refs\/heads\/main' && github\.ref_protected && github\.run_attempt == 1/);
   assert.match(direct,/github\.event_name == 'workflow_dispatch' && inputs\.ordinary_ui_mode == 'INTERFACE ONLY'/);
   assert.match(direct,/^    environment: isolated-qa$/m);
   assert.match(direct,/^    runs-on: \[self-hosted, macOS, ARM64, freight-mac-qa\]$/m);
-  assert.match(direct,/^    permissions:\n      actions: read\n      contents: read$/m);
+  const permissions=direct.split('    permissions:\n')[1].split('\n    outputs:')[0];
+  assert.equal(permissions,'      actions: read\n      contents: read'+
+    (readsPages?'\n      deployments: read\n      pages: read':''));
   assert.doesNotMatch(direct,/continue-on-error|: write|secrets: inherit|deployment: false/);
   const order=['Verify isolated QA credentials before checkout','Read the trusted control revision',
     'Resolve independently verified evidence for this invocation','Verify isolated QA credentials for the locked interface before private checkout',
@@ -282,8 +284,8 @@ test('locked staging and portable evidence use independent hosted Linux runners 
   return source.replace(direct,'');
  };
  const hostedStaging=guardedBlocks.reduce((source,block)=>source.replace(block,''),staging.replace(pair[0],'').replace(sourceTests,''));
- withoutInterfaceAdmission(read('owner-portal-release.yml'));
- for(const source of [withoutInterfaceAdmission(hostedStaging),withoutInterfaceAdmission(backend),frontend]){
+ withoutInterfaceAdmission(read('owner-portal-release.yml'),true);
+ for(const source of [withoutInterfaceAdmission(hostedStaging,true),withoutInterfaceAdmission(backend,false),frontend]){
   assert.doesNotMatch(source,/runs-on:.*(?:self-hosted|macOS)/);
   assert.match(source,/runs-on: ubuntu-24\.04/);
  }

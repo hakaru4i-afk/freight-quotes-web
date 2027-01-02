@@ -101,6 +101,41 @@ export async function attestOrdinaryStagingDenial(fetcher=fetch){
   return true;
 }
 
+// Only fixed phase names and recognised failure classes reach the workflow log.
+// Git stderr, provider bodies, paths, URLs and credential-bearing messages stay local.
+export async function ordinaryPhase(phase, action) {
+  try {
+    return await action();
+  } catch (error) {
+    const message = error?.message ?? '';
+    const code = error?.cause?.code ?? error?.code;
+    let reason = 'FAILED';
+    if (['TimeoutError','AbortError'].includes((error?.cause ?? error)?.name) || ['ETIMEDOUT','UND_ERR_CONNECT_TIMEOUT','UND_ERR_HEADERS_TIMEOUT','UND_ERR_BODY_TIMEOUT'].includes(code)) {
+      reason = 'TIMEOUT';
+    } else if (['ECONNRESET','ENOTFOUND','EAI_AGAIN','ECONNREFUSED','UND_ERR_SOCKET'].includes(code) ||
+        ((error?.cause ?? error) instanceof TypeError && (error?.cause ?? error).message === 'fetch failed')) {
+      reason = 'NETWORK';
+    } else if (/^(?:LIVE_PAGES_METADATA_HTTP_|LOCKED_QA_HTTP_|OWNER_467_AUTHORIZER_READ_HTTP_|PAGES_HTTP_)[1-5]\d\d$/.test(message)) {
+      reason = message.slice(-8);
+    } else if (/^(?:UNCHANGED_SH92_[A-Z0-9_]+|CANDIDATE_[A-Z_]+|A04_[A-Z_]+|FRONTEND_[A-Z_]+|SERVED_QA_[A-Z_]+|STAGING_PAGES_(?:INVENTORY|WINDOW)_[A-Z_]+|EVIDENCE_[A-Z_]+|QA_UNCHANGED_API_SCOPE_REQUIRED|LIVE_PAGES_RELEASE_RECEIPT_MISMATCH|QA_LEGACY_SCHEMA_RUNTIME_NOT_READY)$/.test(message)) {
+      reason = message;
+    } else if (/^MAC_PREHOST_[A-Z0-9_]+$/.test(message)) {
+      throw error;
+    } else if (error instanceof SyntaxError) {
+      reason = 'INVALID_JSON';
+    } else if (error?.status != null || code === 'ENOENT') {
+      reason = 'SOURCE_UNAVAILABLE';
+    }
+    throw Error('MAC_PREHOST_' + phase + '_' + reason);
+  }
+}
+
+export async function readPagesResponse(url,options,fetcher=fetch) {
+  const response=await fetcher(url,options);
+  if(!response.ok)throw Error('PAGES_HTTP_'+response.status);
+  return response;
+}
+
 export async function attestOrdinaryUi({control,frontend,backend,lock,invocation,policy,inputs,source,env},
   deps={readCurrentSite,attestQaApi,attestOrdinaryProductionApi,attestOrdinaryStagingDenial,live,readPagesInventory,readPagesControl,githubPagesRequest}){
   [control,frontend,backend]=absolute(control,frontend,backend);
@@ -108,21 +143,22 @@ export async function attestOrdinaryUi({control,frontend,backend,lock,invocation
   const startedAt=Date.now();
   const cwd=process.cwd();process.chdir(control);
   try {
-    const baseline=await deps.readCurrentSite();
+    const baseline=await ordinaryPhase('SITE_BASELINE',()=>deps.readCurrentSite());
     const {verifyOrdinaryScope}=await import('./ordinary-ui-scope.mjs');
-    const scope=verifyOrdinaryScope({control,frontend,backend,lock,manifest:baseline,workflowSha:invocation.checkout});
-    const verifiedTree=await verifyUiSourceScope(control,lock,lock.frontendSha,plan,baseline,deps.live);
+    const scope=await ordinaryPhase('SOURCE_SCOPE',()=>verifyOrdinaryScope({control,frontend,backend,lock,manifest:baseline,workflowSha:invocation.checkout}));
+    const verifiedTree=await ordinaryPhase('UI_SOURCE',()=>verifyUiSourceScope(control,lock,lock.frontendSha,plan,baseline,deps.live));
     check(verifiedTree===source.frontendTree,'FRONTEND_TREE_DRIFT');
-    const candidateFiles=readFiles(frontend);
+    const candidateFiles=await ordinaryPhase('FRONTEND_FILES',()=>readFiles(frontend));
     const bytes=[...candidateFiles.values()].reduce((n,file)=>n+file.length,0);
     check(bytes+candidateFiles.size*1024<=bounds.pagesBytes&&candidateFiles.size<=bounds.maxFiles,'PAGES_TRANSPORT_BOUND');
     check(manifestIdentity(baseline)===review.baseline.manifestSha256,'BASELINE_DRIFT');
     check(git(backend,'rev-parse','HEAD')===lock.backendSha&&lock.backendSha===baseline.backendSourceCommit,'BACKEND_CHANGED');
-    const qa=await deps.attestQaApi(lock,existingQaPackage(backend,lock),env.SUPABASE_ACCESS_TOKEN,plan.qa);
-    const stagingAnonymousDenied=await deps.attestOrdinaryStagingDenial();
-    const prod=await deps.attestOrdinaryProductionApi(plan,baseline);
-    const rawPair=await deps.live('test/active-runtime-pair.json');
-    const pair=JSON.parse(rawPair);
+    const proof=await ordinaryPhase('QA_PACKAGE',()=>existingQaPackage(backend,lock));
+    const qa=await ordinaryPhase('QA_API',()=>deps.attestQaApi(lock,proof,env.SUPABASE_ACCESS_TOKEN,plan.qa));
+    const stagingAnonymousDenied=await ordinaryPhase('QA_DENIAL',()=>deps.attestOrdinaryStagingDenial());
+    const prod=await ordinaryPhase('PRODUCTION_API',()=>deps.attestOrdinaryProductionApi(plan,baseline));
+    const rawPair=await ordinaryPhase('STAGING_PAIR',()=>deps.live('test/active-runtime-pair.json'));
+    const pair=await ordinaryPhase('STAGING_PAIR',()=>JSON.parse(rawPair));
     const expectedFrontend=invocation.surface==='staging'?baseline.frontendSourceCommit:lock.frontendSha;
     check(pair.environment==='staging'&&pair.productionAuthorized===false&&pair.frontendSha===expectedFrontend&&
       pair.backendSha===lock.backendSha&&pair.apiProject===qaProject&&pair.apiFunction===qaFunction&&
@@ -132,17 +168,17 @@ export async function attestOrdinaryUi({control,frontend,backend,lock,invocation
     // only the current serialized workflow can publish and no prior deploy is live.
     let pages=null;
     if(invocation.writes){
-      verifyPublisherSourceLock(control,invocation.checkout);
-      const github=deps.githubPagesRequest(env.GITHUB_TOKEN);
-      const controlPlane=await deps.readPagesControl(github);
+      await ordinaryPhase('PUBLISHER_LOCK',()=>verifyPublisherSourceLock(control,invocation.checkout));
+      const github=deps.githubPagesRequest(env.GITHUB_TOKEN,readPagesResponse);
+      const controlPlane=await ordinaryPhase('PAGES_CONTROL',()=>deps.readPagesControl(github));
       check(controlPlane.reviewRuleId===null,'GUARDED_PAGES_WINDOW_ACTIVE');
-      pages=await deps.readPagesInventory(github,{mainSha:invocation.checkout,requireOwnerReview:false,
-        ordinaryRun:{id:invocation.runId,workflow:invocation.workflow}});
+      pages=await ordinaryPhase('PAGES_INVENTORY',()=>deps.readPagesInventory(github,{mainSha:invocation.checkout,requireOwnerReview:false,
+        ordinaryRun:{id:invocation.runId,workflow:invocation.workflow}}));
       check(pages.ordinaryRunId===invocation.runId,'PAGES_WINDOW_NOT_VERIFIED');
     }
-    const newer=await deps.readCurrentSite();
+    const newer=await ordinaryPhase('SITE_RECHECK',()=>deps.readCurrentSite());
     check(manifestIdentity(newer)===manifestIdentity(baseline)&&
-      (await deps.live('test/active-runtime-pair.json')).equals(rawPair)&&Date.now()-startedAt<maxReadbackAge,'LIVE_DRIFT_OR_READBACK_EXPIRED');
+      (await ordinaryPhase('PAIR_RECHECK',()=>deps.live('test/active-runtime-pair.json'))).equals(rawPair)&&Date.now()-startedAt<maxReadbackAge,'LIVE_DRIFT_OR_READBACK_EXPIRED');
     return {scope:'ordinary-interface-only-native',source,reviewedScope:scope,invocationSha256:invocation.invocationSha256,
       consumerRunId:invocation.runId,baselineSha256:manifestIdentity(baseline),qa,prod,stagingAnonymousDenied,
       stagingPairSha256:digest(rawPair),pages,bounds,
