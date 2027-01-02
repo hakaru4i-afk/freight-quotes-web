@@ -383,10 +383,106 @@ jobs:
           path: guarded-baseline-state/guarded-baseline-installed.json
           if-no-files-found: error
           retention-days: 1
+  mac-interface-admission:
+    name: Verify the exact candidate before hosted jobs
+    if: >-
+      github.repository == 'hakaru4i-afk/freight-quotes-web' && github.repository_id == '1437417858' &&
+      github.actor == 'hakaru4i-afk' && github.actor_id == '349383214' && github.triggering_actor == github.actor &&
+      github.ref == 'refs/heads/main' && github.ref_protected && github.run_attempt == 1 &&
+      github.event_name == 'workflow_dispatch' && inputs.ordinary_ui_mode == 'INTERFACE ONLY' && inputs.confirmation == 'STAGING ONLY' && !inputs.guarded_baseline_apply && inputs.guarded_baseline_receipt == '' && !inputs.owner_single_task_staging && !inputs.owner_task_staging && !inputs.isolated_candidate
+    runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
+    timeout-minutes: 18
+    environment: isolated-qa
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      admission-digest: ${{ steps.gate.outputs.admission-digest }}
+    steps:
+      - name: Verify isolated QA credentials before checkout
+        shell: bash
+        env:
+          BACKEND_QA_READ_TOKEN: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = self-hosted
+          test "$RUNNER_OS" = macOS
+          test "$RUNNER_ARCH" = ARM64
+          test "$(id -un)" = freight-qa
+          test "$HOME" = /Users/freight-qa
+          if [[ -z "${BACKEND_QA_READ_TOKEN//[[:space:]]/}" || -z "${SUPABASE_ACCESS_TOKEN//[[:space:]]/}" ]]; then
+            echo '::error::MISSING_ISOLATED_QA_CREDENTIALS'
+            exit 1
+          fi
+      - name: Read the trusted control revision
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          path: mac-admission-control
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Resolve independently verified evidence for this invocation
+        id: evidence
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node mac-admission-control/scripts/release/mac-prehost-admission.mjs resolve staging staging mac-admission-control
+      - name: Verify isolated QA credentials for the locked interface before private checkout
+        working-directory: mac-admission-control
+        env:
+          BACKEND_QA_READ_TOKEN: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          EXPECTED_BACKEND: ${{ steps.evidence.outputs.backend }}
+        run: |
+          set -euo pipefail
+          node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; if (readLock().backendSha !== process.env.EXPECTED_BACKEND) throw Error("QA_BACKEND_LOCK_MISMATCH");'
+          node scripts/release/check-qa-credentials.mjs e2e
+      - name: Read the exact Backend source as data
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: hakaru4i-afk/freight-quotes
+          ref: ${{ steps.evidence.outputs.backend }}
+          token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+          path: mac-admission-backend
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read the exact Frontend source as data
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ steps.evidence.outputs.frontend }}
+          path: mac-admission-frontend
+          persist-credentials: false
+      - name: Verify the exact source, readiness and budget evidence
+        id: gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node mac-admission-control/scripts/release/mac-prehost-admission.mjs verify staging staging mac-admission-control mac-admission-frontend mac-admission-backend
+      - name: Upload the native ordinary UI-only receipt
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ordinary-ui-native-admission-attempt-1
+          path: ${{ runner.temp }}/ordinary-ui-native-admission.json
+          retention-days: 1
+          if-no-files-found: error
+      - name: Clear the local ordinary UI-only receipt
+        if: always()
+        run: rm -f -- "$RUNNER_TEMP/ordinary-ui-native-admission.json"
+
   mac-prehost-admission:
+    needs: mac-interface-admission
     # The retained Owner467 source-only PR uses the exact Mac quick-pr receipt.
     # Its static staging contract tests run in the gated Mac quick check below; no live inventory here.
     if: >-
+      !cancelled() &&
+      ((github.event_name == 'workflow_dispatch' && inputs.ordinary_ui_mode == 'INTERFACE ONLY' &&
+        needs.mac-interface-admission.result == 'success' && needs.mac-interface-admission.outputs.admission-digest != '') ||
+       ((github.event_name != 'workflow_dispatch' || inputs.ordinary_ui_mode != 'INTERFACE ONLY') &&
+        needs.mac-interface-admission.result == 'skipped')) && (
       inputs.guarded_baseline_receipt == '' && !inputs.guarded_baseline_apply &&
       !(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
         github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2') &&
@@ -396,7 +492,7 @@ jobs:
       ((github.event_name == 'pull_request' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository &&
         github.event.pull_request.user.login == 'hakaru4i-afk') ||
        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected && inputs.confirmation != 'CANCEL' &&
-        !(inputs.confirmation == 'PREPARE SELECTION' && inputs.selection_commit == '5ea7f1904880d9a92403bd22b23412d1862e28ed'))))
+        !(inputs.confirmation == 'PREPARE SELECTION' && inputs.selection_commit == '5ea7f1904880d9a92403bd22b23412d1862e28ed')))))
     permissions:
       actions: read
       contents: read
@@ -405,6 +501,7 @@ jobs:
     with:
       surface: ${{ github.event_name == 'pull_request' && 'quick-pr' || 'staging' }}
       budget-profile: ${{ github.event_name == 'pull_request' && 'quick-pr' || 'staging' }}
+      interface-digest: ${{ needs.mac-interface-admission.outputs.admission-digest || '' }}
   source-tests:
     needs: mac-prehost-admission
     if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hakaru4i-afk')
