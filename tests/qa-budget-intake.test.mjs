@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {awaitClosedIntake} from './helpers/qa-await-intake.mjs';
 const round='synthetic-round',base=Date.parse('2026-12-23T12:00:00Z');
 const deadline='2026-12-23T15:03:00';
@@ -49,18 +50,44 @@ test('fresh exact ordinary QA requires Mac admission and every diagnostic job sk
  const run={id:12345,workflow_id:418947981,run_attempt:1,head_sha:c,head_branch:'main',event:'workflow_dispatch',
   repository,head_repository:repository,path:'.github/workflows/isolated-qa-oidc-browser.yml',actor,triggering_actor:actor,
   referenced_workflows:[{path:reference[1],sha:reference[2]}],status:'completed',conclusion:'failure'};
- const identity={run,workflowSha:run.head_sha};
+ const admissionSource={
+  ancestor:(a,b)=>(a===c&&b==='refs/remotes/origin/main')||(a===reference[2]&&b===c),
+  read:(sha,path)=>{assert.ok([c,reference[2]].includes(sha));return readFileSync(path);}
+ };
+ const identity={run,workflowSha:run.head_sha,admissionSource};
  const job={run_id:run.id,run_attempt:run.run_attempt,head_sha:c,status:'completed'};
  const real={...job,name:'real-qa',conclusion:'failure'};
- const steps=['Confirm the existing private Mac lane','Verify the exact source, readiness and budget evidence']
+ const steps=['Confirm the existing private Mac lane','Resolve independently verified evidence for this invocation','Read the exact Frontend source as data','Read the exact Backend source as data','Verify the exact source, readiness and budget evidence']
   .map(name=>({name,status:'completed',conclusion:'success'}));
  const admission={...job,name:'mac-prehost-admission / Verify the exact candidate before hosted jobs',id:21_001,
   runner_id:21,runner_name:'freight-mac-web-qa',conclusion:'success',steps};
  const bootstrap={...job,name:'mac-prehost-admission / Verify the Mac evidence for marked-ready PR 624',conclusion:'skipped'};
  const diagnosticNames=expected.filter(name=>!['real-qa','mac-prehost-admission'].includes(name));
- const skipped=[bootstrap,...diagnosticNames.map(name=>({...job,name,conclusion:'skipped'}))];
+ const skipped=[bootstrap,
+  {...bootstrap,name:'mac-prehost-admission / Verify the exact Owner 467 PR on Mac'},
+  {...bootstrap,name:'mac-prehost-admission / Verify ordinary source on Mac'},
+  ...diagnosticNames.map(name=>({...job,name,conclusion:'skipped'}))];
  const jobs=[real,admission,...skipped],inv=jobs=>({total_count:jobs.length,jobs});
  assert.equal(selectRealQaJob(inv(jobs),identity),real);
+ const old='ca3ca1f2e3af50a3a386ad7209e41e636fb30cf0';
+ const oldRef=repo+'/.github/workflows/mac-prehost-admission.yml@'+old;
+ const oldWorkflow=Buffer.from('historical reviewed reusable fixture');
+ const historical={...identity,run:{...run,referenced_workflows:[{path:oldRef,sha:old}]},
+  admissionSource:{
+   ancestor:(a,b)=>(a===c&&b==='refs/remotes/origin/main')||(a===old&&b===c),
+   read:(sha,path)=>{
+    if(sha===old&&path==='.github/workflows/mac-prehost-admission.yml')return oldWorkflow;
+    if(sha===c&&path==='.github/workflows/isolated-qa-oidc-browser.yml')return Buffer.from(workflow.replace(reference[1],oldRef));
+    if(sha===c&&path==='.github/actions-runtime-lock.json')return Buffer.from(JSON.stringify({[oldRef]:{path:'.github/workflows/mac-prehost-admission.yml',sha256:createHash('sha256').update(oldWorkflow).digest('hex')}}));
+    throw Error('unexpected historical read');
+   }
+  }};
+ const legacyJobs=[real,{...admission,steps:[steps[0],steps.at(-1)]},bootstrap,...skipped.slice(3)];
+ assert.equal(selectRealQaJob(inv(legacyJobs),historical),real);
+ assert.throws(()=>selectRealQaJob(inv(legacyJobs),{...identity,run:historical.run}),/RETRY_MAC_ADMISSION_WORKFLOW/);
+ assert.throws(()=>selectRealQaJob(inv(jobs),historical),/RETRY_CURRENT_JOB_INVENTORY_MISMATCH/);
+ assert.throws(()=>selectRealQaJob(inv(jobs),{...identity,admissionSource:{...admissionSource,ancestor:()=>false}}),/RETRY_MAC_ADMISSION_WORKFLOW/);
+ assert.throws(()=>selectRealQaJob(inv(jobs),{...identity,admissionSource:{...admissionSource,read:(sha,path)=>path==='.github/actions-runtime-lock.json'?Buffer.from('{}'):admissionSource.read(sha,path)}}),/RETRY_MAC_ADMISSION_WORKFLOW/);
  assert.throws(()=>selectRealQaJob(inv(jobs)),/RETRY_UNEXPECTED_AUXILIARY_JOB/);
  assert.throws(()=>selectRealQaJob(inv(jobs),{run,workflowSha:d}),/RETRY_UNEXPECTED_AUXILIARY_JOB/);
  for(const row of skipped) for(const conclusion of ['success','failure','cancelled']){
@@ -77,9 +104,9 @@ test('fresh exact ordinary QA requires Mac admission and every diagnostic job sk
   assert.throws(()=>selectRealQaJob(inv([real,{...admission,...edit},...skipped]),identity),/RETRY_MAC_ADMISSION_PROOF/);
  for(const edit of [{workflow_id:1},{repository:{...repository,id:1}},{actor:{...actor,id:1}},
   {referenced_workflows:[]},{referenced_workflows:[{path:reference[1],sha:d}]}])
-  assert.throws(()=>selectRealQaJob(inv(jobs),{run:{...run,...edit},workflowSha:c}),/RETRY_MAC_ADMISSION_WORKFLOW/);
- assert.throws(()=>selectRealQaJob(inv(jobs),{run:{...run,conclusion:'cancelled'},workflowSha:c}),/RETRY_SOURCE_NOT_COMPLETED/);
- assert.throws(()=>selectRealQaJob(inv(jobs),{run:{...run,actor:{login:'other'}},workflowSha:c}));
+  assert.throws(()=>selectRealQaJob(inv(jobs),{...identity,run:{...run,...edit}}),/RETRY_MAC_ADMISSION_WORKFLOW/);
+ assert.throws(()=>selectRealQaJob(inv(jobs),{...identity,run:{...run,conclusion:'cancelled'}}),/RETRY_SOURCE_NOT_COMPLETED/);
+ assert.throws(()=>selectRealQaJob(inv(jobs),{...identity,run:{...run,actor:{login:'other'}}}));
  assert.throws(()=>selectRetry({run:{...run,conclusion:'cancelled'},job:{...real,conclusion:'cancelled'}}));
 });
 

@@ -120,6 +120,126 @@
         "backendSha": "3f0821deea66382a66c763d29e810644e9d5ea9c",
         "backendTree": "3843abc54cc17b38696d4c7e295dfe1bb532b965"
       }
+    },
+    "quick-pr": {
+      "type": "native-read-only",
+      "workflowBlob": "906d8a403e26f8e58bb811854d3b4c411f34c516",
+      "sourceBlob": "6c0646d188f24ccec470f1536eb72c40c59dd3c8",
+      "jobName": "Verify ordinary source on Mac",
+      "runner": {
+        "id": 21,
+        "name": "freight-mac-web-qa"
+      }
+    },
+    "locked-release-readiness": {
+      "type": "native-read-only",
+      "workflowBlob": "906d8a403e26f8e58bb811854d3b4c411f34c516",
+      "sourceBlob": "6c0646d188f24ccec470f1536eb72c40c59dd3c8",
+      "jobName": "Verify ordinary source on Mac",
+      "runner": {
+        "id": 21,
+        "name": "freight-mac-web-qa"
+      }
+    },
+    "staging": {
+      "type": "native-live",
+      "workflowBlob": "906d8a403e26f8e58bb811854d3b4c411f34c516",
+      "sourceBlob": "6c0646d188f24ccec470f1536eb72c40c59dd3c8",
+      "jobName": "Verify the exact candidate before hosted jobs",
+      "runner": {
+        "id": 21,
+        "name": "freight-mac-web-qa"
+      },
+      "ordinaryUi": {
+        "schemaVersion": 2,
+        "issuerBlob": "380adc2ed9208372f099446e3793701320a2dddc",
+        "bounds": {
+          "pagesBytes": 167772160,
+          "rollbackBytes": 268435456,
+          "evidenceBytes": 33554432,
+          "maxFiles": 2000
+        }
+      }
+    },
+    "release": {
+      "type": "native-live",
+      "workflowBlob": "906d8a403e26f8e58bb811854d3b4c411f34c516",
+      "sourceBlob": "6c0646d188f24ccec470f1536eb72c40c59dd3c8",
+      "jobName": "Verify the exact candidate before hosted jobs",
+      "runner": {
+        "id": 21,
+        "name": "freight-mac-web-qa"
+      },
+      "ordinaryUi": {
+        "schemaVersion": 2,
+        "issuerBlob": "380adc2ed9208372f099446e3793701320a2dddc",
+        "bounds": {
+          "pagesBytes": 167772160,
+          "rollbackBytes": 268435456,
+          "evidenceBytes": 33554432,
+          "maxFiles": 2000
+        }
+      }
+    },
+    "backend-regression": {
+      "type": "native-live",
+      "workflowBlob": "906d8a403e26f8e58bb811854d3b4c411f34c516",
+      "sourceBlob": "6c0646d188f24ccec470f1536eb72c40c59dd3c8",
+      "jobName": "Verify the exact candidate before hosted jobs",
+      "runner": {
+        "id": 21,
+        "name": "freight-mac-web-qa"
+      },
+      "ordinaryUi": {
+        "schemaVersion": 2,
+        "issuerBlob": "380adc2ed9208372f099446e3793701320a2dddc",
+        "bounds": {
+          "pagesBytes": 167772160,
+          "rollbackBytes": 268435456,
+          "evidenceBytes": 33554432,
+          "maxFiles": 2000
+        }
+      }
+    },
+    "release-stabilization": {
+      "type": "native-live",
+      "workflowBlob": "906d8a403e26f8e58bb811854d3b4c411f34c516",
+      "sourceBlob": "6c0646d188f24ccec470f1536eb72c40c59dd3c8",
+      "jobName": "Verify the exact candidate before hosted jobs",
+      "runner": {
+        "id": 21,
+        "name": "freight-mac-web-qa"
+      },
+      "ordinaryUi": {
+        "schemaVersion": 2,
+        "issuerBlob": "380adc2ed9208372f099446e3793701320a2dddc",
+        "bounds": {
+          "pagesBytes": 167772160,
+          "rollbackBytes": 268435456,
+          "evidenceBytes": 33554432,
+          "maxFiles": 2000
+        }
+      }
+    },
+    "isolated-e2e": {
+      "type": "native-live",
+      "workflowBlob": "906d8a403e26f8e58bb811854d3b4c411f34c516",
+      "sourceBlob": "6c0646d188f24ccec470f1536eb72c40c59dd3c8",
+      "jobName": "Verify the exact candidate before hosted jobs",
+      "runner": {
+        "id": 21,
+        "name": "freight-mac-web-qa"
+      },
+      "ordinaryUi": {
+        "schemaVersion": 2,
+        "issuerBlob": "380adc2ed9208372f099446e3793701320a2dddc",
+        "bounds": {
+          "pagesBytes": 167772160,
+          "rollbackBytes": 268435456,
+          "evidenceBytes": 33554432,
+          "maxFiles": 2000
+        }
+      }
     }
   }
 }

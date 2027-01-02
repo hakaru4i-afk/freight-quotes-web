@@ -278,7 +278,9 @@ test('pending checkpoint preserves observed results but is never a full retry re
  assert.throws(()=>selectRetry({...selection,receipt:p}),/full-retry-source-v1/);
  const w=readFileSync('.github/workflows/isolated-qa-oidc-browser.yml','utf8');
  assert.ok(w.indexOf('qa-select-retry.mjs checkpoint')<w.indexOf('qa-select-retry.mjs record'));
- assert.match(w,/if: always\(\) && steps\.record_retry_source\.outputs\.checkpoint == 'true'/);
+ const checkpoint=w.split(/\n      - /).find(step=>step.includes('name: qa-pending-checkpoint-attempt-'));
+ assert.ok(checkpoint);
+ assert.match(checkpoint,/if: \(always\(\) && steps\.record_retry_source\.outputs\.checkpoint == 'true'\) && \(inputs\.ordinary_ui_mode != 'INTERFACE ONLY' \|\| steps\.ordinary_upload_bound_3\.outcome == 'success'\)\n/);
 });
 
 test('security-only retry recreates readiness without invalidating unrelated business evidence',()=>{
@@ -498,7 +500,8 @@ test('exact addressed logistic transport repair invalidates the dependent chain 
   'tests/fetch-with-retry.test.mjs':['14b73f705488691260d3a40b80408123c2c38056','b53ecf8e248c9b24bf3ccd58d6636f2772055606'],
   'scripts/release/qa-select-retry.mjs':['9724ff4e98929a33d232627a401acaf1baf0651f','5b34c5e6d18c1b1126782c3e2889cd9546f4b39e'],
   'scripts/release/qa-reuse-policy.mjs':['c652fe9c8bd426f96caa5bb77c0a5efb18caf5a4',gitBlob('scripts/release/qa-reuse-policy.mjs')],
-  'tests/qa-impact-plan.test.mjs':['ad1de4bc14e9bfe473af5a0c15a07d913ce1e813',gitBlob('tests/qa-impact-plan.test.mjs')]
+  // The #159 transition pins the historical test blob, not the current suite.
+  'tests/qa-impact-plan.test.mjs':['ad1de4bc14e9bfe473af5a0c15a07d913ce1e813','2a795481e500e1377b2b885f4f947174f6d4905b']
  };
  const row=(p,add=false)=>':'+(add?'000000 100644 0000000 2222222 A':'100644 100644 1111111 2222222 M')+'\0'+p+'\0';
  const input={sourceWorkflowSha:source,targetWorkflowSha:target,sourceLock:lock,targetLock:lock};
@@ -514,6 +517,10 @@ test('exact addressed logistic transport repair invalidates the dependent chain 
  };
  const proof=verifyReuseGit(input,git);
  assert.deepEqual(proof.invalidated,['LOGISTIC_DOCUMENT']);
+ const currentTest=gitBlob('tests/qa-impact-plan.test.mjs');
+ if(currentTest!==paths['tests/qa-impact-plan.test.mjs'][1]){
+  assert.throws(()=>verifyReuseGit(input,(...args)=>args[0]==='rev-parse'&&args[1]===target+':tests/qa-impact-plan.test.mjs'?currentTest:git(...args)),/REUSE_UNREVIEWED_CHANGE/);
+ }
  const outcomes={...all(),MAP50:'failure',BUSINESS_API:'failure',MODE_MATRIX:'skipped',TENDER_PDF:'skipped',SITE_AUDIT:'skipped'};
  const plan=planGroupRetry(outcomes,{...verified,invalidatedGroups:proof.invalidated});
  assert.deepEqual(plan.retry,['CARRIER_PREFLIGHT','REQUEST_CREATE','BID_CSV','BID_XLSX','SELECTION','CARRIER_ACCEPT','CARRIER_TRACK','VED_WORK','LOGISTIC_DOCUMENT','VED_VERIFY','LOGISTIC_SECURITY','MAP50','BUSINESS_API','MODE_MATRIX','TENDER_PDF','SITE_AUDIT']);

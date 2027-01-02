@@ -2,13 +2,14 @@
 import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {readLock,readCurrentSite,validateLock,targetFunction,project} from './locked-release.mjs';
+import {readLock,readCurrentSite,validateLock,targetFunction,project,publishedApiSource} from './locked-release.mjs';
 import {loginProductionOwner} from './production-owner-login.mjs';
 
 export async function verifyBaseline({candidate,login,password,fetcher=fetch}){
  const planned=validateLock(candidate),manifest=await readCurrentSite(fetcher);
  const live=validateLock({frontendSha:manifest.frontendSourceCommit,backendSha:manifest.backendSourceCommit});
- const slug=targetFunction(live);
+ const apiSource=publishedApiSource(manifest);
+ const slug=targetFunction(apiSource);
  assert.equal(manifest.publicationState,'PUBLISHED','BASELINE_PUBLICATION_NOT_CONFIRMED');
  assert.equal(manifest.apiFunction,slug,'BASELINE_FRONTEND_BACKEND_PAIR_MISMATCH');
  assert.match(manifest.apiDeploymentId,new RegExp('^'+project+'_[a-f0-9-]{36}_[1-9][0-9]*$'));
@@ -20,7 +21,7 @@ export async function verifyBaseline({candidate,login,password,fetcher=fetch}){
  assert.equal(healthResponse.status,200,'BASELINE_HEALTH_HTTP_ERROR');
  const health=await healthResponse.json();
  assert.ok(health.ok===true&&health.environment==='production'&&health.projectRef===project&&health.apiFunction===slug&&
-  health.release===manifest.businessVersion&&health.frontendSha===live.frontendSha&&health.backendSha===live.backendSha&&health.deploymentId===manifest.apiDeploymentId,
+  health.release===manifest.businessVersion&&health.frontendSha===apiSource.frontendSha&&health.backendSha===apiSource.backendSha&&health.deploymentId===manifest.apiDeploymentId,
   'BASELINE_LIVE_API_IDENTITY_MISMATCH');
  const denied=await request('/api/owner-register-execution?register=remarks');
  assert.equal(denied.status,403,'BASELINE_ANONYMOUS_ACCESS_NOT_DENIED');

@@ -2,6 +2,11 @@ name: Locked API regression
 on:
   workflow_dispatch:
     inputs:
+      ordinary_ui_mode:
+        description: "INTERFACE ONLY — only the exact reviewed visual change; no API or data mutation"
+        type: string
+        required: false
+        default: ''
       isolated_candidate:
         description: "Verify the reviewed isolated candidate pin"
         type: boolean
@@ -25,13 +30,13 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
-    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@96953b4db1619f71327be8fec10d0ac24e04b20b
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@99daf70736fd13ba4eab28c0c9485dc599b7eb35
     with:
       surface: backend-regression
       budget-profile: backend-regression
   regression:
     needs: mac-prehost-admission
-    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk')
+    if: inputs.ordinary_ui_mode != 'INTERFACE ONLY' && needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk')
     environment: isolated-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -161,6 +166,8 @@ jobs:
 
   backup-safety:
     needs: mac-prehost-admission
+    outputs:
+      tested_sha: ${{ steps.tested.outputs.sha }}
     if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk')
     environment: isolated-qa
     runs-on: ubuntu-24.04
@@ -321,10 +328,23 @@ jobs:
               sys.exit('STORAGE_WRITE_BACKUP_GATE_TEST_NOT_PASSED')
           print('STORAGE_WRITE_BACKUP_GATE_REQUIRED_TESTS_PASS', len(required))
           PYTEST
+      - name: Bind the tested controller after backup and recovery checks
+        id: tested
+        working-directory: ${{ steps.lock.outputs.backup_control == steps.lock.outputs.backend && 'candidate' || 'backup-control' }}
+        env:
+          BACKUP_CONTROL_SHA: ${{ steps.lock.outputs.backup_control }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$BACKUP_CONTROL_SHA"
+          git diff --exit-code HEAD --
+          if [[ "$BACKUP_CONTROL_SHA" == '14b839ba1724f8badb01c9140c715710f8c5000d' ]]; then
+            python3 -B -m unittest tests.test_backup_maintenance.Tests.test_snapshot_locks_both_multipart_catalogs_or_refuses_the_lease
+          fi
+          echo "sha=$BACKUP_CONTROL_SHA" >> "$GITHUB_OUTPUT"
 
   schema-transition:
-    needs: mac-prehost-admission
-    if: needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk')
+    needs: [mac-prehost-admission, backup-safety]
+    if: inputs.ordinary_ui_mode != 'INTERFACE ONLY' && needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' && (github.repository == 'hakaru4i-afk/freight-quotes-web' && github.ref == 'refs/heads/main' && github.actor == 'hakaru4i-afk' && github.triggering_actor == 'hakaru4i-afk')
     environment: isolated-qa
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
@@ -457,15 +477,27 @@ jobs:
         run: node ../scripts/release/run-locked-backend-integration.mjs . shipment-list-read-integration.mjs
       - name: Bind the fresh schema report and immutable QA build inputs to the lock
         working-directory: .
+        env:
+          TESTED_BACKUP_CONTROL_SHA: ${{ needs.backup-safety.outputs.tested_sha }}
         run: |
-          output=$(mktemp -d)
+          output=$(mktemp -d "$RUNNER_TEMP/fq-backend-evidence.XXXXXXXX")
           mkdir -p "$output/evidence"
           report=docs/releases/PROD-GO-LIVE-20261114/evidence/schema-transition-rehearsal.json
           cp "candidate/$report" "$output/evidence/"
           node scripts/release/locked-evidence-run.mjs backend candidate "$output/evidence/schema-transition-rehearsal.json" \
             "$output/evidence/run-receipt.json"
           echo "LOCKED_EVIDENCE_DIR=$output/evidence" >> "$GITHUB_ENV"
+      - name: Bound actual ordinary UI evidence upload
+        id: ordinary_upload_bound_1
+        if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (success())
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        env:
+          ORDINARY_UPLOAD_PATHS: |
+            ${{ env.LOCKED_EVIDENCE_DIR }}/*.json
+        run: python3 "$GITHUB_WORKSPACE/scripts/release/ordinary-ui-upload-bound.py" evidence false
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: (success()) && (inputs.ordinary_ui_mode != 'INTERFACE ONLY' || steps.ordinary_upload_bound_1.outcome == 'success')
         with:
           name: ${{ inputs.isolated_candidate && 'isolated-candidate-backend' || 'locked-backend-regression' }}-attempt-${{ github.run_attempt }}
           path: ${{ env.LOCKED_EVIDENCE_DIR }}/*.json

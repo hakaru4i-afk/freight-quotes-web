@@ -261,9 +261,11 @@ async function verifyDeployment(github, root, deployment, run, job, phase) {
  * This inventory detects competing jobs and deployments. It does not create or hold the write window.
  */
 export async function readPagesInventory(github, {repository = repositoryName, mainSha,
-  expectedRun, requireOwnerReview = true} = {}) {
+  expectedRun, ordinaryRun, requireOwnerReview = true} = {}) {
   requireInventory(typeof github === 'function' && repository === repositoryName && validSha(mainSha) &&
     typeof requireOwnerReview === 'boolean', 'INPUT');
+  requireInventory(!ordinaryRun||!expectedRun&&requireOwnerReview===false&&validId(ordinaryRun.id)&&
+    [guardedWorkflow.path,releaseWorkflow.path].includes(ordinaryRun.workflow),'ORDINARY_EXPECTED_RUN');
   if (expectedRun) {
     const gatePhase = ['approval-gate', 'reserve'].includes(expectedRun.phase);
     requireInventory(validId(expectedRun.id) && typeof expectedRun.title === 'string' && expectedRun.title.length < 300 &&
@@ -301,7 +303,7 @@ export async function readPagesInventory(github, {repository = repositoryName, m
   });
   const observations = await Promise.all(workflows.map(workflow => readRestInventory(github,
     `${root}/actions/workflows/${workflow.id}/runs`, 'workflow_runs', 'RUNS')));
-  let run;
+  let run,ordinary;
   for (const [index, records] of observations.entries()) {
     const workflow = workflows[index];
     for (const item of records.values()) {
@@ -309,12 +311,29 @@ export async function readPagesInventory(github, {repository = repositoryName, m
       if (item.id === expectedRun?.id) {
         requireInventory(!run, 'GUARDED_RUN_DUPLICATE');
         run = findGuardedRun(item, expectedRun, mainSha);
+      } else if(item.id===ordinaryRun?.id) {
+        requireInventory(!ordinary&&item.path===ordinaryRun.workflow&&
+          item.repository?.id===repositoryId&&item.repository.full_name===repository&&
+          item.head_repository?.id===repositoryId&&item.head_repository.full_name===repository&&
+          item.head_branch===branch&&item.head_sha===mainSha&&item.event==='workflow_dispatch'&&
+          item.run_attempt===1&&item.status==='in_progress'&&expectedActor(item.actor)&&expectedActor(item.triggering_actor),
+          'ORDINARY_RUN_IDENTITY');
+        ordinary=item;
       } else {
         requireInventory(!runIsLive(item, 'RUN'), `COMPETING_RUN_${item.id}`);
       }
     }
   }
   requireInventory(!expectedRun || run, 'GUARDED_RUN_MISSING');
+  requireInventory(!ordinaryRun||ordinary,'ORDINARY_RUN_MISSING');
+  if(ordinary){
+    const current=await readRestInventory(github,root+'/actions/runs/'+ordinary.id+'/attempts/1/jobs','jobs','ORDINARY_JOBS');
+    const executing=[...current.values()].filter(job=>job.status==='in_progress');
+    requireInventory(executing.length===1&&executing[0].name.endsWith('Verify the exact candidate before hosted jobs')&&
+      executing[0].run_id===ordinary.id&&executing[0].run_attempt===1&&executing[0].head_sha===mainSha&&
+      executing[0].labels?.includes('self-hosted')&&executing[0].labels?.includes('macOS')&&
+      executing[0].labels?.includes('ARM64'),'ORDINARY_ADMISSION_JOB');
+  }
   const jobs = run ? await readGuardedJobs(github, root, run, expectedRun, mainSha) : null;
   const name = repository.split('/')[1];
   const deployments = await readDeployments(github, name);
@@ -332,7 +351,7 @@ export async function readPagesInventory(github, {repository = repositoryName, m
   return {repository, mainSha, environment: configuredEnvironment, workflows, deploymentCount: deployments.size,
     activeDeployment: active[0], cancelledLegacyDeployments: checkedDeployments.filter(deployment => deployment.cancelledLegacy)
       .map(deployment => deployment.id), guardedRunId: run?.id ?? null, guardedJobId: jobs?.target?.id ?? null,
-    guardedDeployment: guarded ?? null, terminalNoApply: expectedRun?.phase === 'terminal-no-apply',
+    ...(ordinary?{ordinaryRunId:ordinary.id}:{}),guardedDeployment: guarded ?? null, terminalNoApply: expectedRun?.phase === 'terminal-no-apply',
     terminalDeployment: guarded?.status === 'SUCCESS' ?
       {id: guarded.id, statusId: guarded.latestStatusId, state: 'SUCCESS'} : null};
 }

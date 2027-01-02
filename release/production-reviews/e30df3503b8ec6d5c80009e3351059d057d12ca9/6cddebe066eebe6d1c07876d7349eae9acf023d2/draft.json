@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 1,
+  "status": "REVIEW_ONLY",
+  "releaseAuthorized": false,
+  "productionAuthorized": false,
+  "baseline": {
+    "frontendSha": "fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a",
+    "backendSha": "6cddebe066eebe6d1c07876d7349eae9acf023d2",
+    "manifestSha256": "80392ab1afb04f770eadfdeeb02d069ffec2c949bb1324ec3c4be1019fbaa3e7"
+  },
+  "candidate": {
+    "frontendSha": "e30df3503b8ec6d5c80009e3351059d057d12ca9",
+    "backendSha": "6cddebe066eebe6d1c07876d7349eae9acf023d2"
+  },
+  "frontendOnly": {
+    "sourceCommit": "77c2b7fe43db050b874de224b2689234a377ae56",
+    "api": {
+      "frontendSha": "fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a",
+      "backendSha": "6cddebe066eebe6d1c07876d7349eae9acf023d2",
+      "apiFunction": "freight-api-release-130cf9a38098fadee7fe7dfdfc8e6cbc",
+      "businessVersion": "SH-01.30.92 v",
+      "apiDeploymentId": "ooclsrndeygojtofuyte_12af51fe-f401-4df8-a229-b4e1ef5875bb_1",
+      "backendApiVersion": 1,
+      "backendApiBundleSha256": "468e0420bc6d3d02a872b4a98c4b130af16933a03782d4d77eb96232a933d631",
+      "databaseSchemaVersion": "20261203192408"
+    },
+    "qa": {
+      "id": "0d4cedaf-3bcd-487b-b820-7b6a0b8d5a82",
+      "project": "ibclzdkxiozbzmniiygv",
+      "function": "freight-api-qa-rc20261110",
+      "version": 99,
+      "bundle": "7d0d8c5c6bc5a6937a2242f055c8c1d06420e8230000f15f2a790ea7f040c06a",
+      "entrySha256": "0fc866f11eb12bfd5d5716d24aa7cc37d626a6eb0a4855591a70ab39684f140c",
+      "configSha256": "c763bbdc70830ca35a00587d5a4d6486f5b137445812d4e349ce3f5604d1729c"
+    },
+    "root": {
+      "index.html": "b8c10a27c0d07d2c0b920807cf20f26fdda65772642a33c666683ea03af1abc8",
+      "lw-premium-landing-20261108.js": "c11171565c861ba2e7f3caf5eb4ed4d330c2e32ff734b5368a6a5f2ea83dce79",
+      "p001-entry.css": "c9d5325aa01f9a7191f2495f62758553618e122bd4d777e14274584459cdb8ed",
+      "p001-workspace.jpg": "9a69cda2731de757d741d51b3d6f6b989ec2f80b4e7ac216c234cdec20cce839"
+    },
+    "stage": {
+      "index.html": "8d87a26d333d37db9c68ee5303bd75711da82d2fa0ff30fe8f6d0e2643190589",
+      "lw-premium-landing-20261108.js": "c11171565c861ba2e7f3caf5eb4ed4d330c2e32ff734b5368a6a5f2ea83dce79",
+      "p001-entry.css": "c9d5325aa01f9a7191f2495f62758553618e122bd4d777e14274584459cdb8ed",
+      "p001-workspace.jpg": "9a69cda2731de757d741d51b3d6f6b989ec2f80b4e7ac216c234cdec20cce839",
+      "app.js": "3e658eec95453d095d8f4117acb8c438130c2b465342934598c251779a0b3e94",
+      "build-info.json": "60d77e887389c1da3f25254ebe2cc760558e12c2805a0458dea6b4456b79cf9d",
+      "site-status.json": "4f8f3f7eac42abe2b3fb9f0bf8e7c779fb2d19ed9829115217bf03d89e7dfe50"
+    },
+    "published": {
+      "index.html": "725c47e9e9c54ec85852c03bf0ca365f7bd59d9ed041141b6ef1efeeda4eccbe",
+      "lw-premium-landing-20261108.js": "c11171565c861ba2e7f3caf5eb4ed4d330c2e32ff734b5368a6a5f2ea83dce79",
+      "p001-entry.css": "c9d5325aa01f9a7191f2495f62758553618e122bd4d777e14274584459cdb8ed",
+      "p001-workspace.jpg": "9a69cda2731de757d741d51b3d6f6b989ec2f80b4e7ac216c234cdec20cce839"
+    },
+    "backupControlSha": "14b839ba1724f8badb01c9140c715710f8c5000d"
+  },
+  "changes": [
+    {
+      "path": "index.html",
+      "before": "100644:1feb9dbf1600b8dc525fa3f4e064f3df6573aa11",
+      "after": "100644:62fb8b837ebb630a04ffe3d7e563e80a0831a92a",
+      "evidence": "P-001 review pending"
+    },
+    {
+      "path": "lw-premium-landing-20261108.js",
+      "before": "100644:dcde81277b8eab08a60314b754d173942e2255f2",
+      "after": "100644:8240e5ba504a553cd39748ffedce592bf6cb81cf",
+      "evidence": "P-001 review pending"
+    },
+    {
+      "path": "test/app.js",
+      "before": "100644:a9e1d9a08119e2712e761c38e572b12fee6ff5d5",
+      "after": "100644:472952aa1cb1494ceae0af49303fdb275f05969b",
+      "evidence": "P-001 review pending"
+    },
+    {
+      "path": "test/build-info.json",
+      "before": "100644:3ab59ced398aba0c2461c955ae0b23ff64da5f7e",
+      "after": "100644:7afa4905dd6c6516e6623c81cadbd56e32586982",
+      "evidence": "P-001 review pending"
+    },
+    {
+      "path": "test/index.html",
+      "before": "100644:0f1a3c2fc15b4cad2b0a11a61a6989604e9e0c87",
+      "after": "100644:06ab23c5e618c28c7e9b4a3125807217d5ecbf7f",
+      "evidence": "P-001 review pending"
+    },
+    {
+      "path": "test/lw-premium-landing-20261108.js",
+      "before": "100644:dcde81277b8eab08a60314b754d173942e2255f2",
+      "after": "100644:8240e5ba504a553cd39748ffedce592bf6cb81cf",
+      "evidence": "P-001 review pending"
+    },
+    {
+      "path": "test/site-status.json",
+      "before": "100644:3e892fe1fbd29a6c230db49d6b52fd7b683c30b1",
+      "after": "100644:1517942ea9ead61a832a16d531a862f4b2fb2875",
+      "evidence": "P-001 review pending"
+    },
+    {
+      "path": "p001-entry.css",
+      "before": null,
+      "after": "100644:20c204440aa58dd021c74730e8a25dda567c051b",
+      "evidence": "P-001 review pending"
+    },
+    {
+      "path": "p001-workspace.jpg",
+      "before": null,
+      "after": "100644:fcea612d1501fbfb98d55aba461bb4eb074dea36",
+      "evidence": "P-001 review pending"
+    },
+    {
+      "path": "test/p001-entry.css",
+      "before": null,
+      "after": "100644:20c204440aa58dd021c74730e8a25dda567c051b",
+      "evidence": "P-001 review pending"
+    },
+    {
+      "path": "test/p001-workspace.jpg",
+      "before": null,
+      "after": "100644:fcea612d1501fbfb98d55aba461bb4eb074dea36",
+      "evidence": "P-001 review pending"
+    }
+  ]
+}

@@ -2,7 +2,7 @@ import {execFileSync} from 'node:child_process';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fixtureRepair} from './locked-browser-fixtures.mjs';
-import {digest, requireCheck, sha40, validId, web} from './locked-release.mjs';
+import {digest, protectedBackupSafetySource, requireCheck, sha40, validId, web} from './locked-release.mjs';
 import {owner467CustodyScope, ownerSingleIntakeScope, readIsolatedCandidate, readOwner467CustodyStagingLock, readOwnerSingleIntakeLock, readQaStagingLock} from './locked-qa-owner-staging-lock.mjs';
 
 export const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
@@ -65,6 +65,9 @@ async function main() {
   if (kind === 'backend') {
     const {qaInputSha256} = await import('./locked-qa-package.mjs');
     receipt.qaInputSha256 = qaInputSha256(candidate, lock);
+    const tested = process.env.TESTED_BACKUP_CONTROL_SHA;
+    requireCheck(tested === (protectedBackupSafetySource(lock) ?? sourceSha), 'BACKUP_SAFETY_SOURCE_NOT_ATTESTED');
+    receipt.backupControlSha = tested;
   }
   writeFileSync(outputPath, JSON.stringify(receipt) + '\n', {flag: 'wx'});
 }

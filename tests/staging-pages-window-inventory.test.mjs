@@ -176,3 +176,16 @@ test('a guarded run cannot start an old API writer, rebind, checkpoint, or legac
     await readPagesInventory(nativeFixture({...fixture,jobs:[completedGate,skipped]}),inventoryOptions('before-pages'));
   }
 });
+
+test('ordinary source prehost allows only its exact live Mac admission and no competing publisher', async()=>{
+  const admission={...job(399,'mac-prehost-admission / Verify the exact candidate before hosted jobs','in_progress'),
+    labels:['self-hosted','macOS','ARM64','freight-mac-qa']};
+  const ordinary={...targetRun,display_title:'Locked QA staging only'};
+  const opts={mainSha,requireOwnerReview:false,ordinaryRun:{id:ordinary.id,workflow:ordinary.path}};
+  const observed=await readPagesInventory(nativeFixture({reviewer:false,run:ordinary,jobs:[admission]}),opts);
+  assert.equal(observed.ordinaryRunId,ordinary.id);
+  await assert.rejects(readPagesInventory(nativeFixture({reviewer:false,run:ordinary,jobs:[{...admission,labels:['ubuntu-latest']}]}),opts),
+    /ORDINARY_ADMISSION_JOB/);
+  await assert.rejects(readPagesInventory(nativeFixture({reviewer:false,run:ordinary,jobs:[admission],changedMain:true}),opts),
+    /MAIN_CHANGED/);
+});

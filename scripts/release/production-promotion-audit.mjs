@@ -6,14 +6,14 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {readCurrentSite,readLock,sha40} from './locked-release.mjs';
+import {frontendPlan,readCurrentSite,readLock,sha40,verifyFrontendProjection} from './locked-release.mjs';
 import {isP0,reviewP0Source} from './p0-carrier-promotion.mjs';
 import {requireReviewedBuilderInput,manifestIdentity} from './a04-release-contract.mjs';
 import {reviewPairedSourcePromotion} from './production-paired-source-promotion.mjs';
 import {reviewProtectedPairedApplication} from './production-paired-application.mjs';
 import {readFiles,captureRoot} from './locked-pages-assets.mjs';
 import {reviewStagingHistoryDelta} from './a04-archive-proof.mjs';
-import {reviewFilterEntrypoints} from './a04-entrypoint-proof.mjs';
+import {reviewFilterEntrypoints,reviewFrontendEntrypoints} from './a04-entrypoint-proof.mjs';
 import {reviewManualStagingPromotion} from './locked-qa-manual-staging.mjs';
 import {isA04ProcessCarry,reviewA04ProcessSource,needsReviewedProcessCarry,carryReviewedProcessRoot,reviewCarriedStageProcessMetadata} from './a04-process-carry.mjs';
 // Match the publishable asset extensions in locked-pages-assets.mjs.
@@ -51,7 +51,7 @@ export function reviewBuildMarkerDelta(oldStage,newStage,readBlob){
   }catch{return false;}
 }
 
-export function auditPromotion(before,after,{readBlob}={}){
+export function auditPromotion(before,after,{readBlob,frontend}={}){
   const failures=[],review=[],promoted=[];
   const files=[...new Set([...before.keys(),...after.keys()])].filter(publicRuntime).sort();
   for(const path of files){
@@ -77,6 +77,7 @@ export function auditPromotion(before,after,{readBlob}={}){
     // Both versions changed but differ: without a reviewed transformation contract,
     // block promotion. A changed root hash alone is not functional parity.
     if(path==='test/index.html'&&reviewFilterEntrypoints(before,after,readBlob,reviewBuildMarkerDelta)){promoted.push({path,root,mode:'verified-filter-entrypoint-delta'});continue;}
+    if(path==='test/index.html'&&reviewFrontendEntrypoints(before,after,readBlob,frontend)){promoted.push({path,root,mode:'verified-frontend-entrypoint-delta'});continue;}
     review.push({path,root,reason:'DIVERGENT_ENVIRONMENT_RUNTIME_REQUIRES_FUNCTIONAL_REVIEW'});
   }
   return {status:failures.length?'FAIL':review.length?'BLOCKED_DIVERGENT_RUNTIME':'PASS_STALE_OR_MISSING_GUARD_ONLY',changed:failures.length+review.length+promoted.length,failures,review,promoted};
@@ -216,11 +217,13 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
     const before=tree(source,manifest.frontendSourceCommit),after=tree(source,lock.frontendSha);
     const {pairedApplication,...fullSource}=requireReviewedBuilderInput({workflowRoot:process.cwd(),workflowSha:process.env.GITHUB_SHA,source,before,after,manifest,lock});
     const readBlob=id=>execFileSync('git',['-C',source,'cat-file','blob',id],{maxBuffer:32*1024*1024});
-    const ordinary=auditPromotion(before,after,{readBlob});
+    const plan=frontendPlan(lock);
+    const files=readFiles(source);
+    const frontend=plan&&verifyFrontendProjection(lock,manifest,files,plan);
+    const ordinary=auditPromotion(before,after,{readBlob,frontend});
     const rootOnlyFailures=auditRootOnlyChanges(before,after);
     let reviewed=isP0(lock)?reviewP0Source(source,lock,manifest,ordinary):isA04ProcessCarry(lock)?reviewA04ProcessSource(before,after,readBlob,ordinary,lock,manifest):ordinary;
     if(!isP0(lock)&&!isA04ProcessCarry(lock)){
-      const files=readFiles(source);
       if(needsReviewedProcessCarry(files,manifest)){
         const snapshot=await captureRoot();
         assert.equal(manifestIdentity(JSON.parse(snapshot.get('production-release-manifest.json'))),manifestIdentity(manifest),'A04_LIVE_BASELINE_CHANGED');

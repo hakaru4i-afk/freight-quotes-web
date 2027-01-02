@@ -37,8 +37,19 @@ test('Owner-only release requires the locked pair, backup and verified API befor
  assert.match(workflow,/github.event_name == 'workflow_dispatch'/);
  assert.match(workflow,/deploy-pages:[\s\S]*?runs-on: [^\n]+inputs\.release_runner/);
  assert.match(workflow,/release_runner:[\s\S]*?default: github/);
- assert.match(workflow,/^  mac-prehost-admission:\n[\s\S]*?^    uses: hakaru4i-afk\/freight-quotes-web\/\.github\/workflows\/mac-prehost-admission\.yml@[a-f0-9]{40}\n    with:\n      surface: release\n      budget-profile: release$/m);
- assert.match(workflow,/^  release-tests:\n    if: needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != '' && \(github.event_name == 'pull_request'\)\n    runs-on: ubuntu-latest\n    needs: mac-prehost-admission$/m);
+ const gate=workflow.split('\n  mac-prehost-admission:\n')[1].split('\n  release-tests:\n')[0];
+ assert.match(gate,/^    uses: hakaru4i-afk\/freight-quotes-web\/\.github\/workflows\/mac-prehost-admission\.yml@[a-f0-9]{40}$/m);
+ const route="github.event_name == 'pull_request' && 'quick-pr' || 'release'";
+ for(const key of ['surface','budget-profile'])assert.ok(gate.includes(key+': ${{ '+route+' }}'));
+ assert.match(gate,/github.event.action == 'ready_for_review' && github.event.pull_request.draft == false && github.run_attempt == 1/);
+ for(const [name,fallback] of [['release-tests','ubuntu-latest'],['mac-route-smoke','ubuntu-24.04-arm']]){
+  const job=workflow.split('\n  '+name+':\n')[1].split(/^  [a-z][a-z-]+:/m)[0];
+  assert.match(job,/needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != ''/);
+  assert.match(job,/needs\.mac-prehost-admission\.outputs\.registration-source-admission != '' && needs\.mac-prehost-admission\.outputs\.merge-sha == github.sha/);
+  assert.ok(job.includes("registration-source-admission != '' || needs.mac-prehost-admission.outputs.ordinary-source-only == 'true') && fromJSON('[\"self-hosted\",\"macOS\",\"ARM64\",\"freight-mac-qa\"]') || '"+fallback+"'"));
+  assert.match(job,/ref: \$\{\{ needs\.mac-prehost-admission\.outputs\.merge-sha \|\| github.sha \}\}/);
+  assert.match(job,/queue: max/);
+ }
  assert.match(workflow,/locked-release\.mjs evidence/);
  assert.match(workflow,/locked-release\.mjs publication-backup/);
  assert.match(workflow,/needs\.backup\.result == 'success'/);

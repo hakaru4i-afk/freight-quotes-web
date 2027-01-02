@@ -50,10 +50,10 @@ export function stagingInventory(manifest) {
  requireCheck(['test/index.html','test/app.js','test/style.css','test/staging-manifest.json'].every(name=>rows.some(([p])=>p===name)),'INCOMPLETE_STAGING_INVENTORY');
  return rows.sort(([a],[b])=>a.localeCompare(b));
 }
-export async function verifyStagingInventory(expected,read=live){
+export async function verifyStagingInventory(expected,read=live,projectedAssets=expected.assets){
  const raw=await read(manifestName),manifest=JSON.parse(raw);
  requireCheck(JSON.stringify(manifest)===JSON.stringify(expected),'STAGING_READBACK_PAIR_MISMATCH');
- const entries=stagingInventory(manifest);
+ const entries=stagingInventory({...manifest,assets:projectedAssets});
  const failures=[];let index=0;
  await Promise.all(Array.from({length:6},async()=>{while(index<entries.length){
   const [name,hash]=entries[index++];

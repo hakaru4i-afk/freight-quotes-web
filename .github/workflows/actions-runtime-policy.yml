@@ -16,6 +16,10 @@ jobs:
         ${{ (github.event_name == 'pull_request' && github.event.action == 'ready_for_review' && github.event.pull_request.number != 624 && github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2') && format('fq-owner467-sequential-{0}', github.sha) || format('fq-ci-independent-{0}-{1}-{2}', github.run_id, github.run_attempt, 'mac-prehost-admission') }}
       queue: max
     if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+       github.head_ref != 'draft/owner-intake-existing-broker-v2' && github.base_ref == 'main' &&
+       github.event.pull_request.draft == false && github.event.pull_request.head.repo.id == 1437417858 &&
+       github.event.pull_request.user.id == 349383214 && github.actor_id == '349383214' && github.triggering_actor == github.actor) ||
       (github.event_name == 'pull_request' && github.event.pull_request.number == 624 && github.event.action == 'ready_for_review') ||
       (github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
        github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
@@ -30,7 +34,7 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
-    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@db0c4d95f10afd0a35b15c596ee56e1324131253
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@99daf70736fd13ba4eab28c0c9485dc599b7eb35
     with:
       surface: quick-pr
       budget-profile: quick-pr
@@ -41,7 +45,8 @@ jobs:
         ${{ (github.event_name == 'pull_request' && github.event.action == 'ready_for_review' && github.event.pull_request.number != 624 && github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2') && format('fq-owner467-sequential-{0}', github.sha) || format('fq-ci-independent-{0}-{1}-{2}', github.run_id, github.run_attempt, 'audit') }}
       queue: max
     name: >-
-      ${{ (github.event.pull_request.number != 624 || needs.mac-prehost-admission.outputs.admission-digest != '') &&
+      ${{ needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+       needs.mac-prehost-admission.outputs.merge-sha == github.sha &&
        (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
           github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
           github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
@@ -51,7 +56,8 @@ jobs:
        'Audit GitHub Actions runtimes' || 'Runtime audit awaiting Mac admission' }}
     needs: mac-prehost-admission
     if: >-
-      always() && !cancelled() && (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+      always() && !cancelled() && needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+      needs.mac-prehost-admission.outputs.merge-sha == github.sha && (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
          github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
          github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
        (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
@@ -59,7 +65,7 @@ jobs:
         needs.mac-prehost-admission.outputs.merge-sha == github.sha)) &&
       (github.event.pull_request.number != 624 ||
         (needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != ''))
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -85,7 +91,8 @@ jobs:
         ${{ (github.event_name == 'pull_request' && github.event.action == 'ready_for_review' && github.event.pull_request.number != 624 && github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 && github.head_ref == 'draft/owner-intake-existing-broker-v2') && format('fq-owner467-sequential-{0}', github.sha) || format('fq-ci-independent-{0}-{1}-{2}', github.run_id, github.run_attempt, 'artifacts') }}
       queue: max
     name: >-
-      ${{ (github.event.pull_request.number != 624 || needs.mac-prehost-admission.outputs.admission-digest != '') &&
+      ${{ needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+       needs.mac-prehost-admission.outputs.merge-sha == github.sha &&
        (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
           github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
           github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
@@ -95,7 +102,8 @@ jobs:
        'Round-trip workflow and Pages artifacts' || 'Artifact round-trip awaiting Mac admission' }}
     needs: [mac-prehost-admission, audit]
     if: >-
-      always() && !cancelled() && needs.audit.result == 'success' && (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
+      always() && !cancelled() && needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != '' &&
+      needs.mac-prehost-admission.outputs.merge-sha == github.sha && needs.audit.result == 'success' && (!(github.event_name == 'pull_request' && github.event.pull_request.number != 624 &&
          github.repository_id == '1437417858' && github.event.pull_request.head.repo.id == 1437417858 &&
          github.head_ref == 'draft/owner-intake-existing-broker-v2') ||
        (github.event.action == 'ready_for_review' && github.run_attempt == 1 &&
@@ -103,10 +111,68 @@ jobs:
         needs.mac-prehost-admission.outputs.merge-sha == github.sha)) &&
       (github.event.pull_request.number != 624 ||
         (needs.mac-prehost-admission.result == 'success' && needs.mac-prehost-admission.outputs.admission-digest != ''))
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
+    permissions:
+      actions: read
+      contents: read
     timeout-minutes: 5
     steps:
+      - name: Checkout exact source-only review for carried provider capability
+        if: (needs.mac-prehost-admission.outputs.registration-source-admission != '' || needs.mac-prehost-admission.outputs.ordinary-source-only == 'true')
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.mac-prehost-admission.outputs.merge-sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Ensure exact complete Mac test working tree
+        if: (needs.mac-prehost-admission.outputs.registration-source-admission != '' || needs.mac-prehost-admission.outputs.ordinary-source-only == 'true') && runner.environment == 'self-hosted'
+        shell: bash
+        env:
+          EXPECTED_MERGE: ${{ needs.mac-prehost-admission.outputs.merge-sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_MERGE"
+          if test "$(git config --bool --get core.sparseCheckout || true)" = true || git ls-files -t | awk '$1=="S"{found=1} END{exit !found}'; then
+            git sparse-checkout disable
+            git config --local core.sparseCheckout false
+            git config --local core.sparseCheckoutCone false
+            git restore --source=HEAD --worktree --ignore-skip-worktree-bits -- .
+            git ls-files -z | git update-index --no-skip-worktree -z --stdin
+          fi
+          git ls-files -t | awk '$1=="S"{bad=1} END{exit(bad?1:0)}'
+          git diff --quiet --ignore-submodules -- .
+          test "$(git rev-parse HEAD)" = "$EXPECTED_MERGE"
+      - name: Prepare verified Mac source capability reader
+        if: (needs.mac-prehost-admission.outputs.registration-source-admission != '' || needs.mac-prehost-admission.outputs.ordinary-source-only == 'true')
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Independently verify genuine earlier Linux provider capability
+        if: (needs.mac-prehost-admission.outputs.registration-source-admission != '' || needs.mac-prehost-admission.outputs.ordinary-source-only == 'true')
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SOURCE_ADMISSION: ${{ needs.mac-prehost-admission.outputs.registration-source-admission }}
+          ORDINARY_SOURCE_ONLY: ${{ needs.mac-prehost-admission.outputs.ordinary-source-only }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {verifyCarriedProvider} from './scripts/release/mac-p001-registration-budget.mjs';
+          if(process.env.ORDINARY_SOURCE_ONLY==='true'){
+            assert.equal(process.env.SOURCE_ADMISSION,'');
+          }else{
+            const a=JSON.parse(process.env.SOURCE_ADMISSION);
+            assert.equal(a.kind,'p001-source-only-native-log');
+            assert.equal(a.artifactAllocations,0);assert.equal(a.productionAuthorized,false);
+          }
+          const proof=await verifyCarriedProvider({token:process.env.GITHUB_TOKEN});
+          console.log('SOURCE_ONLY_CARRIED_PROVIDER_CAPABILITY',JSON.stringify(proof));
+          JS
       - name: Create isolated samples
+        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && needs.mac-prehost-admission.outputs.ordinary-source-only != 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/sample-pages/test"
           printf '%s\n' 'public root' > "$RUNNER_TEMP/sample-pages/index.html"
@@ -114,18 +180,21 @@ jobs:
           printf '%s\n' 'excluded' > "$RUNNER_TEMP/sample-pages/.hidden"
           printf '%s\n' 'workflow receipt' > "$RUNNER_TEMP/receipt.txt"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && needs.mac-prehost-admission.outputs.ordinary-source-only != 'true'
         with:
           name: runtime-receipt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/receipt.txt
           if-no-files-found: error
           retention-days: 1
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && needs.mac-prehost-admission.outputs.ordinary-source-only != 'true'
         with:
           name: runtime-pages-${{ github.run_attempt }}
           path: ${{ runner.temp }}/sample-pages
       # Artifact listing can lag upload completion. Fetch each named artifact
       # into an explicit directory; pattern mode changes layout with match count.
       - name: Download exact workflow receipt
+        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && needs.mac-prehost-admission.outputs.ordinary-source-only != 'true'
         id: receipt_download
         continue-on-error: true
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
@@ -133,17 +202,18 @@ jobs:
           name: runtime-receipt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/downloaded-artifacts/runtime-receipt-${{ github.run_attempt }}
       - name: Wait for workflow receipt visibility
-        if: steps.receipt_download.outcome == 'failure'
+        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && needs.mac-prehost-admission.outputs.ordinary-source-only != 'true' && steps.receipt_download.outcome == 'failure'
         run: |
           rm -rf "$RUNNER_TEMP/downloaded-artifacts/runtime-receipt-$GITHUB_RUN_ATTEMPT"
           sleep 5
       - name: Retry exact workflow receipt
-        if: steps.receipt_download.outcome == 'failure'
+        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && needs.mac-prehost-admission.outputs.ordinary-source-only != 'true' && steps.receipt_download.outcome == 'failure'
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: runtime-receipt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/downloaded-artifacts/runtime-receipt-${{ github.run_attempt }}
       - name: Download exact Pages archive
+        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && needs.mac-prehost-admission.outputs.ordinary-source-only != 'true'
         id: pages_download
         continue-on-error: true
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
@@ -151,17 +221,18 @@ jobs:
           name: runtime-pages-${{ github.run_attempt }}
           path: ${{ runner.temp }}/downloaded-artifacts/runtime-pages-${{ github.run_attempt }}
       - name: Wait for Pages archive visibility
-        if: steps.pages_download.outcome == 'failure'
+        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && needs.mac-prehost-admission.outputs.ordinary-source-only != 'true' && steps.pages_download.outcome == 'failure'
         run: |
           rm -rf "$RUNNER_TEMP/downloaded-artifacts/runtime-pages-$GITHUB_RUN_ATTEMPT"
           sleep 5
       - name: Retry exact Pages archive
-        if: steps.pages_download.outcome == 'failure'
+        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && needs.mac-prehost-admission.outputs.ordinary-source-only != 'true' && steps.pages_download.outcome == 'failure'
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: runtime-pages-${{ github.run_attempt }}
           path: ${{ runner.temp }}/downloaded-artifacts/runtime-pages-${{ github.run_attempt }}
       - name: Verify receipt and Pages archive bytes
+        if: needs.mac-prehost-admission.outputs.registration-source-admission == '' && needs.mac-prehost-admission.outputs.ordinary-source-only != 'true'
         env:
           ATTEMPT: ${{ github.run_attempt }}
         run: |
@@ -173,4 +244,3 @@ jobs:
           done
           test ! -e "$RUNNER_TEMP/readback-pages/.hidden"
           echo 'Workflow and Pages artifact bytes verified'
-

@@ -5,6 +5,7 @@ import {mkdirSync,mkdtempSync,writeFileSync,readFileSync,readdirSync,rmSync} fro
 import {join,resolve,dirname,delimiter} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
+import {ordinaryControlFixture} from './helpers/ordinary-control-fixture.mjs';
 import {digest,evidenceWorkflows,verifyEvidenceRun,web} from '../scripts/release/locked-release.mjs';
 const cli=resolve(dirname(fileURLToPath(import.meta.url)),'../scripts/release/locked-release.mjs');
 const lock={frontendSha:'d'.repeat(40),backendSha:'e'.repeat(40)};
@@ -58,8 +59,8 @@ if(a.length===9&&a[0]==='run'&&a[1]==='download'&&a[3]==='--repo'&&a[4]==='hakar
 }
 die();`;
   writeFileSync(join(bin,'gh'),shim,{mode:0o700});
-  writeFileSync(join(root,'release-lock.json'),JSON.stringify(lock));
-  const r=spawnSync(process.execPath,[cli,'readiness'],{cwd:root,env:{PATH:bin+delimiter+process.env.PATH,HOME:root,TMPDIR:temp,WEB_TOKEN:'synthetic-no-credential',RUNNER_TEMP:temp,FRONTEND_RUN_ID:String(f.frontend.run.id),BACKEND_RUN_ID:String(f.backend.run.id),E2E_RUN_ID:String(e.run.id),FIXTURE_CONFIG:config,FIXTURE_AUDIT:audit},encoding:'utf8',timeout:20000});
+  const controlSha=ordinaryControlFixture(root,lock);
+  const r=spawnSync(process.execPath,[cli,'readiness'],{cwd:root,env:{PATH:bin+delimiter+process.env.PATH,HOME:root,TMPDIR:temp,GITHUB_SHA:controlSha,WEB_TOKEN:'synthetic-no-credential',RUNNER_TEMP:temp,FRONTEND_RUN_ID:String(f.frontend.run.id),BACKEND_RUN_ID:String(f.backend.run.id),E2E_RUN_ID:String(e.run.id),FIXTURE_CONFIG:config,FIXTURE_AUDIT:audit},encoding:'utf8',timeout:20000});
   assert.equal(r.status,1,r.stderr);assert.equal(r.stdout,'');assert.match(r.stderr,new RegExp('"kind":"frontend","status":"VERIFIED_INDEPENDENT"'));assert.match(r.stderr,new RegExp('"kind":"backend","status":"VERIFIED_INDEPENDENT"'));assert.match(r.stderr,new RegExp('"kind":"e2e","status":"BLOCKED","code":"'+code+'"'));assert.match(r.stderr,/RELEASE_EVIDENCE_BLOCKED:E2E/);
   const calls=readFileSync(audit,'utf8').trim().split('\n').map(JSON.parse);
   assert.ok(calls.every(a=>a[0]==='api'||a[0]==='run'&&a[1]==='download'));

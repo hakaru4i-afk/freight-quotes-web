@@ -4,6 +4,7 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
+import {ordinaryControlFixture} from './helpers/ordinary-control-fixture.mjs';
 import {isolateQaTransactions, qaInputSha256, verifyQaPackageProof} from '../scripts/release/locked-qa-package.mjs';
 import {stagingArtifact, verifyExpectedDeployment, verifyStagingProof, verifyStagingRun} from '../scripts/release/locked-qa-provenance.mjs';
 import {preflightQaSchema, attestQaApi, verifyDownloadedHashes} from '../scripts/release/locked-qa-runtime.mjs';
@@ -179,11 +180,11 @@ test('backend receipt CLI terminates successfully and binds a fresh report witho
   const backendSha = git('rev-parse', 'HEAD');
   git('update-ref', 'refs/remotes/origin/main', backendSha);
   const pair = {...lock, backendSha};
-  writeFileSync(join(work, 'release-lock.json'), JSON.stringify(pair));
+  const controlSha=ordinaryControlFixture(work,pair);
   const report = join(work, 'report.json'), output = join(work, 'receipt.json');
   writeFileSync(report, '{"status":"PASS"}');
   // The receipt fixture creates only a canonical lock: never inherit the real staging mode.
-  const env = {...process.env, FREIGHT_ISOLATED_CANDIDATE_LOCK:'false', FREIGHT_OWNER_TASK_STAGING_LOCK:'false', GITHUB_ACTIONS:'true', GITHUB_REPOSITORY:web, GITHUB_REF:'refs/heads/main', GITHUB_EVENT_NAME:'workflow_dispatch', GITHUB_ACTOR:'hakaru4i-afk', GITHUB_TRIGGERING_ACTOR:'hakaru4i-afk', GITHUB_RUN_ID:'123', GITHUB_RUN_ATTEMPT:'1', GITHUB_SHA:'e'.repeat(40)};
+  const env = {...process.env, FREIGHT_ISOLATED_CANDIDATE_LOCK:'false', FREIGHT_OWNER_TASK_STAGING_LOCK:'false', GITHUB_ACTIONS:'true', GITHUB_REPOSITORY:web, GITHUB_REF:'refs/heads/main', GITHUB_EVENT_NAME:'workflow_dispatch', GITHUB_ACTOR:'hakaru4i-afk', GITHUB_TRIGGERING_ACTOR:'hakaru4i-afk', GITHUB_RUN_ID:'123', GITHUB_RUN_ATTEMPT:'1', GITHUB_SHA:controlSha, TESTED_BACKUP_CONTROL_SHA:backendSha};
   execFileSync(process.execPath, [new URL('../scripts/release/locked-evidence-run.mjs', import.meta.url).pathname, 'backend', candidate, report, output], {cwd:work, env, timeout:15000, stdio:'pipe'});
   const receipt = JSON.parse(readFileSync(output,'utf8'));
   assert.equal(receipt.frontendSha, pair.frontendSha);
@@ -193,6 +194,8 @@ test('backend receipt CLI terminates successfully and binds a fresh report witho
   assert.equal(receipt.qaInputSha256, qaInputSha256(candidate,pair));
   assert.equal(receipt.reportSha256, digest(readFileSync(report)));
   assert.equal(receipt.sourceSha, backendSha);
+  assert.equal(receipt.backupControlSha, backendSha);
+  assert.equal(receipt.workflowSha,controlSha);
   assert.equal(receipt.runId,'123');
   assert.equal(receipt.attempt,'1');
   assert.throws(() => execFileSync(process.execPath, [new URL('../scripts/release/locked-evidence-run.mjs', import.meta.url).pathname, 'backend', candidate, report, output], {cwd:work, env:{...env,GITHUB_ACTOR:'not-owner'}, timeout:15000, stdio:'pipe'}), /PROTECTED_MAIN_EVIDENCE_REQUIRED/);
@@ -244,7 +247,13 @@ test('locked staging and portable evidence use independent hosted Linux runners 
  assert.match(guardedBlocks[3],/^    if: needs\.apply-guarded-baseline\.result == 'success' && needs\.apply-guarded-baseline\.outputs\.state != '' && github\.run_attempt == 1$/m);
  assert.match(guardedBlocks[4],/^    needs: \[apply-guarded-baseline, publish-guarded-baseline-pages\]$/m);
  assert.match(guardedBlocks[4],/^    if: needs\.publish-guarded-baseline-pages\.result == 'success' && github\.run_attempt == 1$/m);
- const hostedStaging=guardedBlocks.reduce((source,block)=>source.replace(block,''),staging.replace(pair[0],''));
+ const sourceTests=jobBlock('source-tests');
+ assert.match(sourceGate,/surface: \$\{\{ github.event_name == 'pull_request' && 'quick-pr' \|\| 'staging' \}\}/);
+ assert.match(sourceTests,/^    needs: mac-prehost-admission$/m);
+ assert.match(sourceTests,/needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != '' && \(github.event_name == 'pull_request'/);
+ assert.match(sourceTests,/^    runs-on: \$\{\{ needs\.mac-prehost-admission\.outputs\.ordinary-source-only == 'true' && fromJSON\('\["self-hosted","macOS","ARM64","freight-mac-qa"\]'\) \|\| 'ubuntu-24\.04' \}\}$/m);
+ assert.doesNotMatch(sourceTests,/environment:|secrets\.|deploy-pages|id-token: write|upload-artifact/);
+ const hostedStaging=guardedBlocks.reduce((source,block)=>source.replace(block,''),staging.replace(pair[0],'').replace(sourceTests,''));
  for(const source of [hostedStaging,backend,frontend]){
   assert.doesNotMatch(source,/runs-on:.*(?:self-hosted|macOS)/);
   assert.match(source,/runs-on: ubuntu-24\.04/);

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import './locked-backup-inventory.test.mjs';
-import {spawnSync} from 'node:child_process';
+import {ordinaryControlFixture} from './helpers/ordinary-control-fixture.mjs';
+import {execFileSync, spawnSync} from 'node:child_process';
 import {mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {delimiter, join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -13,7 +14,8 @@ import {createStagingPair,stagingPairBytes,verifyDownloadedPackage,qaPackageFile
 import {readSchemaVersion, verifyApiEvidence, verifyProductionPackage, verifyAuthContinuity, enableProductionPermanentDelete} from '../scripts/release/locked-release-api.mjs';
 import {requireReadySchema,assertProductionLinkedAwardSchema,migrationPath,validateMigrationContext,migrateProductionLinkedAwardSchema,reviewedMigrationSql} from '../scripts/release/locked-linked-award-schema.mjs';
 import {assertPreservesEntrypoints, bindAttestedStagingReceipt, bindPages, publicationRecord, validateApiProof} from '../scripts/release/locked-release-pages.mjs';
-import {assertTestedBackupSource,cabinetContrastRequired,protectedBackupSafetySource} from '../scripts/release/locked-release.mjs';
+import {assertTestedBackupSource,cabinetContrastRequired,protectedBackupSafetySource,publishedApiSource,releasePlan,frontendPlan,apiSourceFor} from '../scripts/release/locked-release.mjs';
+import {prepareApi} from '../scripts/release/locked-release-api.mjs';
 
 const lock = {frontendSha: 'a'.repeat(40), backendSha: 'b'.repeat(40)};
 const bundle = 'c'.repeat(64);
@@ -46,6 +48,33 @@ test('the quota update must back up with the independently tested protected sour
   assert.equal(protectedBackupSafetySource({...quotaUpdate, frontendSha: lock.frontendSha}), null);
   assert.equal(protectedBackupSafetySource({...quotaUpdate, backendSha: lock.backendSha}), null);
   assert.doesNotThrow(() => assertTestedBackupSource(lock, backupControl));
+});
+
+test('a same-backend change without protected review cannot select an API for deployment', () => {
+  const patch = {
+    frontendSha: 'e30df3503b8ec6d5c80009e3351059d057d12ca9',
+    backendSha: '6cddebe066eebe6d1c07876d7349eae9acf023d2'
+  };
+  const origin = {...patch,frontendSha:'fca0c22ea9fa4f630dc72c3e4997a1cba9304e9a'};
+  const baseline = {frontendSourceCommit:origin.frontendSha, backendSourceCommit:origin.backendSha,
+    apiFunction:targetFunction(origin),businessVersion:'SH-01.30.92 v'};
+  // The actual P001 review can be registered independently of release authorization.
+  // Exercise a genuinely unregistered pair and an explicitly missing plan with
+  // the original exact P001 identity, and retain the invalid baseline refusal
+  // in the newly registered state.
+  const absent={...patch,frontendSha:'77c2b7fe43db050b874de224b2689234a377ae56'};
+  assert.throws(() => releasePlan(absent,baseline), /FRONTEND_REVIEW_REQUIRED/);
+  const registered=frontendPlan(patch);
+  if(registered){
+    assert.throws(() => releasePlan(patch,baseline), /FRONTEND_BASELINE_MISMATCH/);
+  }else{
+    assert.throws(() => releasePlan(patch,baseline), /FRONTEND_REVIEW_REQUIRED/);
+  }
+  assert.throws(() => apiSourceFor(patch,baseline,null), /FRONTEND_REVIEW_REQUIRED/);
+  assert.throws(() => publishedApiSource({...baseline, frontendSourceCommit:patch.frontendSha}), /UNREVIEWED_FRONTEND_PATCH/);
+  const other = {...patch,backendSha:'e'.repeat(40)};
+  assert.equal(releasePlan(other,baseline).function,targetFunction(other));
+  assert.throws(() => publishedApiSource({...baseline,frontendPatch:{id:'P-001'}}), /UNREVIEWED_FRONTEND_PATCH/);
 });
 
 test('only an exact successful protected backup with real restore allows deployment', () => {
@@ -98,7 +127,7 @@ test('backup preflight checks exact publication source and reports only a fixed 
   const directory = mkdtempSync(join(tmpdir(), 'backup-preflight-'));
   t.after(() => rmSync(directory, {recursive: true, force: true}));
   const credential = 'SYNTHETIC_BACKUP_CREDENTIAL';
-  writeFileSync(join(directory, 'release-lock.json'), JSON.stringify(lock));
+  const controlSha=ordinaryControlFixture(directory,lock);
   writeFileSync(join(directory, 'gh'), `#!/usr/bin/env node
 const path = process.argv[3];
 const handler = 'src/transport-application/owner-register-execution.ts';
@@ -126,7 +155,7 @@ if (phase !== process.env.FIXTURE_BACKUP_PHASE) {
   const invoke = (phase, failure, token = credential, command = 'backup', sourceEnv = {}) =>
     spawnSync(process.execPath, [script, command], {
     cwd: directory, encoding: 'utf8', env: {...process.env, PATH: directory + delimiter + process.env.PATH,
-      BACKEND_RELEASE_TOKEN: token, GITHUB_RUN_ID: '100', GITHUB_OUTPUT: '',
+      BACKEND_RELEASE_TOKEN: token, GITHUB_RUN_ID: '100', GITHUB_SHA:controlSha, GITHUB_OUTPUT: '',
       FIXTURE_BACKUP_PHASE: phase, FIXTURE_BACKUP_FAILURE: failure, ...sourceEnv}
   });
   for (const [phase, failure, suffix] of [
@@ -431,19 +460,19 @@ test('the deployment graph puts confirmed backup and API health before publishin
   const production=workflow.split('\n  deploy-pages:')[1];
   assert.match(production,/fromJSON\('\["ubuntu-24\.04"\]'\)/);
   assert.match(legacy,/cancel-in-progress: true/);
-  assert.match(legacy,/runs-on: ubuntu-latest/);
+  assert.match(legacy,/runs-on: [^\n]*registration-source-admission != ''[^\n]*freight-mac-qa[^\n]*ubuntu-latest/);
   assert.doesNotMatch(legacy,/runs-on: \[self-hosted/);
   const privacy=readFileSync('.github/workflows/qa-publication-security.yml','utf8');
-  assert.match(privacy,/runs-on: ubuntu-latest/);
+  assert.match(privacy,/runs-on: [^\n]*registration-source-admission != ''[^\n]*freight-mac-qa[^\n]*ubuntu-latest/);
   assert.doesNotMatch(privacy,/runs-on: \[self-hosted/);
-  assert.match(workflow, /mac-route-smoke:[\s\S]*?runs-on: ubuntu-24\.04-arm/);
+  assert.match(workflow,/mac-route-smoke:[\s\S]*?runs-on: [^\n]*registration-source-admission != ''[^\n]*freight-mac-qa[^\n]*ubuntu-24\.04-arm/);
   assert.match(workflow, /verify:\n    if: [^\n]+\n    runs-on: [^\n]+inputs\.release_runner/);
   assert.match(workflow, /deploy-pages:\n    needs: \[mac-prehost-admission, verify, backup, attest-staging\]\n    if: [^\n]+\n    runs-on: [^\n]+inputs\.release_runner/);
   // The coordinator must not occupy the only Mac runner while awaiting backend offline-safety.
   const backupJob = workflow.split('\n  backup:\n')[1].split('\n  attest-staging:')[0];
   assert.match(backupJob, /runs-on: ubuntu-latest/);
   assert.doesNotMatch(backupJob, /self-hosted|Check native Mac release toolchain/);
-  assert.match(workflow, /release-tests:\n    if: [^\n]*outputs\.admission-digest != ''[^\n]*github.event_name == 'pull_request'\)\n    runs-on: ubuntu-latest/);
+  assert.match(workflow,/release-tests:\n    if: [^\n]*outputs\.admission-digest != ''[^\n]*registration-source-admission != ''[^\n]*merge-sha == github.sha[^\n]*github.event_name == 'pull_request'\)\n    runs-on: [^\n]*registration-source-admission != ''[^\n]*freight-mac-qa[^\n]*ubuntu-latest/);
   const attestation=workflow.split('\n  attest-staging:\n')[1].split('\n  deploy-pages:')[0];
   assert.match(attestation,/needs: \[mac-prehost-admission, verify, backup\]/);
   assert.match(attestation,/environment: isolated-qa/);
@@ -531,6 +560,41 @@ test('independent served asset reads start together and preserve exact hashes', 
   }), /SERVED_STAGING_ASSET_MISMATCH:app.js/);
 });
 
+test('P001 checks every reviewed staging byte and keeps only the three browser hashes', async t => {
+  const patch = {frontendSha:'e30df3503b8ec6d5c80009e3351059d057d12ca9',
+    backendSha:'6cddebe066eebe6d1c07876d7349eae9acf023d2'};
+  const plan = frontendPlan(patch);
+  const root = mkdtempSync(join(tmpdir(), 'locked-p001-projection-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  mkdirSync(join(root, 'test'));
+  const browser = ['index.html', 'app.js', 'style.css'];
+  const names = new Set([...browser, ...Object.keys(plan.stage)]);
+  const bytes = new Map();
+  for (const name of names) {
+    const file = execFileSync('git', ['show', patch.frontendSha + ':test/' + name], {maxBuffer:32*1024*1024});
+    bytes.set(name, file);
+    writeFileSync(join(root, 'test', name), file);
+  }
+  const seen = [];
+  const read = async url => {
+    const name = url.pathname.split('/').pop();
+    seen.push(name);
+    return new Response(bytes.get(name));
+  };
+  const servedHashes = await verifyServedAssets(root, read, patch);
+  assert.deepEqual(seen, [...names]);
+  assert.deepEqual(servedHashes, Object.fromEntries(browser.map(name => [name, digest(bytes.get(name))])));
+  for (const name of names) {
+    const changed = async url => url.pathname.endsWith('/' + name) ? new Response('changed') : read(url);
+    await assert.rejects(verifyServedAssets(root, changed, patch), {message:'SERVED_STAGING_ASSET_MISMATCH:' + name});
+  }
+  // Even when the checkout and the live response agree, the protected digest must match.
+  const image = 'p001-workspace.jpg';
+  bytes.set(image, Buffer.from('changed'));
+  writeFileSync(join(root, 'test', image), bytes.get(image));
+  await assert.rejects(verifyServedAssets(root, read, patch), {message:'SERVED_STAGING_PROJECTION_MISMATCH:' + image});
+});
+
 
 test('backup proof log follows signed HTTPS redirect without forwarding credential', async () => {
   const calls = [];
@@ -613,12 +677,12 @@ test('direct production snapshot CLI exits successfully and preserves exact root
     return result.stdout.trim();
   };
   git('init','-q'); git('add','.'); git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture');
-  writeFileSync(join(dir,'release-lock.json'),JSON.stringify({frontendSha:git('rev-parse','HEAD'),backendSha:lock.backendSha}));
+  const controlSha=ordinaryControlFixture(dir,{frontendSha:git('rev-parse','HEAD'),backendSha:lock.backendSha});
   const preload = 'globalThis.fetch = async url => { const root = ' + JSON.stringify(root) +
     '; const name = new URL(url).pathname.split("/freight-quotes-web/")[1]; return Object.hasOwn(root,name) ? new Response(root[name]) : new Response("",{status:404}); };';
   const script = fileURLToPath(new URL('../scripts/release/locked-release-pages.mjs',import.meta.url));
   const result = spawnSync(process.execPath,['--import','data:text/javascript,'+encodeURIComponent(preload),script,'snapshot',candidate,out],
-    {cwd:dir,encoding:'utf8',timeout:15000});
+    {cwd:dir,encoding:'utf8',timeout:15000,env:{...process.env,GITHUB_SHA:controlSha}});
   assert.equal(result.status,0,result.stderr || String(result.error));
   assert.equal(readFileSync(join(out,'app.js'),'utf8'),root['app.js']);
   assert.equal(readFileSync(join(out,'production-release-manifest.json'),'utf8'),root['production-release-manifest.json']);
@@ -989,14 +1053,43 @@ test('manual release form retains exact approval and compacts three optional evi
  const w=readFileSync('.github/workflows/owner-portal-release.yml','utf8');
  const header=w.split('\npermissions:')[0];
  const inputs=[...header.matchAll(/^      ([a-z0-9_]+):/gm)].map(m=>m[1]);
- assert.deepEqual(inputs,['publish','approval','workflow_sha','evidence_run_ids','release_runner','backup_runner','task_id','request_id']);
+ assert.deepEqual(inputs,['ordinary_ui_mode','publish','approval','workflow_sha','evidence_run_ids','release_runner','backup_runner','task_id','request_id']);
+ assert.match(header,/^      ordinary_ui_mode:\n        description: [^\n]+\n        type: string\n        required: false\n        default: ''$/m);
+ // This optional declaration is consumed by the independently reviewed native
+ // Mac admission, and does not replace the exact release approval/lock.
+ const mac=readFileSync('scripts/release/mac-prehost-admission.mjs','utf8');
+ const ui=readFileSync('scripts/release/mac-ordinary-ui-admission.mjs','utf8');
+ assert.match(mac,/policy\.ordinaryUi&&event\.inputs\?\.ordinary_ui_mode/);
+ assert.match(ui,/verifyOrdinaryMode\(inputs\.ordinary_ui_mode,policy\.ordinaryUi/);
+ assert.match(ui,/readProtectedReview\(control,invocation\.checkout,lock\)/);
+ assert.match(w,/verify:\n    if: needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != ''/);
  assert.ok(w.includes('RELEASE_APPROVAL: ${{ inputs.approval }}'));
  assert.ok(w.includes('APPROVED_WORKFLOW_SHA: ${{ inputs.workflow_sha }}'));
- const block=w.match(/          if \[\[ -n "\$EVIDENCE_RUN_IDS" \]\]; then\n[\s\S]*?          fi\n(?=          receipt=)/)?.[0];
+ const block=w.match(/          if \[\[ "\$ORDINARY_UI_MODE" == 'INTERFACE ONLY' \]\]; then\n[\s\S]*?          fi\n(?=          receipt=)/)?.[0];
  assert.ok(block,'missing real input parser');
- const run=value=>spawnSync('bash',['-c','set -euo pipefail\n'+block+'\nprintf "%s|%s|%s" "${FRONTEND_RUN_ID:-}" "${BACKEND_RUN_ID:-}" "${E2E_RUN_ID:-}"'],{encoding:'utf8',env:{...process.env,EVIDENCE_RUN_IDS:value,FRONTEND_RUN_ID:'',BACKEND_RUN_ID:'',E2E_RUN_ID:''}});
+ const run=(value,mode='')=>spawnSync('bash',['-c','set -euo pipefail\n'+block+'\nprintf "%s|%s|%s" "${FRONTEND_RUN_ID:-}" "${BACKEND_RUN_ID:-}" "${E2E_RUN_ID:-}"'],{encoding:'utf8',env:{...process.env,ORDINARY_UI_MODE:mode,EVIDENCE_RUN_IDS:value,FRONTEND_RUN_ID:'',BACKEND_RUN_ID:'',E2E_RUN_ID:''}});
+ assert.equal(run('','INTERFACE ONLY').status,0);
+ assert.notEqual(run('12,34,56','INTERFACE ONLY').status,0);
  for(const [input,expected] of [['','||'],['12,34,56','12|34|56'],[',,56','||56'],['12,,','12||'],[',34,','|34|'],['12,,56','12||56']]){const result=run(input);assert.equal(result.status,0,result.stderr);assert.equal(result.stdout,expected);}
  for(const input of ['123','1,2','1,2,3,4','1,2,-3','1,2,0','1,2,3;echo bad',' 1,2,3'])assert.notEqual(run(input).status,0,input);
+});
+
+test('ordinary interface evidence cannot replace approval, change the lock or accept mixed evidence',async()=>{
+ const {publicationEvidence}=await import('../scripts/release/locked-release.mjs');
+ const lock=readLock();
+ const env={ORDINARY_UI_MODE:'INTERFACE ONLY',RELEASE_APPROVAL:approval(lock)};
+ await assert.rejects(publicationEvidence(lock,{...env,RELEASE_APPROVAL:''}),/OWNER_APPROVAL_FOR_EXACT_LOCK_REQUIRED/);
+ await assert.rejects(publicationEvidence({...lock,backendSha:'f'.repeat(40)},env),/OWNER_APPROVAL_FOR_EXACT_LOCK_REQUIRED/);
+ await assert.rejects(publicationEvidence(lock,{...env,ORDINARY_UI_MODE:'OTHER'}),/INVALID_RELEASE_EVIDENCE_MODE/);
+ await assert.rejects(publicationEvidence(lock,{...env,GITHUB_REF:'refs/heads/other'}),/ORDINARY_UI_RELEASE_CONTEXT/);
+ const backendJobs=readFileSync('.github/workflows/locked-backend-regression.yml','utf8');
+ for(const job of ['regression','schema-transition']){
+  const condition=backendJobs.split('\n  '+job+':\n')[1].split(/\n  [a-z-]+:\n/)[0];
+  assert.match(condition,/if: inputs\.ordinary_ui_mode != 'INTERFACE ONLY' && needs\.mac-prehost-admission\.result == 'success'/);
+ }
+ const safety=backendJobs.split('\n  backup-safety:\n')[1].split('\n  schema-transition:\n')[0];
+ assert.match(safety,/if: needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != ''/);
+ assert.match(safety,/Bind the tested controller after backup and recovery checks/);
 });
 
 
@@ -1124,19 +1217,31 @@ test('release preflight reports named missing evidence, not a masked generic err
   assert.equal(safeEvidenceError(new SyntaxError('private report contents')),'RELEASE_EVIDENCE_INVALID_JSON');
 });
 
-test('readiness discovers every missing group without approving release or retrying tests', () => {
+test('readiness discovers every missing group without approving release or retrying tests', async () => {
   const root=mkdtempSync(join(tmpdir(),'release-readiness-'));
   try {
     writeFileSync(join(root,'gh'),'#!/bin/sh\ncase "$1 $2" in "api repos/"*/actions/workflows/*/runs*) printf \'%s\\n\' \'{"total_count":0,"workflow_runs":[]}\';; *) exit 99;; esac\n',{mode:0o700});
     const env={...process.env,PATH:root+delimiter+process.env.PATH,WEB_TOKEN:'mock-read-only',RUNNER_TEMP:root,RELEASE_APPROVAL:'',FRONTEND_RUN_ID:'',BACKEND_RUN_ID:'',E2E_RUN_ID:''};
     const cli=fileURLToPath(new URL('../scripts/release/locked-release.mjs',import.meta.url));
-    const r=spawnSync(process.execPath,[cli,'readiness'],{encoding:'utf8',timeout:10000,env});
+    const fullSha=ordinaryControlFixture(root,lock);
+    const r=spawnSync(process.execPath,[cli,'readiness'],{cwd:root,encoding:'utf8',timeout:10000,env:{...env,GITHUB_SHA:fullSha}});
     assert.equal(r.status,1,r.stderr);
     assert.equal(r.stdout,'');
     for(const kind of ['frontend','backend','e2e']) {
       assert.ok(r.stderr.includes('FRESH_EXACT_PAIR_RUN_NOT_FOUND:'+kind),r.stderr);
     }
     assert.match(r.stderr,/RELEASE_EVIDENCE_BLOCKED:FRONTEND:BACKEND:E2E/);
+    const {isReviewedSh92Pair}=await import('../scripts/release/locked-candidate-source-scope.mjs');
+    if(isReviewedSh92Pair(readLock())){
+      const context={...env,GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:web,GITHUB_REPOSITORY_ID:'1437417858',
+        GITHUB_REF:'refs/heads/main',GITHUB_REF_PROTECTED:'true',GITHUB_EVENT_NAME:'workflow_run',
+        GITHUB_WORKFLOW_REF:web+'/.github/workflows/locked-release-readiness.yml@refs/heads/main',
+        GITHUB_SHA:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()};
+      const ordinary=spawnSync(process.execPath,[cli,'readiness'],{encoding:'utf8',timeout:10000,env:context});
+      assert.equal(ordinary.status,1,ordinary.stderr);
+      assert.match(ordinary.stderr,/ORDINARY_UI_RUN_MISSING/);
+      assert.equal(ordinary.stdout,'');
+    }
     const release=spawnSync(process.execPath,[cli,'evidence'],{encoding:'utf8',timeout:10000,env});
     assert.equal(release.status,1);
     assert.match(release.stderr,/OWNER_APPROVAL_FOR_EXACT_LOCK_REQUIRED/);

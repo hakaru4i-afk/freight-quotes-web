@@ -2,6 +2,11 @@ name: Release stabilization candidate
 on:
   workflow_dispatch:
     inputs:
+      ordinary_ui_mode:
+        description: "INTERFACE ONLY — only the exact reviewed visual change; no API or data mutation"
+        type: string
+        required: false
+        default: ''
       isolated_candidate:
         description: "Verify the reviewed isolated candidate pin"
         type: boolean
@@ -25,7 +30,7 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
-    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@96953b4db1619f71327be8fec10d0ac24e04b20b
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@99daf70736fd13ba4eab28c0c9485dc599b7eb35
     with:
       surface: release-stabilization
       budget-profile: release-stabilization
@@ -113,7 +118,18 @@ jobs:
         run: |
           node scripts/release/locked-evidence-run.mjs frontend candidate \
             candidate/reports/task12-robot-matrix.json candidate/reports/run-receipt.json
+      - name: Bound actual ordinary UI evidence upload
+        id: ordinary_upload_bound_1
+        if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (success())
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        env:
+          ORDINARY_UPLOAD_PATHS: |
+            candidate/reports/task12-robot-matrix.json
+            candidate/reports/run-receipt.json
+        run: python3 "$GITHUB_WORKSPACE/scripts/release/ordinary-ui-upload-bound.py" evidence false
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: (success()) && (inputs.ordinary_ui_mode != 'INTERFACE ONLY' || steps.ordinary_upload_bound_1.outcome == 'success')
         with:
           name: ${{ inputs.isolated_candidate && 'isolated-candidate-frontend' || 'locked-frontend-regression' }}-attempt-${{ github.run_attempt }}
           path: |
@@ -171,8 +187,17 @@ jobs:
             CONTRAST_COLOR_SCHEME="$scheme" node --test ../tests/portal-cabinet-contrast.test.mjs
           done
           git diff --quiet HEAD --
+      - name: Bound actual ordinary UI evidence upload
+        id: ordinary_upload_bound_2
+        if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (always())
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        env:
+          ORDINARY_UPLOAD_PATHS: |
+            candidate/portal-cabinet-contrast-*
+        run: python3 "$GITHUB_WORKSPACE/scripts/release/ordinary-ui-upload-bound.py" evidence false
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        if: always()
+        if: (always()) && (inputs.ordinary_ui_mode != 'INTERFACE ONLY' || steps.ordinary_upload_bound_2.outcome == 'success')
         with:
           name: cabinet-contrast-${{ matrix.language }}-attempt-${{ github.run_attempt }}
           path: candidate/portal-cabinet-contrast-*
@@ -259,8 +284,17 @@ jobs:
           node --test --test-concurrency=3 --test-reporter=spec --test-reporter=junit --test-reporter-destination=stdout --test-reporter-destination=reports/full-regression.xml tests/*.test.mjs
           git restore --source=HEAD --worktree -- release-lock.json
           node ../scripts/release/locked-browser-fixtures.mjs verify . "$LOCKED_FRONTEND_SHA" .. complete-regression
+      - name: Bound actual ordinary UI evidence upload
+        id: ordinary_upload_bound_3
+        if: inputs.ordinary_ui_mode == 'INTERFACE ONLY' && (always())
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        env:
+          ORDINARY_UPLOAD_PATHS: |
+            candidate/reports/full-regression.xml
+        run: python3 "$GITHUB_WORKSPACE/scripts/release/ordinary-ui-upload-bound.py" evidence true
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        if: always()
+        if: (always()) && (inputs.ordinary_ui_mode != 'INTERFACE ONLY' || steps.ordinary_upload_bound_3.outcome == 'success')
         with:
           name: complete-frontend-regression
           path: candidate/reports/full-regression.xml

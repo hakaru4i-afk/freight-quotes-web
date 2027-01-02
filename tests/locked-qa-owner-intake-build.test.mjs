@@ -7,12 +7,28 @@ import test from 'node:test';
 import {ownerIntakeWorkflowPinsDigest,reviewedOwnerIntakeWorkflowPins} from '../scripts/release/locked-qa-owner-intake-build.mjs';
 import {verifyQaPackageProof} from '../scripts/release/locked-qa-package.mjs';
 import {ownerSingleIntakeScope,readQaStagingLock} from '../scripts/release/locked-qa-owner-staging-lock.mjs';
-import {verifyRunReceipt,web} from '../scripts/release/locked-release.mjs';
+import {digest,verifyRunReceipt,web} from '../scripts/release/locked-release.mjs';
 
 
 const reviewPath='release/owner-single-intake-build-review.v2.json';
 const callerPath='.github/workflows/isolated-qa-oidc-browser.yml';
 const callerSource=readFileSync(new URL('../'+callerPath,import.meta.url),'utf8');
+const macWorkflow='.github/workflows/mac-prehost-admission.yml';
+const macRef=web+'/'+macWorkflow+'@';
+function callerPin(source){
+  const jobs=source.split('\n  mac-prehost-admission:\n');
+  assert.equal(jobs.length,2);
+  const gate=jobs[1].split(/\n {0,2}\S/)[0];
+  const calls=gate.split('\n').filter(line=>line.startsWith('    uses: '));
+  assert.equal(calls.length,1);
+  assert.ok(calls[0].startsWith('    uses: '+macRef));
+  const sha=calls[0].slice(('    uses: '+macRef).length);
+  assert.match(sha,/^(?!0{40}$)[a-f0-9]{40}$/);
+  assert.match(gate,/^      surface: isolated-e2e$/m);
+  assert.match(gate,/^      budget-profile: isolated-e2e$/m);
+  return sha;
+}
+const macPrehostWorkflowSha=callerPin(callerSource);
 const runNamePrefix='Isolated Owner single task intake';
 const lock={frontendSha:'e'.repeat(40),backendSha:'f'.repeat(40)};
 
@@ -36,6 +52,12 @@ function fixture(t) {
   return {root,review,callerSource,write,commit,git};
 }
 
+test('the caller pin matches the runtime lock and the exact immutable workflow bytes',()=>{
+  const runtimeLock=JSON.parse(readFileSync(new URL('../.github/actions-runtime-lock.json',import.meta.url),'utf8'));
+  const source=execFileSync('git',['--no-replace-objects','show',macPrehostWorkflowSha+':'+macWorkflow]);
+  assert.deepEqual(runtimeLock[macRef+macPrehostWorkflowSha],{path:macWorkflow,sha256:digest(source)});
+});
+
 test('the protected reviewed direct workflow binds the isolated package to one exact pair',t=>{
   const sample=fixture(t);
   const {root,review,git,write,commit}=sample;
@@ -46,7 +68,7 @@ test('the protected reviewed direct workflow binds the isolated package to one e
   git('update-ref','refs/remotes/origin/main',head);
   const pins=reviewedOwnerIntakeWorkflowPins(lock,root);
   assert.deepEqual(pins,{workflowId:review.workflowId,workflowPath:callerPath,workflowSha:head,
-    jobName:'isolated-owner-task-intake',runNamePrefix,macPrehostWorkflowSha:'ca3ca1f2e3af50a3a386ad7209e41e636fb30cf0'});
+    jobName:'isolated-owner-task-intake',runNamePrefix,macPrehostWorkflowSha});
   assert.equal(Object.isFrozen(pins),true);
   assert.equal(reviewedOwnerIntakeWorkflowPins({...lock,frontendSha:'a'.repeat(40)},root),undefined);
   assert.equal(reviewedOwnerIntakeWorkflowPins({...lock,backendSha:'b'.repeat(40)},root),undefined);
@@ -61,6 +83,18 @@ test('the protected reviewed direct workflow binds the isolated package to one e
   const next=reviewedOwnerIntakeWorkflowPins(lock,root);
   assert.equal(next.workflowSha,successor);
   assert.notEqual(ownerIntakeWorkflowPinsDigest(pins),ownerIntakeWorkflowPinsDigest(next));
+
+  const reboundSha=(macPrehostWorkflowSha[0]==='a'?'b':'a').repeat(40);
+  const rebound=callerSource.replace(macRef+macPrehostWorkflowSha,macRef+reboundSha);
+  write(callerPath,rebound);
+  git('update-ref','refs/remotes/origin/main',commit('Synthetic controller rebinding'));
+  assert.throws(()=>reviewedOwnerIntakeWorkflowPins(lock,root),/OWNER_INTAKE_WORKFLOW_BLOB_MISMATCH/);
+  write(reviewPath,JSON.stringify({...review,callerBlob:git('hash-object',callerPath)}));
+  git('update-ref','refs/remotes/origin/main',commit('Synthetic exact re-review'));
+  const updated=reviewedOwnerIntakeWorkflowPins(lock,root);
+  assert.equal(updated.macPrehostWorkflowSha,callerPin(rebound));
+  assert.equal(updated.macPrehostWorkflowSha,reboundSha);
+  assert.notEqual(ownerIntakeWorkflowPinsDigest(updated),ownerIntakeWorkflowPinsDigest(next));
 });
 
 test('rejects a caller blob change, missing ancestry, wrong native ID or drifted direct job',t=>{
@@ -95,7 +129,12 @@ test('rejects an unpinned Mac workflow or a direct Owner job missing its reviewe
   const sample=fixture(t);
   const {root,review,git,write,commit}=sample;
   for(const caller of [
-    callerSource.replace('@ca3ca1f2e3af50a3a386ad7209e41e636fb30cf0','@main'),
+    callerSource.replace(macRef+macPrehostWorkflowSha,macRef+'main'),
+    callerSource.replace(macRef+macPrehostWorkflowSha,macRef+'0'.repeat(40)),
+    callerSource.replace(macRef+macPrehostWorkflowSha,macRef+macPrehostWorkflowSha.slice(1)),
+    callerSource.replace(macRef+macPrehostWorkflowSha,macRef.slice(0,-1)),
+    callerSource.replace('    uses: '+macRef+macPrehostWorkflowSha+'\n',''),
+    callerSource.replace('    uses: '+macRef+macPrehostWorkflowSha,'    uses: '+macRef+macPrehostWorkflowSha+'\n    uses: '+macRef+macPrehostWorkflowSha),
     callerSource.replace(/(\n  isolated-owner-task-intake:\n)    needs: mac-prehost-admission\n/,'$1'),
   ]){
     assert.notEqual(caller,callerSource);

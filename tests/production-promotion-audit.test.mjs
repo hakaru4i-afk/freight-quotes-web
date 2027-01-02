@@ -125,6 +125,50 @@ const blobs=new Map();
 const blob=s=>{const b=Buffer.isBuffer(s)?s:Buffer.from(s);const h=createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');blobs.set(h,b);return '100644:'+h;};
 const readBlob=h=>blobs.get(h);
 
+test('reviewed login entrypoints require exact environment-specific cache keys and no other HTML edits',()=>{
+ const script='lw-premium-landing-20261108.js',style='p001-entry.css',image='p001-workspace.jpg';
+ const before=map({'app.js':blob('production'),'test/app.js':blob('currentVersion:"'+'a'.repeat(20)+'"')});
+ const after=map({'app.js':before.get('app.js'),'test/app.js':blob('currentVersion:"'+'b'.repeat(20)+'"')});
+ const hash=id=>createHash('sha256').update(readBlob(id.slice(7))).digest('hex');
+ const frontend={root:{},stage:{}};
+ for(const [name,value] of [[script,'landing'],[style,'css'],[image,'image']]){
+  const id=blob(value);
+  after.set(name,id).set('test/'+name,id);
+  frontend.root[name]=frontend.stage[name]=hash(id);
+ }
+ before.set(script,blob('previous')).set('test/'+script,before.get(script));
+ for(const prefix of ['', 'test/']){
+  const projection=prefix?frontend.stage:frontend.root;
+  const key=(source,name)=>source.get(prefix+name).slice(7,19);
+  const page=(source,landing,css)=>'<head><link rel="stylesheet" href="./owner-register-task-actions-20261121.css?v=123456789abc">'+css+
+   '</head><body><script type="module" src="./app.js?v='+key(source,'app.js')+'"></script>'+
+   '<script src="./'+script+'?v='+landing+'" defer></script></body>';
+  const cache=name=>prefix?key(after,name):projection[name].slice(0,16);
+  before.set(prefix+'index.html',blob(page(before,key(before,script),'')));
+  after.set(prefix+'index.html',blob(page(after,cache(script),'<link rel="stylesheet" href="./'+style+'?v='+cache(style)+'">')));
+  projection['index.html']=hash(after.get(prefix+'index.html'));
+ }
+ assert.equal(auditPromotion(before,after,{readBlob}).status,'BLOCKED_DIVERGENT_RUNTIME');
+ assert.equal(auditPromotion(before,after,{readBlob,frontend}).status,'PASS_STALE_OR_MISSING_GUARD_ONLY');
+ for(const [path,from,to] of [
+  ['index.html',frontend.root[script].slice(0,16),'0'.repeat(16)],
+  ['test/index.html',after.get('test/'+style).slice(7,19),'0'.repeat(12)],
+  ['test/index.html',after.get('test/app.js').slice(7,19),before.get('test/app.js').slice(7,19)],
+  ['index.html','</head>','<script src="./other.js"></script></head>'],
+  ['test/index.html',' defer',' async'],
+ ]){
+  const html=readBlob(after.get(path).slice(7)).toString('utf8');
+  const changed=new Map(after).set(path,blob(html.replace(from,to)));
+  const plan=structuredClone(frontend);
+  // Even a refreshed digest cannot attest unrelated markup or stale references.
+  plan[path.startsWith('test/')?'stage':'root']['index.html']=hash(changed.get(path));
+  assert.equal(auditPromotion(before,changed,{readBlob,frontend:plan}).status,'BLOCKED_DIVERGENT_RUNTIME');
+ }
+ const drifted=structuredClone(frontend);
+ drifted.stage['index.html']='0'.repeat(64);
+ assert.equal(auditPromotion(before,after,{readBlob,frontend:drifted}).status,'BLOCKED_DIVERGENT_RUNTIME');
+});
+
 const sharedScript = 'owner-refresh.js';
 const feedbackScript = 'portal-feedback-center-20261107.js';
 const pairedDeclaration = {
