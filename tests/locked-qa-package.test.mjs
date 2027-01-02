@@ -253,8 +253,37 @@ test('locked staging and portable evidence use independent hosted Linux runners 
  assert.match(sourceTests,/needs\.mac-prehost-admission\.result == 'success' && needs\.mac-prehost-admission\.outputs\.admission-digest != '' && \(github.event_name == 'pull_request'/);
  assert.match(sourceTests,/^    runs-on: \$\{\{ needs\.mac-prehost-admission\.outputs\.ordinary-source-only == 'true' && fromJSON\('\["self-hosted","macOS","ARM64","freight-mac-qa"\]'\) \|\| 'ubuntu-24\.04' \}\}$/m);
  assert.doesNotMatch(sourceTests,/environment:|secrets\.|deploy-pages|id-token: write|upload-artifact/);
+ const withoutInterfaceAdmission=source=>{
+  const direct=source.match(/^  mac-interface-admission:\n[\s\S]*?(?=^  mac-prehost-admission:)/m)?.[0];
+  assert.ok(direct);
+  assert.match(direct,/github\.ref == 'refs\/heads\/main' && github\.ref_protected && github\.run_attempt == 1/);
+  assert.match(direct,/github\.event_name == 'workflow_dispatch' && inputs\.ordinary_ui_mode == 'INTERFACE ONLY'/);
+  assert.match(direct,/^    environment: isolated-qa$/m);
+  assert.match(direct,/^    runs-on: \[self-hosted, macOS, ARM64, freight-mac-qa\]$/m);
+  assert.match(direct,/^    permissions:\n      actions: read\n      contents: read$/m);
+  assert.doesNotMatch(direct,/continue-on-error|: write|secrets: inherit|deployment: false/);
+  const order=['Verify isolated QA credentials before checkout','Read the trusted control revision',
+    'Resolve independently verified evidence for this invocation','Verify isolated QA credentials for the locked interface before private checkout',
+    'Read the exact Backend source as data','Read the exact Frontend source as data','Verify the exact source, readiness and budget evidence',
+    'Upload the native ordinary UI-only receipt'];
+  let previous=-1;
+  for (const name of order){
+   const index=direct.indexOf('name: '+name);
+   assert.ok(index>previous,name);
+   previous=index;
+  }
+  assert.match(direct,/^      admission-digest: \$\{\{ steps\.gate\.outputs\.admission-digest \}\}$/m);
+  const gate=source.split('\n  mac-prehost-admission:\n')[1].split(/\n  [a-z-]+:\n/)[0];
+  assert.match(gate,/needs: mac-interface-admission/);
+  assert.match(gate,/needs\.mac-interface-admission\.result == 'success' && needs\.mac-interface-admission\.outputs\.admission-digest != ''/);
+  assert.match(gate,/needs\.mac-interface-admission\.result == 'skipped'/);
+  assert.match(gate,/interface-digest: \$\{\{ needs\.mac-interface-admission\.outputs\.admission-digest \|\| '' \}\}/);
+  assert.doesNotMatch(gate,/secrets\.|secrets: inherit/);
+  return source.replace(direct,'');
+ };
  const hostedStaging=guardedBlocks.reduce((source,block)=>source.replace(block,''),staging.replace(pair[0],'').replace(sourceTests,''));
- for(const source of [hostedStaging,backend,frontend]){
+ withoutInterfaceAdmission(read('owner-portal-release.yml'));
+ for(const source of [withoutInterfaceAdmission(hostedStaging),withoutInterfaceAdmission(backend),frontend]){
   assert.doesNotMatch(source,/runs-on:.*(?:self-hosted|macOS)/);
   assert.match(source,/runs-on: ubuntu-24\.04/);
  }
