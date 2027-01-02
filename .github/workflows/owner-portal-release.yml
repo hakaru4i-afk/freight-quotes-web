@@ -120,12 +120,17 @@ jobs:
         with:
           ref: ${{ github.sha }}
           path: mac-admission-control
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Complete protected main history without other branches or tags
+        working-directory: mac-admission-control
+        env:
+          SOURCE_READ_TOKEN: ${{ github.token }}
+        run: node scripts/release/ordinary-ui-checkout.mjs control
       - name: Resolve independently verified evidence for this invocation
         id: evidence
         env:
@@ -142,26 +147,24 @@ jobs:
           node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; if (readLock().backendSha !== process.env.EXPECTED_BACKEND) throw Error("QA_BACKEND_LOCK_MISMATCH");'
           node scripts/release/check-qa-credentials.mjs e2e
       - name: Read the exact Backend source as data
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          repository: hakaru4i-afk/freight-quotes
-          ref: ${{ steps.evidence.outputs.backend }}
-          token: ${{ secrets.BACKEND_QA_READ_TOKEN }}
-          path: mac-admission-backend
-          fetch-depth: 0
-          persist-credentials: false
+        working-directory: mac-admission-control
+        env:
+          EXPECTED_BACKEND: ${{ steps.evidence.outputs.backend }}
+          SOURCE_READ_TOKEN: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+        run: node scripts/release/ordinary-ui-checkout.mjs backend mac-admission-backend
       - name: Read the exact Frontend source as data
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          ref: ${{ steps.evidence.outputs.frontend }}
-          path: mac-admission-frontend
-          persist-credentials: false
+        env:
+          EXPECTED_FRONTEND: ${{ steps.evidence.outputs.frontend }}
+        run: |
+          set -euo pipefail
+          test "$EXPECTED_FRONTEND" = "$(node --input-type=module -e 'import {readLock} from "./mac-admission-control/scripts/release/locked-release.mjs"; console.log(readLock("mac-admission-control/release-lock.json").frontendSha)')"
+          git -C mac-admission-control --no-lazy-fetch worktree add --quiet --detach "$RUNNER_TEMP/mac-admission-frontend" "$EXPECTED_FRONTEND"
       - name: Verify the exact source, readiness and budget evidence
         id: gate
         env:
           GITHUB_TOKEN: ${{ github.token }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: node mac-admission-control/scripts/release/mac-prehost-admission.mjs verify release release mac-admission-control mac-admission-frontend mac-admission-backend
+        run: node mac-admission-control/scripts/release/mac-prehost-admission.mjs verify release release mac-admission-control "$RUNNER_TEMP/mac-admission-frontend" "$RUNNER_TEMP/mac-admission-backend"
       - name: Upload the native ordinary UI-only receipt
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
@@ -194,7 +197,7 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
-    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@17e210f456ba131580f8e5a299fdaadd350de13c
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@bcf612754a9981c8136be88eae30d62067cf451c
     with:
       surface: ${{ github.event_name == 'pull_request' && 'quick-pr' || 'release' }}
       budget-profile: ${{ github.event_name == 'pull_request' && 'quick-pr' || 'release' }}
@@ -455,12 +458,17 @@ jobs:
           for tool in gh jq git tar; do command -v "$tool" >/dev/null || { echo "::error::RELEASE_TOOL_MISSING: $tool"; exit 1; }; done
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ inputs.ordinary_ui_mode == 'INTERFACE ONLY' && 1 || 0 }}
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
           node-version: '24'
+      - name: Complete protected main history without other branches or tags
+        if: inputs.ordinary_ui_mode == 'INTERFACE ONLY'
+        env:
+          SOURCE_READ_TOKEN: ${{ github.token }}
+        run: node scripts/release/ordinary-ui-checkout.mjs control
       - name: Reject classification transition without continuous cutover before backup
         if: inputs.publish
         run: node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; import {assertOrdinaryProductionCutover} from "./scripts/release/locked-classification-cutover-admission.mjs"; assertOrdinaryProductionCutover(readLock());'
@@ -490,7 +498,17 @@ jobs:
           echo "backend=$(jq -er '.backendSha' <<< "$plan")" >> "$GITHUB_OUTPUT"
           echo "version=$(jq -er '.releaseVersion' <<< "$plan")" >> "$GITHUB_OUTPUT"
           echo "$plan" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Materialize the exact reviewed Frontend from protected main
+        if: inputs.ordinary_ui_mode == 'INTERFACE ONLY'
+        env:
+          EXPECTED_FRONTEND: ${{ steps.lock.outputs.frontend }}
+        run: |
+          set -euo pipefail
+          test "$EXPECTED_FRONTEND" = "$(node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; console.log(readLock().frontendSha)')"
+          git --no-lazy-fetch worktree add --quiet --detach candidate-web "$EXPECTED_FRONTEND"
+          test "$(git -C candidate-web rev-parse HEAD)" = "$EXPECTED_FRONTEND"
+      - if: inputs.ordinary_ui_mode != 'INTERFACE ONLY'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ steps.lock.outputs.frontend }}
           path: candidate-web
@@ -594,12 +612,17 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ inputs.ordinary_ui_mode == 'INTERFACE ONLY' && 1 || 0 }}
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
           node-version: '24'
+      - name: Complete protected main history without other branches or tags
+        if: inputs.ordinary_ui_mode == 'INTERFACE ONLY'
+        env:
+          SOURCE_READ_TOKEN: ${{ github.token }}
+        run: node scripts/release/ordinary-ui-checkout.mjs control
       - name: Verify main-only QA environment before private checkout
         env:
           GH_TOKEN: ${{ github.token }}
@@ -609,13 +632,31 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           BACKEND_QA_READ_TOKEN: ${{ secrets.BACKEND_QA_READ_TOKEN }}
         run: node scripts/release/check-qa-credentials.mjs e2e
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Materialize the exact reviewed Frontend from protected main
+        if: inputs.ordinary_ui_mode == 'INTERFACE ONLY'
+        env:
+          EXPECTED_FRONTEND: ${{ needs.verify.outputs.frontend }}
+        run: |
+          set -euo pipefail
+          test "$EXPECTED_FRONTEND" = "$(node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; console.log(readLock().frontendSha)')"
+          git --no-lazy-fetch worktree add --quiet --detach candidate-web "$EXPECTED_FRONTEND"
+          test "$(git -C candidate-web rev-parse HEAD)" = "$EXPECTED_FRONTEND"
+      - if: inputs.ordinary_ui_mode != 'INTERFACE ONLY'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           path: candidate-web
           ref: ${{ needs.verify.outputs.frontend }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Read the exact Backend source as data
+        if: inputs.ordinary_ui_mode == 'INTERFACE ONLY'
+        working-directory: .
+        env:
+          EXPECTED_BACKEND: ${{ needs.verify.outputs.backend }}
+          SOURCE_READ_TOKEN: ${{ secrets.BACKEND_QA_READ_TOKEN }}
+        run: node scripts/release/ordinary-ui-checkout.mjs backend candidate-backend
+      - if: inputs.ordinary_ui_mode != 'INTERFACE ONLY'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: hakaru4i-afk/freight-quotes
           path: candidate-backend
@@ -663,15 +704,42 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 0
+          fetch-depth: ${{ inputs.ordinary_ui_mode == 'INTERFACE ONLY' && 1 || 0 }}
           persist-credentials: false
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          package-manager-cache: false
+          node-version: '24'
+      - name: Complete protected main history without other branches or tags
+        if: inputs.ordinary_ui_mode == 'INTERFACE ONLY'
+        env:
+          SOURCE_READ_TOKEN: ${{ github.token }}
+        run: node scripts/release/ordinary-ui-checkout.mjs control
+      - name: Materialize the exact reviewed Frontend from protected main
+        if: inputs.ordinary_ui_mode == 'INTERFACE ONLY'
+        env:
+          EXPECTED_FRONTEND: ${{ needs.verify.outputs.frontend }}
+        run: |
+          set -euo pipefail
+          test "$EXPECTED_FRONTEND" = "$(node --input-type=module -e 'import {readLock} from "./scripts/release/locked-release.mjs"; console.log(readLock().frontendSha)')"
+          git --no-lazy-fetch worktree add --quiet --detach candidate-web "$EXPECTED_FRONTEND"
+          test "$(git -C candidate-web rev-parse HEAD)" = "$EXPECTED_FRONTEND"
+      - if: inputs.ordinary_ui_mode != 'INTERFACE ONLY'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           path: candidate-web
           ref: ${{ needs.verify.outputs.frontend }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Read the exact Backend source as data
+        if: inputs.ordinary_ui_mode == 'INTERFACE ONLY'
+        working-directory: .
+        env:
+          EXPECTED_BACKEND: ${{ needs.verify.outputs.backend }}
+          SOURCE_READ_TOKEN: ${{ secrets.BACKEND_RELEASE_TOKEN_V2 }}
+        run: node scripts/release/ordinary-ui-checkout.mjs backend candidate-backend
+      - if: inputs.ordinary_ui_mode != 'INTERFACE ONLY'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: hakaru4i-afk/freight-quotes
           path: candidate-backend
@@ -679,10 +747,6 @@ jobs:
           token: ${{ secrets.BACKEND_RELEASE_TOKEN_V2 }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          package-manager-cache: false
-          node-version: '24'
       - name: Verify release evidence history before preparing any Production API
         env:
           ORDINARY_UI_MODE: ${{ inputs.ordinary_ui_mode }}
