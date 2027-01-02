@@ -268,7 +268,8 @@ jobs:
         contains(fromJSON('["workflow_dispatch","workflow_run","schedule","push"]'), github.event_name)))
     runs-on: [self-hosted, macOS, ARM64, freight-mac-qa]
     timeout-minutes: 18
-    environment: isolated-qa
+    environment:
+      name: isolated-qa
     outputs:
       admission-digest: ${{ steps.gate.outputs.admission-digest }}
     env:
