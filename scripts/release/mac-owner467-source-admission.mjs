@@ -74,6 +74,21 @@ const ordinaryCallers=[
   '.github/workflows/owner-three-registers-stage1.yml','.github/workflows/pr-quick-checks.yml',
   '.github/workflows/qa-publication-security.yml','.github/workflows/release-stabilization.yml',
 ];
+// Only the reviewed Mac checkout fix on the protected post-631 base.
+// The new controller is a sibling of the reviewed payload, not an
+// authority for arbitrary edits to the workflow or its callers.
+const admitReview=Object.freeze({
+  base:'a004f06b5cfcc658cb805c172d5bb75a7736e58d',
+  head:'d0cce5aba44616fe45c2e91c628d99f09c90fca2',
+  tree:'61c0d2bf599e17e4abfd489cb425b599f227338b',
+  priorHead:'9912d80d79f3e0c45337d488aece7e35f00bcc13',
+  priorController:'79e5812cdeadb3843857277b125b3ceddb79c513',
+  workflow:'.github/workflows/mac-prehost-admission.yml',
+  workflowBlob:'38f6a0a1bc6c34ca1a6f1ce4065fb98d7f8db7ab',
+  policyBlob:'a8857dc51caea2309c648295518c40a4c6a1c3cd',
+});
+const admitScope='custody-p001-admit-registration';
+const isP001Registration=scope=>scope==='custody-p001-source-registration'||scope===admitScope;
 const guardedBaselineFiles=Object.freeze({
   '.github/workflows/locked-qa-staging.yml':'6c13dccbd9ccb0ebb1ebba77a7747bba5a6e2135',
   '.github/workflows/owner-portal-release.yml':'4579ab889830de3b903870846cb2ca6080f15a18',
@@ -336,6 +351,31 @@ function isRegistrationSuccessor(directory,controller) {
 }
 export function custodyRuntimeBindings(directory,controller) {
   check(sha.test(controller??''),'CUSTODY_CONTROLLER');
+  if(git(directory,'show','-s','--format=%P',controller)===admitReview.base) {
+    const {base,head,tree,workflow,priorHead,priorController}=admitReview;
+    check(git(directory,'rev-parse',head+'^{tree}')===tree&&
+      git(directory,'show','-s','--format=%P',head)===priorHead&&
+      git(directory,'show','-s','--format=%P',priorHead)==='a89a5ad304db0fb5b6fdebf75d7036a63d3a02b0 '+priorController&&
+      git(directory,'show','-s','--format=%P',priorController)===base,'ADMIT_REVIEW_GRAPH');
+    check(same(changedPaths(directory,priorHead,head),[workflow,admissionPolicy].sort())&&
+      same(changedPaths(directory,base,head),[...ordinaryCallers,workflow,admissionPolicy,controllerPath].sort())&&
+      same(changedPaths(directory,base,controller),[workflow,admissionPolicy,controllerPath].sort()),
+      'ADMIT_CONTROLLER_SCOPE');
+    const original=gitBytes(directory,priorHead,workflow).toString('utf8');
+    const mapping=original.replace('    environment: isolated-qa\n','    environment:\n      name: isolated-qa\n');
+    const priorPolicy=gitBytes(directory,priorHead,admissionPolicy).toString('utf8');
+    check(mapping!==original&&gitBytes(directory,head,workflow).equals(Buffer.from(mapping))&&
+      gitBytes(directory,head,admissionPolicy).equals(Buffer.from(
+        priorPolicy.replaceAll(blob(directory,priorHead,workflow),admitReview.workflowBlob))),
+      'ADMIT_ENVIRONMENT_MAPPING');
+    check(blob(directory,head,workflow)===admitReview.workflowBlob&&
+      blob(directory,head,admissionPolicy)===admitReview.policyBlob&&
+      blob(directory,controller,workflow)===admitReview.workflowBlob&&
+      blob(directory,controller,admissionPolicy)===admitReview.policyBlob,'ADMIT_REVIEW_BYTES');
+    check(gitBytes(directory,controller,controllerPath).equals(readFileSync(import.meta.filename)),
+      'ADMIT_CONTROLLER_SOURCE');
+    return runtimeBindings(directory,head,priorController,controller,ordinaryCallers);
+  }
   if(isRegistrationSuccessor(directory,controller)) {
     check(same(changedPaths(directory,registrationBase,controller),[...registrationFiles].sort()),'REGISTRATION_CONTROLLER_SCOPE');
     check(git(directory,'rev-parse',registrationReviewedHead+'^{tree}')===registrationReviewedTree,'REGISTRATION_REVIEW_TREE');
@@ -557,6 +597,25 @@ export function sourceScope(directory,subject,controller){
   git(directory,'merge-base','--is-ancestor',controller,subject.head);
   git(directory,'merge-base','--is-ancestor',subject.base,subject.head);
   const changes=changedPaths(directory,subject.base,subject.merge);
+  if(subject.base===admitReview.base) {
+    const {head,merge}=subject;
+    check(git(directory,'show','-s','--format=%P',controller)===subject.base&&
+      git(directory,'show','-s','--format=%P',head)===admitReview.head+' '+controller,
+      'ADMIT_HEAD');
+    const tree=git(directory,'rev-parse',head+'^{tree}');
+    if(Object.hasOwn(subject,'number'))check(merge!==head&&subject.tree===tree,'ADMIT_MERGE');
+    verifyGuardedMerge(directory,subject);
+    const bindings=custodyRuntimeBindings(directory,controller);
+    check(same(changes,[...ordinaryCallers,admitReview.workflow,admissionPolicy,controllerPath].sort()),
+      'ADMIT_SCOPE');
+    for(const path of [admitReview.workflow,admissionPolicy,controllerPath]) {
+      check(blob(directory,head,path)===blob(directory,controller,path),'ADMIT_CONTROLLER_FILE');
+    }
+    for(const [path,bytes] of Object.entries(bindings)) {
+      check(gitBytes(directory,head,path).equals(Buffer.from(bytes)),'ADMIT_BINDING');
+    }
+    return admitScope;
+  }
   if(isRegistrationSuccessor(directory,controller))return registrationScope(directory,subject,controller,changes);
   if(isOrdinaryBootstrapSuccessor(directory,controller)) {
     return ordinaryBootstrapScope(directory,subject,controller,changes);
@@ -721,7 +780,7 @@ async function issue(directory,inputs,env){
   }
   check(same(await readSubject({directory,token,draft:true,read:reads.read,prior:subject}),subject),'PR_DRIFT');
   const observedAt=Date.now();
-  const registration=scope==='custody-p001-source-registration';
+  const registration=isP001Registration(scope);
   check(!inputs.registration_budget,'REGISTRATION_OBSOLETE_BUDGET_INPUT');
   let reportSha256;
   if(registration){
@@ -806,7 +865,7 @@ async function verify(directory,controller,event,env){
   const expires=ownerRun(run,runId,inspectorId,inspector,subject.head,branch,now);
   check(run.display_title===title&&blob(directory,run.head_sha,inspector)===blob(directory,controller,inspector),
     'WITNESS_WORKFLOW');
-  const registration=scope==='custody-p001-source-registration';
+  const registration=isP001Registration(scope);
   const artifact=registration?await nativeRegistrationLog(read,token,run,now):await nativeArchive({read,archive,phase:'WITNESS',run,now,jobName:witnessJob,
     steps:['Verify and seal the exact Owner 467 source','Retain legacy source witness'],
     artifactName:'mac-prehost-evidence',member:'mac-prehost-evidence.json'});
