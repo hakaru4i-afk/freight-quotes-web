@@ -123,7 +123,7 @@
     },
     "quick-pr": {
       "type": "native-read-only",
-      "workflowBlob": "906d8a403e26f8e58bb811854d3b4c411f34c516",
+      "workflowBlob": "e8a03c2b18fbb0aeb26322fe80562e985825a758",
       "sourceBlob": "6c0646d188f24ccec470f1536eb72c40c59dd3c8",
       "jobName": "Verify ordinary source on Mac",
       "runner": {
@@ -133,7 +133,7 @@
     },
     "locked-release-readiness": {
       "type": "native-read-only",
-      "workflowBlob": "906d8a403e26f8e58bb811854d3b4c411f34c516",
+      "workflowBlob": "e8a03c2b18fbb0aeb26322fe80562e985825a758",
       "sourceBlob": "6c0646d188f24ccec470f1536eb72c40c59dd3c8",
       "jobName": "Verify ordinary source on Mac",
       "runner": {
@@ -143,7 +143,7 @@
     },
     "staging": {
       "type": "native-live",
-      "workflowBlob": "906d8a403e26f8e58bb811854d3b4c411f34c516",
+      "workflowBlob": "e8a03c2b18fbb0aeb26322fe80562e985825a758",
       "sourceBlob": "6c0646d188f24ccec470f1536eb72c40c59dd3c8",
       "jobName": "Verify the exact candidate before hosted jobs",
       "runner": {
@@ -163,7 +163,7 @@
     },
     "release": {
       "type": "native-live",
-      "workflowBlob": "906d8a403e26f8e58bb811854d3b4c411f34c516",
+      "workflowBlob": "e8a03c2b18fbb0aeb26322fe80562e985825a758",
       "sourceBlob": "6c0646d188f24ccec470f1536eb72c40c59dd3c8",
       "jobName": "Verify the exact candidate before hosted jobs",
       "runner": {
@@ -183,7 +183,7 @@
     },
     "backend-regression": {
       "type": "native-live",
-      "workflowBlob": "906d8a403e26f8e58bb811854d3b4c411f34c516",
+      "workflowBlob": "e8a03c2b18fbb0aeb26322fe80562e985825a758",
       "sourceBlob": "6c0646d188f24ccec470f1536eb72c40c59dd3c8",
       "jobName": "Verify the exact candidate before hosted jobs",
       "runner": {
@@ -203,7 +203,7 @@
     },
     "release-stabilization": {
       "type": "native-live",
-      "workflowBlob": "906d8a403e26f8e58bb811854d3b4c411f34c516",
+      "workflowBlob": "e8a03c2b18fbb0aeb26322fe80562e985825a758",
       "sourceBlob": "6c0646d188f24ccec470f1536eb72c40c59dd3c8",
       "jobName": "Verify the exact candidate before hosted jobs",
       "runner": {
@@ -223,7 +223,7 @@
     },
     "isolated-e2e": {
       "type": "native-live",
-      "workflowBlob": "906d8a403e26f8e58bb811854d3b4c411f34c516",
+      "workflowBlob": "e8a03c2b18fbb0aeb26322fe80562e985825a758",
       "sourceBlob": "6c0646d188f24ccec470f1536eb72c40c59dd3c8",
       "jobName": "Verify the exact candidate before hosted jobs",
       "runner": {
