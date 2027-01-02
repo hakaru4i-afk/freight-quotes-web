@@ -1099,7 +1099,9 @@ test('release repeat evidence verifier has complete workflow history before API 
  for(const job of ['verify','deploy-pages']){
   const body=block(job),checkout=body.match(/      - uses: actions\/checkout@[^\n]+\n        with:\n((?:          [^\n]+\n)+)/)?.[1];
   assert.ok(checkout,job+' workflow checkout missing');
-  assert.match(checkout,/^          fetch-depth: 0$/m,job+' historical evidence requires full Git history');
+  assert.match(checkout,/^          fetch-depth: \$\{\{ inputs\.ordinary_ui_mode == 'INTERFACE ONLY' && 1 \|\| 0 \}\}$/m);
+  assert.match(body,/if: inputs\.ordinary_ui_mode == 'INTERFACE ONLY'\n        env:\n          SOURCE_READ_TOKEN: \$\{\{ github\.token \}\}\n        run: node scripts\/release\/ordinary-ui-checkout\.mjs control/);
+  assert.ok(body.indexOf('ordinary-ui-checkout.mjs control')<body.indexOf('Materialize the exact reviewed Frontend'));
   assert.match(checkout,/^          persist-credentials: false$/m);
   assert.doesNotMatch(checkout,/^          path:/m,job+' must check the workflow root checkout, not candidate-web');
  }
@@ -1261,7 +1263,7 @@ test('automatic readiness workflow has no publishing or dispatch privileges',()=
 
 
 test('replacement release credential is wired only to existing protected release consumers',()=>{
-  const expected={".github/workflows/owner-portal-release.yml":2,".github/workflows/owner-sh88-rollback.yml":1,".github/workflows/maintenance-provider-bundle-only.yml":1};
+  const expected={".github/workflows/owner-portal-release.yml":3,".github/workflows/owner-sh88-rollback.yml":1,".github/workflows/maintenance-provider-bundle-only.yml":1};
   const workflowPaths=readdirSync('.github/workflows').filter(name=>/\.ya?ml$/.test(name)).map(name=>'.github/workflows/'+name);
   const observed=Object.fromEntries(workflowPaths.map(path=>[path,readFileSync(path,'utf8').split('secrets.BACKEND_RELEASE_TOKEN_V2 }}').length-1]).filter(([,n])=>n));
   assert.deepEqual(observed,expected,'unexpected protected backend token consumer');
@@ -1280,6 +1282,10 @@ test('replacement release credential is wired only to existing protected release
     assert.equal(w.includes('secrets.BACKEND_RELEASE_TOKEN }}'),false,path);
   }
   const release=readFileSync('.github/workflows/owner-portal-release.yml','utf8');
+  const deployment=release.split('\n  deploy-pages:\n')[1].split(/\n  [a-z][a-z0-9-]*:\n/)[0];
+  assert.equal(deployment.split('secrets.BACKEND_RELEASE_TOKEN_V2 }}').length-1,2);
+  assert.match(deployment,/if: inputs\.ordinary_ui_mode == 'INTERFACE ONLY'\n        working-directory: \.\n        env:\n          EXPECTED_BACKEND: \$\{\{ needs\.verify\.outputs\.backend \}\}\n          SOURCE_READ_TOKEN: \$\{\{ secrets\.BACKEND_RELEASE_TOKEN_V2 \}\}\n        run: node scripts\/release\/ordinary-ui-checkout\.mjs backend candidate-backend/);
+  assert.match(deployment,/if: inputs\.ordinary_ui_mode != 'INTERFACE ONLY'\n        uses: actions\/checkout@[^\n]+\n        with:\n          repository: hakaru4i-afk\/freight-quotes\n          path: candidate-backend\n          ref: \$\{\{ needs\.verify\.outputs\.backend \}\}\n          token: \$\{\{ secrets\.BACKEND_RELEASE_TOKEN_V2 \}\}/);
   assert.ok(release.includes('BACKEND_RELEASE_TOKEN: $'+'{{ secrets.BACKEND_RELEASE_TOKEN_V2 }}'));
   assert.ok(release.includes('secrets.BACKEND_QA_READ_TOKEN'));
 });

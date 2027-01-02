@@ -294,12 +294,18 @@ jobs:
         with:
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.sha }}
           path: mac-admission-control
-          fetch-depth: 0
+          fetch-depth: ${{ inputs.interface-digest != '' && 1 || 0 }}
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Complete protected main history without other branches or tags
+        if: inputs.interface-digest != ''
+        working-directory: mac-admission-control
+        env:
+          SOURCE_READ_TOKEN: ${{ github.token }}
+        run: node scripts/release/ordinary-ui-checkout.mjs control
       - name: Resolve independently verified evidence for this invocation
         id: evidence
         if: inputs.interface-digest == ''
