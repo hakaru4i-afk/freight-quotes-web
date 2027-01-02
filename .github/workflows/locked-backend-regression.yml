@@ -129,7 +129,7 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
-    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@bcf612754a9981c8136be88eae30d62067cf451c
+    uses: hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@1a2749e13b11e56ffbba1574fea5c9548a79f625
     with:
       surface: backend-regression
       budget-profile: backend-regression
@@ -332,13 +332,16 @@ jobs:
       - name: Verify complete source checkout and exact SHA
         env:
           LOCKED_BACKEND_SHA: ${{ steps.lock.outputs.backend }}
+          ORDINARY_UI_MODE: ${{ inputs.ordinary_ui_mode }}
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$LOCKED_BACKEND_SHA"
           git merge-base --is-ancestor "$LOCKED_BACKEND_SHA" refs/remotes/origin/main
-          git sparse-checkout disable
-          git restore --source=HEAD --worktree -- .
+          if [[ "$ORDINARY_UI_MODE" != 'INTERFACE ONLY' ]]; then
+            git sparse-checkout disable
+            git restore --source=HEAD --worktree -- .
+          fi
           git ls-files -- tests/ | grep -q 'tests/task-release-readiness.test.mjs'
           for required in tests/task-release-readiness.test.mjs tests/issue17-api.test.mjs tests/issue17-official-export.test.mjs tests/test_backup_capture_restore.py; do
             test -s "$required" || { echo "::error::MISSING_CHECKOUT_FILE:$required"; exit 1; }
@@ -400,7 +403,7 @@ jobs:
           PYTEST
       - run: python3 -m unittest discover -s tests -p 'test_backup*.py'
       - name: Run the backup regression suite against the exact deployed backup control
-        if: inputs.ordinary_ui_mode != 'INTERFACE ONLY' && steps.lock.outputs.backup_control != steps.lock.outputs.backend
+        if: steps.lock.outputs.backup_control != steps.lock.outputs.backend
         working-directory: backup-control
         run: |
           export TMPDIR="$RUNNER_TEMP"

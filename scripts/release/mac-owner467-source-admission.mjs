@@ -78,19 +78,15 @@ const ordinaryCallers=[
 // The new controller is a sibling of the reviewed payload, not an
 // authority for arbitrary edits to the workflow or its callers.
 const admitReview=Object.freeze({
-  base:'1eac42e43f4deb3857ab64f986afc9ecdc74d395',
-  head:'b99a05a82c7eee45f35d056f311ba5a0764cc87d',
-  tree:'01bb6dd6b91f51aac5313bde44b38a49c8ad1871',
-  priorHead:'56118d06053a99e2b310d1bf246cd72cccd61c36',
-  priorController:'17e210f456ba131580f8e5a299fdaadd350de13c',
+  base:'67c704959183551c883150f409b6c096ed4fea86',
+  head:'c747ce360fca258825e41773f6fc4e072c685b20',
+  tree:'705987e3b789adcaf29cfca54e5d46ca7504d6d0',
+  priorHead:'df7cf04cbd33f15fbfc01502c9efc7901f5091fa',
+  priorController:'bcf612754a9981c8136be88eae30d62067cf451c',
   files:Object.freeze({
-    '.github/workflows/locked-backend-regression.yml':'d5f1e7ae209e5264803123da4effabf7f24b1e2c',
-    '.github/workflows/locked-qa-staging.yml':'34c756ff22dd7d87160987c8e9cfe2a3d26d57d2',
-    '.github/workflows/mac-prehost-admission.yml':'e9bff93c36d4dd5698a0b1f3445b90e8ae28ef07',
-    '.github/workflows/owner-portal-release.yml':'866e4280c5256fa205f709bc7c1e12c77084976e',
-    'release/reviewed-mac-prehost-admission.v1.json':'9e882421dfc1a901c4451c4058b98207c4289b2a',
-    'scripts/release/ordinary-ui-checkout.mjs':'f76ff805171d8098c655ef17ff9cc1690b8f519e',
-    'tests/locked-release.test.mjs':'86a2b2a66b0d8224ac48d983c1e76b99dc240934',
+    '.github/workflows/locked-backend-regression.yml':'02ddc66d87545d99efe8e7b0defac8bcbebf3e07',
+    '.github/workflows/locked-qa-staging.yml':'e8d7f8c382b21c64ce9b90fdfb89ccf3d9ea4ec0',
+    'scripts/release/ordinary-ui-checkout.mjs':'305f50df0a83486475b06230ac06a10f92d61737',
   }),
 });
 const admitScope='custody-p001-admit-registration';
@@ -361,9 +357,9 @@ export function custodyRuntimeBindings(directory,controller) {
     const {base,head,tree,priorHead,priorController,files}=admitReview;
     check(git(directory,'rev-parse',head+'^{tree}')===tree&&
       git(directory,'show','-s','--format=%P',head)===base&&
-      git(directory,'show','-s','--format=%P',base)==='d5a56eadc95e548c2c0f921b192d7e228bba6a73 '+priorHead&&
+      git(directory,'show','-s','--format=%P',base)==='1eac42e43f4deb3857ab64f986afc9ecdc74d395 '+priorHead&&
       git(directory,'rev-parse',priorHead+'^{tree}')===git(directory,'rev-parse',base+'^{tree}')&&
-      git(directory,'show','-s','--format=%P',priorHead)==='650aba33f4039a430f2587c03bbe58def2f4bd65 '+priorController,'ADMIT_REVIEW_GRAPH');
+      git(directory,'show','-s','--format=%P',priorHead)==='b99a05a82c7eee45f35d056f311ba5a0764cc87d '+priorController,'ADMIT_REVIEW_GRAPH');
     const paths=Object.keys(files);
     check(same(changedPaths(directory,base,head),paths.sort())&&
       same(changedPaths(directory,base,controller),[...paths,controllerPath].sort()),

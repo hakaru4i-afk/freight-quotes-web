@@ -75,7 +75,7 @@
     "path": ".github/workflows/mac-prehost-admission.yml",
     "sha256": "ca0ff13d75e7d3c525b3e7ad2202df4a47248f0fed4be766aaaea7f88fb222dd"
   },
-  "hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@bcf612754a9981c8136be88eae30d62067cf451c": {
+  "hakaru4i-afk/freight-quotes-web/.github/workflows/mac-prehost-admission.yml@1a2749e13b11e56ffbba1574fea5c9548a79f625": {
     "path": ".github/workflows/mac-prehost-admission.yml",
     "sha256": "642a260d79eef666cd3bf37e1ca917ac92e8c0f7f221de17526dfbf35c745030"
   }
